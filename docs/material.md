@@ -151,7 +151,8 @@ Known limits:
   the default family. The text system loads no system fonts, so only
   bundled and added faces can be named. A face of another family added
   with `add_font` is reached by name or as glyph fallback. It does not
-  become a weight of the default family.
+  become a weight of the default family. An application adds faces through
+  `HostConfig::with_font`; see `docs/architecture.md`.
 - Brand and Plain are both the default family, and there is no per-locale
   scale.
 - The Rust tests check layout, paint and `TextSystem` behavior. They verify
