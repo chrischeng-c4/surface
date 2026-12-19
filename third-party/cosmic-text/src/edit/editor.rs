@@ -27,7 +27,8 @@ pub struct Editor<'buffer> {
     change: Option<Change>,
 }
 
-fn cursor_glyph_opt(cursor: &Cursor, run: &LayoutRun) -> Option<(usize, f32)> {
+#[doc(hidden)]
+pub fn cursor_glyph_opt(cursor: &Cursor, run: &LayoutRun) -> Option<(usize, f32)> {
     if cursor.line == run.line_i {
         for (glyph_i, glyph) in run.glyphs.iter().enumerate() {
             if cursor.index == glyph.start {
@@ -37,7 +38,7 @@ fn cursor_glyph_opt(cursor: &Cursor, run: &LayoutRun) -> Option<(usize, f32)> {
                 let mut before = 0;
                 let mut total = 0;
 
-                let cluster = &run.text[glyph.start..glyph.end];
+                let cluster = crate::cluster_text(run.text, glyph.start, glyph.end);
                 for (i, _) in cluster.grapheme_indices(true) {
                     if glyph.start + i < cursor.index {
                         before += 1;
@@ -45,7 +46,7 @@ fn cursor_glyph_opt(cursor: &Cursor, run: &LayoutRun) -> Option<(usize, f32)> {
                     total += 1;
                 }
 
-                let offset = glyph.w * (before as f32) / (total as f32);
+                let offset = glyph.w * (before as f32) / (total.max(1) as f32);
                 return Some((glyph_i, offset));
             }
         }
@@ -135,8 +136,8 @@ impl<'buffer> Editor<'buffer> {
                         let mut range_opt = None;
                         for glyph in run.glyphs.iter() {
                             // Guess x offset based on characters
-                            let cluster = &run.text[glyph.start..glyph.end];
-                            let total = cluster.grapheme_indices(true).count();
+                            let cluster = crate::cluster_text(run.text, glyph.start, glyph.end);
+                            let total = cluster.grapheme_indices(true).count().max(1);
                             let mut c_x = glyph.x;
                             let c_w = glyph.w / total as f32;
                             for (i, c) in cluster.grapheme_indices(true) {
@@ -874,7 +875,7 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
             /*TODO
             if let Some(glyph) = run.glyphs.get(new_cursor_glyph) {
                 let font_opt = self.buffer.font_system().get_font(glyph.cache_key.font_id);
-                let text_glyph = &run.text[glyph.start..glyph.end];
+                let text_glyph = crate::cluster_text(run.text, glyph.start, glyph.end);
                 log::debug!(
                     "{}, {}: '{}' ('{}'): '{}' ({:?})",
                     self.cursor.line,

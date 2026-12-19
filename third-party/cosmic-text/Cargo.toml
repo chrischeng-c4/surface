@@ -67,6 +67,7 @@ default-features = false
 
 [dependencies.rustybuzz]
 version = "0.14"
+path = "../rustybuzz"
 features = ["libm"]
 default-features = false
 
