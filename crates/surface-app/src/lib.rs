@@ -33,6 +33,7 @@ mod host_preferences;
 mod key_stroke;
 mod keys;
 mod layout_report;
+mod modifier_input;
 mod motion;
 mod nested_touch;
 mod nested_touch_route;
@@ -94,6 +95,7 @@ pub use host_preferences::{HostPreferences, TextDirection};
 pub use key_stroke::{KeyOutcome, KeyStroke};
 pub use keys::{Key, KeyPress, Modifiers, Shortcut, TextAction};
 pub use layout_report::{LayoutReport, NodeGeometry};
+pub use modifier_input::PointerModifiers;
 pub use motion::{SpatialMotion, ToggleMotion, ToggleSpring};
 pub use nested_touch::{
     NestedTouchBounds, NestedTouchMotion, NestedTouchOrder, NestedTouchPosition, NestedTouchResult,

@@ -5,8 +5,8 @@ use crate::{
     nested_touch_route, HorizontalDrag, HorizontalDragSession, HorizontalScroll,
     HorizontalScrollResponse, KeyboardScrollSession, MagnifyInput, NestedSheetBounds,
     NestedSheetEvent, NestedTouchOrder, NestedTouchSession, PointDrag, PointDragLayout,
-    PointDragSession, PointerInput, ScrollInput, VerticalDrag, VerticalDragSession, VerticalScroll,
-    VerticalScrollResponse,
+    PointDragSession, PointerInput, PointerModifiers, ScrollInput, VerticalDrag,
+    VerticalDragSession, VerticalScroll, VerticalScrollResponse,
 };
 use std::rc::Rc;
 use surface::Rect;
@@ -234,6 +234,15 @@ impl<M> View<M> {
         handler: impl Fn(PointerInput) -> Option<M> + 'static,
     ) -> Self {
         self.rare_mut().pointer_input = Some(Rc::new(handler));
+        self
+    }
+    /// Learn that the modifier keys changed while the pointer is over this
+    /// node, and that the pointer left it. See `docs/application-bridge.md`.
+    pub fn on_modifiers_change(
+        mut self,
+        handler: impl Fn(PointerModifiers) -> Option<M> + 'static,
+    ) -> Self {
+        self.rare_mut().modifier_input = Some(Rc::new(handler));
         self
     }
     /// Opt in to sharing a vertical touch with one descendant scroll region.

@@ -11,6 +11,7 @@ use crate::controls;
 use crate::editing;
 use crate::editor_paint;
 use crate::gesture_input;
+use crate::modifier_input;
 use crate::nested_touch_route;
 use crate::pointer_input;
 use crate::scroll_control;
@@ -84,6 +85,7 @@ pub(crate) struct Binding<M> {
     pub(crate) horizontal_scroll: Option<scroll_control::HorizontalScrollHandler<M>>,
     pub(crate) gestures: gesture_input::Bindings<M>,
     pub(crate) pointer_input: Option<pointer_input::PointerInputHandler<M>>,
+    pub(crate) modifier_input: Option<modifier_input::ModifierHandler<M>>,
     pub(crate) cursor: Option<CursorStyle>,
     pub(crate) drag_bindings: captured_drag::Bindings<M>,
     pub(crate) accessible_activation: bool,
@@ -292,6 +294,7 @@ impl<M> View<M> {
                     horizontal_scroll: view.horizontal_scroll,
                     gestures: rare.gestures,
                     pointer_input: rare.pointer_input,
+                    modifier_input: rare.modifier_input,
                     cursor: view.cursor,
                     drag_bindings: rare.drag_bindings,
                     accessible_activation: view.accessible_activation,

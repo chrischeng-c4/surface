@@ -64,15 +64,19 @@ attributes.
 | `sm-dialog__header`, `--centered` | Header wrapper (centered when `icon` is present) |
 | `sm-dialog__icon`, `__headline`, `__supporting`, `__body`, `__actions` | Dialog parts |
 
-## ARIA and semantics
+## Usage
 
-- Uses native `<dialog>` with `aria-labelledby="{id}-headline"`.
-- When `supporting_text` is non-blank, adds `aria-describedby="{id}-supporting"`.
-- Modal top-layer and focus trapping come from native `dialog.showModal()`.
-
-## Behavior
+A dialog presents a modal decision or focused content. It uses the native HTML
+`<dialog>` element.
 
 | Mode | Behavior |
 | --- | --- |
 | JavaScript off | A server-rendered `open(true)` dialog displays in place. Forms inside the dialog with `method="dialog"` or normal `action` submit natively. |
 | JavaScript on (`<surface-dialog>`) | Clicking `[data-sm-dialog-open="{id}"]` calls `dialog.showModal()` and records the trigger element. Clicking `[data-sm-dialog-close]`, clicking outside `.sm-dialog__surface` (unless `data-sm-close-on-backdrop="false"`), or pressing `Escape` calls `dialog.close(...)`. On the `close` event, focus returns to the opening trigger if still connected. |
+
+## Accessibility
+
+- Uses native `<dialog>` with `aria-labelledby="{id}-headline"`.
+- When `supporting_text` is non-blank, adds `aria-describedby="{id}-supporting"`.
+- Modal top-layer and focus trapping come from native `dialog.showModal()`.
+- `Escape` closes the dialog, also with `close_on_backdrop(false)`.

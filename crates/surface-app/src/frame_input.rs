@@ -233,6 +233,19 @@ impl<A: Application> Runtime<A> {
     pub(crate) fn dispatch_observed_event(&mut self, event: Event) -> Result<bool, AppError> {
         let mut cancelled = false;
         let had_mouse = self.pointer_position.is_some();
+        let released = matches!(event, Event::Blur) && self.release_modifiers()?;
+        let left = match event {
+            Event::PointerDown { x, y }
+            | Event::PointerMove { x, y }
+            | Event::PointerUp { x, y }
+            | Event::SecondaryDown { x, y }
+                if x.is_finite() && y.is_finite() =>
+            {
+                self.post_modifier_leave(Some((x, y)), !matches!(event, Event::PointerUp { .. }))
+            }
+            Event::PointerLeave => self.post_modifier_leave(None, true),
+            _ => false,
+        };
         let pointer_changed = match event {
             Event::PointerDown { x, y }
             | Event::PointerMove { x, y }
@@ -248,8 +261,13 @@ impl<A: Application> Runtime<A> {
             _ => false,
         };
         let changed = self.dispatch_event(event, PointerPolicy::Normal)?;
+        if left {
+            self.flush()?;
+        }
         let hover_changed = had_mouse != self.pointer_position.is_some() && self.hovered.is_some();
         Ok(changed
+            || released
+            || left
             || cancelled
             || hover_changed
             || (pointer_changed && self.app.observes_frame_input()))
