@@ -182,6 +182,23 @@ Alternative: keep one hand-written generator for each family in the build
 script, as for Button now. It needs no format, but each family adds about 100
 lines of string code.
 
+What a person writes for one component, and what the build makes:
+
+| A person writes | Lines in the examples above |
+| --- | --- |
+| `story.rs` | Button 58, checkbox 63, each with two controls |
+| `html.rs` | 7 and 7 |
+| `canvas.rs` | Button 11, checkbox 23 |
+| `preview.rs` | Not written yet, so not measured |
+| `Usage`, `Accessibility` and option notes in `docs/material-web/` | Not measured |
+
+So the three files of the examples are 76 lines for Button and 93 for
+checkbox. The full Button story is longer, because it has all values.
+
+The build makes the code of each combination, the compiled functions, the HTML
+previews, the code file that the page loads, the option table, the list of
+other builders and the page itself. Nobody writes these.
+
 A story does not hold:
 
 - status, specification link, family name or group;
@@ -216,13 +233,22 @@ pub struct Control {
     pub values: &'static [Value],
 }
 
+/// Names of option types in the source.
+pub struct Types {
+    /// Canvas types of the builder that the page shows.
+    pub canvas: &'static [&'static str],
+    /// HTML types of the builder that the page shows.
+    pub html: &'static [&'static str],
+    /// Types of the other builders of the family.
+    pub other: &'static [&'static str],
+}
+
 pub struct Story {
     pub family: &'static str,
     pub lede: &'static str,
     /// Markdown file, and the heading that holds this family.
     pub doc: (&'static str, Option<&'static str>),
-    /// Option types that the option table must cover.
-    pub options: &'static [&'static str],
+    pub types: Types,
     pub controls: &'static [Control],
 }
 ```
@@ -241,7 +267,11 @@ pub const STORY: Story = Story {
     family: "buttons",
     lede: "A button runs one action: it submits a form, follows a link or calls a handler.",
     doc: ("docs/material-web/button.md", None),
-    options: &["ButtonOptions"],
+    types: Types {
+        canvas: &["ButtonOptions"],
+        html: &["ButtonOptions"],
+        other: &["BaselineButtonOptions"],
+    },
     controls: &[
         Control {
             id: "variant",
@@ -334,7 +364,11 @@ pub const STORY: Story = Story {
     family: "checkbox",
     lede: "A checkbox selects one or more options, or shows a mixed state.",
     doc: ("docs/material-web/checkbox.md", None),
-    options: &["CheckboxOptions"],
+    types: Types {
+        canvas: &["CheckboxOptions"],
+        html: &["CheckboxOptions"],
+        other: &[],
+    },
     controls: &[
         Control {
             id: "value",
@@ -442,8 +476,43 @@ pub fn terms_checkbox<M>(
 | States | HTML builder, and site CSS for forced looks | Calls of the story function | See below |
 | Sizes | Token modules of [`surface-material-tokens`](../crates/surface-material-tokens/src/components) | `preview.rs` builds the table from the constants | No size part |
 | Usage, accessibility | The `Usage` and `Accessibility` headings of the family in [`docs/material-web/`](material-web) | **Proposed:** the generator renders the Markdown of those headings | No such part |
-| Options | A table `Option, Canvas, HTML` under an `Options` heading there | Same. **Proposed:** a test checks that each public field of the named types has a row | No options part |
+| Options | The Rust source of both crates; notes from `docs/material-web/` | The build reads the named types. See [Option table](#option-table) | The types in `story.rs` must exist, or the build fails |
 | Sources in the footer | The files above | Derived | - |
+
+### Option table
+
+**Decision** (owner, 2026-12-19): CI makes the option table from the source.
+
+- The build reads the option types that `story.rs` names, from the Rust source
+  of both crates. The names differ between the crates for some families, for
+  example `BasicDialogOptions` and `DialogOptions`.
+- A row is a public field, or a public method that takes `self` and returns
+  `Self`. So a private field with a setter counts too. A field and a setter
+  with one name make one row. A constructor such as `new` makes no row.
+- The columns are: option, canvas type or `-`, HTML type or `-`, and the text
+  of the doc comment. For a setter with no field, the type is the type of its
+  argument. If both crates have a comment, the cell shows both, with the form.
+- An option with no doc comment shows `-` in the last column. The build does
+  not invent text.
+- A handwritten note under the family's `Options` heading in the docs can add
+  to a row. It never makes a row. A test fails when a note names an option
+  that does not exist.
+
+Doc comments on 2026-12-19:
+
+| Family | Rows | Rows with a comment | Public fields with a comment, canvas | Public fields with a comment, HTML |
+| --- | ---: | ---: | --- | --- |
+| Button | 19 | 5 | 4 of 12 | 1 of 12 |
+| Checkbox | 18 | 3 | 3 of 9 | 0 of 12 |
+
+Most rows will show `-` until the comments are written. Button gets rows for
+the setters `selected`, `leading_icon`, `trailing_icon` and `data`, which set
+a field under another name.
+
+The `Options` table in [`button.md`](material-web/button.md) has rows that are
+not fields of the named types (`Message`, `name`, `value`, `form`). The step
+that turns it into notes moves them to text. The table in
+[`button.html`](../examples/docs-site/assets/button.html) is then removed.
 
 ### Gaps in the sources, and the rule for each
 
@@ -454,17 +523,29 @@ module and a docs page.
 | Gap | Where | Rule (**Proposed**) | Alternative |
 | --- | --- | --- | --- |
 | The two forms have different option types and fields. Canvas checkbox has `error: bool` and a description; HTML has `error: Option<&str>`, `supporting_text` and `required`. The value types differ too (`CheckValue`, `CheckboxState`; `ChoiceState`, `checked`) | Compared for Button and Checkbox; Switch, Text field and Dialog differ too | A control value holds one line for each form. A control for one form only is labelled "HTML only" or "Canvas only" | Show only the options that both forms have. Simpler, but it hides real options |
-| More than one builder. Canvas: baseline button; filled, multiline, adornment and counter text fields; basic and full-screen dialog; command, context, vertical and submenu menus; tab bar with badges; older `checkbox`, `switch`, `tabs`, `dialog`, `menu_item` helpers. HTML: `baseline_button` | All seven | One story shows one builder for each form: `button_with_options`, `checkbox_with_options`, `outlined_text_field`, `switch_with_options`, `basic_dialog`, `command_menu`, `tab_bar`. The page names the other builders with a link to the source | One demo block for each builder. Complete, but long, and each needs its own limit |
+| More than one builder. Canvas: baseline button; filled, multiline, adornment and counter text fields; basic and full-screen dialog; command, context, vertical and submenu menus; tab bar with badges; older `checkbox`, `switch`, `tabs`, `dialog`, `menu_item` helpers. HTML: `baseline_button` | All seven | One story shows one builder for each form: `button_with_options`, `checkbox_with_options`, `outlined_text_field`, `switch_with_options`, `basic_dialog`, `command_menu`, `tab_bar`. The page lists the other builders. See [Other builders](#other-builders) | One demo block for each builder. Complete, but long, and each needs its own limit |
 | Canvas variants are separate builders, HTML variants are an option | Text field (`filled_text_field`, HTML `appearance`) | A value may replace the builder call, marked in `canvas.rs` with `//@ call` | A second story for the filled field |
 | The application must keep state, and for some advance motion | Checkbox, Switch, Tabs (value, motion); Text field (value); Dialog (open, motion); Menu (open, measurement) | `preview.rs` holds it. The code block shows the builder call with the state as arguments | Show a whole application in the code block. It runs as shown, but the call is harder to find |
 | Docs pages cover several families | `selection.md` (Switch, Radio, Select); also `actions-extended.md`, `containment-extended.md`, `feedback.md` | `story.rs` names the file and the heading | Split the files |
 | No `Usage` or `Accessibility` heading in any of the docs pages of the seven. The Button page text is written in [`button.html`](../examples/docs-site/assets/button.html) | All seven | Add the two headings to the docs, then delete the page copy | Keep text in the story. It then has two originals |
-| An `Option, Canvas, HTML` table exists for Button and Text field only | Checkbox, Switch, Dialog, Menu, Tabs | Add the table with the story | Build the table from the Rust source. Never out of date, but it has no explanation |
 | `button.md` and `text-field.md` say "not built", and the builders exist | Button, Text field | Correct the lines in the step that adds the headings | Do not show status lines, and leave them |
 | The docs pages describe the HTML form | All seven | The page says that usage and accessibility text is for HTML | Write canvas sections too |
 | No size choices. The token module has fixed numbers only. Button's type names are written in the generator | All except Button | A table of the fixed numbers | No size part for these families |
 | The site forces hover, focus and pressed looks for Button only | All except Button | State cards only for states that options set, such as disabled, error or checked. Button keeps its five cards | Add forced looks to the site CSS for each component. It repeats component CSS |
 | Canvas height, navigation and page script are written for Button (`preview::layout` has the label widths of "Save") | Site code | Each `preview.rs` gives a height; navigation lists the families with a story; the script reads control ids from the page | A fixed height for all canvases |
+
+### Other builders
+
+**Proposed:** the build finds them in the source. It lists each public function
+that takes one of the types in `types`, other than the one that the page
+shows, with its name, form, first line of its doc comment and a link to the
+file. This finds `baseline_button` and variants such as
+`button_with_target_density`.
+
+It does not find the older canvas helpers that take plain arguments, such as
+`checkbox`, `switch`, `tabs`, `dialog` and `menu_item`. The page does not list
+them. Alternative: a list of names in `story.rs`, with a test that each name
+exists. It can include the helpers, but a new builder can be missed.
 
 ### Limits
 
