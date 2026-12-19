@@ -1,0 +1,9 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Surface docs: wasm build</title>
+<!-- `cargo xtask docs-site build` uses this only to build the module. The
+     generator writes the real pages. -->
+<script type="module">
+  import init from '%SURFACE_JS%';
+  await init();
+</script>

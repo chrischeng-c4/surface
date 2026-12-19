@@ -172,15 +172,59 @@ const TYPOGRAPHY_SECTION: usize = 4;
 
 const RAIL_IDS: [&str; 3] = ["rail-home", "rail-search", "rail-more"];
 
-/// The button demo alone. Not built yet.
-#[derive(Default)]
-pub struct ButtonDemoApp;
+/// The button demo without the gallery around it.
+pub struct ButtonDemoApp {
+    demo: ButtonDemo,
+    dark: bool,
+    display_contrast: DisplayContrast,
+}
+
+impl Default for ButtonDemoApp {
+    fn default() -> Self {
+        Self {
+            demo: ButtonDemo::alone(),
+            dark: false,
+            display_contrast: DisplayContrast::Normal,
+        }
+    }
+}
 
 impl Application for ButtonDemoApp {
     type Message = Message;
-    fn update(&mut self, _message: Message) {}
+
+    fn title(&self) -> &str {
+        "Surface · Button demo"
+    }
+
+    fn display_contrast_changed(&mut self, contrast: DisplayContrast) -> bool {
+        let changed = self.display_contrast != contrast;
+        self.display_contrast = contrast;
+        changed
+    }
+
+    fn text_scale(&self) -> f32 {
+        self.demo.text_scale()
+    }
+
+    fn viewport_changed(&mut self, width: f32, height: f32) -> bool {
+        self.demo.viewport_changed(width, height)
+    }
+
+    fn update(&mut self, message: Message) {
+        match message {
+            Message::ButtonDemo(event) => self.demo.update(event),
+            Message::Theme => self.dark = !self.dark,
+            _ => {}
+        }
+    }
+
     fn view(&self) -> View<Message> {
-        Theme::light().page([])
+        let theme = if self.dark {
+            Theme::dark()
+        } else {
+            Theme::light()
+        };
+        self.demo.view(&theme, self.dark, self.display_contrast)
     }
 }
 
@@ -2545,7 +2589,7 @@ mod web {
     use surface_app::Runtime;
     use wasm_bindgen::prelude::*;
     thread_local! {static APP:RefCell<Option<Rc<RefCell<Runtime<Gallery>>>>>=const{RefCell::new(None)};}
-    #[wasm_bindgen(start)]
+    #[cfg_attr(feature = "web-start", wasm_bindgen(start))]
     pub fn start() -> Result<(), JsValue> {
         console_error_panic_hook::set_once();
         let mut runtime =

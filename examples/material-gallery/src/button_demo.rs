@@ -271,6 +271,8 @@ pub enum ButtonDemoEvent {
 
 pub(crate) struct ButtonDemo {
     visible: bool,
+    /// Without a gallery there is no page to go back to.
+    alone: bool,
     baseline: bool,
     rtl: bool,
     large_text: bool,
@@ -284,6 +286,7 @@ impl Default for ButtonDemo {
     fn default() -> Self {
         Self {
             visible: false,
+            alone: false,
             baseline: false,
             rtl: false,
             large_text: false,
@@ -298,6 +301,15 @@ impl Default for ButtonDemo {
 }
 
 impl ButtonDemo {
+    /// The demo open, with no way back.
+    pub(crate) fn alone() -> Self {
+        Self {
+            visible: true,
+            alone: true,
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn visible(&self) -> bool {
         self.visible
     }
@@ -548,12 +560,15 @@ impl ButtonDemo {
                 .accessible_activation()
                 .suppress_repeated_activation()
         };
-        let controls = control_row(vec![
+        let back = (!self.alone).then(|| {
             theme
                 .tonal_button(BACK, "返回", Message::ButtonDemo(Back))
                 .restore_focus_on_removal(launcher)
                 .accessible_activation()
-                .suppress_repeated_activation(),
+                .suppress_repeated_activation()
+        });
+        let mut row: Vec<_> = back.into_iter().collect();
+        row.extend([
             toggle(THEME, "深色", dark, Message::Theme),
             toggle(RTL, "右起", self.rtl, Message::ButtonDemo(ToggleDirection)),
             toggle(
@@ -563,6 +578,7 @@ impl ButtonDemo {
                 Message::ButtonDemo(ToggleLargeText),
             ),
         ]);
+        let controls = control_row(row);
         let status = self
             .last
             .and_then(|id| all_samples().find(|sample| sample.id == id))

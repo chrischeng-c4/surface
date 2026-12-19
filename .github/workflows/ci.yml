@@ -42,6 +42,7 @@ jobs:
           -p surface-driver
           -p surface-showcase
           -p surface-material-gallery
+          -p surface-docs-site
           -p xtask
           -p surface-e2e
       # The same text stack without the bundled fonts (`bundled-fonts` off).
@@ -49,6 +50,7 @@ jobs:
       - run: cargo test --locked -p surface-wgpu -p surface-platform --no-default-features
       - run: cargo check --locked --target wasm32-unknown-unknown -p surface-showcase --no-default-features --lib
       - run: cargo check --locked --target wasm32-unknown-unknown -p surface-showcase -p surface-material-gallery --all-features --lib
+      - run: cargo check --locked --target wasm32-unknown-unknown -p surface-docs-site --lib
       # Jet builds ui-runtime for wasm32 with and without `debug`. The consumer
       # contract test pins the surface and ui-runtime API that Jet and Core use.
       - run: cargo check --locked --target wasm32-unknown-unknown -p ui-runtime --all-features --lib --test consumer_contract

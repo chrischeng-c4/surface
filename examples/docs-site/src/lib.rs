@@ -8,3 +8,5 @@ pub mod families;
 pub mod pages;
 pub mod preview;
 pub mod samples;
+#[cfg(target_arch = "wasm32")]
+mod web;

@@ -1,0 +1,90 @@
+
+<section class="sec" aria-labelledby="try">
+<div class="sec-head"><h2 id="try">Try it</h2><p>Each control changes both versions.</p></div>
+<div class="card pg">
+<div class="ctl">{controls}</div>
+<div class="pv">
+<div class="panes">
+<figure class="pane"><figcaption class="ph"><strong>HTML</strong><span class="mono">surface-material-html</span></figcaption>
+<div class="m3 pbody" id="html-preview">{preview}</div>
+<p class="pnote"><span>Native <span class="mono">&lt;button&gt;</span>. Works with JavaScript off.</span></p></figure>
+<figure class="pane"><figcaption class="ph"><strong>WebGPU canvas</strong><span class="mono">surface-material</span></figcaption>
+<div class="m3 pbody">{pane}</div>
+<p class="pnote"><span>Drawn by <span class="mono">surface-material</span> on a canvas.</span></p></figure>
+</div>
+<p class="facts" role="status" aria-live="polite" id="facts">Small: 40 dp tall in HTML (base 40, floor 28), side padding 16, icon 20, gap 8, square corner 12, pressed corner 8, border 1, Label Large.</p>
+</div>
+</div>
+</section>
+
+<section class="sec" aria-labelledby="code">
+<div class="sec-head"><h2 id="code">Rust code</h2><p>Follows the variant, size, shape, density, theme and disabled switch above. The theme of the HTML version is CSS, so only the canvas code names it.</p></div>
+<div class="grid2">
+<article class="card"><div class="codehead"><h3>HTML</h3>{copy_html}</div>
+<pre class="code"><code id="code-html">{html_code}</code></pre>
+<p class="cap">The build compiles this function, and the preview shows what it returns. <span class="mono">button</span> returns <span class="mono">Option&lt;Node&lt;H&gt;&gt;</span>.</p></article>
+<article class="card"><div class="codehead"><h3>WebGPU canvas</h3>{copy_canvas}</div>
+<pre class="code"><code id="code-canvas">{canvas_code}</code></pre>
+<p class="cap">The build compiles this function, and the canvas preview calls it. <span class="mono">button_with_options</span> returns <span class="mono">Option&lt;View&lt;M&gt;&gt;</span>.</p></article>
+</div>
+</section>
+
+<section class="sec" aria-labelledby="sizes">
+<div class="sec-head"><h2 id="sizes">Sizes</h2><p>Expressive sizes, in dp. The current size is marked.</p></div>
+<div class="scrollbox"><div class="gt" role="table" aria-label="Expressive button sizes">
+<div class="gr gh" role="row"><span role="columnheader">Size</span><span role="columnheader" class="n">Height</span><span role="columnheader" class="n">Height floor with density</span><span role="columnheader" class="n">Side padding</span><span role="columnheader" class="n">Icon</span><span role="columnheader" class="n">Gap</span><span role="columnheader" class="n">Square corner</span><span role="columnheader" class="n">Pressed corner</span><span role="columnheader" class="n">Border</span><span role="columnheader">Type</span></div>
+{size_rows}
+</div></div>
+<p class="cap">Density lowers the height by 4 dp a step: 0, -1, -2, -3 give 0, -4, -8, -12 dp, never below the floor. In HTML, Extra small and Small stop at 30 px at density -3, because the label sets the height. Baseline has one size: minimum height 40, icon 18, gap 8, Label Large, border 1.</p>
+</section>
+
+<section class="sec" aria-labelledby="usage">
+<div class="sec-head"><h2 id="usage">Usage and accessibility</h2><p>From <span class="mono">docs/material-web/button.md</span>.</p></div>
+<div class="grid2">
+<article class="card"><h3>Usage</h3>
+<ul class="plain">
+<li><strong>One of three actions.</strong> <span class="mono">Submit</span> is a native submit button. <span class="mono">Link</span> is a native link. <span class="mono">Command</span> calls a handler.</li>
+<li><strong>A Command needs JavaScript.</strong> It does nothing without it. Use it only in an island.</li>
+<li><strong>Always typed.</strong> A button always has a <span class="mono">type</span>. Without one, the browser submits the form.</li>
+<li><strong>Toggle.</strong> <span class="mono">checked</span> writes <span class="mono">aria-pressed</span>. A toggle that submits works without JavaScript: the server saves the new state and returns the page.</li>
+<li><strong>The builder returns None</strong> for a blank ID or label, an ID with a space, a Text button with <span class="mono">checked</span>, and a Link with <span class="mono">checked</span>.</li>
+<li><strong>Long labels wrap.</strong> The button grows. It is never cut.</li>
+<li><strong>Spacing.</strong> On a touch screen the HTML target is at least 48 by 48 px; with a mouse it can be smaller. Leave at least 16 px between rows of Extra small buttons and 8 px between rows of Small ones.</li>
+<li><strong>No error state.</strong> Use a message or a field error.</li>
+</ul></article>
+<article class="card"><h3>Accessibility</h3>
+<div class="scrollbox" style="margin-bottom:12px"><table class="tbl" style="min-width:420px"><thead><tr><th>Input</th><th>Button</th><th>Link</th></tr></thead><tbody>
+<tr><td>Tab</td><td>Reaches it once</td><td>Reaches it once</td></tr>
+<tr><td>Enter</td><td>Activates</td><td>Follows the link</td></tr>
+<tr><td>Space</td><td>Activates</td><td>Scrolls the page, as any link does</td></tr>
+<tr><td>Disabled</td><td>Not in the Tab order</td><td>Not in the Tab order</td></tr></tbody></table></div>
+<ul class="plain">
+<li><strong>Native keys.</strong> The crate adds no key handling.</li>
+<li><strong>Name.</strong> <span class="mono">accessible_name</span> must contain the visible label. Keep the name of a toggle the same when its state changes.</li>
+<li><strong>Focus.</strong> Tab shows a 3 px ring with a 2 px gap. A mouse click shows no ring.</li>
+<li><strong>Disabled link.</strong> <span class="mono">&lt;a role="link" aria-disabled="true"&gt;</span> without <span class="mono">href</span>.</li>
+<li><strong>Forced colors.</strong> All but Text show an edge. An on toggle stays visible.</li>
+<li><strong>Reduced motion.</strong> The end state shows at once.</li>
+<li><strong>RTL and zoom.</strong> With <span class="mono">dir="rtl"</span> a leading icon is on the right. At 320 px and 200% text a long label is complete and stays inside.</li>
+</ul></article>
+</div>
+</section>
+
+<section class="sec" aria-labelledby="opts">
+<div class="sec-head"><h2 id="opts">Options</h2><p>Canvas and HTML share the names. The differences are listed.</p></div>
+<div class="scrollbox"><table class="tbl"><thead><tr><th>Option</th><th>Canvas</th><th>HTML</th></tr></thead><tbody>
+<tr><td class="mono">id</td><td>Required</td><td>Required</td></tr>
+<tr><td class="mono">label</td><td>Required</td><td>Required</td></tr>
+<tr><td class="mono">accessible_name</td><td>Optional</td><td>Optional. Must contain the visible label</td></tr>
+<tr><td class="mono">appearance, size, shape</td><td>Yes</td><td>Same</td></tr>
+<tr><td class="mono">disabled</td><td>Yes</td><td>Same</td></tr>
+<tr><td class="mono">checked</td><td>Option&lt;bool&gt;</td><td>Same</td></tr>
+<tr><td class="mono">icon</td><td>Leading or Trailing with a VectorIcon</td><td>Leading or Trailing with SVG path text</td></tr>
+<tr><td>Message</td><td>Argument of the builder</td><td class="mono">action: Submit, Link or Command</td></tr>
+<tr><td class="mono">density</td><td class="mono">Theme::with_density</td><td class="mono">density: Option&lt;Density&gt;</td></tr>
+<tr><td class="mono">direction</td><td>Yes</td><td>Removed. Use dir on the page</td></tr>
+<tr><td class="mono">text_scale</td><td>Yes</td><td>Removed. Uses rem units</td></tr>
+<tr><td class="mono">max_width</td><td>Yes</td><td>Removed. Page layout</td></tr>
+<tr><td class="mono">name, value, form</td><td>-</td><td>In Submit. All optional</td></tr>
+</tbody></table></div>
+</section>

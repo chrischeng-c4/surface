@@ -4007,12 +4007,14 @@ name = "surface-docs-site"
 version = "0.1.138"
 dependencies = [
  "console_error_panic_hook",
+ "js-sys",
  "serde",
  "serde_json",
  "surface",
  "surface-app",
  "surface-material",
  "surface-material-html",
+ "surface-material-tokens",
  "surface-platform",
  "toml",
  "wasm-bindgen",
