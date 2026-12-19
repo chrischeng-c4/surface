@@ -110,8 +110,8 @@ control value to both.
 variant, size, shape and disabled: 5 × 5 × 2 × 2 = 100 for Button. A small page
 script shows one of them and sets density and theme on the container. The same
 script sends all six values to the wasm preview.
-Reason: we keep this at 100 because one button is a few hundred bytes of markup
-(an estimate, not measured), the browser builds no HTML strings and repeats no
+Reason: we keep this at 100 because one button is about 280 bytes of markup
+([measured](#limits)), the browser builds no HTML strings and repeats no
 class names of the crate, and the HTML side does not wait for wasm.
 Alternative: render the HTML again in wasm on each change. It needs less
 prepared markup, but the HTML controls then stop working when wasm does not
@@ -147,6 +147,470 @@ workspace for the native target and checks the new package for `wasm32`.
 - `cargo xtask coverage` already checks the file itself
   ([`coverage.rs`](../xtask/src/coverage.rs)). The site does not repeat those
   checks.
+
+## Stories and page template
+
+Status: **planned, not built**. Tracked in
+[issue 489](https://github.com/chrischeng-c4/surface/issues/489). Today the
+Button page is written by hand for Button. A **story** lets one template make
+the page of any family. The first families are Button, Checkbox, Text field,
+Switch, Dialog, Menu and Tabs. The owner decided the story format, the doc
+text, the limits and the overlay behavior. `surface:console` accepted the other
+rules as implementation details.
+
+### Story format
+
+**Decision** (owner, 2026-12-19): a story is a folder of Rust files,
+`examples/docs-site/stories/<family id>/`.
+
+| File | Content | Compiled by |
+| --- | --- | --- |
+| `story.rs` | Data: lede, controls, names of the option types, doc section | The build script and the package |
+| `html.rs` | One function that builds the HTML version with default values | The package |
+| `canvas.rs` | One function that builds the canvas version with default values | The package |
+| `preview.rs` | What only the site needs: state, messages, canvas height, size table. The page does not show it | The package |
+
+The build script copies `html.rs` and `canvas.rs` once for each combination of
+controls. It replaces the line `//@ options` with the lines of the chosen
+values, adds the names to the `use` line, and writes `let mut options` when a
+line assigns to it. For theme and density it rewrites the one
+`Theme::light()` call. The compiler checks each copy, so it checks each line in
+`story.rs`. The code block shows the copy without the marker.
+
+Reason: the two base files are normal Rust that an editor and the compiler
+check. The only code in strings is one line for each control value.
+Alternative: keep one hand-written generator for each family in the build
+script, as for Button now. It needs no format, but each family adds about 100
+lines of string code.
+
+What a person writes for one component, and what the build makes:
+
+| A person writes | Lines in the examples above |
+| --- | --- |
+| `story.rs` | Button 58, checkbox 63, each with two controls |
+| `html.rs` | 7 and 7 |
+| `canvas.rs` | Button 11, checkbox 23 |
+| `preview.rs` | Not written yet, so not measured |
+| `Usage`, `Accessibility` and option notes in `docs/material-web/` | Not measured |
+
+So the three files of the examples are 76 lines for Button and 93 for
+checkbox. The full Button story is longer, because it has all values.
+
+The build makes the code of each combination, the compiled functions, the HTML
+previews, the code file that the page loads, the option table, the list of
+other builders and the page itself. Nobody writes these.
+
+A story does not hold:
+
+- status, specification link, family name or group;
+- size numbers, the option table, usage or accessibility text;
+- HTML, CSS or JavaScript, or the layout of the page;
+- a claim about behavior that is not built.
+
+The only prose in a story is the lede, one sentence, the labels of the controls
+and the sample text of the component.
+
+The types:
+
+```rust
+/// One change that a value makes to the code of one form.
+pub struct Line {
+    pub code: &'static str,
+    /// Names to add to the `use` line.
+    pub uses: &'static [&'static str],
+}
+
+pub struct Value {
+    pub label: &'static str,
+    /// `None`: this value adds nothing to this form.
+    pub html: Option<Line>,
+    pub canvas: Option<Line>,
+}
+
+pub struct Control {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub default: usize,
+    pub values: &'static [Value],
+}
+
+/// Names of option types in the source.
+pub struct Types {
+    /// Canvas types of the builder that the page shows.
+    pub canvas: &'static [&'static str],
+    /// HTML types of the builder that the page shows.
+    pub html: &'static [&'static str],
+    /// Types of the other builders of the family.
+    pub other: &'static [&'static str],
+}
+
+pub struct Story {
+    pub family: &'static str,
+    pub lede: &'static str,
+    /// Markdown file, and the heading that holds this family.
+    pub doc: (&'static str, Option<&'static str>),
+    pub types: Types,
+    pub controls: &'static [Control],
+}
+```
+
+Density and theme are not in a story. The template adds them to each family.
+
+#### Example: Button
+
+The example shows two controls. The real story also has all five variants,
+all five sizes and the shape.
+
+`stories/buttons/story.rs`:
+
+```rust
+pub const STORY: Story = Story {
+    family: "buttons",
+    lede: "A button runs one action: it submits a form, follows a link or calls a handler.",
+    doc: ("docs/material-web/button.md", None),
+    types: Types {
+        canvas: &["ButtonOptions"],
+        html: &["ButtonOptions"],
+        other: &["BaselineButtonOptions"],
+    },
+    controls: &[
+        Control {
+            id: "variant",
+            label: "Variant",
+            default: 0,
+            values: &[
+                Value {
+                    label: "Filled",
+                    html: None,
+                    canvas: None,
+                },
+                Value {
+                    label: "Tonal",
+                    html: Some(Line {
+                        code: "let options = options.appearance(ButtonAppearance::Tonal);",
+                        uses: &["ButtonAppearance"],
+                    }),
+                    canvas: Some(Line {
+                        code: "options.appearance = ButtonAppearance::Tonal;",
+                        uses: &["ButtonAppearance"],
+                    }),
+                },
+            ],
+        },
+        Control {
+            id: "disabled",
+            label: "Disabled",
+            default: 0,
+            values: &[
+                Value {
+                    label: "Off",
+                    html: None,
+                    canvas: None,
+                },
+                Value {
+                    label: "On",
+                    html: Some(Line {
+                        code: "let options = options.disabled(true);",
+                        uses: &[],
+                    }),
+                    canvas: Some(Line {
+                        code: "options.disabled = true;",
+                        uses: &[],
+                    }),
+                },
+            ],
+        },
+    ],
+};
+```
+
+`stories/buttons/html.rs`:
+
+```rust
+use surface_material_html::{button, ButtonAction, ButtonOptions, Node, Plain, SubmitAction};
+
+pub fn save_button() -> Node<Plain> {
+    let options = ButtonOptions::new("save", "Save", ButtonAction::Submit(SubmitAction::new()));
+    //@ options
+    button::<Plain>(options).expect("valid button")
+}
+```
+
+`stories/buttons/canvas.rs`:
+
+```rust
+use surface_app::View;
+use surface_material::{ButtonOptions, Theme};
+
+pub fn save_button<M>(on_press: M) -> View<M> {
+    let theme = Theme::light();
+    let options = ButtonOptions::new("save", "Save", 240.);
+    //@ options
+    theme
+        .button_with_options(options, on_press)
+        .expect("valid button")
+}
+```
+
+#### Example: Checkbox
+
+The canvas checkbox is controlled: the application keeps the value and the
+motion. So the function takes them, and the **Value** control sets the state of
+the preview. It adds no line to the canvas code.
+
+`stories/checkbox/story.rs`:
+
+```rust
+pub const STORY: Story = Story {
+    family: "checkbox",
+    lede: "A checkbox selects one or more options, or shows a mixed state.",
+    doc: ("docs/material-web/checkbox.md", None),
+    types: Types {
+        canvas: &["CheckboxOptions"],
+        html: &["CheckboxOptions"],
+        other: &[],
+    },
+    controls: &[
+        Control {
+            id: "value",
+            label: "Value",
+            default: 0,
+            values: &[
+                Value {
+                    label: "Unchecked",
+                    html: None,
+                    canvas: None,
+                },
+                Value {
+                    label: "Checked",
+                    html: Some(Line {
+                        code: "let options = options.state(CheckboxState::Checked);",
+                        uses: &["CheckboxState"],
+                    }),
+                    canvas: None,
+                },
+                Value {
+                    label: "Mixed",
+                    html: Some(Line {
+                        code: "let options = options.state(CheckboxState::Indeterminate);",
+                        uses: &["CheckboxState"],
+                    }),
+                    canvas: None,
+                },
+            ],
+        },
+        Control {
+            id: "error",
+            label: "Error",
+            default: 0,
+            values: &[
+                Value {
+                    label: "Off",
+                    html: None,
+                    canvas: None,
+                },
+                Value {
+                    label: "On",
+                    html: Some(Line {
+                        code: "let options = options.error(\"Accept the terms to continue\");",
+                        uses: &[],
+                    }),
+                    canvas: Some(Line {
+                        code: "options.error = true;\n    options.error_description = Some(\"Accept the terms to continue\");",
+                        uses: &[],
+                    }),
+                },
+            ],
+        },
+    ],
+};
+```
+
+`stories/checkbox/html.rs`:
+
+```rust
+use surface_material_html::{checkbox, CheckboxOptions, Node, Plain};
+
+pub fn terms_checkbox() -> Node<Plain> {
+    let options = CheckboxOptions::new("terms", "terms", "Accept terms");
+    //@ options
+    checkbox::<Plain>(options).expect("valid checkbox")
+}
+```
+
+`stories/checkbox/canvas.rs`:
+
+```rust
+use surface_app::View;
+use surface_material::{shape::LayoutDirection, CheckValue, CheckboxMotion, CheckboxOptions, Theme};
+
+pub fn terms_checkbox<M>(
+    value: CheckValue,
+    motion: &CheckboxMotion,
+    on_change: impl Fn(CheckValue) -> M,
+) -> View<M> {
+    let theme = Theme::light();
+    let options = CheckboxOptions {
+        id: "terms",
+        label: "Accept terms",
+        name: None,
+        value,
+        disabled: false,
+        error: false,
+        error_description: None,
+        direction: LayoutDirection::LeftToRight,
+        text_scale: 1.,
+    };
+    //@ options
+    theme.checkbox_with_options(options, motion, on_change)
+}
+```
+
+### Source of each part
+
+| Part | Source | How the build gets it | When it is missing |
+| --- | --- | --- | --- |
+| Name, group | [`families.rs`](../examples/docs-site/src/families.rs) | Compiled table | A test fails |
+| Status, specification link | [`material-coverage.json`](material-coverage.json) | Read by the generator | The build fails |
+| Lede, controls | `story.rs` | Build script and package | No story: the page says that the demo is not built, as now |
+| HTML and canvas previews, code | `html.rs`, `canvas.rs`, `preview.rs` | Compiled copies; the page shows their text | A story with one of the two forms shows that form only and says why. **Decision** |
+| States | HTML builder, and site CSS for forced looks | Calls of the story function | See below |
+| Sizes | Token modules of [`surface-material-tokens`](../crates/surface-material-tokens/src/components) | `preview.rs` builds the table from the constants | No size part |
+| Usage, accessibility | The `Usage` and `Accessibility` headings of the family in [`docs/material-web/`](material-web) | **Decision** (owner, 2026-12-19): the generator renders the Markdown of those headings | No such part |
+| Options | The Rust source of both crates; notes from `docs/material-web/` | The build reads the named types. See [Option table](#option-table) | The types in `story.rs` must exist, or the build fails |
+| Sources in the footer | The files above | Derived | - |
+
+### Option table
+
+**Decision** (owner, 2026-12-19): CI makes the option table from the source.
+
+- The build reads the option types that `story.rs` names, from the Rust source
+  of both crates. The names differ between the crates for some families, for
+  example `BasicDialogOptions` and `DialogOptions`.
+- A row is a public field, or a public method that takes `self` and returns
+  `Self`. So a private field with a setter counts too. A field and a setter
+  with one name make one row. A constructor such as `new` makes no row.
+- The columns are: option, canvas type or `-`, HTML type or `-`, and the text
+  of the doc comment. For a setter with no field, the type is the type of its
+  argument. If both crates have a comment, the cell shows both, with the form.
+- An option with no doc comment shows `-` in the last column. The build does
+  not invent text.
+- A handwritten note under the family's `Options` heading in the docs can add
+  to a row. It never makes a row. A test fails when a note names an option
+  that does not exist.
+
+Doc comments on 2026-12-19:
+
+| Family | Rows | Rows with a comment | Public fields with a comment, canvas | Public fields with a comment, HTML |
+| --- | ---: | ---: | --- | --- |
+| Button | 19 | 5 | 4 of 12 | 1 of 12 |
+| Checkbox | 18 | 3 | 3 of 9 | 0 of 12 |
+
+Most rows will show `-` until the comments are written. Button gets rows for
+the setters `selected`, `leading_icon`, `trailing_icon` and `data`, which set
+a field under another name.
+
+The `Options` table in [`button.md`](material-web/button.md) has rows that are
+not fields of the named types (`Message`, `name`, `value`, `form`). The step
+that turns it into notes moves them to text. The table in
+[`button.html`](../examples/docs-site/assets/button.html) is then removed.
+
+### Gaps in the sources, and the rule for each
+
+Checked in the code on 2026-12-19 for the seven first families. All seven have
+an HTML builder, canvas builders, a coverage record (HTML: `partial`), a token
+module and a docs page.
+
+| Gap | Where | Rule (**Decision**) | Alternative |
+| --- | --- | --- | --- |
+| The two forms have different option types and fields. Canvas checkbox has `error: bool` and a description; HTML has `error: Option<&str>`, `supporting_text` and `required`. The value types differ too (`CheckValue`, `CheckboxState`; `ChoiceState`, `checked`) | Compared for Button and Checkbox; Switch, Text field and Dialog differ too | A control value holds one line for each form. A control for one form only is labelled "HTML only" or "Canvas only" | Show only the options that both forms have. Simpler, but it hides real options |
+| More than one builder. Canvas: baseline button; filled, multiline, adornment and counter text fields; basic and full-screen dialog; command, context, vertical and submenu menus; tab bar with badges; older `checkbox`, `switch`, `tabs`, `dialog`, `menu_item` helpers. HTML: `baseline_button` | All seven | One story shows one builder for each form: `button_with_options`, `checkbox_with_options`, `outlined_text_field`, `switch_with_options`, `basic_dialog`, `command_menu`, `tab_bar`. The page lists the other builders. See [Other builders](#other-builders) | One demo block for each builder. Complete, but long, and each needs its own limit |
+| Canvas variants are separate builders, HTML variants are an option | Text field (`filled_text_field`, HTML `appearance`) | A value may replace the builder call, marked in `canvas.rs` with `//@ call` | A second story for the filled field |
+| The application must keep state, and for some advance motion | Checkbox, Switch, Tabs (value, motion); Text field (value); Dialog (open, motion); Menu (open, measurement) | `preview.rs` holds it. The code block shows the builder call with the state as arguments | Show a whole application in the code block. It runs as shown, but the call is harder to find |
+| Docs pages cover several families | `selection.md` (Switch, Radio, Select); also `actions-extended.md`, `containment-extended.md`, `feedback.md` | `story.rs` names the file and the heading | Split the files |
+| No `Usage` or `Accessibility` heading in any of the docs pages of the seven. The Button page text is written in [`button.html`](../examples/docs-site/assets/button.html) | All seven | Add the two headings to the docs, then delete the page copy | Keep text in the story. It then has two originals |
+| `button.md` and `text-field.md` say "not built", and the builders exist | Button, Text field | Correct the lines in the step that adds the headings | Do not show status lines, and leave them |
+| The docs pages describe the HTML form | All seven | The page says that usage and accessibility text is for HTML | Write canvas sections too |
+| No size choices. The token module has fixed numbers only. Button's type names are written in the generator | All except Button | A table of the fixed numbers | No size part for these families |
+| The site forces hover, focus and pressed looks for Button only | All except Button | State cards only for states that options set, such as disabled, error or checked. Button keeps its five cards | Add forced looks to the site CSS for each component. It repeats component CSS |
+| Canvas height, navigation and page script are written for Button (`preview::layout` has the label widths of "Save") | Site code | Each `preview.rs` gives a height; navigation lists the families with a story; the script reads control ids from the page | A fixed height for all canvases |
+
+### Other builders
+
+**Decision:** the build finds them in the source. It lists each public function
+that takes one of the types in `types`, other than the one that the page
+shows, with its name, form, first line of its doc comment and a link to the
+file. This finds `baseline_button` and variants such as
+`button_with_target_density`.
+
+It does not find the older canvas helpers that take plain arguments, such as
+`checkbox`, `switch`, `tabs`, `dialog` and `menu_item`. The page does not list
+them. Alternative: a list of names in `story.rs`, with a test that each name
+exists. It can include the helpers, but a new builder can be missed.
+
+### Limits
+
+Measured from the Button page on 2026-12-19 (generator output; gzip level 9).
+
+| Item | Count for Button | Size |
+| --- | --- | --- |
+| HTML previews in the page (variant × size × shape × disabled) | 100 | 27.8 kB, 278 B each; 0.9 kB gzip |
+| Whole Button page | 1 | 48.2 kB; 5.8 kB gzip |
+| Code combinations (also density and theme) | 800 | `button-code.json` 826 kB, about 1 kB each; 10.9 kB gzip |
+| Compiled sample functions | 400 HTML, 800 canvas | Size in the wasm module: not measured |
+
+**Decision** (owner, 2026-12-19): the limit for one story is 100 HTML previews and 800 code combinations,
+as for Button. The build fails above it, and the author removes a control or a
+value. The checkbox example has 6 previews; with Disabled it has 12, and 96
+canvas combinations. Reason: the gzip sizes are small, but each combination is
+compiled, and all families share one wasm module. Alternative: change one
+control at a time (a sum, not a product). Many more controls fit, but the code
+block cannot show two changes together.
+
+Build time and wasm size for seven stories are not measured. Measure them with
+the second story, before the others.
+
+**A component that opens an overlay** (Dialog, Menu). **Decision** (owner, 2026-12-19):
+both previews show a trigger button and open on press. The story declares no `open`
+control. With JavaScript off, the HTML preview renders `open(true)` in place,
+because the trigger cannot open it. The canvas overlay stays inside the canvas:
+the dialog gets the canvas size as `window_size`, and `preview.rs` reserves the
+height. Alternative: always render the overlay open. No press is needed, but
+the reader does not see how it opens and closes.
+
+**A component that holds text** (Text field). **Decision:** the story fixes the
+label and the first value; there is no free text control. A control change
+keeps what the reader typed, in both forms. Alternative: reset on each change.
+It needs no code to copy the value, but the reader loses the text.
+
+### Template
+
+| Order | Part | Required |
+| --- | --- | --- |
+| 1 | Head: crumbs, name, lede, status of the three tracks | Yes |
+| 2 | Try it: controls, HTML preview, canvas preview | With a story |
+| 3 | States | Optional |
+| 4 | Rust code | With a story |
+| 5 | Sizes | Optional |
+| 6 | Usage and accessibility | Optional |
+| 7 | Options, and other builders | Optional |
+| 8 | Sources | Yes |
+
+A missing optional part leaves no heading and no gap. This is the order of the
+Button page now.
+
+The design must answer:
+
+- How do controls look when there are two, and when there are ten? Where do
+  they go at 390 px?
+- How is a control for one form only marked?
+- How do a trigger and its overlay sit in both panes? How much height does
+  the canvas keep?
+- What do States show for a family with no forced looks?
+- What does a Sizes table of fixed numbers look like?
+- Where do "usage text is for HTML" and the other builders go?
+- What does a page with one form only, or with no optional part, look like?
+- How does the navigation list the families with a story?
 
 ## Without JavaScript and without WebGPU
 
