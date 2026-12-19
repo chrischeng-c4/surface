@@ -200,13 +200,26 @@ change in that time goes to the node that the last pointer event found.
   on the first move. A change that no node received still counts as the last
   state.
 - During a raw pointer capture, the captured node gets the calls, also with
-  the pointer outside its bounds. A leave waits for the release.
+  the pointer outside its bounds. If it has no handler, its nearest ancestor
+  with one gets them. Other nodes get no call, as they get no pointer events.
+  A leave waits for the release.
+- After a focus loss, a native window can get the keys again only with the
+  first pointer move or key (macOS). The move carries them in
+  `PointerInput::modifiers`.
 - After the handler's message updates the view, the native host reads
   `View::cursor` again, with no pointer movement.
 - Key handlers, shortcuts, text input and IME do not change. Traces and
   replay do not record this call.
 
-**Web canvas host.** The browser reports keys only while the page has focus
+**Web canvas host.** When the browser window loses the focus, the host
+sends `Event::Blur`, as before. When the page is hidden, or the canvas loses
+the focus with the window, it releases the keys only: text focus, composition
+and menus stay. Focus that moves inside the page is no loss.
+
+AltGr is not a fifth key. On Windows, the native host and Firefox report it
+as Control and Alt (MDN); Chrome on Windows was not checked.
+
+The browser reports keys only while the page has focus
 on Surface (canvas, text field or accessibility tree). It can also report
 them with a pointer event, so a node can get a call on entry. The web canvas
 host sends no raw pointer input and does not apply `View::cursor` today, so the

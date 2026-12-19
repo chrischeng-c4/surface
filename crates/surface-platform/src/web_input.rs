@@ -298,12 +298,13 @@ impl<A: Application> WebInput<A> {
                 true,
                 move |event| {
                     if let Some(key) = event.dyn_ref::<web_sys::KeyboardEvent>() {
-                        let _ = proxy.send_event(UserEvent::WebModifiers(Modifiers {
-                            shift: key.shift_key(),
-                            control: key.ctrl_key(),
-                            alt: key.alt_key(),
-                            meta: key.meta_key(),
-                        }));
+                        let held = key_route::dom_modifiers(
+                            key.shift_key(),
+                            key.ctrl_key(),
+                            key.alt_key(),
+                            key.meta_key(),
+                        );
+                        let _ = proxy.send_event(UserEvent::WebModifiers(held));
                     }
                 },
             )?;
@@ -316,6 +317,7 @@ impl<A: Application> WebInput<A> {
             // modifiers even while the DOM accessibility control has focus.
             // `embed` handles the wheel of an embedded canvas.
             if !embedded {
+                let proxy = proxy.clone();
                 bridge.listen(canvas.clone(), "wheel", move |event| {
                     if let Some(input) = event.dyn_ref::<WheelEvent>().and_then(scroll_input) {
                         let _ = proxy.send_event(UserEvent::WebScroll(input));
@@ -706,12 +708,29 @@ impl<A: Application> WebInput<A> {
             let composing = composing.clone();
             let runtime = runtime.clone();
             let window = window.clone();
+            let proxy = proxy.clone();
             bridge.listen(
                 web_sys::window().unwrap().unchecked_into(),
                 "blur",
                 move |_| {
                     composing.set(false);
                     dispatch(&runtime, &window, Event::Blur);
+                    // The host forgets its stored keys too.
+                    let _ = proxy.send_event(UserEvent::WebFocusLost);
+                },
+            )?;
+        }
+        {
+            // A page can be hidden with no blur. Release the keys only.
+            let proxy = proxy.clone();
+            let page = document.clone();
+            bridge.listen(
+                document.clone().unchecked_into(),
+                "visibilitychange",
+                move |_| {
+                    if page.hidden() {
+                        let _ = proxy.send_event(UserEvent::WebFocusLost);
+                    }
                 },
             )?;
         }

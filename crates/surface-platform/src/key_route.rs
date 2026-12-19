@@ -37,11 +37,18 @@ pub(crate) fn route_key<A: Application>(
     }
 }
 
-/// The flags of a DOM `KeyboardEvent` as Surface modifiers.
+/// The flags of a DOM `KeyboardEvent` as Surface modifiers, one to one.
+/// AltGraph is not a fifth key. For AltGr on Windows, MDN says that Firefox
+/// reports Control and Alt, as the native Windows host does. Chrome on
+/// Windows was not checked.
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub(crate) fn dom_modifiers(shift: bool, control: bool, alt: bool, meta: bool) -> Modifiers {
-    let _ = (shift, control, alt, meta);
-    Modifiers::default()
+    Modifiers {
+        shift,
+        control,
+        alt,
+        meta,
+    }
 }
 
 /// A native window lost the focus: forget the stored keys and blur.
@@ -50,7 +57,8 @@ pub(crate) fn native_focus_lost<A: Application>(
     stored: &mut Modifiers,
     runtime: &mut Runtime<A>,
 ) -> Result<bool, AppError> {
-    let _ = stored;
+    // A key released in another window leaves nothing held.
+    *stored = Modifiers::default();
     runtime.window_deactivated()
 }
 
@@ -61,8 +69,8 @@ pub(crate) fn web_focus_lost<A: Application>(
     stored: &mut Modifiers,
     runtime: &mut Runtime<A>,
 ) -> Result<bool, AppError> {
-    let _ = (stored, runtime);
-    Ok(false)
+    *stored = Modifiers::default();
+    modifiers_changed(runtime, *stored)
 }
 
 /// Send the window's modifier state to the runtime (issue #497).

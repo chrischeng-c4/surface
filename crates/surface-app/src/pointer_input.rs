@@ -331,8 +331,16 @@ impl<A: Application> Runtime<A> {
             .filter(|_| captured)
             .and_then(|capture| capture.id.as_deref())
         {
-            let id = self.dom.by_id(key)?;
-            self.bindings.get(&id)?.modifier_input.as_ref()?;
+            // A child counts as over its handler node, as with the pointer.
+            // A capture elsewhere gives no node: it owns the pointer.
+            let mut id = self.dom.by_id(key)?;
+            while self
+                .bindings
+                .get(&id)
+                .is_none_or(|binding| binding.modifier_input.is_none())
+            {
+                id = self.dom.get(id).ok()?.parent()?;
+            }
             let bounds = self.computed.as_ref()?.nodes.get(id.index())?.bounds;
             return Some((id, bounds));
         }
