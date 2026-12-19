@@ -289,7 +289,8 @@ fn autofill_cases(f: &mut Family) {
         ),
         "#tf-empty",
     ));
-    // A point on the outline, inside the start padding of the floating label.
+    // The same point shows no line. Chrome paints the input with its own
+    // autofill color there, so the case compares with the line color.
     f.check(autofill(
         Check::new(
             NOTCH,
@@ -298,8 +299,8 @@ fn autofill_cases(f: &mut Family) {
             outline("tf-empty"),
             Expect::Pixels {
                 points: &[(0.05, 0.005), (0.07, 0.005)],
-                value: role("surface"),
-                differs: false,
+                value: role("outline"),
+                differs: true,
             },
         ),
         "#tf-empty",
