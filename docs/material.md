@@ -19,7 +19,9 @@ and Jet migration.
 - `canvas_web`: the Canvas library in a browser (Chrome WebGPU).
 - `html`: `surface-material-html` and its Light-DOM elements.
 
-Each track has a `status`, a list of `evidence` and a `note`.
+Each track has a `status`, a list of `evidence` and a `note`. Some evidence
+links point to the archive repository; see
+[Archive repository](verification.md#archive-repository).
 
 | Status | Meaning |
 | --- | --- |

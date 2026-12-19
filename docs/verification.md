@@ -1,9 +1,19 @@
 # Framework verification
 
 Evidence from before the history rebuild is in the archived repository,
-`chrischeng-c4/surface-old`. Links to commits that are not on `main` point
-there, and that archive may not be public. Commit ids on `main` use their new
-ids in `chrischeng-c4/surface`.
+`chrischeng-c4/surface-old`. See [Archive repository](#archive-repository).
+Commit ids on `main` use their new ids in `chrischeng-c4/surface`.
+
+## Archive repository
+
+The archive `chrischeng-c4/surface-old` holds test evidence that is not on
+`main`: screenshots, logs and result files. It is not copied to this
+repository, because it is large and neither the build nor users of the library
+need it. Links to commits that are not on `main` point there. Those links may
+not open for readers without access to the archive.
+
+A status in these documents can be checked again by running the tests of this
+repository. See [Re-run the browser tests](#re-run-the-browser-tests).
 
 ## Native coverage scope
 
