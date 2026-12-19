@@ -78,6 +78,7 @@ static META: Meta = Meta {
         file: "crates/demo.rs",
     }],
     doc: None,
+    styles: &[],
 };
 static TEXT: PageText = PageText::new("Demo");
 

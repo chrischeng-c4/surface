@@ -1,0 +1,178 @@
+//! The rules of a story. Each error names the story and the problem.
+
+use crate::story::{Form, Forms, Line, Story};
+
+use super::source::{self, Field};
+use super::table::Row;
+
+/// HTML previews and code combinations of one story.
+pub const PREVIEW_LIMIT: usize = 100;
+pub const CODE_LIMIT: usize = 800;
+/// Values of the two controls that the template adds: density and theme.
+pub const DENSITIES: usize = 4;
+pub const THEMES: usize = 2;
+/// The line of a base file that the lines of the chosen values replace.
+pub const MARKER: &str = "//@ options";
+
+fn fail<T>(story: &str, problem: impl std::fmt::Display) -> Result<T, String> {
+    Err(format!("story `{story}`: {problem}"))
+}
+
+/// The data of a story against its folder. `html` and `canvas` say whether the
+/// folder has `html.rs` and `canvas.rs`.
+pub fn story(story: &Story, folder: &str, html: bool, canvas: bool) -> Result<(), String> {
+    let name = story.family;
+    if name != folder {
+        return fail(folder, format!("its family is `{name}`, not its folder"));
+    }
+    for (form, file, found) in [
+        (Form::Html, "html.rs", html),
+        (Form::Canvas, "canvas.rs", canvas),
+    ] {
+        match (story.forms.has(form), found) {
+            (true, false) => return fail(name, format!("{file} is missing")),
+            (false, true) => {
+                return fail(name, format!("{file} exists, but `forms` leaves it out"))
+            }
+            _ => {}
+        }
+    }
+    if let Forms::Only(_, reason) = story.forms {
+        if reason.trim().is_empty() {
+            return fail(name, "a story with one form needs a reason");
+        }
+    }
+    for (at, control) in story.controls.iter().enumerate() {
+        let id = control.id;
+        if ["density", "theme"].contains(&id) || story.controls[..at].iter().any(|c| c.id == id) {
+            return fail(name, format!("control `{id}` is there twice"));
+        }
+        if control.default >= control.values.len() {
+            return fail(name, format!("control `{id}` has no default value"));
+        }
+        if let Some(only) = control.form {
+            let other = control.values.iter().any(|value| match only {
+                Form::Html => value.canvas.is_some(),
+                Form::Canvas => value.html.is_some(),
+            });
+            if other {
+                return fail(
+                    name,
+                    format!(
+                        "control `{id}` is {} only, but has a line for the other form",
+                        only.name()
+                    ),
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn limits(story: &Story) -> Result<(), String> {
+    let previews: usize = story.controls.iter().map(|c| c.values.len()).product();
+    let code = previews * DENSITIES * THEMES;
+    if previews > PREVIEW_LIMIT {
+        return fail(
+            story.family,
+            format!("{previews} HTML previews, and the limit is {PREVIEW_LIMIT}"),
+        );
+    }
+    if code > CODE_LIMIT {
+        return fail(
+            story.family,
+            format!("{code} code combinations, and the limit is {CODE_LIMIT}"),
+        );
+    }
+    Ok(())
+}
+
+/// The names that a line sets: `options.NAME`.
+fn set_by(code: &str) -> Vec<&str> {
+    code.split("options.")
+        .skip(1)
+        .map(|rest| {
+            let end = rest
+                .find(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                .unwrap_or(rest.len());
+            &rest[..end]
+        })
+        .collect()
+}
+
+/// Each line of a control sets an option that the source has.
+pub fn lines(story: &Story, canvas: &[Field], html: &[Field]) -> Result<(), String> {
+    for control in story.controls {
+        for value in control.values {
+            let pairs: [(&Option<Line>, &[Field]); 2] =
+                [(&value.canvas, canvas), (&value.html, html)];
+            for (line, fields) in pairs {
+                let Some(line) = line else { continue };
+                let place = format!("control `{}` value `{}`", control.id, value.label);
+                let names = set_by(line.code);
+                if names.is_empty() {
+                    return fail(story.family, format!("{place} sets no option"));
+                }
+                if let Some(unknown) = names.iter().find(|n| !fields.iter().any(|f| f.name == **n))
+                {
+                    return fail(
+                        story.family,
+                        format!("{place} names the unknown option `{unknown}`"),
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A base file has one place for the lines of the chosen values.
+pub fn marker(story: &str, file: &str, text: &str) -> Result<(), String> {
+    let found = text.lines().filter(|line| line.trim() == MARKER).count();
+    if found != 1 {
+        return fail(story, format!("{file} needs one `{MARKER}` line"));
+    }
+    Ok(())
+}
+
+/// Each `pub` field of the named types has a row. It reads the source as text,
+/// so that it does not depend on the reader that made the table.
+pub fn table_complete(
+    story: &str,
+    rows: &[Row],
+    types: &[&str],
+    sources: &[(String, String)],
+) -> Result<(), String> {
+    for name in types {
+        for field in source::public_field_names(name, sources) {
+            if !rows.iter().any(|row| row.name == field) {
+                return fail(
+                    story,
+                    format!("option `{field}` of `{name}` is not in the table"),
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The shared template names no story, no option type and no component class.
+pub fn page_code(file: &str, text: &str, stories: &[&Story]) -> Result<(), String> {
+    for story in stories {
+        let types = &story.types;
+        let mut names = vec![
+            format!("\"{}\"", story.family),
+            format!(".sm-{}", story.family.trim_end_matches('s')),
+        ];
+        names.extend(
+            [types.canvas, types.html, types.other]
+                .concat()
+                .iter()
+                .map(|name| name.to_string()),
+        );
+        if let Some(found) = names.iter().find(|name| text.contains(*name)) {
+            return fail(story.family, format!("{file} names it (`{found}`)"));
+        }
+    }
+    Ok(())
+}

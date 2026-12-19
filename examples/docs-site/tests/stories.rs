@@ -229,7 +229,8 @@ fn the_table_holds_each_public_option_of_the_source() {
     let rows = table::build("demo", &options(CANVAS), &options(HTML), &[]).unwrap();
     let names: Vec<&str> = rows.iter().map(|row| row.name.as_str()).collect();
     assert_eq!(names, ["id", "disabled", "checked"]);
-    assert_eq!(rows[1].doc, "Stops input.");
+    // The option is in both forms, so the cell names the form of the comment.
+    assert_eq!(rows[1].doc, "Canvas: Stops input.");
     assert_eq!(rows[0].canvas.as_deref(), Some("&'a str"));
     assert_eq!(rows[0].html, None);
     assert_eq!(rows[2].html.as_deref(), Some("bool"));
@@ -261,4 +262,29 @@ fn the_page_code_names_no_component() {
         let text = std::fs::read_to_string(root.join(file)).unwrap();
         check::page_code(file, &text, &stories).unwrap();
     }
+}
+
+#[test]
+fn the_other_builders_are_the_public_functions_of_the_types() {
+    let text = "
+pub struct DemoOptions;
+pub fn demo(o: DemoOptions) -> Option<Node<H>> { None }
+/// A variant.
+pub fn demo_with_host(o: DemoOptions, host: u8) -> View<M> { todo!() }
+pub fn height(o: DemoOptions) -> f32 { 0. }
+fn private(o: DemoOptions) -> View<M> { todo!() }
+pub fn other(o: u8) -> View<M> { todo!() }
+";
+    let found = source::builders(&["DemoOptions"], &sources(text));
+    let names: Vec<&str> = found.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, ["demo", "demo_with_host"]);
+    assert_eq!(found[1].doc, "A variant.");
+    assert_eq!(found[1].returns, "View<M>");
+    assert_eq!(found[1].file, "demo.rs");
+    assert_eq!(table::summary("A thing. The rest\nof it."), "A thing.");
+    assert_eq!(
+        table::summary("See [`Self::a`] here."),
+        "See <code>Self::a</code> here."
+    );
+    assert_eq!(table::summary(""), "-");
 }

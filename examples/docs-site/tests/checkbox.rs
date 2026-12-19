@@ -53,7 +53,6 @@ fn each_control_of_the_canvas_form_changes_the_canvas() {
         selection([2, 0, 0, 0], 0, false),
         selection([0, 1, 0, 0], 0, false),
         selection([0, 0, 0, 1], 0, false),
-        selection([0; 4], 3, false),
         selection([0; 4], 0, true),
     ] {
         let after = format!("{:?}", run(changed.clone(), 460.).1.ops());
@@ -61,6 +60,8 @@ fn each_control_of_the_canvas_form_changes_the_canvas() {
     }
 }
 
+/// Density lowers the face of a checkbox, but the canvas keeps the 48 dp
+/// touch target, so a canvas at density -3 paints the same.
 #[test]
 fn the_three_canvas_checkboxes_fit_their_canvas() {
     for density in 0..4 {
