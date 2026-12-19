@@ -42,8 +42,7 @@ pub(crate) fn modifiers_changed<A: Application>(
     runtime: &mut Runtime<A>,
     modifiers: Modifiers,
 ) -> Result<bool, AppError> {
-    let _ = (runtime, modifiers);
-    Ok(false)
+    runtime.dispatch_modifiers(modifiers)
 }
 
 /// Map winit modifiers. Command is `meta`, Option is `alt`.

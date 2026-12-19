@@ -292,6 +292,9 @@ enum UserEvent {
     WebPointerCaptureLost,
     #[cfg(target_arch = "wasm32")]
     WebScroll(ScrollInput),
+    /// The keys of a DOM key event, also while a DOM control has focus.
+    #[cfg(target_arch = "wasm32")]
+    WebModifiers(surface_app::Modifiers),
 }
 #[cfg(all(target_os = "macos", feature = "macos-accessibility"))]
 impl From<accesskit_winit::Event> for UserEvent {
@@ -1267,8 +1270,14 @@ impl<A: Application> Host<A> {
         #[cfg(not(target_arch = "wasm32"))]
         self.sync_cursor();
     }
+    fn modifiers_changed(&mut self, event_loop: &ActiveEventLoop, held: surface_app::Modifiers) {
+        self.dispatch_input(event_loop, |runtime| {
+            key_route::modifiers_changed(runtime, held)
+        });
+    }
+    /// Whether the canvas, its text field or its accessibility tree has focus.
     #[cfg(target_arch = "wasm32")]
-    fn verify_web_focus(&mut self, event_loop: &ActiveEventLoop) {
+    fn owns_web_focus(&self) -> bool {
         use winit::platform::web::WindowExtWebSys;
         let canvas_focused = self
             .window
@@ -1280,7 +1289,7 @@ impl<A: Application> Host<A> {
                     .and_then(|document| document.active_element())
                     .is_some_and(|active| active == *canvas.as_ref())
             });
-        if canvas_focused
+        canvas_focused
             || self
                 .web_input
                 .as_ref()
@@ -1289,7 +1298,10 @@ impl<A: Application> Host<A> {
                 .web_accessibility
                 .as_ref()
                 .is_some_and(|tree| tree.owns_focus())
-        {
+    }
+    #[cfg(target_arch = "wasm32")]
+    fn verify_web_focus(&mut self, event_loop: &ActiveEventLoop) {
+        if self.owns_web_focus() {
             return;
         }
         self.reset_pointer_route();
@@ -1884,6 +1896,12 @@ impl<A: Application> ApplicationHandler<UserEvent> for Host<A> {
             UserEvent::WebScroll(scroll) => {
                 self.dispatch_input(event_loop, |runtime| runtime.dispatch_scroll_input(scroll));
             }
+            #[cfg(target_arch = "wasm32")]
+            UserEvent::WebModifiers(modifiers) => {
+                if self.owns_web_focus() {
+                    self.modifiers_changed(event_loop, modifiers);
+                }
+            }
             #[cfg(target_os = "macos")]
             UserEvent::MacDisplayOptionsChanged => {
                 let changed = !self.closing
@@ -2190,6 +2208,8 @@ impl<A: Application> ApplicationHandler<UserEvent> for Host<A> {
                 self.mods = key_route::from_winit_mods(m.state());
                 let held = self.key_order.modifiers(self.mods);
                 self.deliver_held_key(event_loop, held);
+                // After the held key, so a press keeps its place (`key_order`).
+                self.modifiers_changed(event_loop, self.mods);
             }
             #[cfg(not(target_arch = "wasm32"))]
             WindowEvent::ModifiersChanged(m) => {
@@ -2198,6 +2218,7 @@ impl<A: Application> ApplicationHandler<UserEvent> for Host<A> {
                 {
                     self.left_alt = m.lalt_state() == winit::keyboard::ModifiersKeyState::Pressed;
                 }
+                self.modifiers_changed(event_loop, self.mods);
             }
             WindowEvent::Focused(false) => {
                 #[cfg(target_arch = "wasm32")]
@@ -2206,6 +2227,8 @@ impl<A: Application> ApplicationHandler<UserEvent> for Host<A> {
                 {
                     self.reset_pointer_route();
                     self.route = pointer_route::PointerRoute::default();
+                    // A key released in another window leaves nothing held.
+                    self.mods = Default::default();
                     self.dispatch_input(event_loop, Runtime::window_deactivated);
                 }
             }

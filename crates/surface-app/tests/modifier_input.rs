@@ -76,9 +76,10 @@ impl Application for App {
     fn view(&self) -> View<Msg> {
         let mut children = Vec::new();
         if !self.removed {
-            let mut node = boxed(Role::Group, "Terminal", 200., 100.).tab_index(0);
+            let mut node = boxed(Role::Group, "Terminal", 200., 100.);
+            // A focusable node needs a stable ID.
             if !self.anonymous {
-                node = node.id("term");
+                node = node.id("term").tab_index(0);
             }
             if self.disabled {
                 node = node.disabled(true);
@@ -248,13 +249,21 @@ fn the_cursor_follows_the_update_without_a_move() {
 
 #[test]
 fn a_call_during_composition_keeps_the_composition() {
-    struct Field(usize);
+    #[derive(Default)]
+    struct Field {
+        calls: usize,
+        text: Vec<String>,
+    }
     impl Application for Field {
-        type Message = ();
-        fn update(&mut self, _: ()) {
-            self.0 += 1;
+        /// `None` for a modifier call, else the new text of the field.
+        type Message = Option<String>;
+        fn update(&mut self, message: Option<String>) {
+            match message {
+                Some(text) => self.text.push(text),
+                None => self.calls += 1,
+            }
         }
-        fn view(&self) -> View<()> {
+        fn view(&self) -> View<Option<String>> {
             View::new(
                 Node::new(Role::TextInput, "Field").id("field").styled(
                     Style::column()
@@ -262,10 +271,11 @@ fn a_call_during_composition_keeps_the_composition() {
                         .height(Length::Px(40.)),
                 ),
             )
-            .on_modifiers_change(|_| Some(()))
+            .on_input(Some)
+            .on_modifiers_change(|_| Some(None))
         }
     }
-    let mut runtime = Runtime::new(Field(0)).unwrap();
+    let mut runtime = Runtime::new(Field::default()).unwrap();
     runtime.render(400., 300., &mut Metrics).unwrap();
     runtime
         .dispatch(Event::PointerDown { x: 5., y: 5. })
@@ -282,12 +292,12 @@ fn a_call_during_composition_keeps_the_composition() {
     let before = runtime.input_snapshot().unwrap().value;
     assert!(runtime.dispatch_modifiers(META).unwrap());
     runtime.render(400., 300., &mut Metrics).unwrap();
-    assert_eq!(runtime.app().0, 1);
+    assert_eq!(runtime.app().calls, 1);
     assert_eq!(runtime.input_snapshot().unwrap().value, before);
     runtime
         .dispatch(Event::Ime(ImeEvent::Commit("你".into())))
         .unwrap();
-    assert_eq!(runtime.input_snapshot().unwrap().value, "你");
+    assert_eq!(runtime.app().text, ["你"]);
 }
 
 #[test]
@@ -438,4 +448,26 @@ fn a_geometry_change_waits_for_the_next_move() {
     move_to(&mut runtime, TERM);
     assert!(mods(&mut runtime, NONE));
     assert_eq!(calls(&runtime), [("term", true, false)]);
+}
+
+#[test]
+fn a_change_before_the_next_frame_still_reaches_the_node() {
+    let mut runtime = start(App::default());
+    move_to(&mut runtime, TERM);
+    // Output arrives and rebuilds the view. No frame yet.
+    runtime.queue().post(Msg::Raw);
+    runtime.wake().unwrap();
+    assert!(runtime.dispatch_modifiers(META).unwrap());
+    assert_eq!(calls(&runtime), [("term", true, true)]);
+}
+
+#[test]
+fn moves_between_frames_send_no_false_leave() {
+    let mut runtime = start(App::default());
+    move_to(&mut runtime, TERM);
+    runtime.queue().post(Msg::Raw);
+    runtime.wake().unwrap();
+    let (x, y) = TERM;
+    runtime.dispatch(Event::PointerMove { x, y }).unwrap();
+    assert_eq!(calls(&runtime), []);
 }

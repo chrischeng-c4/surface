@@ -288,6 +288,26 @@ impl<A: Application> WebInput<A> {
             mirror: mirror.clone(),
             listeners: Vec::new(),
         };
+        // Modifier changes. The capture phase also sees the keys that the
+        // text field stops and those of the accessibility tree (#497).
+        for name in ["keydown", "keyup"] {
+            let proxy = proxy.clone();
+            bridge.listen_with_capture(
+                web_sys::window().unwrap().unchecked_into(),
+                name,
+                true,
+                move |event| {
+                    if let Some(key) = event.dyn_ref::<web_sys::KeyboardEvent>() {
+                        let _ = proxy.send_event(UserEvent::WebModifiers(Modifiers {
+                            shift: key.shift_key(),
+                            control: key.ctrl_key(),
+                            alt: key.alt_key(),
+                            meta: key.meta_key(),
+                        }));
+                    }
+                },
+            )?;
+        }
         if let Some(canvas) = window.canvas() {
             let focus_target = canvas.clone();
             let canvas: EventTarget = canvas.unchecked_into();

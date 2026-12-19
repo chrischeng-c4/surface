@@ -133,9 +133,9 @@ to a node with a `0 px` slop threshold—before `PointDrag`, `on_press`, or
   active scope, or receives `PointerPhase::Cancel`, the runtime dispatches
   `PointerPhase::Cancel` to the handler and clears the capture.
 
-### Modifier changes under a still pointer (planned, issue #497)
+### Modifier changes under a still pointer (`View::on_modifiers_change`)
 
-This API is not in the code yet. `View::on_pointer_input` runs only for
+`View::on_pointer_input` runs only for
 pointer events. This handler also runs when a modifier key goes down or up
 while the pointer does not move.
 
@@ -191,7 +191,8 @@ matches and struct literals still compile.
 - After a resize or scale change, until the pointer moves.
 
 The runtime checks for a leave on pointer events and modifier changes, not on
-a rebuild alone.
+a rebuild alone. A rebuild drops the layout until the next frame. A modifier
+change in that time goes to the node that the last pointer event found.
 
 **Related behavior**
 
@@ -206,8 +207,9 @@ a rebuild alone.
   replay do not record this call.
 
 **Web canvas host.** The browser reports keys only while the page has focus
-on Surface (canvas, text field or accessibility tree). The web canvas host
-sends no raw pointer input and does not apply `View::cursor` today, so the
+on Surface (canvas, text field or accessibility tree). It can also report
+them with a pointer event, so a node can get a call on entry. The web canvas
+host sends no raw pointer input and does not apply `View::cursor` today, so the
 first-move rule and the cursor refresh are native only. See issue
 #500.
 
