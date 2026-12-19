@@ -1100,6 +1100,15 @@
     transition: background-color var(--sm-motion-effects-default, 200ms linear);
   }
 
+  /* 48px on touch, also at density -3. */
+  .sm-text-field__face {
+    min-block-size: max(
+      calc(var(--sm-text-field-min-height, 56px) + var(--sm-density-step, 0px)),
+      var(--sm-text-field-min-visual-height, 40px),
+      var(--sm-hit-target-min, 0px)
+    );
+  }
+
   .sm-text-field__face:has(> .sm-text-field__icon--leading) {
     padding-inline-start: var(--sm-text-field-leading-start-padding, 12px);
   }
@@ -1129,24 +1138,53 @@
       block-size var(--md-sys-motion-state-duration, 200ms) var(--md-sys-motion-state-easing);
   }
 
-  /* Outlined border & notch */
+  /* Outlined border & notch. Three pieces draw the edge, so that the notch
+     really opens: `::before` (start), the notch (bottom only) and `::after`. */
   .sm-text-field__outline {
     position: absolute;
     inset: 0;
     display: flex;
     pointer-events: none;
-    border-radius: var(--sm-text-field-corner, 4px);
-    box-shadow: inset 0 0 0 var(--sm-text-field-indicator-width) var(--sm-text-field-border-color);
-    transition: box-shadow var(--md-sys-motion-state-duration, 200ms) var(--md-sys-motion-state-easing);
+  }
+
+  .sm-text-field__outline::before,
+  .sm-text-field__outline::after,
+  .sm-text-field__notch {
+    box-sizing: border-box;
+    border: 0 solid var(--sm-text-field-border-color);
+    transition:
+      border-color var(--md-sys-motion-state-duration, 200ms) var(--md-sys-motion-state-easing),
+      border-width var(--md-sys-motion-state-duration, 200ms) var(--md-sys-motion-state-easing);
+  }
+
+  .sm-text-field__outline::before {
+    content: "";
+    flex: none;
+    inline-size: 12px;
+    border-width: var(--sm-text-field-indicator-width);
+    border-inline-end-width: 0;
+    border-start-start-radius: var(--sm-text-field-corner, 4px);
+    border-end-start-radius: var(--sm-text-field-corner, 4px);
+  }
+
+  .sm-text-field__outline::after {
+    content: "";
+    flex: 1 1 0;
+    border-width: var(--sm-text-field-indicator-width);
+    border-inline-start-width: 0;
+    border-start-end-radius: var(--sm-text-field-corner, 4px);
+    border-end-end-radius: var(--sm-text-field-corner, 4px);
   }
 
   .sm-text-field__notch {
-    visibility: hidden;
+    flex: none;
     max-inline-size: 0;
     overflow: hidden;
     white-space: nowrap;
+    text-overflow: ellipsis;
     padding-inline: 0;
-    margin-inline-start: 12px;
+    border-block-end-width: var(--sm-text-field-indicator-width);
+    color: transparent;
     font-family: var(--md-sys-typescale-body-small-font);
     font-size: var(--md-sys-typescale-body-small-size);
     line-height: var(--md-sys-typescale-body-small-line-height);
@@ -1172,6 +1210,50 @@
     letter-spacing: var(--md-sys-typescale-body-large-tracking);
     font-weight: var(--md-sys-typescale-body-large-weight);
     outline: none;
+  }
+
+  /* The input covers the empty padding of the face, so that a click there
+     places the caret. Text still starts where the padding ended. An affix
+     keeps the input beside it on its side. */
+  .sm-text-field__face > .sm-text-field__input {
+    --sm-text-field-start-space: var(--sm-text-field-padding-inline, 16px);
+    --sm-text-field-end-space: var(--sm-text-field-padding-inline, 16px);
+    margin-inline: calc(-1 * var(--sm-text-field-start-space)) calc(-1 * var(--sm-text-field-end-space));
+    padding-inline: var(--sm-text-field-start-space) var(--sm-text-field-end-space);
+  }
+
+  /* Leading icon: 12 + icon 24 + 16 = 52. */
+  .sm-text-field__face > .sm-text-field__icon--leading ~ .sm-text-field__input {
+    --sm-text-field-start-space: 52px;
+  }
+
+  .sm-text-field__face:has(> .sm-text-field__icon--trailing) > .sm-text-field__input {
+    --sm-text-field-end-space: 48px;
+  }
+
+  .sm-text-field__face > .sm-text-field__prefix ~ .sm-text-field__input {
+    margin-inline-start: 0;
+    padding-inline-start: 0;
+  }
+
+  .sm-text-field__face:has(> .sm-text-field__suffix) > .sm-text-field__input {
+    margin-inline-end: 0;
+    padding-inline-end: 0;
+  }
+
+  .sm-text-field__face > :is(.sm-text-field__icon, .sm-text-field__prefix, .sm-text-field__suffix) {
+    pointer-events: none;
+  }
+
+  .sm-text-field__icon--leading {
+    margin-inline-end: 8px;
+  }
+
+  /* While the label rests, the affixes are hidden from sight only. */
+  .sm-text-field:not(.sm-text-field--label-above)
+    .sm-text-field__face:has(> .sm-text-field__input:placeholder-shown:not(:focus):not(:autofill))
+    > :is(.sm-text-field__prefix, .sm-text-field__suffix) {
+    opacity: 0;
   }
 
   .sm-text-field--filled:not(.sm-text-field--label-above) .sm-text-field__input {
@@ -1250,7 +1332,6 @@
     inset-inline-start: 12px;
     transform: translateY(-50%);
     padding-inline: 4px;
-    background-color: var(--md-sys-color-surface);
   }
 
   .sm-text-field--outlined:not(.sm-text-field--label-above) .sm-text-field__input:focus ~ .sm-text-field__outline .sm-text-field__notch,
@@ -1346,7 +1427,7 @@
 
   /* Hover */
   @media (hover: hover) {
-    .sm-text-field--outlined:not(.sm-text-field--disabled):not(.sm-text-field--error) .sm-text-field__face:hover {
+    .sm-text-field--outlined:not(.sm-text-field--disabled):not(.sm-text-field--error):not(:focus-within) .sm-text-field__face:hover {
       --sm-text-field-border-color: var(--md-sys-color-on-surface);
       --sm-text-field-label-color: var(--md-sys-color-on-surface);
     }
@@ -1357,6 +1438,9 @@
         var(--md-sys-color-on-surface) 8%,
         var(--md-sys-color-surface-container-highest)
       );
+    }
+
+    .sm-text-field--filled:not(.sm-text-field--disabled):not(:focus-within) .sm-text-field__face:hover {
       --sm-text-field-indicator-color: var(--md-sys-color-on-surface);
     }
 
@@ -1364,6 +1448,10 @@
       --sm-text-field-border-color: var(--md-sys-color-on-error-container);
       --sm-text-field-indicator-color: var(--md-sys-color-on-error-container);
       --sm-text-field-label-color: var(--md-sys-color-on-error-container);
+    }
+
+    .sm-text-field--error:not(.sm-text-field--disabled):not(:focus-within) .sm-text-field__face:hover .sm-text-field__icon--trailing {
+      color: var(--md-sys-color-on-error-container);
     }
   }
 
@@ -1388,6 +1476,10 @@
     --sm-text-field-border-color: var(--md-sys-color-error);
     --sm-text-field-indicator-color: var(--md-sys-color-error);
     --sm-text-field-label-color: var(--md-sys-color-error);
+  }
+
+  .sm-text-field--error:not(.sm-text-field--disabled) .sm-text-field__icon--trailing {
+    color: var(--md-sys-color-error);
   }
 
   /* Disabled state */
@@ -1442,15 +1534,31 @@
     .sm-text-field__face {
       background-color: Field;
       color: FieldText;
+    }
+
+    .sm-text-field--filled .sm-text-field__face {
       border: 1px solid FieldText;
     }
 
-    .sm-text-field__outline {
-      box-shadow: none;
+    .sm-text-field--filled:not(.sm-text-field--disabled):focus-within .sm-text-field__face {
+      border: 3px solid CanvasText;
     }
 
-    .sm-text-field:not(.sm-text-field--disabled):focus-within .sm-text-field__face {
-      border: 3px solid CanvasText;
+    .sm-text-field__outline::before,
+    .sm-text-field__outline::after,
+    .sm-text-field__notch {
+      border-color: CanvasText;
+    }
+
+    /* Forced colors would paint the transparent notch copy of the label. */
+    .sm-text-field__notch {
+      forced-color-adjust: none;
+    }
+
+    .sm-text-field--disabled .sm-text-field__outline::before,
+    .sm-text-field--disabled .sm-text-field__outline::after,
+    .sm-text-field--disabled .sm-text-field__notch {
+      border-color: GrayText;
     }
 
     .sm-text-field__input,
@@ -1467,7 +1575,7 @@
       color: CanvasText;
     }
 
-    .sm-text-field--disabled .sm-text-field__face {
+    .sm-text-field--filled.sm-text-field--disabled .sm-text-field__face {
       border-color: GrayText;
     }
 
@@ -2133,6 +2241,70 @@
     transform: translateX(-20px);
   }
 
+  /* State layer: 40 round, centered on the handle. */
+  .sm-switch__thumb::before {
+    content: "";
+    position: absolute;
+    inset: calc(50% - 20px);
+    border-radius: var(--md-sys-shape-corner-full, 9999px);
+    background-color: var(--md-sys-color-on-surface);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--md-sys-motion-state-duration, 200ms) var(--md-sys-motion-state-easing);
+  }
+
+  .sm-switch__input:checked + .sm-switch__track .sm-switch__thumb::before {
+    background-color: var(--md-sys-color-primary);
+  }
+
+  @media (hover: hover) {
+    .sm-switch__input:not(:disabled):hover + .sm-switch__track {
+      --sm-switch-thumb-bg: var(--md-sys-color-on-surface-variant);
+    }
+
+    .sm-switch__input:checked:not(:disabled):hover + .sm-switch__track {
+      --sm-switch-thumb-bg: var(--md-sys-color-primary-container);
+    }
+
+    .sm-switch__input:not(:disabled):hover + .sm-switch__track .sm-switch__thumb::before {
+      opacity: var(--md-sys-state-hover-opacity, 0.08);
+    }
+  }
+
+  .sm-switch__input:not(:disabled):is(:focus-visible, :active) + .sm-switch__track {
+    --sm-switch-thumb-bg: var(--md-sys-color-on-surface-variant);
+  }
+
+  .sm-switch__input:checked:not(:disabled):is(:focus-visible, :active) + .sm-switch__track {
+    --sm-switch-thumb-bg: var(--md-sys-color-primary-container);
+  }
+
+  .sm-switch__input:not(:disabled):focus-visible + .sm-switch__track .sm-switch__thumb::before {
+    opacity: var(--md-sys-state-focus-opacity, 0.1);
+  }
+
+  .sm-switch__input:not(:disabled):active + .sm-switch__track .sm-switch__thumb::before {
+    opacity: var(--md-sys-state-pressed-opacity, 0.1);
+  }
+
+  /* Pressed handle: 28, from either side, around the same center. */
+  .sm-switch__input:not(:disabled):active + .sm-switch__track .sm-switch__thumb {
+    --sm-switch-thumb-size: 28px;
+    transform: translateX(-2px);
+  }
+
+  .sm-switch__input:checked:not(:disabled):active + .sm-switch__track .sm-switch__thumb {
+    transform: translateX(18px);
+  }
+
+  [dir="rtl"] .sm-switch__input:not(:disabled):active + .sm-switch__track .sm-switch__thumb {
+    transform: translateX(2px);
+  }
+
+  [dir="rtl"] .sm-switch__input:checked:not(:disabled):active + .sm-switch__track .sm-switch__thumb {
+    transform: translateX(-18px);
+  }
+
   .sm-switch__input:checked + .sm-switch__track .sm-switch__icon--on {
     opacity: 1;
   }
@@ -2653,6 +2825,25 @@
     .sm-select--filled .sm-select__face {
       border: 1px solid ButtonText;
     }
+
+    .sm-switch__thumb::before {
+      display: none;
+    }
+
+    .sm-switch--disabled .sm-switch__input + .sm-switch__track,
+    .sm-switch--disabled .sm-switch__input:checked + .sm-switch__track {
+      border-color: GrayText;
+    }
+
+    .sm-switch--disabled .sm-switch__input + .sm-switch__track .sm-switch__thumb,
+    .sm-switch--disabled .sm-switch__input:checked + .sm-switch__track .sm-switch__thumb {
+      background-color: GrayText;
+    }
+
+    .sm-switch--disabled .sm-switch__label,
+    .sm-switch--disabled .sm-switch__support {
+      color: GrayText;
+    }
   }
 }
 
@@ -2675,10 +2866,42 @@
     max-inline-size: min(var(--sm-dialog-max-width), calc(100vw - 32px));
     max-block-size: calc(100vh - 48px);
     overflow: visible;
+    opacity: 0;
+  }
+
+  .sm-dialog[open] {
+    opacity: 1;
   }
 
   .sm-dialog::backdrop {
     background-color: color-mix(in srgb, var(--md-sys-color-scrim) 32%, transparent);
+    opacity: 0;
+  }
+
+  .sm-dialog[open]::backdrop {
+    opacity: 1;
+  }
+
+  /* Exit fade. A browser without `allow-discrete` drops the declaration and
+     closes at once. `display` and `overlay` keep the dialog in the top layer
+     while it fades. */
+  .sm-dialog,
+  .sm-dialog::backdrop {
+    transition:
+      opacity var(--sm-motion-effects-fast, 100ms linear),
+      display var(--sm-motion-effects-fast, 100ms linear) allow-discrete,
+      overlay var(--sm-motion-effects-fast, 100ms linear) allow-discrete;
+  }
+
+  .sm-dialog:not([open]) {
+    pointer-events: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .sm-dialog,
+    .sm-dialog::backdrop {
+      transition: none;
+    }
   }
 
   .sm-dialog__surface {
@@ -2694,7 +2917,36 @@
     background-color: var(--sm-dialog-bg);
     box-shadow: var(--sm-dialog-shadow);
     max-block-size: calc(100vh - 48px);
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+
+  .sm-dialog__header,
+  .sm-dialog__actions {
+    flex: none;
+    min-inline-size: 0;
+  }
+
+  .sm-dialog__headline,
+  .sm-dialog__actions > * {
+    max-inline-size: 100%;
+  }
+
+  /* The padding and the negative margin keep room for focus rings and
+     floating labels inside the scroll box. */
+  .sm-dialog__content {
+    display: flex;
+    flex-direction: column;
+    gap: max(calc(16px + var(--sm-density-step, 0px) * 0.5), 10px);
+    min-block-size: 0;
+    padding: 8px;
+    margin: -8px;
     overflow-y: auto;
+  }
+
+  .sm-dialog__content:focus-visible {
+    outline: var(--md-sys-state-focus-ring-width, 3px) solid var(--md-sys-color-secondary);
+    outline-offset: -3px;
   }
 
   .sm-dialog__header {
@@ -2763,7 +3015,7 @@
 
   @media (forced-colors: active) {
     .sm-dialog__surface {
-      border: 1px solid CanvasText;
+      border: 2px solid CanvasText;
       box-shadow: none;
     }
   }
@@ -2812,8 +3064,9 @@
     display: flex;
     flex-direction: column;
     box-sizing: border-box;
+    inline-size: max-content;
     min-inline-size: var(--sm-menu-min-width);
-    max-inline-size: var(--sm-menu-max-width);
+    max-inline-size: min(var(--sm-menu-max-width), calc(100vw - 16px));
     max-block-size: min(384px, calc(100vh - 16px));
     overflow-y: auto;
     padding-block: max(calc(8px + var(--sm-density-step, 0px) * 0.5), 4px);
@@ -2906,7 +3159,8 @@
     outline-offset: -3px;
   }
 
-  .sm-menu__item:focus-visible::before {
+  /* As specific as the hover rule, and after it: focus wins under the pointer. */
+  .sm-menu__item:not(:disabled):not([aria-disabled="true"]):focus-visible::before {
     opacity: var(--md-sys-state-focus-opacity, 0.1);
   }
 
@@ -2939,13 +3193,18 @@
   .sm-menu__item-label {
     flex: 1 1 auto;
     min-inline-size: 0;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
 
   .sm-menu__item-trailing-text {
     flex: none;
     color: var(--md-sys-color-on-surface-variant);
+    font-family: var(--md-sys-typescale-label-medium-font);
     font-size: var(--md-sys-typescale-label-medium-size);
+    line-height: var(--md-sys-typescale-label-medium-line-height);
+    letter-spacing: var(--md-sys-typescale-label-medium-tracking);
+    font-weight: var(--md-sys-typescale-label-medium-weight);
+    white-space: nowrap;
   }
 
   .sm-menu__divider {
@@ -2996,7 +3255,7 @@
 @layer surface-material {
   .sm-tabs {
     --sm-tabs-bg: var(--md-sys-color-surface);
-    --sm-tabs-divider: var(--md-sys-color-surface-container-highest);
+    --sm-tabs-divider: var(--md-sys-color-outline-variant);
     --sm-tabs-active-color: var(--md-sys-color-primary);
     --sm-tabs-inactive-color: var(--md-sys-color-on-surface-variant);
     --sm-tabs-indicator-color: var(--md-sys-color-primary);
@@ -3024,15 +3283,14 @@
     flex: 1 0 auto;
     display: inline-flex;
     flex-direction: row;
-    align-items: center;
+    align-items: stretch;
     justify-content: center;
-    gap: 8px;
     box-sizing: border-box;
     min-block-size: max(
       calc(var(--sm-tabs-height, 48px) + var(--sm-density-step, 0px)),
       var(--sm-tabs-min-height, 36px)
     );
-    padding-block: max(calc(12px + var(--sm-density-step, 0px) * 0.5), 6px);
+    padding-block: 0;
     padding-inline: max(calc(16px + var(--sm-density-step, 0px) * 0.25), 12px);
     margin: 0;
     border: 0;
@@ -3050,10 +3308,30 @@
   }
 
   .sm-tabs--primary .sm-tabs__tab--with-icon {
+    min-block-size: max(calc(64px + var(--sm-density-step, 0px)), 52px);
+  }
+
+  /* As wide as the icon, label and badge: the primary indicator follows it.
+     28 keeps the indicator at least 24 wide. */
+  .sm-tabs__content {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-inline-size: 28px;
+    padding-block: max(calc(12px + var(--sm-density-step, 0px) * 0.5), 6px);
+  }
+
+  .sm-tabs--primary .sm-tabs__tab--with-icon .sm-tabs__content {
     flex-direction: column;
     gap: 4px;
-    min-block-size: max(calc(64px + var(--sm-density-step, 0px)), 52px);
-    padding-block: max(calc(10px + var(--sm-density-step, 0px) * 0.5), 4px);
+    padding-block: max(calc(8px + var(--sm-density-step, 0px) * 0.5), 2px);
+  }
+
+  /* The secondary indicator takes the width of the tab. */
+  .sm-tabs--secondary .sm-tabs__content {
+    position: static;
   }
 
   .sm-tabs__tab::before {
@@ -3077,8 +3355,23 @@
     outline-offset: -3px;
   }
 
-  .sm-tabs__tab:focus-visible::before {
+  /* As specific as the hover rule, and after it: focus wins under the pointer. */
+  .sm-tabs__tab:not(:disabled):focus-visible::before {
     opacity: var(--md-sys-state-focus-opacity, 0.1);
+  }
+
+  .sm-tabs__tab:not(:disabled):active::before {
+    opacity: var(--md-sys-state-pressed-opacity, 0.1);
+  }
+
+  .sm-tabs__tab[aria-selected="false"]:not(:disabled):is(:focus-visible, :active) {
+    color: var(--md-sys-color-on-surface);
+  }
+
+  @media (hover: hover) {
+    .sm-tabs__tab[aria-selected="false"]:not(:disabled):hover {
+      color: var(--md-sys-color-on-surface);
+    }
   }
 
   .sm-tabs__tab[aria-selected="true"],
@@ -3127,7 +3420,7 @@
   }
 
   .sm-tabs--primary .sm-tabs__indicator {
-    inset-inline: 16px;
+    inset-inline: 2px;
     block-size: 3px;
     border-start-start-radius: 3px;
     border-start-end-radius: 3px;
@@ -3154,6 +3447,10 @@
   @media (forced-colors: active) {
     .sm-tabs__list {
       border-block-end-color: CanvasText;
+    }
+
+    .sm-tabs__tab:disabled {
+      color: GrayText;
     }
 
     .sm-tabs__tab[aria-selected="true"] .sm-tabs__indicator,
@@ -4049,6 +4346,16 @@
     color: var(--md-sys-color-inverse-primary);
   }
 
+  /* A button or link in the action takes the action color; its state layers
+     follow (currentColor). */
+  .sm-snackbar__action .sm-button:not(:disabled):not([aria-disabled="true"]) {
+    --sm-button-color: var(--md-sys-color-inverse-primary);
+  }
+
+  .sm-snackbar__action .sm-button:focus-visible {
+    outline-color: var(--md-sys-color-inverse-primary);
+  }
+
   .sm-snackbar__dismiss {
     flex: none;
     display: inline-flex;
@@ -4063,6 +4370,25 @@
     color: var(--md-sys-color-inverse-on-surface);
     cursor: pointer;
     appearance: none;
+  }
+
+  .sm-snackbar__dismiss {
+    position: relative;
+  }
+
+  /* Hit area: 48px on coarse pointers and data-sm-target="touch". */
+  .sm-snackbar__dismiss::after {
+    content: "";
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-start: 50%;
+    min-inline-size: max(100%, var(--sm-hit-target-min, 0px));
+    min-block-size: max(100%, var(--sm-hit-target-min, 0px));
+    translate: -50% -50%;
+  }
+
+  [dir="rtl"] .sm-snackbar__dismiss::after {
+    translate: 50% -50%;
   }
 
   .sm-snackbar__dismiss-icon {
@@ -4923,6 +5249,7 @@
     font-family: var(--md-sys-typescale-label-large-font);
     font-size: var(--md-sys-typescale-label-large-size);
     line-height: var(--md-sys-typescale-label-large-line-height);
+    letter-spacing: var(--md-sys-typescale-label-large-tracking);
     font-weight: var(--md-sys-typescale-label-large-weight);
     text-decoration: none;
     cursor: pointer;
@@ -4975,6 +5302,47 @@
   .sm-fab--collapsed {
     min-inline-size: max(calc(var(--sm-fab-size) + var(--sm-density-step, 0px)), var(--sm-fab-min-size));
     padding-inline: 0;
+  }
+
+  /* Medium and large extended FAB: their own height, side space, gap and type.
+     The label wraps and the face grows. */
+  .sm-fab--extended.sm-fab--medium {
+    --sm-fab-size: 80px;
+    --sm-fab-min-size: 68px;
+    gap: 12px;
+    padding-block: 8px;
+    padding-inline: max(calc(26px + var(--sm-density-step, 0px) * 0.5), 12px);
+    font-family: var(--md-sys-typescale-title-large-font);
+    font-size: var(--md-sys-typescale-title-large-size);
+    line-height: var(--md-sys-typescale-title-large-line-height);
+    letter-spacing: var(--md-sys-typescale-title-large-tracking);
+    font-weight: var(--md-sys-typescale-title-large-weight);
+  }
+
+  .sm-fab--extended.sm-fab--large {
+    --sm-fab-size: 96px;
+    --sm-fab-min-size: 84px;
+    gap: 16px;
+    padding-block: 8px;
+    padding-inline: max(calc(28px + var(--sm-density-step, 0px) * 0.5), 12px);
+    font-family: var(--md-sys-typescale-headline-small-font);
+    font-size: var(--md-sys-typescale-headline-small-size);
+    line-height: var(--md-sys-typescale-headline-small-line-height);
+    letter-spacing: var(--md-sys-typescale-headline-small-tracking);
+    font-weight: var(--md-sys-typescale-headline-small-weight);
+  }
+
+  .sm-fab--extended.sm-fab--collapsed {
+    padding: 0;
+  }
+
+  .sm-fab--extended .sm-fab__label {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .sm-fab--extended {
+    max-inline-size: 100%;
   }
 
   .sm-fab--lowered {
@@ -6070,6 +6438,8 @@
   }
 
   .sm-list__row {
+    position: relative;
+    border-radius: inherit;
     display: flex;
     align-items: center;
     gap: 16px;
@@ -6101,8 +6471,23 @@
   }
 
   .sm-list__action {
+    border-radius: inherit;
     cursor: pointer;
     appearance: none;
+  }
+
+  /* The whole row is the target of its action. Not in a `<summary>` row (a
+     click there opens the subtree) nor in a selectable list (it selects). */
+  .sm-list:not([role="listbox"]) .sm-list__item > .sm-list__row > .sm-list__action:not(:disabled):not([aria-disabled="true"])::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+
+  /* A slot that holds a control stays above the row action. */
+  .sm-list__row > :is(.sm-list__leading, .sm-list__trailing):has(:is(a[href], button, input, select, textarea, label, summary, [tabindex])) {
+    position: relative;
+    z-index: 1;
   }
 
   .sm-list__text {
@@ -6140,6 +6525,16 @@
   .sm-list__action:focus-visible {
     outline: var(--md-sys-state-focus-ring-width, 3px) solid var(--md-sys-color-secondary);
     outline-offset: -3px;
+  }
+
+  .sm-list:not([role="listbox"]) .sm-list__item > .sm-list__row > .sm-list__action:focus-visible {
+    outline: none;
+  }
+
+  .sm-list:not([role="listbox"]) .sm-list__item > .sm-list__row > .sm-list__action:focus-visible::after {
+    outline: var(--md-sys-state-focus-ring-width, 3px) solid var(--md-sys-color-secondary);
+    outline-offset: -3px;
+    border-radius: inherit;
   }
 
   .sm-list__summary {
@@ -6183,7 +6578,7 @@
     z-index: 60;
     box-sizing: border-box;
     min-inline-size: 40px;
-    max-inline-size: 320px;
+    max-inline-size: min(320px, calc(100vw - 32px));
     transition: opacity var(--sm-motion-effects-fast, 100ms linear);
   }
 
@@ -6199,7 +6594,10 @@
     font-family: var(--md-sys-typescale-body-small-font);
     font-size: var(--md-sys-typescale-body-small-size);
     line-height: var(--md-sys-typescale-body-small-line-height);
-    white-space: nowrap;
+    letter-spacing: var(--md-sys-typescale-body-small-tracking);
+    /* As wide as the text, up to the limit; the trigger does not squeeze it. */
+    inline-size: max-content;
+    overflow-wrap: anywhere;
     pointer-events: none;
   }
 
@@ -6525,13 +6923,31 @@
     overflow: hidden;
   }
 
+  /* The native bar draws no look of its own: the root is the track, and the
+     value is the only paint. */
   .sm-progress__native {
+    -webkit-appearance: none;
+    appearance: none;
     display: block;
     inline-size: 100%;
     block-size: 100%;
     border: 0;
     background: transparent;
     accent-color: var(--md-sys-color-primary);
+  }
+
+  .sm-progress__native::-webkit-progress-bar {
+    background: transparent;
+  }
+
+  .sm-progress__native::-webkit-progress-value {
+    border-radius: var(--md-sys-shape-corner-full, 9999px);
+    background-color: var(--md-sys-color-primary);
+  }
+
+  .sm-progress__native::-moz-progress-bar {
+    border-radius: var(--md-sys-shape-corner-full, 9999px);
+    background-color: var(--md-sys-color-primary);
   }
 
   .sm-progress--indeterminate .sm-progress__native {
@@ -6557,6 +6973,19 @@
     }
   }
 
+  [dir="rtl"] .sm-progress__bar {
+    animation-name: sm-linear-indeterminate-rtl;
+  }
+
+  @keyframes sm-linear-indeterminate-rtl {
+    0% {
+      transform: translateX(100%);
+    }
+    100% {
+      transform: translateX(-350%);
+    }
+  }
+
   /* M3 Expressive wavy linear: 10px high, 4px stroke. The mask is two rows of
      half rings (12px wavelength), so no image URL or data URI is needed. */
   .sm-progress--linear.sm-progress--wavy {
@@ -6568,23 +6997,6 @@
       radial-gradient(circle at 5px 0, #0000 0 1px, #000 1.5px 5px, #0000 5.5px) 6px 5px / 12px 5px
         repeat-x;
     animation: sm-wave-shift 1s linear infinite;
-  }
-
-  .sm-progress--wavy .sm-progress__native {
-    -webkit-appearance: none;
-    appearance: none;
-  }
-
-  .sm-progress--wavy .sm-progress__native::-webkit-progress-bar {
-    background: transparent;
-  }
-
-  .sm-progress--wavy .sm-progress__native::-webkit-progress-value {
-    background-color: var(--md-sys-color-primary);
-  }
-
-  .sm-progress--wavy .sm-progress__native::-moz-progress-bar {
-    background-color: var(--md-sys-color-primary);
   }
 
   @keyframes sm-wave-shift {
@@ -6695,6 +7107,7 @@
   @media (prefers-reduced-motion: reduce) {
     .sm-progress--linear.sm-progress--wavy,
     .sm-progress__bar,
+    [dir="rtl"] .sm-progress__bar,
     .sm-progress--circular.sm-progress--indeterminate .sm-progress__svg,
     .sm-loading__svg {
       animation: none;
@@ -6712,8 +7125,21 @@
 
     .sm-progress__bar,
     .sm-loading__shape {
+      forced-color-adjust: none;
       background-color: Highlight;
       fill: Highlight;
+    }
+
+    .sm-progress__native {
+      forced-color-adjust: none;
+    }
+
+    .sm-progress__native::-webkit-progress-value {
+      background-color: Highlight;
+    }
+
+    .sm-progress__native::-moz-progress-bar {
+      background-color: Highlight;
     }
 
     .sm-progress__indicator-circle {
