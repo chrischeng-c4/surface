@@ -113,6 +113,8 @@ pub enum State {
     FocusHover,
     /// The mouse button is held on the target.
     Pressed,
+    /// The browser filled the target. Chrome DevTools forces it.
+    Autofill,
 }
 
 impl State {
@@ -123,6 +125,7 @@ impl State {
             Self::Focus => "focus",
             Self::FocusHover => "focus-hover",
             Self::Pressed => "pressed",
+            Self::Autofill => "autofill",
         }
     }
 }

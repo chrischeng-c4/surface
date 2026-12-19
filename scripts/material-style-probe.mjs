@@ -356,6 +356,20 @@ const enter = async (c) => {
       await mouse("mouseReleased", 1, 1, { button: "left", clickCount: 1 });
     };
   }
+  if (state === "autofill") {
+    // Headless Chrome fills no form by itself; DevTools forces the state.
+    await send("DOM.enable");
+    await send("CSS.enable");
+    const doc = await send("DOM.getDocument");
+    const found = await send("DOM.querySelector", { nodeId: doc.result.root.nodeId, selector: target });
+    const force = (forcedPseudoClasses) => send("CSS.forcePseudoState", { nodeId: found.result.nodeId, forcedPseudoClasses });
+    await force(["autofill"]);
+    await frame();
+    if (!(await matches(":autofill"))) miss(`autofill not reached on ${target}`);
+    return async () => {
+      await force([]);
+    };
+  }
   if (!["focus", "focus-hover", "hover"].includes(state)) miss(`no state ${state}`);
   return async () => {};
 };

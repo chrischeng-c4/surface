@@ -29,9 +29,11 @@ body { margin: 0; padding: 16px; background: #fff; color: #000; }
 #cover > div { position: absolute; inset: 0; }
 #clip { height: 10px; overflow: hidden; }
 #cut { height: 30px; }
+#filled { width: 30px; padding: 0; border: 0; }
+#filled:autofill { width: 70px; }
 `;
 const PAGE = `<!doctype html><html><head></head><body>
-<div id="box">Text</div><p id="pale">Pale</p><button id="next">b</button>
+<div id="box">Text</div><p id="pale">Pale</p><button id="next">b</button><input id="filled">
 <div id="clip"><div id="cut">cut</div></div>
 <div id="cover"><button id="covered">c</button><div></div></div></body></html>`;
 
@@ -109,6 +111,8 @@ test("states reach the element", async () => {
   await passes(width(120), { state: "pressed" });
   await passes(width(40), { state: "focus", selector: "#next" });
   await passes(width(40), { state: "focus-hover", selector: "#next" });
+  await passes(width(70), { state: "autofill", selector: "#filled" });
+  await passes(width(30), { selector: "#filled" });
 });
 
 test("length", async () => {

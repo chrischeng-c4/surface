@@ -117,6 +117,7 @@ pub fn family() -> Family {
     face_cases(&mut family);
     notch_cases(&mut family);
     focus_cases(&mut family);
+    autofill_cases(&mut family);
     start_cases(&mut family);
     adornment_cases(&mut family);
     forced_cases(&mut family);
@@ -263,6 +264,64 @@ fn notch_cases(f: &mut Family) {
         )
         .modes(&[NARROW]),
     );
+}
+
+/// The browser filled an empty field: the label floats, as for a value.
+fn autofill_cases(f: &mut Family) {
+    let autofill = |check: Check, input: &str| check.state(State::Autofill).target(input);
+    f.check(autofill(
+        Check::new(
+            NOTCH,
+            "autofill-label-type",
+            "tf-empty",
+            label("tf-empty"),
+            Expect::Type(tokens::FLOATING_LABEL_TYPE_ROLE),
+        ),
+        "#tf-empty",
+    ));
+    f.check(autofill(
+        Check::new(
+            NOTCH,
+            "autofill-notch-open",
+            "tf-empty",
+            format!("{} > .sm-text-field__notch", outline("tf-empty")),
+            Expect::at_least("rect.width", 30.0),
+        ),
+        "#tf-empty",
+    ));
+    // A point on the outline, inside the start padding of the floating label.
+    f.check(autofill(
+        Check::new(
+            NOTCH,
+            "autofill-no-line",
+            "tf-empty",
+            outline("tf-empty"),
+            Expect::Pixels {
+                points: &[(0.05, 0.005), (0.07, 0.005)],
+                value: role("surface"),
+                differs: false,
+            },
+        ),
+        "#tf-empty",
+    ));
+    for (id, selector) in [
+        ("autofill-prefix", ".sm-text-field__prefix"),
+        ("autofill-suffix", ".sm-text-field__suffix"),
+    ] {
+        f.check(autofill(
+            Check::new(
+                AFFIX,
+                id,
+                "tf-affix",
+                selector,
+                Expect::Style {
+                    prop: "opacity",
+                    equals: "1",
+                },
+            ),
+            "#tf-affix",
+        ));
+    }
 }
 
 fn focus_cases(f: &mut Family) {
