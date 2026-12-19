@@ -3,7 +3,11 @@
 // headless Chrome, and runs each case of cases.json.
 //
 // Usage: node scripts/material-style-probe.mjs <dir> [surface-material.css]
-//        [surface-elements.js] [--family <name>]...
+//        [surface-elements.js] [--family <name>]... [--no-reuse] [--values]
+//
+// Cases that only read, on the same page in the same mode at rest, share one
+// load. --no-reuse loads the page for each case. --values prints what a passing
+// case measured, to compare the two.
 // Set CHROME to the Chrome or Chromium binary (see scripts/lib/cdp.mjs).
 //
 // Exits 1 when a check fails, when a case is not measured, when a selector
@@ -17,8 +21,10 @@ const started = Date.now();
 
 const positional = [];
 const only = new Set();
+const flags = new Set();
 for (let i = 2; i < process.argv.length; i += 1) {
   if (process.argv[i] === "--family") only.add(process.argv[(i += 1)]);
+  else if (["--no-reuse", "--values"].includes(process.argv[i])) flags.add(process.argv[i]);
   else positional.push(process.argv[i]);
 }
 const root = new URL("../crates/surface-material-html/assets/", import.meta.url);
@@ -354,9 +360,24 @@ const enter = async (c) => {
   return async () => {};
 };
 
+/** The load that a case can share with others, or null. A click (hit) or an
+ * input before the check changes the page. */
+const shared = (c) => {
+  const reads = ["length", "style", "matches", "type", "color", "contrast", "position"];
+  if (flags.has("--no-reuse") || (c.state || "rest") !== "rest" || c.before || c.mode.motion) return null;
+  return reads.includes(c.expect.kind) ? q([c.page, c.mode]) : null;
+};
+/** The load that is on screen and still as it was. */
+let loaded = null;
+
 const run = async (c) => {
-  await emulate(c.mode);
-  await load(c);
+  const key = shared(c);
+  if (key === null || key !== loaded) {
+    loaded = null;
+    await emulate(c.mode);
+    await load(c);
+    loaded = key;
+  }
   for (const action of c.before || []) {
     if (action.click) await clickOn(action.click).catch((e) => miss(e.message));
     else if (action.press) await press(action.press);
@@ -392,6 +413,18 @@ const label = (c) => {
   return [mode, state].filter(Boolean).join(" ");
 };
 
+// Run the cases that share a load one after the other; report in their order.
+const results = new Map();
+const cases = families.flatMap((f) => f.cases);
+for (const c of [...cases].sort((a, b) => (shared(a) ?? "").localeCompare(shared(b) ?? ""))) {
+  try {
+    results.set(c, await run(c));
+  } catch (error) {
+    loaded = null;
+    results.set(c, { ok: false, got: `not measured: ${error instanceof Miss ? error.message : error}` });
+  }
+}
+
 let failures = 0;
 let ran = 0;
 const summary = [];
@@ -402,21 +435,17 @@ for (const family of families) {
   }
   const count = { failPlanned: 0, failMet: 0, passPlanned: 0 };
   for (const c of family.cases) {
-    let result;
-    try {
-      result = await run(c);
-    } catch (error) {
-      result = { ok: false, got: `not measured: ${error instanceof Miss ? error.message : error}` };
-    }
+    const result = results.get(c);
     ran += 1;
     if (!result.ok) {
       failures += 1;
       count[c.planned ? "failPlanned" : "failMet"] += 1;
     } else if (c.planned) count.passPlanned += 1;
     const tag = c.planned ? "planned" : "met";
+    const detail = !result.ok || flags.has("--values");
     console.log(
       `${result.ok ? "PASS" : "FAIL"} ${family.name}/${c.id} [${label(c)}] ${tag}: ${c.rule}` +
-        (result.ok ? "" : ` (got ${result.got}${result.want ? `; want ${result.want}` : ""})`)
+        (detail ? ` (got ${result.got}${result.want ? `; want ${result.want}` : ""})` : "")
     );
   }
   const failed = count.failPlanned + count.failMet;

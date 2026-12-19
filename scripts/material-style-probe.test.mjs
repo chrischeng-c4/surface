@@ -152,6 +152,25 @@ test("not clipped", async () => {
   await fails({ kind: "position", relation: "unclipped" }, { selector: "#cut" }, /FAIL/);
 });
 
+test("cases that share a load report as they would alone, in their order", async () => {
+  const at = (id, expect, extra) => ({ ...one(expect, extra), id });
+  const r = await run([
+    at("a", width(100)),
+    at("b", width(40), { selector: "#next" }),
+    at("c", width(120), { state: "hover" }),
+    at("d", width(100)),
+    at("e", width(1), { selector: "#missing" }),
+  ]);
+  assert.equal(r.code, 1, r.out);
+  assert.deepEqual(r.out.match(/(PASS|FAIL) fixture\/\w/g), [
+    "PASS fixture/a",
+    "PASS fixture/b",
+    "PASS fixture/c",
+    "PASS fixture/d",
+    "FAIL fixture/e",
+  ]);
+});
+
 test("hit area", async () => {
   await passes({ kind: "hit", control: "#next" }, { selector: "#next" });
   await fails({ kind: "hit", control: "#next", min: 48 }, { selector: "#next" }, /FAIL/);

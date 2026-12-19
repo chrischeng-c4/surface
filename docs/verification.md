@@ -548,9 +548,10 @@ record runs of the earlier scripts, which these suites replace (#62).
 
 ## HTML computed style check
 
-Status: the check is in place, issue 505. The snackbar has its cases; the other
-families have none yet. Cases of planned rules fail until the CSS of issue 505
-is in, so the `browser-e2e` job fails until then. It guards the "Material rules" tables in
+Status: in place, issue 505. All families of that issue have cases: text field,
+switch, dialog, menu, tabs, snackbar, progress, list, tooltip and extended FAB,
+and `shared.rs` for the shared rules that need one check in many families. All
+pass. It guards the "Material rules" tables in
 [`material-web/`](material-web.md). It extends the two checks that exist:
 `tests/html_parity_446.rs` (CSS text) and `scripts/elements-js-probe.mjs`
 (behavior, and computed styles of the slider, wavy progress and time input).
@@ -561,7 +562,7 @@ Both stay.
 | Part | File | Work |
 | --- | --- | --- |
 | Fixtures and expected values | `crates/surface-material-html/examples/style_check/` | A Rust example. It builds each case with the public builders and writes one HTML file for each page and `cases.json`. Numbers come from `surface-material-tokens` |
-| Family list | `main.rs` in that folder, one module per family | A new family is one new module and one line in the list. `case.rs` holds the types, `snackbar.rs` is the example |
+| Family list | `main.rs` in that folder, one module per family | A new family is one new module and one line in the list. `case.rs` holds the types, `snackbar.rs` is the example. `shared.rs` uses the pages of the others, so it is last |
 | Browser driver | `scripts/lib/cdp.mjs` | The Chrome launch, DevTools calls, trusted keys, mouse and `check` helper, moved out of `elements-js-probe.mjs`. That probe imports it; its checks do not change |
 | Runner | `scripts/material-style-probe.mjs <dir>` | Loads each page with the built `surface-material.css` and `surface-elements.js`, runs the cases, prints PASS or FAIL, exits 1 on a failure. It also fails when no case runs, when a selector finds nothing, and when a case is not measured |
 | Runner tests | `scripts/material-style-probe.test.mjs` | Run with `node --test`. They prove those failures, and that each kind of check can pass and fail |
@@ -577,6 +578,7 @@ Commands:
 cargo run --locked -p surface-material-html --example style_check -- artifacts/material-style
 node scripts/material-style-probe.mjs artifacts/material-style
 node scripts/material-style-probe.mjs artifacts/material-style --family snackbar
+node scripts/material-style-probe.mjs artifacts/material-style --no-reuse --values
 node --test scripts/material-style-probe.test.mjs
 ```
 
@@ -589,7 +591,7 @@ A case names a selector, a state, a mode, an optional pseudo element
 | Type role | Font size, line height, weight and tracking, compared with a probe element that uses `var(--md-sys-typescale-…)` | exact |
 | Color role | The computed color and `var(--md-sys-color-…)` (with its opacity), both painted on a 1 px canvas | 1 of 255 per channel |
 | Contrast | Text color over the composited background of its ancestors | at least 4.5:1 |
-| Position | Rectangles compared with each other: inside the box, start or end side, no overlap, no sideways scroll | 1 px |
+| Position | Rectangles compared with each other: inside the box, start or end side, no overlap, not clipped by an ancestor or the window, no sideways scroll | 1 px |
 | Hit area | `elementFromPoint` at the corners and center of the row or the 48 px box returns the control; one trusted click runs it once | none |
 | Exact value | A computed value as a string (opacity, display), or `element.matches` (`:modal`) | none |
 | Painted pixels | A clipped `Page.captureScreenshot`, decoded on a canvas in the page. Used where Chrome gives no computed style (`::-webkit-progress-value`) and for a line behind a label | 2 of 255 |
@@ -618,10 +620,14 @@ medium and large extended FAB.
   `surface-e2e` still runs when this step fails. The artifacts upload keeps the
   pages of a failed run.
 - Local: `scripts/check.sh`, when Chrome is found.
-- Time limit: the runner fails if it takes more than 3 minutes. On 2026-12-19
-  the first 97 cases (the snackbar) took 14 to 17 s on a macOS arm64 machine,
-  about 0.17 s for each case, so the limit holds about 1000 cases. The runner
-  tests took 45 to 66 s. The time on the CI runner is not measured yet.
+- Time limit: the runner fails if it takes more than 3 minutes. On 2026-12-20,
+  663 cases on a busy macOS arm64 machine (load average 80 to 210) took 89 s.
+  With `--no-reuse` they took 115 s, with the same result and the same measured
+  value for each case. The runner tests took about 60 s. The time on the CI
+  runner is not measured yet.
+- Cases that only read, on the same page in the same mode at rest, share one
+  load. A new kind of check that changes the page must stay out of that list
+  (`shared` in the runner).
 
 It reads headless Chrome only. It says nothing about Safari, Firefox or a
 screen reader.
@@ -648,7 +654,7 @@ family.check(
 - `.pseudo("::before")`, `.state(State::Hover)`, `.target(selector)` when another
   element takes the state, `.modes(&[...])`, and `.before(Action::Click(..))` to
   open something first.
-- The runner loads the page new for each case. It waits for the transitions to
+- The runner loads the page new for each case that needs it (see above). It waits for the transitions to
   end; in a `motion` mode it does not wait.
 - A page is `family.page(id, &nodes)`, or `page_without_script`. The nodes come
   from the public builders. Page ids are unique across families.
