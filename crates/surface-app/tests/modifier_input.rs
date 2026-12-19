@@ -471,3 +471,55 @@ fn moves_between_frames_send_no_false_leave() {
     runtime.dispatch(Event::PointerMove { x, y }).unwrap();
     assert_eq!(calls(&runtime), []);
 }
+
+/// The modifier handler is on a container, the raw handler on its child.
+#[derive(Default)]
+struct Nested(Vec<(bool, bool)>);
+impl Application for Nested {
+    type Message = Option<PointerModifiers>;
+    fn update(&mut self, message: Option<PointerModifiers>) {
+        self.0
+            .extend(message.map(|m| (m.position.is_some(), m.modifiers.meta)));
+    }
+    fn view(&self) -> View<Option<PointerModifiers>> {
+        let child = View::new(boxed(Role::Group, "Grid", 100., 50.).id("grid"))
+            .on_pointer_input(|_| Some(None));
+        let term = View::new(boxed(Role::Group, "Terminal", 200., 100.).id("term"))
+            .on_modifiers_change(|m| Some(Some(m)))
+            .children([child]);
+        let knob = View::new(boxed(Role::Group, "Knob", 100., 50.).id("knob"))
+            .on_pointer_input(|_| Some(None));
+        View::new(Node::new(Role::Window, "App").styled(Style::column())).children([term, knob])
+    }
+}
+fn nested(down: (f32, f32), over: (f32, f32)) -> Vec<(bool, bool)> {
+    let mut runtime = Runtime::new(Nested::default()).unwrap();
+    runtime.render(400., 300., &mut Metrics).unwrap();
+    for (phase, position) in [(PointerPhase::Down, down), (PointerPhase::Move, over)] {
+        runtime
+            .dispatch_pointer_input(PointerInput {
+                phase,
+                button: Some(PointerButton::Primary),
+                position,
+                bounds: Rect::default(),
+                modifiers: NONE,
+                click_count: 1,
+            })
+            .unwrap();
+        runtime.render(400., 300., &mut Metrics).unwrap();
+    }
+    runtime.dispatch_modifiers(META).unwrap();
+    runtime.app().0.clone()
+}
+
+#[test]
+fn a_capture_by_a_child_counts_for_its_handler_ancestor() {
+    assert_eq!(nested((10., 10.), (20., 20.)), [(true, true)]);
+}
+
+/// A capture owns the pointer: a node outside it gets no pointer events and
+/// no modifier calls.
+#[test]
+fn a_capture_elsewhere_keeps_the_calls_from_the_node_under_the_pointer() {
+    assert_eq!(nested((10., 120.), (20., 20.)), []);
+}

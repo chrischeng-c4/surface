@@ -37,6 +37,34 @@ pub(crate) fn route_key<A: Application>(
     }
 }
 
+/// The flags of a DOM `KeyboardEvent` as Surface modifiers.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub(crate) fn dom_modifiers(shift: bool, control: bool, alt: bool, meta: bool) -> Modifiers {
+    let _ = (shift, control, alt, meta);
+    Modifiers::default()
+}
+
+/// A native window lost the focus: forget the stored keys and blur.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub(crate) fn native_focus_lost<A: Application>(
+    stored: &mut Modifiers,
+    runtime: &mut Runtime<A>,
+) -> Result<bool, AppError> {
+    let _ = stored;
+    runtime.window_deactivated()
+}
+
+/// The browser window lost the focus, or the page is hidden. This releases
+/// the keys only: text focus, composition and an open menu stay.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub(crate) fn web_focus_lost<A: Application>(
+    stored: &mut Modifiers,
+    runtime: &mut Runtime<A>,
+) -> Result<bool, AppError> {
+    let _ = (stored, runtime);
+    Ok(false)
+}
+
 /// Send the window's modifier state to the runtime (issue #497).
 pub(crate) fn modifiers_changed<A: Application>(
     runtime: &mut Runtime<A>,
@@ -370,6 +398,81 @@ mod tests {
     use surface_app::{ImeEvent, TextAction, TextOptions, View};
     use winit::event::Ime;
     use winit::keyboard::NativeKey;
+
+    #[test]
+    fn dom_key_flags_map_one_to_one() {
+        assert_eq!(dom_modifiers(false, false, false, false), NONE);
+        assert_eq!(dom_modifiers(true, false, false, false), SHIFT);
+        assert!(dom_modifiers(false, true, false, false).control);
+        assert!(dom_modifiers(false, false, true, false).alt);
+        assert!(dom_modifiers(false, false, false, true).meta);
+        // AltGr on Windows arrives as Control and Alt together.
+        let alt_gr = dom_modifiers(false, true, true, false);
+        assert!(alt_gr.control && alt_gr.alt && !alt_gr.shift && !alt_gr.meta);
+    }
+
+    /// A text field with a modifier handler, focused and composing.
+    struct Held(Vec<Modifiers>);
+    impl Application for Held {
+        type Message = Option<Modifiers>;
+        fn update(&mut self, message: Option<Modifiers>) {
+            self.0.extend(message);
+        }
+        fn view(&self) -> View<Option<Modifiers>> {
+            View::new(Node::new(Role::TextInput, "Field").id("field"))
+                .on_input(|_| None)
+                .on_modifiers_change(|input| Some(Some(input.modifiers)))
+        }
+    }
+    fn holding() -> (Modifiers, Runtime<Held>) {
+        struct Metrics;
+        impl surface::TextMeasurer for Metrics {
+            fn measure(&mut self, _: &str, size: f32, _: Option<f32>) -> (f32, f32) {
+                (size, size)
+            }
+        }
+        let mut runtime = Runtime::new(Held(Vec::new())).unwrap();
+        runtime.render(200., 100., &mut Metrics).unwrap();
+        runtime
+            .dispatch(Event::PointerDown { x: 5., y: 5. })
+            .unwrap();
+        runtime.dispatch(Event::PointerUp { x: 5., y: 5. }).unwrap();
+        runtime.dispatch(Event::Ime(ImeEvent::Begin)).unwrap();
+        runtime
+            .dispatch(Event::Ime(ImeEvent::Preedit {
+                text: "ni".into(),
+                selection: None,
+            }))
+            .unwrap();
+        runtime.render(200., 100., &mut Metrics).unwrap();
+        let held = from_winit_mods(ModifiersState::SUPER);
+        modifiers_changed(&mut runtime, held).unwrap();
+        (held, runtime)
+    }
+
+    #[test]
+    fn a_native_focus_loss_forgets_the_keys_and_blurs() {
+        let (mut stored, mut runtime) = holding();
+        let held = stored;
+        native_focus_lost(&mut stored, &mut runtime).unwrap();
+        assert_eq!(stored, NONE);
+        assert_eq!(runtime.app().0, [held, NONE]);
+        assert_eq!(runtime.focused(), None);
+    }
+
+    #[test]
+    fn a_web_focus_loss_releases_only_the_keys() {
+        let (mut stored, mut runtime) = holding();
+        let held = stored;
+        let composing = runtime.input_snapshot().unwrap().value;
+        assert!(web_focus_lost(&mut stored, &mut runtime).unwrap());
+        // The composition is still there.
+        assert_eq!(runtime.input_snapshot().unwrap().value, composing);
+        assert!(!web_focus_lost(&mut stored, &mut runtime).unwrap());
+        assert_eq!(stored, NONE);
+        assert_eq!(runtime.app().0, [held, NONE]);
+        assert_eq!(runtime.focused(), Some("field"));
+    }
 
     #[test]
     fn a_window_modifier_change_reaches_the_node_under_the_pointer() {
