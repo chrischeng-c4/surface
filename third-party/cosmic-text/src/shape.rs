@@ -100,6 +100,42 @@ impl fmt::Debug for ShapeBuffer {
     }
 }
 
+/// The source text of a cluster, or nothing when the range is reversed, out
+/// of bounds or inside a character.
+#[doc(hidden)]
+pub fn cluster_text(text: &str, start: usize, end: usize) -> &str {
+    text.get(start..end).unwrap_or_default()
+}
+
+/// Set where each cluster of one shaped run ends. Every glyph comes in with
+/// its own start and the end of the run.
+#[doc(hidden)]
+pub fn set_cluster_ends(glyphs: &mut [ShapeGlyph], rtl: bool) {
+    if rtl {
+        for i in 1..glyphs.len() {
+            let next_start = glyphs[i - 1].start;
+            let next_end = glyphs[i - 1].end;
+            let prev = &mut glyphs[i];
+            if prev.start == next_start {
+                prev.end = next_end;
+            } else if prev.start < next_start {
+                prev.end = next_start;
+            }
+        }
+    } else {
+        for i in (1..glyphs.len()).rev() {
+            let next_start = glyphs[i].start;
+            let next_end = glyphs[i].end;
+            let prev = &mut glyphs[i - 1];
+            if prev.start == next_start {
+                prev.end = next_end;
+            } else if prev.start < next_start {
+                prev.end = next_start;
+            }
+        }
+    }
+}
+
 fn shape_fallback(
     scratch: &mut ShapeBuffer,
     glyphs: &mut Vec<ShapeGlyph>,
@@ -184,30 +220,7 @@ fn shape_fallback(
         });
     }
 
-    // Adjust end of glyphs
-    if rtl {
-        for i in glyph_start + 1..glyphs.len() {
-            let next_start = glyphs[i - 1].start;
-            let next_end = glyphs[i - 1].end;
-            let prev = &mut glyphs[i];
-            if prev.start == next_start {
-                prev.end = next_end;
-            } else {
-                prev.end = next_start;
-            }
-        }
-    } else {
-        for i in (glyph_start + 1..glyphs.len()).rev() {
-            let next_start = glyphs[i].start;
-            let next_end = glyphs[i].end;
-            let prev = &mut glyphs[i - 1];
-            if prev.start == next_start {
-                prev.end = next_end;
-            } else {
-                prev.end = next_start;
-            }
-        }
-    }
+    set_cluster_ends(&mut glyphs[glyph_start..], rtl);
 
     // Restore the buffer to save an allocation.
     scratch.rustybuzz_buffer = Some(glyph_buffer.clear());
@@ -223,8 +236,8 @@ fn shape_fallback(
         || tables.svg.is_some();
     if !is_color_font {
         for glyph in &glyphs[glyph_start..] {
-            if line[glyph.start..glyph.end].contains('\u{FE0F}') && !missing.contains(&glyph.start)
-            {
+            let has_vs16 = cluster_text(line, glyph.start, glyph.end).contains('\u{FE0F}');
+            if has_vs16 && !missing.contains(&glyph.start) {
                 missing.push(glyph.start);
             }
         }
@@ -960,18 +973,23 @@ impl ShapeLine {
     ) -> Self {
         let mut spans = Vec::new();
 
-        let bidi = unicode_bidi::BidiInfo::new(line, None);
-        let rtl = if bidi.paragraphs.is_empty() {
-            false
-        } else {
-            bidi.paragraphs[0].level.is_rtl()
-        };
+        let mut bidi = unicode_bidi::BidiInfo::new(line, None);
+        let first_level = bidi.paragraphs.first().map(|para| para.level);
+        // A line can hold paragraph separators other than a line ending. It
+        // stays one line, and every paragraph takes the first one's direction.
+        if bidi
+            .paragraphs
+            .iter()
+            .any(|para| Some(para.level.is_rtl()) != first_level.map(|level| level.is_rtl()))
+        {
+            bidi = unicode_bidi::BidiInfo::new(line, first_level);
+        }
+        let rtl = first_level.is_some_and(|level| level.is_rtl());
 
         log::trace!("Line {}: '{}'", if rtl { "RTL" } else { "LTR" }, line);
 
         for para_info in bidi.paragraphs.iter() {
-            let line_rtl = para_info.level.is_rtl();
-            assert_eq!(line_rtl, rtl);
+            let line_rtl = rtl;
 
             let line_range = para_info.range.clone();
             let levels = Self::adjust_levels(&unicode_bidi::Paragraph::new(&bidi, para_info));
@@ -1123,7 +1141,12 @@ impl ShapeLine {
         // <http://www.unicode.org/reports/tr9/#L2>
 
         // Stop at the lowest *odd* level.
-        min_level = min_level.new_lowest_ge_rtl().expect("Level error");
+        // A line wholly at the highest level, which is even, has no odd level
+        // at or above its lowest, so nothing is reversed.
+        let Ok(lowest_rtl) = min_level.new_lowest_ge_rtl() else {
+            return runs;
+        };
+        min_level = lowest_rtl;
 
         while max_level >= min_level {
             // Look for the start of a sequence of consecutive runs of max_level or higher.

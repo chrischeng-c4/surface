@@ -4,6 +4,10 @@ mod cell_shapes;
 mod opacity;
 mod path;
 mod raster;
+#[cfg(all(test, feature = "bundled-fonts"))]
+mod shaping_order_tests;
+#[cfg(all(test, feature = "bundled-fonts"))]
+mod shaping_robustness_tests;
 mod text;
 use glyphon::{
     Cache, Resolution, SwashCache, TextArea, TextAtlas, TextBounds, TextRenderer, Viewport,
