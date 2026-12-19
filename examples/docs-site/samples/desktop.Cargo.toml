@@ -1,0 +1,5 @@
+[dependencies]
+surface = { git = "https://github.com/chrischeng-c4/surface", rev = "<commit>" }
+surface-app = { git = "https://github.com/chrischeng-c4/surface", rev = "<commit>" }
+surface-material = { git = "https://github.com/chrischeng-c4/surface", rev = "<commit>" }
+surface-platform = { git = "https://github.com/chrischeng-c4/surface", rev = "<commit>" }

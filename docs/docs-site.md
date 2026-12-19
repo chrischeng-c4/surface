@@ -1,7 +1,9 @@
 # Docs site
 
-Status: **design approved, being built** (2026-12-19). Tracked in
-[issue 474](https://github.com/chrischeng-c4/surface/issues/474).
+Status: **built in part** (2026-12-19). Tracked in
+[issue 474](https://github.com/chrischeng-c4/surface/issues/474). Not built:
+demos of the other families, and publishing. The owner approved the choices
+below on 2026-12-19.
 
 ## Goal and reader
 
@@ -29,8 +31,8 @@ A component page has these parts.
 | Part | Source |
 | --- | --- |
 | HTML version | Builders in [`surface-material-html`](../crates/surface-material-html/src/lib.rs), run when the site is built. CSS and `surface-elements.js` from the same crate |
-| WebGPU version | Components in [`surface-material`](../crates/surface-material/src/lib.rs), with the demo from [`examples/material-gallery`](../examples/material-gallery/src/lib.rs) |
-| States and variants | The same Rust calls as the two versions |
+| WebGPU version | Components in [`surface-material`](../crates/surface-material/src/lib.rs), drawn by the preview app of [`examples/docs-site`](../examples/docs-site/src/preview.rs) |
+| States and variants | HTML: the sample of the current controls. Canvas: the live button, and an Enabled and a Disabled button |
 | Rust code | Sample files that CI compiles |
 | Usage and accessibility notes | Text for the site, checked against the family's spec in [`material-web/`](material-web.md) and the code |
 | Status and links | `material-coverage.json` |
@@ -47,21 +49,15 @@ puts site text in an evidence record.
 
 ## Where the site code lives
 
-Today the gallery is one app. It has one state for all demos, its demo modules
-are private, and its wasm library starts itself
-([`lib.rs`](../examples/material-gallery/src/lib.rs)). Its
-[page](../examples/material-gallery/web/index.html) is one full-window canvas.
-
 **Decision:** a new package, `examples/docs-site`. It holds the page
-generator, the sample files and the wasm entry for the previews. It uses the
-gallery as a library. The gallery needs two small changes for that:
+generator, the sample files and the wasm entry for the previews. It does not use
+[`examples/material-gallery`](../examples/material-gallery/src/lib.rs).
 
-- a public way to run one component demo alone;
-- its `#[wasm_bindgen(start)]` behind a feature, so that the site's wasm module
-  does not start the whole gallery.
-
-Reason: the gallery and its browser tests stay as they are, and the site can
-build many HTML pages.
+Reason: the approved Button board shows the button that the code block builds,
+and its fixed Enabled and Disabled forms. The preview app draws these from the
+compiled samples and the canvas builder. The gallery's button demo is a
+different screen, with its own controls and state, so the site has no use for
+it. The gallery and its browser tests stay as they are.
 Alternative: add a docs mode to the gallery. It needs no new package, but one
 app then serves two purposes, and the gallery would also depend on
 `surface-material-html`.
@@ -73,9 +69,20 @@ below the HTML version. The HTML version is normal HTML in the page. The WebGPU
 version is a canvas that the site mounts with `surface_platform::mount`
 ([embedding](web-embed.md)).
 
-**Decision:** one canvas on each component page. It shows the live preview and,
-below it, the states and variants.
-Reason: each mounted app has its own GPU device and fonts
+**Decision** (owner, 2026-12-19): one canvas on each component page. On top is
+the live preview, which follows every control. Below it are an Enabled and a
+Disabled button, which follow every control except Disabled.
+
+The States section shows five cards: Enabled, Hover, Focus, Pressed and
+Disabled. It is HTML only. The cards are pictures of a state, so they take no
+input and are not in the Tab order. The site style sheet forces the looks of
+hover and focus on them.
+
+Reason: hover, focus and pressed on the canvas come only from real input, and
+the library gets no API to force a state. The reader sees them on the live
+button.
+
+Reason for one canvas: each mounted app has its own GPU device and fonts
 ([embedding](web-embed.md), [architecture](architecture.md)). One canvas is one
 device and one start result to handle.
 Alternative: one canvas for each example. The layout matches the HTML side more
@@ -112,15 +119,25 @@ load.
 
 ## Code samples
 
-Each sample is a `.rs` file in the site package. The package compiles it as a
-module, and the generator reads the same file as text. The two previews call
-the functions in these files. So the page shows the code that made the preview.
+The [build script](../examples/docs-site/build.rs) writes one `.rs` file for
+each combination of variant, size, shape, density, theme and disabled: 400 for
+HTML, which has no theme in code, and 800 for the canvas. The package compiles
+each file as a module, and `include_str!` reads the same file as text. The two
+previews call the functions in these files. So the page shows the code that
+made the preview.
+
+The files are generated, not written by hand as this document first said.
+Reason: the code block follows the controls, and each block must be a file that
+CI compiles. Hand-written files cannot cover each combination.
+
+The home page shows
+[`samples/desktop.Cargo.toml`](../examples/docs-site/samples/desktop.Cargo.toml).
+A test parses it and checks that each crate exists in the workspace.
 
 A test fails when a code block on a page is not the text of a sample file.
 
 The CI workflow ([`ci.yml`](../.github/workflows/ci.yml)) compiles the whole
-workspace for the native target. Its `wasm32` checks name each package. The
-work must add the new package there.
+workspace for the native target and checks the new package for `wasm32`.
 
 ## Staying in step with the coverage file
 
@@ -146,19 +163,16 @@ is no WebGL2 fallback
 The pages must work with the keyboard, at a width of 390 px, and in the light
 and dark themes.
 
-## Run it locally (planned)
-
-These commands **do not exist yet**.
+## Run it locally
 
 ```sh
-cargo xtask docs-site build    # planned: HTML pages and wasm, in target/web/docs-site/
-cargo xtask docs-site serve    # planned: serve that folder on 127.0.0.1
+cargo xtask docs-site build    # HTML pages and wasm, in target/web/docs-site/
+cargo xtask docs-site serve    # serve that folder on 127.0.0.1:8080
+node scripts/docs-site-probe.mjs    # browser checks, in headless Chrome
 ```
 
-`cargo xtask web build` today copies the HTML templates of an app
-([web build](web-build.md)). It does not generate pages, so the site needs its
-own command. The command should reuse the same wasm steps. The requirements are
-the same as for a [web build](web-build.md#requirements).
+`build --dev` skips wasm-opt. The requirements are the same as for a
+[web build](web-build.md#requirements). CI does not run the browser checks.
 
 ## Canvas, code and site
 

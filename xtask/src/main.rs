@@ -9,6 +9,7 @@
 mod apps;
 mod coverage;
 mod dev;
+mod docs_site;
 mod e2e;
 mod manifest;
 mod material_css;
@@ -33,6 +34,8 @@ Usage:
   cargo xtask web dev <app> [--features <list>] [--host <addr>] [--port <n>] [--isolate]
   cargo xtask web serve <app> [--release | --dev] [--dir <dir>] [--host <addr>] [--port <n>] [--isolate]
   cargo xtask web apps
+  cargo xtask docs-site build [--dev]
+  cargo xtask docs-site serve [--host <addr>] [--port <n>]
   cargo xtask web e2e [--no-build] [surface-e2e args...]
   cargo xtask provenance
   cargo xtask coverage
@@ -51,6 +54,9 @@ serve   Serves a built package. Hashed files are cached as immutable.
 e2e     Builds both release packages, the devtools gallery (web and native),
         the compact example and jet-bridge, then runs surface-e2e. Other
         arguments go to surface-e2e; `--help` lists them.
+docs-site
+        `build` makes the docs site (pages and wasm) in target/web/docs-site/.
+        `serve` serves that folder, on 127.0.0.1:8080 by default.
 coverage
         Checks docs/material-coverage.json: status per track, evidence files and pinned links.
 provenance
@@ -80,6 +86,7 @@ fn run(args: Vec<String>) -> Result<()> {
                 Ok(())
             }
         },
+        Some("docs-site") => docs_site::run(&Workspace::locate()?, args.collect()),
         Some("provenance") if args.next().is_none() => provenance::run(&Workspace::locate()?),
         Some("coverage") if args.next().is_none() => coverage::run(&Workspace::locate()?),
         Some("material-css") => material_css::run(&Workspace::locate()?, args.collect()),

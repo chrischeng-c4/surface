@@ -1,0 +1,358 @@
+// Browser checks for the docs site (issue 474) over the Chrome DevTools
+// Protocol, with trusted input and no npm dependencies.
+//
+// Usage: cargo xtask docs-site build && node scripts/docs-site-probe.mjs [site-dir]
+// Set CHROME to the Chrome or Chromium binary (default: the macOS app), and
+// SHOTS to a directory to write screenshots. It starts its own file server
+// and a headless Chrome with a temporary profile, and stops both.
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { spawn } from "node:child_process";
+import { tmpdir } from "node:os";
+import { extname, join, normalize, resolve } from "node:path";
+
+const root = resolve(process.argv[2] || "target/web/docs-site");
+if (!existsSync(join(root, "index.html"))) {
+  console.error(`no site at ${root}; run cargo xtask docs-site build`);
+  process.exit(1);
+}
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".wasm": "application/wasm", ".css": "text/css", ".json": "application/json" };
+const server = createServer((request, response) => {
+  let path = normalize(decodeURIComponent(new URL(request.url, "http://x").pathname)).replace(/^\/+/, "");
+  if (path === "" || path.endsWith("/")) path += "index.html";
+  try {
+    const body = readFileSync(join(root, path));
+    response.writeHead(200, { "content-type": TYPES[extname(path)] || "application/octet-stream" });
+    response.end(body);
+  } catch {
+    response.writeHead(404).end("not found");
+  }
+});
+await new Promise((r) => server.listen(0, "127.0.0.1", r));
+const base = `http://127.0.0.1:${server.address().port}/`;
+
+const profile = mkdtempSync(join(tmpdir(), "surface-docs-probe-"));
+const chrome = spawn(
+  process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  [
+    "--headless=new",
+    ...(process.env.CHROME_NO_SANDBOX ? ["--no-sandbox"] : []),
+    ...(process.env.CHROME_ARGS || "--enable-unsafe-webgpu").split(" "),
+    "--remote-debugging-port=0",
+    `--user-data-dir=${profile}`,
+    "--no-first-run",
+    "about:blank",
+  ],
+  { stdio: "ignore" }
+);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const results = [];
+const check = (name, ok, detail = "") => {
+  results.push(ok);
+  console.log(`${ok ? "PASS" : "FAIL"} ${name}${!ok && detail ? ` (${detail})` : ""}`);
+};
+
+async function main() {
+  let port;
+  for (let i = 0; i < 100 && !port; i += 1) {
+    await sleep(100);
+    try {
+      port = readFileSync(join(profile, "DevToolsActivePort"), "utf8").split("\n")[0];
+    } catch {}
+  }
+  let page;
+  for (let i = 0; i < 50 && !page; i += 1) {
+    const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+    page = targets.find((t) => t.type === "page");
+    if (!page) await sleep(100);
+  }
+  const ws = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((r) => ws.addEventListener("open", r));
+  let nextId = 1;
+  const pending = new Map();
+  const errors = [];
+  ws.addEventListener("message", (e) => {
+    const msg = JSON.parse(e.data);
+    if (msg.id && pending.has(msg.id)) {
+      pending.get(msg.id)(msg);
+      pending.delete(msg.id);
+    } else if (msg.method === "Runtime.exceptionThrown") {
+      errors.push(msg.params.exceptionDetails.exception?.description || msg.params.exceptionDetails.text);
+    } else if (msg.method === "Runtime.consoleAPICalled" && msg.params.type === "error") {
+      errors.push(msg.params.args.map((a) => a.value ?? a.description).join(" "));
+    }
+  });
+  const send = (method, params = {}) =>
+    new Promise((done) => {
+      const id = nextId++;
+      pending.set(id, done);
+      ws.send(JSON.stringify({ id, method, params }));
+    });
+  const js = async (expression) => {
+    const r = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+    if (r.result.exceptionDetails) throw new Error(`${expression}: ${JSON.stringify(r.result.exceptionDetails)}`);
+    return r.result.result.value;
+  };
+  await send("Page.enable");
+  await send("Runtime.enable");
+  await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+  const size = async (width, height = 900, scheme = "light") => {
+    await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+    await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
+  };
+  const open = async (path) => {
+    await send("Page.navigate", { url: "about:blank" });
+    await sleep(50);
+    await send("Page.navigate", { url: base + path });
+    for (let i = 0; i < 100; i += 1) {
+      await sleep(50);
+      if (await js(`location.href !== 'about:blank' && document.readyState === 'complete'`)) break;
+    }
+    await sleep(150);
+  };
+  const until = async (expression, ms = 30000) => {
+    for (let waited = 0; waited < ms; waited += 100) {
+      if (await js(expression)) return true;
+      await sleep(100);
+    }
+    return false;
+  };
+  const click = async (selector) => {
+    const [x, y] = await js(
+      `(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.scrollIntoView({block:'center'}); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`
+    );
+    for (const type of ["mousePressed", "mouseReleased"]) {
+      await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+    }
+    await sleep(60);
+  };
+  const press = async (key, code, keyCode, text) => {
+    await send("Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", key, code, windowsVirtualKeyCode: keyCode, text });
+    await send("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode: keyCode });
+    await sleep(40);
+  };
+  const shot = async (selector) => {
+    const clip = await js(
+      `(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.scrollIntoView({block:'center'}); const r = e.getBoundingClientRect(); return {x: r.x + scrollX, y: r.y + scrollY, width: r.width, height: r.height, scale: 1}; })()`
+    );
+    await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1, y: 1 });
+    await sleep(700);
+    return (await send("Page.captureScreenshot", { format: "png", clip })).result.data;
+  };
+  const noScroll = () => js(`document.documentElement.scrollWidth <= document.documentElement.clientWidth`);
+
+  // Every page, both widths.
+  const paths = ["index.html", "components/index.html", "components/buttons.html", "components/progress-indicators.html"];
+  for (const width of [1280, 390]) {
+    for (const path of paths) {
+      await size(width);
+      errors.length = 0;
+      await open(path);
+      if (path.endsWith("buttons.html") || path === "index.html") await until(`document.querySelector('[data-gpu]').dataset.gpu !== 'loading'`);
+      check(`${path} at ${width}: no horizontal scroll`, await noScroll(), await js(`document.documentElement.scrollWidth + ' px: ' + [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > innerWidth + 1 && e.parentElement.getBoundingClientRect().right <= innerWidth + 1).slice(0, 6).map((e) => e.tagName + '.' + e.className + ' ' + Math.round(e.getBoundingClientRect().width)).join(', ')`));
+      check(`${path} at ${width}: no script error`, errors.length === 0, errors.join("; "));
+    }
+  }
+
+  // Home.
+  await size(1280);
+  await open("index.html");
+  check("home: the canvas preview starts", await until(`document.querySelector('[data-gpu]').dataset.gpu === 'ready'`));
+  await click("#copy-toml");
+  check("home: copy says Copied", await until(`document.querySelector('#copy-toml').textContent.includes('Copied')`, 2000));
+
+  // Overview.
+  await open("components/index.html");
+  const visible = () => js(`[...document.querySelectorAll('li.fam')].filter((e) => e.offsetParent).length`);
+  check("overview: 40 families at first", (await visible()) === 40);
+  await click("#q");
+  await send("Input.insertText", { text: "tabs" });
+  check("overview: search", (await visible()) === 1, `${await visible()}`);
+  check("overview: count text", (await js(`document.querySelector('#shown').textContent`)) === "Showing 1 of 40 families.");
+  check("overview: empty groups are hidden", (await js(`[...document.querySelectorAll('.grp-sec')].filter((e) => e.offsetParent).length`)) === 1);
+  await send("Input.insertText", { text: "zzz" });
+  check("overview: empty state", (await visible()) === 0 && (await js(`!!document.querySelector('#no-match').offsetParent`)));
+  await js(`const q = document.querySelector('#q'); q.value = ''; q.dispatchEvent(new Event('input', {bubbles: true})); true`);
+  check("overview: empty state goes away", (await visible()) === 40 && (await js(`!document.querySelector('#no-match').offsetParent`)));
+  await js(`document.querySelector('[data-filter="declared"]').focus(); true`);
+  await press(" ", "Space", 32, " ");
+  const declared = await visible();
+  check(
+    "overview: keyboard filter",
+    declared > 0 && declared < 40 && String(declared) === (await js(`document.querySelector('[data-filter="declared"] .cnt').textContent`)),
+    `${declared}`
+  );
+
+  // Button page: each control changes both versions.
+  await open("components/buttons.html");
+  check("button: WebGPU preview starts", await until(`document.querySelector('[data-gpu]').dataset.gpu === 'ready'`));
+  const html = () => js(`(() => { const host = document.querySelector('#html-preview'); const b = host.querySelector('button'); const s = getComputedStyle(b); return [b.outerHTML, s.backgroundColor, s.height, s.borderRadius, getComputedStyle(host).backgroundColor].join(); })()`);
+  const code = () => js(`[document.querySelector('#code-html').textContent, document.querySelector('#code-canvas').textContent].join('\\n')`);
+  for (const [control, value, codeChanges] of [
+    ["variant", "outlined", true],
+    ["size", "large", true],
+    ["shape", "square", true],
+    ["density", "-3", true],
+    ["theme", "dark", true],
+    ["disabled", "toggle", true],
+  ]) {
+    const [a, c, t] = [await html(), await shot("#gpu-canvas"), await code()];
+    await click(`[data-control="${control}"][data-value="${value}"]`);
+    await sleep(300);
+    check(`button: ${control} changes the HTML version`, (await html()) !== a);
+    check(`button: ${control} changes the canvas`, (await shot("#gpu-canvas")) !== c);
+    if (codeChanges) check(`button: ${control} changes the code`, await until(`[document.querySelector('#code-html').textContent, document.querySelector('#code-canvas').textContent].join('\\n') !== ${JSON.stringify(t)}`, 5000));
+    check(`button: ${control} is marked`, (await js(`document.querySelector('[data-control="${control}"][data-value="${value}"]').getAttribute('aria-pressed')`)) === "true");
+  }
+  check("button: the current size row is marked", (await js(`document.querySelector('.gr.cur').textContent`)).startsWith("Large (current)"));
+  await click(`[data-control="size"][data-value="extra-small"]`);
+  check(
+    "button: HTML height at Extra small, density -3, is 30",
+    (await js(`document.querySelector('#html-preview button').getBoundingClientRect().height`)) === 30,
+    `${await js(`document.querySelector('#html-preview button').getBoundingClientRect().height`)}`
+  );
+  await click("#copy-html");
+  check("button: copy says Copied", await until(`document.querySelector('#copy-html').textContent.includes('Copied')`, 2000));
+
+  // States: five HTML pictures that follow the controls.
+  await size(1280);
+  await open("components/buttons.html");
+  await until(`document.querySelector('[data-gpu]').dataset.gpu === 'ready'`);
+  const cards = () => js(`[...document.querySelectorAll('.stc button')].map((b) => { const s = getComputedStyle(b); return [b.className, s.backgroundColor, s.height, s.borderRadius, s.outlineStyle, getComputedStyle(b, '::before').opacity, b.disabled].join(); })`);
+  const atRest = await cards();
+  check("states: five cards", atRest.length === 5, `${atRest.length}`);
+  const layer = () => js(`[...document.querySelectorAll('.stc button')].map((b) => getComputedStyle(b, '::before').opacity).join()`);
+  check("states: the state layers are 0, 8, 10, 10 and 0%", (await layer()) === "0,0.08,0.1,0.1,0", await layer());
+  check("states: the Focus card has its ring", (await js(`(() => { const b = document.querySelector('.stc[data-state="focus"] button'); return !!b && getComputedStyle(b).outlineStyle === 'solid'; })()`)));
+  for (const [control, value] of [["variant", "tonal"], ["size", "large"], ["shape", "square"], ["density", "-3"], ["theme", "dark"]]) {
+    const before = await cards();
+    const stage = await js(`getComputedStyle(document.querySelector('.statesrow') || document.body).backgroundColor`);
+    await click(`[data-control="${control}"][data-value="${value}"]`);
+    await sleep(400);
+    const after = await cards();
+    const moved = control === "theme" ? stage !== (await js(`getComputedStyle(document.querySelector('.statesrow') || document.body).backgroundColor`)) : true;
+    check(`states: the cards follow ${control}`, moved && after.length === 5 && after.every((card, i) => card !== before[i]), after.join(" | "));
+  }
+  const before = await cards();
+  await click(`[data-control="disabled"][data-value="toggle"]`);
+  await sleep(400);
+  check("states: the cards ignore Disabled", (await cards()).join() === before.join());
+
+  // The canvas: keyboard reaches the live button, and Tab can leave it.
+  await open("components/buttons.html");
+  await until(`document.querySelector('[data-gpu]').dataset.gpu === 'ready'`);
+  await sleep(500);
+  const resting = await shot("#gpu-canvas");
+  await js(`document.querySelector('[data-control="disabled"]').focus(); true`);
+  let inCanvas = false;
+  for (let i = 0; i < 5 && !inCanvas; i += 1) {
+    await press("Tab", "Tab", 9);
+    inCanvas = await js(`document.querySelector('#gpu-pane').contains(document.activeElement)`);
+  }
+  await sleep(500);
+  check("keyboard: Tab reaches the canvas button", inCanvas && (await shot("#gpu-canvas")) !== resting);
+  let left = false;
+  const seen = [];
+  for (let i = 0; i < 6 && !left; i += 1) {
+    await press("Tab", "Tab", 9);
+    const where = await js(`(() => { const a = document.activeElement; return { id: a.id || a.tagName, out: !document.querySelector('#gpu-pane').contains(a), card: !!a.closest('.stc') }; })()`);
+    seen.push(where.id);
+    left = where.out;
+    if (where.card) break;
+  }
+  check("keyboard: Tab leaves the canvas and skips the state cards", left && seen.at(-1) === "copy-html", seen.join(" > "));
+
+  // Extra large at 390: the canvas grows and nothing scrolls sideways.
+  await size(390);
+  await open("components/buttons.html");
+  await until(`document.querySelector('[data-gpu]').dataset.gpu === 'ready'`);
+  const tall = () => js(`document.querySelector('#gpu-canvas').getBoundingClientRect().height`);
+  const small = await tall();
+  await click(`[data-control="size"][data-value="extra-large"]`);
+  await sleep(700);
+  check("390, Extra large: no horizontal scroll", await noScroll(), `${await js(`document.documentElement.scrollWidth`)}`);
+  check("390, Extra large: the canvas grows", (await tall()) > small + 200, `${small} to ${await tall()}`);
+  check("390, Extra large: the canvas is drawn at its size", await until(`(() => { const c = document.querySelector('#gpu-canvas'); return Math.abs(c.height - c.getBoundingClientRect().height * devicePixelRatio) <= 1; })()`, 3000));
+  if (process.env.SHOTS) {
+    mkdirSync(process.env.SHOTS, { recursive: true });
+    await size(390, 2600); // tall enough for each element to fit
+    await sleep(500);
+    writeFileSync(join(process.env.SHOTS, "button-390-extra-large.png"), Buffer.from(await shot(".card.pg"), "base64"));
+    writeFileSync(join(process.env.SHOTS, "states-390-extra-large.png"), Buffer.from(await shot(".statesrow"), "base64"));
+  }
+
+  // Keyboard: reach a control with Tab and use it with Space.
+  await open("components/buttons.html");
+  await until(`document.querySelector('[data-gpu]').dataset.gpu === 'ready'`);
+  let reached = false;
+  for (let i = 0; i < 40 && !reached; i += 1) {
+    await press("Tab", "Tab", 9);
+    reached = await js(`document.activeElement?.dataset?.value === 'tonal'`);
+  }
+  await press(" ", "Space", 32, " ");
+  check("keyboard: Tab reaches a control and Space sets it", reached && (await js(`document.querySelector('#html-preview button').classList.contains('sm-button--tonal')`)));
+
+  // JavaScript off.
+  await send("Emulation.setScriptExecutionDisabled", { value: true });
+  await open("components/buttons.html");
+  const offDom = await send("DOM.getDocument", { depth: -1 });
+  const query = async (selector) => (await send("DOM.querySelectorAll", { nodeId: offDom.result.root.nodeId, selector })).result.nodeIds.length;
+  check("no JavaScript: the HTML button is there", (await query("#html-preview surface-button button")) === 1);
+  check("no JavaScript: the controls are off", (await query("[data-control]:not([disabled])")) === 0 && (await query("[data-control]")) > 0);
+  check("no JavaScript: the page says why", (await query("noscript")) > 0);
+  const tree = await send("Accessibility.getFullAXTree");
+  const texts = tree.result.nodes.map((n) => n.name?.value || "").join(" ");
+  check("no JavaScript: the message is shown", texts.includes("JavaScript is off"), texts.slice(0, 200));
+  await send("Emulation.setScriptExecutionDisabled", { value: false });
+
+  // No WebGPU.
+  const added = await send("Page.addScriptToEvaluateOnNewDocument", {
+    source: `Object.defineProperty(Navigator.prototype, 'gpu', { get: () => undefined, configurable: true });`,
+  });
+  errors.length = 0;
+  await open("components/buttons.html");
+  check("no WebGPU: says so", await until(`document.querySelector('[data-gpu]').dataset.gpu === 'unavailable' && !!document.querySelector('#no-webgpu-gpu-canvas').offsetParent`, 5000));
+  check("no WebGPU: no canvas", await js(`!document.querySelector('#gpu-canvas').offsetParent`), await js(`(() => { const c = document.querySelector('#gpu-canvas'); return [c.outerHTML, getComputedStyle(c).display, c.closest('[data-gpu]').dataset.gpu].join(' '); })()`));
+  await click(`[data-control="variant"][data-value="tonal"]`);
+  check("no WebGPU: the controls change the HTML version", await js(`document.querySelector('#html-preview button').classList.contains('sm-button--tonal')`));
+  check("no WebGPU: no script error", errors.length === 0, errors.join("; "));
+  await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: added.result.identifier });
+
+  if (process.env.SHOTS) {
+    mkdirSync(process.env.SHOTS, { recursive: true });
+    const names = { "index.html": "home", "components/index.html": "components", "components/buttons.html": "button" };
+    for (const width of [1280, 390]) {
+      for (const theme of ["light", "dark"]) {
+        for (const [path, name] of Object.entries(names)) {
+          await size(width, 900, theme);
+          await open(path);
+          if (name !== "components") await until(`document.querySelector('[data-gpu]').dataset.gpu === 'ready'`);
+          // "Dark" is the theme of the previews: the site chrome is light only.
+          if (name === "button" && theme === "dark") await click(`[data-control="theme"][data-value="dark"]`);
+          const height = await js(`document.documentElement.scrollHeight`);
+          await size(width, height, theme);
+          await js(`scrollTo(0, 0); document.activeElement?.blur(); true`);
+          await sleep(900);
+          const data = (await send("Page.captureScreenshot", { format: "png" })).result.data;
+          writeFileSync(join(process.env.SHOTS, `${name}-${width}-${theme}.png`), Buffer.from(data, "base64"));
+        }
+      }
+    }
+    console.log(`screenshots in ${process.env.SHOTS}`);
+  }
+  ws.close();
+}
+
+try {
+  await main();
+} catch (error) {
+  check("probe ran to the end", false, error.stack);
+} finally {
+  chrome.kill();
+  server.close();
+  await sleep(300);
+  rmSync(profile, { recursive: true, force: true });
+}
+const failed = results.filter((ok) => !ok).length;
+console.log(`${results.length - failed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);
