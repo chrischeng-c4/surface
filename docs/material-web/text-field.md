@@ -45,14 +45,14 @@ There is one size.
 | `direction`, `text_scale` | Yes | Removed | `dir` and `rem` |
 | `name` | - | Required | A field without a name is not submitted |
 | `required` | - | Optional | Native check |
-| `kind` | - | Text (default), Email, Password, Search, Tel, Url | Native keyboard and check |
+| `kind` | - | Text (default), Email, Password, Search, Tel, Url, Number | Native keyboard and check |
 | `autocomplete` | - | Optional text | Browser fills in the value |
 | `autofocus` | - | Optional | For the first wrong field after a failed submit |
 | `label_above` | Automatic | Optional, off | CSS alone cannot measure the label |
-| Lines | `MultilineTextFieldSize` `Grow`, `FixedRows` | Same | |
+| Lines | `MultilineTextFieldSize`: `Grow`, `FixedRows` | `TextFieldLines`: `Grow`, `Multiline`, also written `fixed_rows` | |
 | Leading icon, prefix, suffix | `TextFieldAdornments` | Same names | |
 | `trailing_action` | Yes | Not in the first batch | Most uses need JavaScript |
-| Counter | `TextFieldCounterOptions` | Same | Counts on the server only |
+| Counter | `TextFieldCounterOptions` | Same | Without JavaScript, HTML shows the count of the sent value. `<surface-text-field>` updates it on input |
 | `on_input`, `on_submit` | Closures | `on_input`, `on_change`, optional | Submit is native |
 | Error icon | `with_error_indicator` | Not in the first batch | The error text carries the meaning |
 
@@ -157,8 +157,8 @@ and text below it use `CanvasText`. Disabled parts use `GrayText`.
 ## Counter
 
 The counter counts what a reader sees as one character, as the canvas does.
-It shows the count for the value that the server sent. It does not change
-while the user types. That needs JavaScript.
+The server writes the count of the value that it sends.
+`<surface-text-field>` updates it on each input. Without JavaScript it stays.
 
 The limit is soft. The field does not write `maxlength`, because
 [`maxlength`](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/input)
@@ -184,7 +184,8 @@ A text field takes one line or several lines of text.
   sets `aria-invalid="true"`. A disabled field shows no error and is never
   invalid.
 - **After a failed submit.** The server returns the page with the typed text
-  and the error. Set `autofocus` on the first wrong field.
+  and the error. Set `autofocus` on the first wrong field. A screen reader
+  then reads its name, state and error.
 - **Browser checks.** `required` and `kind` still run in the browser and show
   the browser's own message. Put `novalidate` on the form to leave all checks
   to the server. The server must always check.
@@ -195,8 +196,9 @@ A text field takes one line or several lines of text.
   out, because it has no effect. A disabled field cannot be focused and is not
   submitted.
 - **Several lines.** `Grow` uses `field-sizing: content`. In a browser without
-  it, `<surface-text-field>` sets the rows from the line breaks. `Multiline`
-  scrolls inside.
+  it, `<surface-text-field>` sets the rows from the line breaks, not from
+  wrapped lines. Without JavaScript there, the field has one row that the user
+  can resize. `Multiline` scrolls inside.
 - **Without JavaScript** the field is a native input. The counter keeps the
   count that the server sent.
 - **Weave.** Do not put a text field in a Weave island before v0.4. The island
@@ -218,7 +220,8 @@ A text field takes one line or several lines of text.
   not used.
 - **Prefix and suffix.** The visible text is hidden from assistive technology,
   which gets the spoken name.
-- **No live region.** The component writes none.
+- **No live region.** The HTML component writes none. The canvas announces new
+  errors at once.
 - **Forced colors.** The face keeps a border, and focus makes it 3 px.
 
 ## Acceptance

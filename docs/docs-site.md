@@ -71,7 +71,9 @@ version is a canvas that the site mounts with `surface_platform::mount`
 
 **Decision** (owner, 2026-12-19): one canvas on each component page. On top is
 the live preview, which follows every control. Below it are an Enabled and a
-Disabled button, which follow every control except Disabled.
+Disabled button, which follow every control except Disabled. A page of a
+component that opens an overlay (Dialog, Menu) shows only the trigger, because
+the approved Dialogs board shows it so.
 
 The States section shows five cards: Enabled, Hover, Focus, Pressed and
 Disabled. It is HTML only. The cards are pictures of a state, so they take no
@@ -557,7 +559,7 @@ The typed text stays when a control changes, in both forms.
 | Controls | Value: Off, On. Icons: off, on. Supporting text (HTML only): off, on. Disabled: off, on |
 | HTML previews | 2 × 2 × 2 × 2 = 16 |
 | States | Off, On, Disabled off, Disabled on |
-| Sizes | Fixed: track 52 × 32, thumb 16 off, 24 on, 28 pressed, row 40, touch target 48 |
+| Sizes | Fixed. Both forms: track 52 × 32. Thumb, canvas: 16 off, 24 on or with an icon, 28 pressed. Thumb, HTML: 16 off, 24 on or with icons, no pressed size. Row: 40 in both forms, where no touch target applies. Touch target 48: HTML on a coarse pointer, with no pointer or with `data-sm-target="touch"`; canvas by the target mode of the theme (by default on a coarse pointer, or at standard density when the host does not say) |
 | Canvas | The live switch, then an enabled and a disabled one. The application keeps the value |
 | Missing | The canvas has no supporting text. It has no `required` and no form value |
 
@@ -571,7 +573,7 @@ The typed text stays when a control changes, in both forms.
 | HTML previews | 2 to the power 6 = 64. The limit counts every control |
 | States | No part: a closed dialog has no state that options set |
 | Sizes | Fixed: width 280 to 560, corner 28, padding 24, action gap 8 |
-| Canvas | The trigger. A press opens the dialog inside a canvas 420 high. No enabled and disabled pair |
+| Canvas | The trigger only. A press opens the dialog inside the canvas, which keeps a height of 420, as on the approved Dialogs board |
 | Missing | The HTML version has no confirm style or disabled confirm: the caller passes action buttons. The canvas has no `open` for a server render |
 
 Escape and the dialog buttons close it, and focus goes back to the trigger.
@@ -587,7 +589,7 @@ Escape and the dialog buttons close it, and focus goes back to the trigger.
 | HTML previews | 2 × 2 × 2 × 4 × 2 = 64 |
 | States | No part |
 | Sizes | Fixed: item height 48, width 112 to 280, maximum height 384, icon 24 |
-| Canvas | The trigger. A press opens the menu inside the canvas. No enabled and disabled pair |
+| Canvas | The trigger only. A press opens the menu inside the canvas |
 | Missing | The canvas places the menu itself and draws no shortcut text. `command_menu` has no typeahead; `command_menu_with_typeahead` has it. A canvas item has a message, not a link or a form submit |
 
 #### Tabs
@@ -599,7 +601,7 @@ Escape and the dialog buttons close it, and focus goes back to the trigger.
 | Controls | Appearance: Primary, Secondary. Icons: off, on. Disabled tab: off, on. Badge (HTML only): off, on. Activation (Canvas only): Manual, Automatic |
 | HTML previews | 2 × 2 × 2 × 2 × 2 = 32 |
 | States | Default, Disabled tab |
-| Sizes | Fixed: height 48, with icon and label 64, indicator 3 and 2 |
+| Sizes | Fixed: height 48, indicator 3 and 2. With icon and label: 64 for Primary; Secondary stays 48 |
 | Canvas | The live tabs and panel, then an enabled tab bar and one with a disabled tab |
 | Missing | HTML arrow keys always select at once. The canvas draws badges only with `tab_bar_with_badges`. The Scrollable layout is canvas only and not shown |
 
