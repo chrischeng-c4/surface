@@ -2948,6 +2948,9 @@
     min-block-size: 0;
     padding: 8px;
     margin: -8px;
+    /* More room at the end, where a scroll bar lies; the text keeps its place. */
+    padding-inline-end: 16px;
+    margin-inline-end: -16px;
     overflow-y: auto;
   }
 

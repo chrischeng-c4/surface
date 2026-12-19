@@ -677,6 +677,19 @@ fn inside_cases(family: &mut Family) {
             },
         ]),
     );
+    // The end padding is room for the scroll bar; the margin takes it back.
+    for (id, prop, equals) in [
+        ("scrollbar-room", "padding-right", "16px"),
+        ("scrollbar-text-place", "margin-right", "-16px"),
+    ] {
+        family.check(Check::new(
+            SCROLL,
+            id,
+            "dialog-scroll-tip",
+            "#dlg .sm-dialog__content",
+            Expect::Style { prop, equals },
+        ));
+    }
     let page = "dialog-controls";
     family.check(Check::new(
         INSIDE,

@@ -254,12 +254,12 @@ A text field takes one line or several lines of text.
 
 ## Material rules
 
-Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply too; they also explain the source names. "Met" rows hold today. The computed style check in [verification](../verification.md#html-computed-style-check) will guard every row.
+Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply too; they also explain the source names. "Met" rows hold today. The computed style check in [verification](../verification.md#html-computed-style-check) guards every row.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
 | Face | 56 min (`text_field::FACE_MIN_HEIGHT`), corner 4 (`CORNER_RADIUS`), side padding 16 (`SIDE_PADDING`) | `OutlinedTextFieldTokens` | Met |
-| Outline and floating label | The outline opens behind the floating label: notch padding 4 (`NOTCH_PADDING`). No line crosses the text, on any background. The label has no background fill of its own | [Text field specs](https://m3.material.io/components/text-fields/specs) | Met |
+| Outline and floating label | The outline opens behind the floating label: notch padding 4 (`NOTCH_PADDING`). No line crosses the text, on any background. The label has no background fill of its own. The same holds for a field that the browser autofilled | [Text field specs](https://m3.material.io/components/text-fields/specs) | Met |
 | Border width | 1 at rest, 3 on focus (`BORDER_WIDTH_REST`, `BORDER_WIDTH_FOCUSED`) | `OutlinedTextFieldTokens` | Met |
 | Focus with hover | A focused field keeps the focus colors (`primary`, or `error`) under the pointer, for the outline, the bottom line and the label | `OutlinedTextFieldTokens` FocusOutline, FocusLabel | Met |
 | Text start with a leading icon | Value, resting label, prefix and placeholder start at 52 (`LEADING_ICON_INSET`): 12 + icon 24 + 16 | Canvas, Compose `TextFieldDefaults` | Met |

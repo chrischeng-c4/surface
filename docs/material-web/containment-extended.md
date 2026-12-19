@@ -130,7 +130,7 @@ Requires no JavaScript.
 
 ### Material rules
 
-Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply too; they also explain the source names. "Met" rows hold today. The computed style check in [verification](../verification.md#html-computed-style-check) will guard every row.
+Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply too; they also explain the source names. "Met" rows hold today. The computed style check in [verification](../verification.md#html-computed-style-check) guards every row except Tab stops: `scripts/elements-js-probe.mjs` guards that row.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
@@ -191,7 +191,7 @@ already does something there:
 
 ### Material rules
 
-Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply too; they also explain the source names. "Met" rows hold today. The computed style check in [verification](../verification.md#html-computed-style-check) will guard every row.
+Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply too; they also explain the source names. "Met" rows hold today. The computed style check in [verification](../verification.md#html-computed-style-check) guards every row. One part of Width has no case: the limit of the window less 32, which no window of the check reaches. `tests/style_505_a.rs` guards it.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |

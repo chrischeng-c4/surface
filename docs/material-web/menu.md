@@ -79,7 +79,7 @@ invalid `SubmitAction::form` ID, or invalid `data-*` attributes.
 
 - **Expressive motion**: Opening and closing animate with `--sm-motion-spatial-default` (default `MotionScheme::Expressive`; switches to Standard under `data-sm-motion="standard"` and settles instantaneously under `@media (prefers-reduced-motion: reduce)`).
 - **Density**: Inherits ancestor `data-sm-density` or applies its own `.density(Density)`, scaling item height from `48dp` (`0`) down to `32dp` (`-3`). Under `@media (pointer: coarse)`, hit targets remain `48dp`.
-- **Viewport collision flip**: On open (and viewport resize while open), `<surface-menu>` measures `.sm-menu__list` against the viewport (`8px` safe inset). If overflowing the bottom edge with more room above, it flips `bottom-*` ↔ `top-*`; if overflowing the trailing edge with more room on the leading side, it flips `*-start` ↔ `*-end`. The resolved placement is written to `data-sm-placement` (CSS-driven, zero inline `style` attributes), and tall lists scroll internally inside `.sm-menu__list`.
+- **Viewport collision flip**: On open, on upgrade of a menu that the server rendered open, and on a window resize while it is open, `<surface-menu>` measures `.sm-menu__list`. Vertically it flips `bottom-*` ↔ `top-*` when the list does not fit and the other side has more room. Sideways it uses the preferred edge of the trigger, else the other edge, else it moves the list inside the window (`8px` safe inset). The resolved placement is written to `data-sm-placement`; a move uses a constructable stylesheet (zero inline `style` attributes). Tall lists scroll inside `.sm-menu__list`.
 
 ## Usage
 
@@ -109,7 +109,7 @@ a link, a form submit button or a command.
 
 ## Material rules
 
-Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply too; they also explain the source names. "Met" rows hold today. The computed style check in [verification](../verification.md#html-computed-style-check) will guard every row.
+Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply too; they also explain the source names. "Met" rows hold today. The computed style check in [verification](../verification.md#html-computed-style-check) guards every row.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |

@@ -85,7 +85,7 @@ A dialog presents a modal decision or focused content. It uses the native HTML
 
 ## Material rules
 
-Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply too; they also explain the source names. "Met" rows hold today. The computed style check in [verification](../verification.md#html-computed-style-check) will guard every row.
+Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply too; they also explain the source names. "Met" rows hold today. The computed style check in [verification](../verification.md#html-computed-style-check) guards every row.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
@@ -94,7 +94,7 @@ Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The
 | Modal when the server renders it open | With `<surface-dialog>`, a dialog rendered with `open(true)` becomes modal (`showModal()`): backdrop, focus inside, Escape, inert page. It fires no `close` event while it does so | [Contract, pillar 5](../md3-ux-contract.md#modal-focus-trap--mandatory-focus-restoration); canvas | Met |
 | First focus | The element with `autofocus`, else the first control, also when the server renders the dialog open. It does not scroll the start of the text out of view. The scroll box takes it only when there is no control; Tab still reaches it, with a ring, when it holds no control | [Contract, pillar 5](../md3-ux-contract.md#modal-focus-trap--mandatory-focus-restoration) | Met |
 | Popups and rings | While the text fits, `<surface-dialog>` marks it `data-sm-fits` and nothing is clipped. A menu or tooltip of an action shows outside the dialog. In a text that scrolls, a popup flips to the side with room | Shared rule | Met |
-| Scrolling | Only the supporting text and body scroll. Headline, icon and actions stay in view | Compose `AlertDialog` | Met |
+| Scrolling | Only the supporting text and body scroll. Headline, icon and actions stay in view. A scroll bar has 16 to the end of the text, and the text does not move | Compose `AlertDialog` | Met |
 | Long text | A word longer than the line breaks. No sideways scroll. Actions wrap to more rows | Shared rule | Met |
 | Right-to-left | Header, text and action order mirror | Canvas | Met; guard only |
 | Forced colors | Edge 2 in `CanvasText`, no shadow | Canvas `basic_dialog.rs` | Met |
