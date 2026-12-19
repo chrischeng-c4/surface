@@ -548,7 +548,9 @@ record runs of the earlier scripts, which these suites replace (#62).
 
 ## HTML computed style check
 
-Status: planned, issue 505. It guards the "Material rules" tables in
+Status: the check is in place, issue 505. The snackbar has its cases; the other
+families have none yet. Cases of planned rules fail until the CSS of issue 505
+is in, so the `browser-e2e` job fails until then. It guards the "Material rules" tables in
 [`material-web/`](material-web.md). It extends the two checks that exist:
 `tests/html_parity_446.rs` (CSS text) and `scripts/elements-js-probe.mjs`
 (behavior, and computed styles of the slider, wavy progress and time input).
@@ -558,15 +560,25 @@ Both stay.
 
 | Part | File | Work |
 | --- | --- | --- |
-| Fixtures and expected values | `crates/surface-material-html/examples/style_check/` | A Rust example. It builds each case with the public builders and writes `page` HTML files and `cases.json`. It inlines no value by hand: numbers come from `surface-material-tokens` |
-| Family list | `main.rs` in that folder, one module per family | A new family is one new module and one line in the list |
+| Fixtures and expected values | `crates/surface-material-html/examples/style_check/` | A Rust example. It builds each case with the public builders and writes one HTML file for each page and `cases.json`. Numbers come from `surface-material-tokens` |
+| Family list | `main.rs` in that folder, one module per family | A new family is one new module and one line in the list. `case.rs` holds the types, `snackbar.rs` is the example |
 | Browser driver | `scripts/lib/cdp.mjs` | The Chrome launch, DevTools calls, trusted keys, mouse and `check` helper, moved out of `elements-js-probe.mjs`. That probe imports it; its checks do not change |
-| Runner | `scripts/material-style-probe.mjs <dir>` | Loads each page with the built `surface-material.css` and `surface-elements.js`, runs the cases, prints PASS or FAIL, exits 1 on a failure |
+| Runner | `scripts/material-style-probe.mjs <dir>` | Loads each page with the built `surface-material.css` and `surface-elements.js`, runs the cases, prints PASS or FAIL, exits 1 on a failure. It also fails when no case runs, when a selector finds nothing, and when a case is not measured |
+| Runner tests | `scripts/material-style-probe.test.mjs` | Run with `node --test`. They prove those failures, and that each kind of check can pass and fail |
 
 It needs no npm package. `serde_json`, already in the workspace, becomes a
 dev-dependency of `surface-material-html`.
 
 ### A case
+
+Commands:
+
+```sh
+cargo run --locked -p surface-material-html --example style_check -- artifacts/material-style
+node scripts/material-style-probe.mjs artifacts/material-style
+node scripts/material-style-probe.mjs artifacts/material-style --family snackbar
+node --test scripts/material-style-probe.test.mjs
+```
 
 A case names a selector, a state, a mode, an optional pseudo element
 (`::before`, `::after`, `::backdrop`) and what to expect:
@@ -579,6 +591,7 @@ A case names a selector, a state, a mode, an optional pseudo element
 | Contrast | Text color over the composited background of its ancestors | at least 4.5:1 |
 | Position | Rectangles compared with each other: inside the box, start or end side, no overlap, no sideways scroll | 1 px |
 | Hit area | `elementFromPoint` at the corners and center of the row or the 48 px box returns the control; one trusted click runs it once | none |
+| Exact value | A computed value as a string (opacity, display), or `element.matches` (`:modal`) | none |
 | Painted pixels | A clipped `Page.captureScreenshot`, decoded on a canvas in the page. Used where Chrome gives no computed style (`::-webkit-progress-value`) and for a line behind a label | 2 of 255 |
 
 Expected values that are a choice of role (for example `inverse-primary`) are
@@ -601,16 +614,53 @@ medium and large extended FAB.
 ### Where it runs
 
 - CI: the `browser-e2e` job, which is already required, after the
-  `surface-elements.js` probe:
-  `cargo run --locked -p surface-material-html --example style_check -- artifacts/material-style`
-  and `node scripts/material-style-probe.mjs artifacts/material-style`.
-  The artifacts upload keeps the pages of a failed run.
+  `surface-elements.js` probe: the runner tests, the example and the runner.
+  `surface-e2e` still runs when this step fails. The artifacts upload keeps the
+  pages of a failed run.
 - Local: `scripts/check.sh`, when Chrome is found.
-- Time limit: the runner fails if it takes more than 3 minutes. The first run
-  records the real time here.
+- Time limit: the runner fails if it takes more than 3 minutes. On 2026-12-19
+  the first 97 cases (the snackbar) took 14 s on a macOS arm64 machine, about
+  0.15 s for each case, so the limit holds about 1200 cases. The runner tests
+  took 45 s. The time on the CI runner is not measured yet.
 
 It reads headless Chrome only. It says nothing about Safari, Firefox or a
 screen reader.
+
+### Add a case
+
+A case is one `Check` in the module of its family:
+
+```rust
+family.check(
+    Check::new(RULE, "corner", "snackbar-action", "#sb",
+        Expect::px("border-top-left-radius", tokens::CORNER_RADIUS))
+        .modes(SCHEMES),
+);
+```
+
+- `RULE` is `Rule::planned(text)` or `Rule::met(text)`, after the row of the
+  "Material rules" table. A `met` case must pass before any CSS change. A
+  `planned` case must fail before the change, for the reason that the row gives.
+  Read the `got` part of the line.
+- The arguments are the rule, an id, the page, the selector and what to expect
+  (`Expect` in `case.rs`). Write `role("primary")`, `role_at("on-surface", 0.38)`
+  or a system color such as `"CanvasText"` for a color.
+- `.pseudo("::before")`, `.state(State::Hover)`, `.target(selector)` when another
+  element takes the state, `.modes(&[...])`, and `.before(Action::Click(..))` to
+  open something first.
+- The runner loads the page new for each case. It waits for the transitions to
+  end; in a `motion` mode it does not wait.
+- A page is `family.page(id, &nodes)`, or `page_without_script`. The nodes come
+  from the public builders. Page ids are unique across families.
+
+### Add a family
+
+Add a module with `pub fn family() -> Family`, a `mod` line and one line in the
+list in `main.rs`. A family without cases is reported as "no cases yet".
+
+A new kind of check is a variant of `Expect` in `case.rs`, its branch in
+`measure` in the runner, and a runner test that shows it pass and fail.
+
 
 
 ## Remaining qualification

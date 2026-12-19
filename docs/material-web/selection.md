@@ -72,7 +72,7 @@ Markup does not change. The state layer is a pseudo element of `.sm-switch__thum
 
 #### Differences that stay
 
-- The label comes after the control. The canvas puts it before. Material sets no rule, and a change would move the label on every existing page. The owner can choose the canvas order on the design board.
+- The label comes after the control. The canvas puts it before. Material sets no rule, and a change would move the label on every existing page. The owner decided on 2026-12-19 that it stays after the control in HTML.
 
 ---
 
