@@ -41,7 +41,7 @@ A component page has these parts.
 The JSON file has an `id` for each family. It has no display name and no
 group.
 
-**Decided:** the site crate holds a table of name and group for each `id`. A
+**Decision:** the site crate holds a table of name and group for each `id`. A
 test fails when an `id` has no entry or an entry has no `id`. Every family
 then has a page from the start. A family without a demo yet shows its status
 and says that the demo is not built.
@@ -55,7 +55,7 @@ are private, and its wasm library starts itself
 ([`lib.rs`](../examples/material-gallery/src/lib.rs)). Its
 [page](../examples/material-gallery/web/index.html) is one full-window canvas.
 
-**Decided:** a new package, `examples/docs-site`. It holds the page
+**Decision:** a new package, `examples/docs-site`. It holds the page
 generator, the sample files and the wasm entry for the previews. It uses the
 gallery as a library. The gallery needs two small changes for that:
 
@@ -76,7 +76,7 @@ below the HTML version. The HTML version is normal HTML in the page. The WebGPU
 version is a canvas that the site mounts with `surface_platform::mount`
 ([embedding](web-embed.md)).
 
-**Decided:** one canvas on each component page. It shows the live preview and,
+**Decision:** one canvas on each component page. It shows the live preview and,
 below it, the states and variants.
 Reason: each mounted app has its own GPU device and fonts
 ([embedding](web-embed.md), [architecture](architecture.md)). One canvas is one
@@ -102,7 +102,7 @@ The HTML crate and the canvas crate have separate types with the same names
 [canvas button](../crates/surface-material/src/button.rs)). The site maps one
 control value to both.
 
-**Decided:** the site build writes the HTML preview for each combination of
+**Decision:** the site build writes the HTML preview for each combination of
 variant, size, shape and disabled: 5 × 5 × 2 × 2 = 100 for Button. A small page
 script shows one of them and sets density and theme on the container. The same
 script sends all six values to the wasm preview.
