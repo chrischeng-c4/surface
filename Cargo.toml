@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/*", "examples/showcase", "examples/material-gallery", "examples/docs-site", "xtask", "e2e"]
+members = ["crates/*", "examples/showcase", "examples/material-gallery", "examples/docs-site", "examples/docs-site/registry", "xtask", "e2e"]
 exclude = ["third-party/accesskit-macos", "third-party/accesskit-winit", "third-party/cosmic-text", "third-party/glyphon"]
 default-members = ["crates/surface", "crates/ui-runtime", "crates/surface-app", "crates/surface-element", "crates/surface-material-tokens", "crates/surface-material", "crates/surface-material-html"]
 

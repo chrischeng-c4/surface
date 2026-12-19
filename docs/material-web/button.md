@@ -1,6 +1,6 @@
 # HTML Button
 
-Status: accepted on 2026-12-12, not built. Read the [shared design](../material-web.md) first.
+Status: implemented. Read the [shared design](../material-web.md) first.
 
 A button runs one action: it submits a form, follows a link or calls a
 handler. The numbers come from
@@ -43,21 +43,19 @@ Min height 40, icon 18, gap 8, Label Large, border 1.
 
 ## Options
 
-| Option | Canvas | HTML | Reason for a difference |
-| --- | --- | --- | --- |
-| `id` | Required | Required | |
-| `label` | Required | Required | |
-| `accessible_name` | Optional | Optional | Must contain the visible label |
-| `appearance`, `size`, `shape` | Yes | Same | |
-| `disabled` | Yes | Same | |
-| `checked` | `Option<bool>` | Same | |
-| `icon` | `Leading` or `Trailing` with `VectorIcon` | `Leading` or `Trailing` with SVG path text | HTML keeps real curves |
-| Message | Argument of the builder | `action`: `Submit`, `Link` or `Command` | A browser has three kinds of button |
-| `direction` | Yes | Removed | `dir` on the page |
-| `text_scale` | Yes | Removed | `rem` units |
-| `max_width` | Yes | Removed | Page layout |
-| `name`, `value` | - | In `Submit`, both optional | Form data |
-| `form` | - | In `Submit`, optional ID | A button outside its form |
+Both forms take `id`, `label`, `appearance`, `size`, `shape`, `disabled` and
+`checked`. In HTML, `name`, `value` and `form` are part of
+`ButtonAction::Submit`, all optional, and `form` is the ID of a form that the
+button is outside of. The canvas takes the message as an argument of the
+builder. A browser has three kinds of button, so HTML has `action`.
+
+- `accessible_name`: Must contain the visible label.
+- `icon`: Canvas takes a `VectorIcon`. HTML takes SVG path text, which keeps real curves.
+- `action`: `Submit`, `Link` or `Command`.
+- `density`: On the canvas, set it on the theme with `Theme::with_density`.
+- `direction`: HTML has no such option. Use `dir` on the page.
+- `text_scale`: HTML has no such option. It uses `rem` units.
+- `max_width`: HTML has no such option. The page layout sets the width.
 
 The builder returns `None` for:
 
@@ -179,6 +177,44 @@ border. Text uses `Canvas` and `CanvasText` without one. An on toggle uses
 The role, the name and `aria-pressed` follow the
 [WAI button pattern](https://www.w3.org/WAI/ARIA/apg/patterns/button/).
 Keep the name of a toggle the same when its state changes.
+
+## Usage
+
+- **One of three actions.** `Submit` is a native submit button. `Link` is a
+  native link. `Command` calls a handler.
+- **A Command needs JavaScript.** It does nothing without it. Use it only in an
+  island.
+- **Always typed.** A button always has a `type`. Without one, the browser
+  submits the form.
+- **Toggle.** `checked` writes `aria-pressed`. A toggle that submits works
+  without JavaScript: the server saves the new state and returns the page.
+- **The builder returns None** for a blank ID or label, an ID with a space, a
+  Text button with `checked`, and a Link with `checked`.
+- **Long labels wrap.** The button grows. It is never cut.
+- **Spacing.** On a touch screen the HTML target is at least 48 by 48 px; with
+  a mouse it can be smaller. Leave at least 16 px between rows of Extra small
+  buttons and 8 px between rows of Small ones.
+- **No error state.** Use a message or a field error.
+
+## Accessibility
+
+| Input | Button | Link |
+| --- | --- | --- |
+| Tab | Reaches it once | Reaches it once |
+| Enter | Activates | Follows the link |
+| Space | Activates | Scrolls the page, as any link does |
+| Disabled | Not in the Tab order | Not in the Tab order |
+
+- **Native keys.** The crate adds no key handling.
+- **Name.** `accessible_name` must contain the visible label. Keep the name of
+  a toggle the same when its state changes.
+- **Focus.** Tab shows a 3 px ring with a 2 px gap. A mouse click shows no
+  ring.
+- **Disabled link.** `<a role="link" aria-disabled="true">` without `href`.
+- **Forced colors.** All but Text show an edge. An on toggle stays visible.
+- **Reduced motion.** The end state shows at once.
+- **RTL and zoom.** With `dir="rtl"` a leading icon is on the right. At 320 px
+  and 200% text a long label is complete and stays inside.
 
 ## Acceptance
 

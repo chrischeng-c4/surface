@@ -1,12 +1,15 @@
-//! The Surface docs site (issue 474).
+//! The Surface docs site (issues 474 and 489).
 
-pub mod controls;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod coverage;
+pub mod demos;
 pub mod families;
+pub mod home;
+pub mod meta;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod pages;
-pub mod preview;
-pub mod samples;
+pub mod scene;
+pub use surface_docs_stories::{stories, story};
+pub mod template;
 #[cfg(target_arch = "wasm32")]
 mod web;
