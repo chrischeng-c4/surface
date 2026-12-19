@@ -28,11 +28,13 @@ the step before it is done.
    diff, the tests and the steps before. Fix the problems before the review
    passes.
 6. **Merge.** Merge only after the required checks and the review pass.
+   Turn on auto-merge only after the review passed.
 
 - A bug fix starts with a test that shows the bug.
 - A change with no effect on behavior (docs, comments, format) needs no new
   test.
-- The owner decides closing issues, the `v1.0.0` tag, deployments, repository
+- The owner decides closing issues, the `v1.0.0` tag, deployments (except the
+  docs site, which CI publishes after each merge to `main`), repository
   settings and rulesets.
 
 ## Layers
@@ -64,7 +66,8 @@ the step before it is done.
 
 ## Pull requests
 
-- Start the PR body with `Closes #<n>` or `Refs #<n>`.
+- Start the PR body with `Refs #<n>`. Use `Closes #<n>` only when the owner
+  agreed to close that issue.
 - Open the pull request as a draft. Mark it ready for review only when the
   steps before Review are done. Merge only when step 6 applies.
 - Do not write fix, close or resolve next to an issue number or link that the
