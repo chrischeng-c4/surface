@@ -5,10 +5,8 @@
 // Set CHROME to the Chrome or Chromium binary (default: the macOS Google Chrome
 // app). Exits 1 when a check fails. CI runs it in the browser-e2e job, and
 // scripts/check.sh runs it when a Chrome binary is available.
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { spawn } from "node:child_process";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
+import { checker, launch, sleep } from "./lib/cdp.mjs";
 
 const root = new URL("../crates/surface-material-html/assets/", import.meta.url);
 const [
@@ -17,86 +15,7 @@ const [
 ] = process.argv.slice(2);
 const js = readFileSync(jsPath, "utf8").replace(/^export /gm, "");
 const css = readFileSync(cssPath, "utf8");
-const port = Number(process.env.CDP_PORT || 9333);
-const userDataDir = mkdtempSync(join(tmpdir(), "surface-elements-probe-"));
-const chrome = spawn(
-  process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  [
-    "--headless=new",
-    ...(process.env.CHROME_NO_SANDBOX ? ["--no-sandbox"] : []),
-    `--remote-debugging-port=${port}`,
-    `--user-data-dir=${userDataDir}`,
-    "--no-first-run",
-    "about:blank",
-  ],
-  { stdio: "ignore" }
-);
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-let targets;
-for (let i = 0; i < 50; i += 1) {
-  try {
-    targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-    if (targets.some((t) => t.type === "page")) break;
-  } catch {}
-  await sleep(200);
-}
-const page = targets.find((t) => t.type === "page");
-const ws = new WebSocket(page.webSocketDebuggerUrl);
-await new Promise((r) => ws.addEventListener("open", r));
-let nextId = 1;
-const pending = new Map();
-ws.addEventListener("message", (e) => {
-  const msg = JSON.parse(e.data);
-  if (msg.id && pending.has(msg.id)) {
-    pending.get(msg.id)(msg);
-    pending.delete(msg.id);
-  }
-});
-const send = (method, params = {}) =>
-  new Promise((resolve) => {
-    const id = nextId++;
-    pending.set(id, resolve);
-    ws.send(JSON.stringify({ id, method, params }));
-  });
-await send("Page.bringToFront");
-await send("Emulation.setFocusEmulationEnabled", { enabled: true });
-const evaluate = async (expression) => {
-  const r = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
-  if (r.result.exceptionDetails) throw new Error(JSON.stringify(r.result.exceptionDetails));
-  return r.result.result.value;
-};
-const KEYS = {
-  Tab: { code: "Tab", keyCode: 9 },
-  Escape: { code: "Escape", keyCode: 27 },
-  ArrowLeft: { code: "ArrowLeft", keyCode: 37 },
-  ArrowRight: { code: "ArrowRight", keyCode: 39 },
-  PageUp: { code: "PageUp", keyCode: 33 },
-  PageDown: { code: "PageDown", keyCode: 34 },
-  d: { code: "KeyD", keyCode: 68, text: "d" },
-  e: { code: "KeyE", keyCode: 69, text: "e" },
-  7: { code: "Digit7", keyCode: 55, text: "7" },
-};
-const press = async (key) => {
-  const k = KEYS[key];
-  await send("Input.dispatchKeyEvent", {
-    type: k.text ? "keyDown" : "rawKeyDown",
-    key,
-    code: k.code,
-    windowsVirtualKeyCode: k.keyCode,
-    text: k.text,
-  });
-  await send("Input.dispatchKeyEvent", { type: "keyUp", key, code: k.code, windowsVirtualKeyCode: k.keyCode });
-  await sleep(30);
-};
-const clickOn = async (selector) => {
-  const box = await evaluate(
-    `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`
-  );
-  for (const type of ["mousePressed", "mouseReleased"]) {
-    await send("Input.dispatchMouseEvent", { type, x: box[0], y: box[1], button: "left", clickCount: 1 });
-  }
-  await sleep(30);
-};
+const { send, evaluate, press, clickOn, close } = await launch({ name: "surface-elements-probe" });
 const load = async (body) => {
   await send("Page.navigate", { url: "about:blank" });
   await sleep(200);
@@ -107,10 +26,7 @@ const load = async (body) => {
   await sleep(50);
 };
 
-const results = [];
-const check = (name, ok, detail = "") => {
-  results.push(`${ok ? "PASS" : "FAIL"} ${name}${detail ? ` (${detail})` : ""}`);
-};
+const { results, check } = checker();
 
 // H5 + H6: search inside a modal dialog.
 await load(`
@@ -376,9 +292,5 @@ check(
 await send("Emulation.setEmulatedMedia", { features: [] });
 
 console.log(results.join("\n"));
-ws.close();
-const closed = new Promise((r) => chrome.once("exit", r));
-chrome.kill();
-await Promise.race([closed, sleep(1000)]);
-try { rmSync(userDataDir, { recursive: true, force: true }); } catch {}
+await close();
 process.exit(results.some((r) => r.startsWith("FAIL")) ? 1 : 0);
