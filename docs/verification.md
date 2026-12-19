@@ -624,7 +624,8 @@ medium and large extended FAB.
   663 cases on a busy macOS arm64 machine (load average 80 to 210) took 89 s.
   With `--no-reuse` they took 115 s, with the same result and the same measured
   value for each case. The runner tests took about 60 s. The time on the CI
-  runner is not measured yet.
+  runner is not measured yet. Inside `scripts/check.sh` the same day they took
+  73 s.
 - Cases that only read, on the same page in the same mode at rest, share one
   load. A new kind of check that changes the page must stay out of that list
   (`shared` in the runner).
