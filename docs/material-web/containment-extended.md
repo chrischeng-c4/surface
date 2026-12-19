@@ -186,8 +186,8 @@ Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
-| Width | As wide as the text, 40 to 320 (`tooltip::MIN_WIDTH`, `MAX_WIDTH`), and never wider than the window less 32 | `PlainTooltipTokens`, canvas. Compose `Tooltip` uses 200; see [the board record](../stitch-md3/tooltips.md) | planned, issue 505 |
-| Long text | Wraps inside the box, the box grows in height. Long words break | Compose `Tooltip` | planned, issue 505 |
+| Width | As wide as the text, 40 to 320 (`tooltip::MIN_WIDTH`, `MAX_WIDTH`), and never wider than the window less 32 | `PlainTooltipTokens`, canvas. Compose `Tooltip` uses 200; see [the board record](../stitch-md3/tooltips.md) | Met |
+| Long text | Wraps inside the box, the box grows in height. Long words break | Compose `Tooltip` | Met |
 | Box | `inverse-surface`, `inverse-on-surface`, corner 4, padding 8 and 4, 24 min | `PlainTooltipTokens` | Met |
 
 Markup does not change. Moving a wide tooltip away from the side edge of the window is not part of issue 505.

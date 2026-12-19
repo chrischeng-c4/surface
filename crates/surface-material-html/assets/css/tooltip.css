@@ -21,7 +21,7 @@
     z-index: 60;
     box-sizing: border-box;
     min-inline-size: 40px;
-    max-inline-size: 320px;
+    max-inline-size: min(320px, calc(100vw - 32px));
     transition: opacity var(--sm-motion-effects-fast, 100ms linear);
   }
 
@@ -37,7 +37,10 @@
     font-family: var(--md-sys-typescale-body-small-font);
     font-size: var(--md-sys-typescale-body-small-size);
     line-height: var(--md-sys-typescale-body-small-line-height);
-    white-space: nowrap;
+    letter-spacing: var(--md-sys-typescale-body-small-tracking);
+    /* As wide as the text, up to the limit; the trigger does not squeeze it. */
+    inline-size: max-content;
+    overflow-wrap: anywhere;
     pointer-events: none;
   }
 

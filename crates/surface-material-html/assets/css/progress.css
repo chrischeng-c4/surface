@@ -10,13 +10,31 @@
     overflow: hidden;
   }
 
+  /* The native bar draws no look of its own: the root is the track, and the
+     value is the only paint. */
   .sm-progress__native {
+    -webkit-appearance: none;
+    appearance: none;
     display: block;
     inline-size: 100%;
     block-size: 100%;
     border: 0;
     background: transparent;
     accent-color: var(--md-sys-color-primary);
+  }
+
+  .sm-progress__native::-webkit-progress-bar {
+    background: transparent;
+  }
+
+  .sm-progress__native::-webkit-progress-value {
+    border-radius: var(--md-sys-shape-corner-full, 9999px);
+    background-color: var(--md-sys-color-primary);
+  }
+
+  .sm-progress__native::-moz-progress-bar {
+    border-radius: var(--md-sys-shape-corner-full, 9999px);
+    background-color: var(--md-sys-color-primary);
   }
 
   .sm-progress--indeterminate .sm-progress__native {
@@ -42,6 +60,19 @@
     }
   }
 
+  [dir="rtl"] .sm-progress__bar {
+    animation-name: sm-linear-indeterminate-rtl;
+  }
+
+  @keyframes sm-linear-indeterminate-rtl {
+    0% {
+      transform: translateX(100%);
+    }
+    100% {
+      transform: translateX(-350%);
+    }
+  }
+
   /* M3 Expressive wavy linear: 10px high, 4px stroke. The mask is two rows of
      half rings (12px wavelength), so no image URL or data URI is needed. */
   .sm-progress--linear.sm-progress--wavy {
@@ -53,23 +84,6 @@
       radial-gradient(circle at 5px 0, #0000 0 1px, #000 1.5px 5px, #0000 5.5px) 6px 5px / 12px 5px
         repeat-x;
     animation: sm-wave-shift 1s linear infinite;
-  }
-
-  .sm-progress--wavy .sm-progress__native {
-    -webkit-appearance: none;
-    appearance: none;
-  }
-
-  .sm-progress--wavy .sm-progress__native::-webkit-progress-bar {
-    background: transparent;
-  }
-
-  .sm-progress--wavy .sm-progress__native::-webkit-progress-value {
-    background-color: var(--md-sys-color-primary);
-  }
-
-  .sm-progress--wavy .sm-progress__native::-moz-progress-bar {
-    background-color: var(--md-sys-color-primary);
   }
 
   @keyframes sm-wave-shift {
@@ -180,6 +194,7 @@
   @media (prefers-reduced-motion: reduce) {
     .sm-progress--linear.sm-progress--wavy,
     .sm-progress__bar,
+    [dir="rtl"] .sm-progress__bar,
     .sm-progress--circular.sm-progress--indeterminate .sm-progress__svg,
     .sm-loading__svg {
       animation: none;
@@ -197,8 +212,21 @@
 
     .sm-progress__bar,
     .sm-loading__shape {
+      forced-color-adjust: none;
       background-color: Highlight;
       fill: Highlight;
+    }
+
+    .sm-progress__native {
+      forced-color-adjust: none;
+    }
+
+    .sm-progress__native::-webkit-progress-value {
+      background-color: Highlight;
+    }
+
+    .sm-progress__native::-moz-progress-bar {
+      background-color: Highlight;
     }
 
     .sm-progress__indicator-circle {

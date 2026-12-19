@@ -133,6 +133,70 @@
     transform: translateX(-20px);
   }
 
+  /* State layer: 40 round, centered on the handle. */
+  .sm-switch__thumb::before {
+    content: "";
+    position: absolute;
+    inset: calc(50% - 20px);
+    border-radius: var(--md-sys-shape-corner-full, 9999px);
+    background-color: var(--md-sys-color-on-surface);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--md-sys-motion-state-duration, 200ms) var(--md-sys-motion-state-easing);
+  }
+
+  .sm-switch__input:checked + .sm-switch__track .sm-switch__thumb::before {
+    background-color: var(--md-sys-color-primary);
+  }
+
+  @media (hover: hover) {
+    .sm-switch__input:not(:disabled):hover + .sm-switch__track {
+      --sm-switch-thumb-bg: var(--md-sys-color-on-surface-variant);
+    }
+
+    .sm-switch__input:checked:not(:disabled):hover + .sm-switch__track {
+      --sm-switch-thumb-bg: var(--md-sys-color-primary-container);
+    }
+
+    .sm-switch__input:not(:disabled):hover + .sm-switch__track .sm-switch__thumb::before {
+      opacity: var(--md-sys-state-hover-opacity, 0.08);
+    }
+  }
+
+  .sm-switch__input:not(:disabled):is(:focus-visible, :active) + .sm-switch__track {
+    --sm-switch-thumb-bg: var(--md-sys-color-on-surface-variant);
+  }
+
+  .sm-switch__input:checked:not(:disabled):is(:focus-visible, :active) + .sm-switch__track {
+    --sm-switch-thumb-bg: var(--md-sys-color-primary-container);
+  }
+
+  .sm-switch__input:not(:disabled):focus-visible + .sm-switch__track .sm-switch__thumb::before {
+    opacity: var(--md-sys-state-focus-opacity, 0.1);
+  }
+
+  .sm-switch__input:not(:disabled):active + .sm-switch__track .sm-switch__thumb::before {
+    opacity: var(--md-sys-state-pressed-opacity, 0.1);
+  }
+
+  /* Pressed handle: 28, from either side, around the same center. */
+  .sm-switch__input:not(:disabled):active + .sm-switch__track .sm-switch__thumb {
+    --sm-switch-thumb-size: 28px;
+    transform: translateX(-2px);
+  }
+
+  .sm-switch__input:checked:not(:disabled):active + .sm-switch__track .sm-switch__thumb {
+    transform: translateX(18px);
+  }
+
+  [dir="rtl"] .sm-switch__input:not(:disabled):active + .sm-switch__track .sm-switch__thumb {
+    transform: translateX(2px);
+  }
+
+  [dir="rtl"] .sm-switch__input:checked:not(:disabled):active + .sm-switch__track .sm-switch__thumb {
+    transform: translateX(-18px);
+  }
+
   .sm-switch__input:checked + .sm-switch__track .sm-switch__icon--on {
     opacity: 1;
   }
@@ -652,6 +716,25 @@
 
     .sm-select--filled .sm-select__face {
       border: 1px solid ButtonText;
+    }
+
+    .sm-switch__thumb::before {
+      display: none;
+    }
+
+    .sm-switch--disabled .sm-switch__input + .sm-switch__track,
+    .sm-switch--disabled .sm-switch__input:checked + .sm-switch__track {
+      border-color: GrayText;
+    }
+
+    .sm-switch--disabled .sm-switch__input + .sm-switch__track .sm-switch__thumb,
+    .sm-switch--disabled .sm-switch__input:checked + .sm-switch__track .sm-switch__thumb {
+      background-color: GrayText;
+    }
+
+    .sm-switch--disabled .sm-switch__label,
+    .sm-switch--disabled .sm-switch__support {
+      color: GrayText;
     }
   }
 }

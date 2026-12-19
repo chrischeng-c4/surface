@@ -214,11 +214,11 @@ Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
-| Medium | 80 high, corner 20, icon 28, side space 26, gap 12, Title Large | `ExtendedFabMediumTokens`, canvas `extended_fab.rs` | planned, issue 505 |
-| Large | 96 high, corner 28, icon 36, side space 28, gap 16, Headline Small | `ExtendedFabLargeTokens`, canvas `extended_fab.rs` | planned, issue 505 |
-| Density | Height follows the FAB rule: Medium not under 68, Large not under 84 (`fab::*_MIN_VISUAL_HEIGHT`) | Contract, pillar 2 | planned, issue 505 |
-| Collapsed | A square of the size's height with the size's icon | Canvas | planned, issue 505 |
-| Long label | Wraps inside the face and the face grows | [Canvas board record](../stitch-md3/extended-fab.md) | planned, issue 505 |
+| Medium | 80 high, corner 20, icon 28, side space 26, gap 12, Title Large | `ExtendedFabMediumTokens`, canvas `extended_fab.rs` | Met |
+| Large | 96 high, corner 28, icon 36, side space 28, gap 16, Headline Small | `ExtendedFabLargeTokens`, canvas `extended_fab.rs` | Met |
+| Density | Height follows the FAB rule: Medium not under 68, Large not under 84 (`fab::*_MIN_VISUAL_HEIGHT`) | Contract, pillar 2 | Met |
+| Collapsed | A square of the size's height with the size's icon | Canvas | Met |
+| Long label | Wraps inside the face and the face grows | [Canvas board record](../stitch-md3/extended-fab.md) | Met |
 
 The standard size does not change. Markup does not change.
 
