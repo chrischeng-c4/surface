@@ -2,6 +2,7 @@
 
 use crate::story::{Form, Forms, Line, Story};
 
+use super::code;
 use super::source::{self, Field};
 use super::table::Row;
 
@@ -10,6 +11,9 @@ use super::table::Row;
 pub const PREVIEW_LIMIT: usize = 100;
 /// The line of a base file that the lines of the chosen values replace.
 pub const MARKER: &str = "//@ options";
+/// Above the last expression of a base file, and at the start of the code of a
+/// value that puts another expression there.
+pub const CALL: &str = "//@ call";
 
 fn fail<T>(story: &str, problem: impl std::fmt::Display) -> Result<T, String> {
     Err(format!("story `{story}`: {problem}"))
@@ -122,7 +126,7 @@ fn set_by(code: &str) -> Vec<&str> {
         .collect()
 }
 
-/// Each line of a control sets an option that the source has.
+/// Each option that a line of a control sets is in the source.
 pub fn lines(story: &Story, canvas: &[Field], html: &[Field]) -> Result<(), String> {
     for control in story.controls {
         for value in control.values {
@@ -131,10 +135,11 @@ pub fn lines(story: &Story, canvas: &[Field], html: &[Field]) -> Result<(), Stri
             for (line, fields) in pairs {
                 let Some(line) = line else { continue };
                 let place = format!("control `{}` value `{}`", control.id, value.label);
-                let names = set_by(line.code);
-                if names.is_empty() {
-                    return fail(story.family, format!("{place} sets no option"));
+                // Another builder call may take other types.
+                if line.code.starts_with(CALL) {
+                    continue;
                 }
+                let names = set_by(line.code);
                 if let Some(unknown) = names.iter().find(|n| !fields.iter().any(|f| f.name == **n))
                 {
                     return fail(
@@ -144,6 +149,45 @@ pub fn lines(story: &Story, canvas: &[Field], html: &[Field]) -> Result<(), Stri
                 }
             }
         }
+    }
+    Ok(())
+}
+
+/// Each line of one form changes something of its base file: an option, a
+/// binding or the builder call, which only one control may replace.
+pub fn changes(story: &Story, form: Form, base: &str) -> Result<(), String> {
+    let name = story.family;
+    let bindings = code::bindings(base);
+    let mut callers = 0;
+    for control in story.controls {
+        let mut calls = false;
+        for value in control.values {
+            let line = match form {
+                Form::Html => &value.html,
+                Form::Canvas => &value.canvas,
+            };
+            let Some(line) = line else { continue };
+            let place = format!("control `{}` value `{}`", control.id, value.label);
+            if line.code.starts_with(CALL) {
+                if !base.lines().any(|l| l.trim() == CALL) {
+                    return fail(
+                        name,
+                        format!("{place} needs a `{CALL}` line in the base file"),
+                    );
+                }
+                calls = true;
+            } else if set_by(line.code).is_empty()
+                && !bindings
+                    .iter()
+                    .any(|b| code::uses(line.code, b).next().is_some())
+            {
+                return fail(name, format!("{place} changes nothing in the base file"));
+            }
+        }
+        callers += usize::from(calls);
+    }
+    if callers > 1 {
+        return fail(name, "only one control may replace the builder call");
     }
     Ok(())
 }

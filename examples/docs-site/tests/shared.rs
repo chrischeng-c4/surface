@@ -3,6 +3,8 @@
 //! state cards and the style sheet of a source file. Small fixtures stand for
 //! the stories.
 
+// Each test file uses a part of the build checks.
+#[allow(dead_code)]
 #[path = "../build/mod.rs"]
 mod checks;
 mod story {

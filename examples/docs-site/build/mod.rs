@@ -1,6 +1,7 @@
 //! The parts of the build script that the tests also use.
 
 pub mod check;
+pub mod code;
 pub mod docs;
 pub mod source;
 pub mod table;

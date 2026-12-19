@@ -435,19 +435,22 @@ async function main() {
 
   // JavaScript off.
   await send("Emulation.setScriptExecutionDisabled", { value: true });
-  await open("components/buttons.html");
-  const offDom = await send("DOM.getDocument", { depth: -1 });
-  const query = async (selector) => (await send("DOM.querySelectorAll", { nodeId: offDom.result.root.nodeId, selector })).result.nodeIds.length;
-  check("no JavaScript: the HTML button is there", (await query("#html-preview surface-button button")) === 1);
-  check("no JavaScript: the controls are off", (await query("[data-control]:not([disabled])")) === 0 && (await query("[data-control]")) > 0);
-  check("no JavaScript: the page says why", (await query("noscript")) > 0);
-  const tree = await send("Accessibility.getFullAXTree");
-  const texts = tree.result.nodes.map((n) => n.name?.value || "").join(" ");
-  check("no JavaScript: the message is shown", texts.includes("JavaScript is off"), texts.slice(0, 200));
-  await open("components/checkbox.html");
-  const checkboxDom = await send("DOM.getDocument", { depth: -1 });
-  const found = (await send("DOM.querySelectorAll", { nodeId: checkboxDom.result.root.nodeId, selector: "#html-preview surface-checkbox input" })).result.nodeIds.length;
-  check("no JavaScript: the HTML checkbox is there", found === 1);
+  for (const width of [1280, 390]) {
+    await size(width);
+    await open("components/buttons.html");
+    const offDom = await send("DOM.getDocument", { depth: -1 });
+    const query = async (selector) => (await send("DOM.querySelectorAll", { nodeId: offDom.result.root.nodeId, selector })).result.nodeIds.length;
+    check(`no JavaScript at ${width}: the HTML button is there`, (await query("#html-preview surface-button button")) === 1);
+    check(`no JavaScript at ${width}: the controls are off`, (await query("[data-control]:not([disabled])")) === 0 && (await query("[data-control]")) > 0);
+    check(`no JavaScript at ${width}: the page says why`, (await query("noscript")) > 0);
+    const tree = await send("Accessibility.getFullAXTree");
+    const texts = tree.result.nodes.map((n) => n.name?.value || "").join(" ");
+    check(`no JavaScript at ${width}: the message is shown`, texts.includes("JavaScript is off"), texts.slice(0, 200));
+    await open("components/checkbox.html");
+    const checkboxDom = await send("DOM.getDocument", { depth: -1 });
+    const found = (await send("DOM.querySelectorAll", { nodeId: checkboxDom.result.root.nodeId, selector: "#html-preview surface-checkbox input" })).result.nodeIds.length;
+    check(`no JavaScript at ${width}: the HTML checkbox is there`, found === 1);
+  }
   await send("Emulation.setScriptExecutionDisabled", { value: false });
 
   // No WebGPU.

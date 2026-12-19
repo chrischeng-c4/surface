@@ -211,6 +211,16 @@ pub struct Facts {
     pub height: f32,
 }
 
+/// A component that opens over the page. The canvas has no divider and no
+/// pair row when its scene has no fixed component.
+#[cfg(not(target_arch = "wasm32"))]
+pub struct Overlay {
+    /// The open form of each HTML combination, shown without a script.
+    pub open: fn(usize) -> Node<Plain>,
+    /// What opens the component, when it holds no trigger of its own.
+    pub trigger: Option<fn(&Selection) -> Node<Plain>>,
+}
+
 /// The words of one page that only the site needs.
 pub struct PageText {
     pub title: &'static str,
@@ -229,6 +239,8 @@ pub struct PageText {
     pub css: &'static str,
     pub sizes: Option<fn() -> Sizes>,
     pub facts: Option<fn(&Selection) -> Facts>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub overlay: Option<Overlay>,
 }
 
 impl PageText {
@@ -246,6 +258,8 @@ impl PageText {
             css: "",
             sizes: None,
             facts: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            overlay: None,
         }
     }
 }
@@ -279,6 +293,33 @@ mod page {
         pub(super) fn markup(&self, selection: &Selection) -> Option<String> {
             let node = self.node?(selection.html_index(self.story));
             Some(render_node(&node))
+        }
+
+        /// The markup of the HTML preview: the trigger of an overlay, then
+        /// the component.
+        fn preview(&self, selection: &Selection) -> Option<String> {
+            let component = self.markup(selection)?;
+            let overlay = self.text.overlay.as_ref();
+            let Some(trigger) = overlay.and_then(|overlay| overlay.trigger) else {
+                return Some(component);
+            };
+            let trigger = render_node(&trigger(selection));
+            Some(format!("<div class=\"ovtrig\">{trigger}</div>{component}"))
+        }
+
+        /// The preview as the page holds it. A script cannot open an overlay
+        /// when it is off, so the open form is there instead. It is inside
+        /// `<noscript>`, because the element script would make it modal.
+        fn served(&self, selection: &Selection) -> String {
+            let preview = self.preview(selection).unwrap_or_default();
+            let Some(overlay) = &self.text.overlay else {
+                return preview;
+            };
+            let open = render_node(&(overlay.open)(selection.html_index(self.story)));
+            format!(
+                "<div class=\"ovjs\">{preview}</div><noscript><style>.ovjs{{display:none}}</style>{}</noscript>",
+                renamed(&open, "open")
+            )
         }
 
         fn html_form(&self) -> bool {
@@ -401,6 +442,11 @@ mod page {
                 reason.trim_end_matches('.')
             ),
         };
+        let overlay = if demo.text.overlay.is_some() {
+            " ov"
+        } else {
+            ""
+        };
         let mut panes = String::new();
         if demo.html_form() {
             let target = demo
@@ -408,9 +454,9 @@ mod page {
                 .map_or_else(String::new, |t| format!(" data-density=\"{t}\""));
             write!(
                 panes,
-                "{}<div class=\"m3 pbody\" id=\"html-preview\"{target}>{}</div>\n<p class=\"pnote\"><span>{}{why}</span></p></figure>",
+                "{}<div class=\"m3 pbody{overlay}\" id=\"html-preview\"{target}>{}</div>\n<p class=\"pnote\"><span>{}{why}</span></p></figure>",
                 pane_head("HTML", "surface-material-html"),
-                demo.markup(&default).unwrap_or_default(),
+                demo.served(&default),
                 native(demo.text.element),
             )
             .unwrap();
@@ -418,7 +464,7 @@ mod page {
         if demo.canvas_form() {
             write!(
                 panes,
-                "{}<div class=\"m3 pbody\">{}</div>\n<p class=\"pnote\"><span>{}{why}</span></p></figure>",
+                "{}<div class=\"m3 pbody{overlay}\">{}</div>\n<p class=\"pnote\"><span>{}{why}</span></p></figure>",
                 pane_head("WebGPU canvas", "surface-material"),
                 gpu_pane("gpu-pane", "", "{wasm}", demo.text.canvas_label),
                 demo.text.canvas_note,
@@ -450,21 +496,49 @@ mod page {
         )
     }
 
-    /// The markup of a state card: its IDs do not repeat the live ones, and
-    /// nothing in it takes the Tab key.
-    fn picture(markup: &str, suffix: &str, class: &str) -> String {
+    /// `markup` with `suffix` at the end of each ID and of each reference to
+    /// one, so that it can stand beside the same component.
+    fn renamed(markup: &str, suffix: &str) -> String {
         let mut out = markup.to_owned();
-        for name in [" id=\"", " for=\"", " aria-describedby=\""] {
+        for name in [
+            " id=\"",
+            " for=\"",
+            " aria-controls=\"",
+            " aria-labelledby=\"",
+            " aria-describedby=\"",
+        ] {
             let mut parts = out.split(name);
             let mut next = parts.next().unwrap_or_default().to_owned();
             for part in parts {
                 let (value, rest) = part.split_once('"').expect("a closing quote");
-                write!(next, "{name}{value}-{suffix}\"{rest}").unwrap();
+                let value: Vec<String> = value
+                    .split(' ')
+                    .map(|id| format!("{id}-{suffix}"))
+                    .collect();
+                write!(next, "{name}{}\"{rest}", value.join(" ")).unwrap();
             }
             out = next;
         }
+        out
+    }
+
+    /// The markup of a state card: its IDs do not repeat the live ones, and
+    /// nothing in it takes the Tab key.
+    fn picture(markup: &str, suffix: &str, class: &str) -> String {
+        // What the component already puts in the Tab order, such as a panel.
+        let mut out = renamed(markup, suffix).replace(" tabindex=\"0\"", " tabindex=\"-1\"");
         for tag in ["<button", "<input", "<a ", "<select", "<textarea"] {
-            out = out.replace(tag, &format!("{} tabindex=\"-1\" ", tag.trim_end()));
+            let mut parts = out.split(tag);
+            let mut next = parts.next().unwrap_or_default().to_owned();
+            for part in parts {
+                let attributes = part.split('>').next().unwrap_or_default();
+                if attributes.contains(" tabindex=") {
+                    write!(next, "{tag}{part}").unwrap();
+                } else {
+                    write!(next, "{} tabindex=\"-1\" {part}", tag.trim_end()).unwrap();
+                }
+            }
+            out = next;
         }
         if !class.is_empty() {
             // The first control of the picture takes the forced look.
@@ -695,7 +769,7 @@ mod page {
                 Some(format!(
                     "<template data-preview=\"{}\">{}</template>\n",
                     selection.preview_key(),
-                    demo.markup(selection)?
+                    demo.preview(selection)?
                 ))
             })
             .collect()

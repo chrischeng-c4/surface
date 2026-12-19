@@ -146,7 +146,11 @@ if (demo) {
     const copy = $(`template[data-preview="${set.join("|")}"]`).content.cloneNode(true);
     const target = preview.dataset.density;
     // The attribute that the builder writes for a density.
-    if (target && value.density !== "0") copy.querySelector(target).setAttribute("data-sm-density", value.density);
+    if (target && value.density !== "0") {
+      copy.querySelector(target).setAttribute("data-sm-density", value.density);
+      // The trigger of an overlay is outside the component.
+      copy.querySelector(".ovtrig")?.setAttribute("data-sm-density", value.density);
+    }
     return copy;
   };
 
@@ -160,15 +164,35 @@ if (demo) {
         set[at] = fixed;
       }
       const copy = sample(set);
-      for (const name of ["id", "for", "aria-describedby"]) {
-        for (const node of copy.querySelectorAll(`[${name}]`)) node.setAttribute(name, `${node.getAttribute(name)}-${card.dataset.state}`);
+      for (const name of ["id", "for", "aria-controls", "aria-labelledby", "aria-describedby"]) {
+        for (const node of copy.querySelectorAll(`[${name}]`)) {
+          node.setAttribute(name, node.getAttribute(name).split(" ").map((id) => `${id}-${card.dataset.state}`).join(" "));
+        }
       }
-      const controls = copy.querySelectorAll("button, input, a, select, textarea");
+      const controls = copy.querySelectorAll("button, input, a, select, textarea, [tabindex]");
       for (const node of controls) node.tabIndex = -1;
       if (card.dataset.class) controls[0]?.classList.add(card.dataset.class);
       card.querySelector(".stp").replaceChildren(copy);
       const width = card.querySelector(".stp").firstElementChild.firstElementChild.getBoundingClientRect().width;
       card.style.setProperty("--cw", `${Math.max(190, Math.ceil(width) + 40)}px`);
+    }
+  };
+
+  // A new preview keeps the text that the reader typed. A field that still
+  // shows its first value takes the value of the new preview.
+  const fields = "input:not([type=checkbox], [type=radio], [type=hidden], [type=button], [type=submit], [type=reset], [type=file]), textarea";
+  const typed = new Map();
+  const replace = () => {
+    for (const field of preview.querySelectorAll(fields)) {
+      if (field.value === field.defaultValue) typed.delete(field.id);
+      else typed.set(field.id, field.value);
+    }
+    preview.replaceChildren(sample(values()));
+    for (const field of preview.querySelectorAll(fields)) {
+      if (!typed.has(field.id)) continue;
+      field.value = typed.get(field.id);
+      // For what the component shows about its text, such as a counter.
+      field.dispatchEvent(new Event("input", { bubbles: true }));
     }
   };
 
@@ -187,7 +211,7 @@ if (demo) {
     const dark = value.theme === "dark";
     let measured;
     if (preview) {
-      preview.replaceChildren(sample(values()));
+      replace();
       preview.classList.toggle("dark", dark);
       measured = preview.firstElementChild?.firstElementChild ?? preview.firstElementChild;
     }

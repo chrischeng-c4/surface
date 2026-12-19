@@ -2,6 +2,8 @@
 //! problem (issue 489). `build.rs` calls these checks, so the tests call them
 //! with wrong input.
 
+// Each test file uses a part of the build checks.
+#[allow(dead_code)]
 #[path = "../build/mod.rs"]
 mod checks;
 mod story {

@@ -183,4 +183,6 @@ pub static TEXT: PageText = PageText {
     css: include_str!("states.css"),
     sizes: Some(sizes),
     facts: Some(facts),
+    #[cfg(not(target_arch = "wasm32"))]
+    overlay: None,
 };
