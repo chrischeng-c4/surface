@@ -110,7 +110,13 @@ fn every_family_has_a_page_and_the_overview_links_it() {
             family.id
         );
         let page = page(&site, &format!("components/{}.html", family.id));
-        assert!(page.contains(family.name), "{}", family.id);
+        // The board names the page of the `buttons` family "Button".
+        let name = if family.id == "buttons" {
+            "Button"
+        } else {
+            family.name
+        };
+        assert!(page.contains(&format!("<h1>{name}</h1>")), "{}", family.id);
         if family.id != "buttons" {
             assert!(
                 page.contains("The demo for this family is not built yet."),
@@ -402,4 +408,61 @@ fn pages_link_the_current_repository_and_only_existing_files() {
             assert!(site.contains_key(&full.join("/")), "{path}: {target}");
         }
     }
+}
+
+/// The components bring their own CSS. The site sheet only lays out pages,
+/// and a broken rule would silently drop all rules after it.
+#[test]
+fn the_site_stylesheet_is_balanced_and_holds_no_component_rules() {
+    let site = site();
+    let css = page(&site, "assets/site.css");
+    for line in css.lines() {
+        assert_eq!(
+            line.matches('{').count(),
+            line.matches('}').count(),
+            "{line}"
+        );
+    }
+    assert!(!css.contains("@layer"));
+}
+
+#[test]
+fn the_overview_lists_each_group_in_the_order_of_the_board() {
+    let site = site();
+    let overview = page(&site, "components/index.html");
+    let at = |id: &str| overview.find(&format!("href=\"{id}.html\"")).unwrap();
+    for pair in FAMILIES.windows(2) {
+        assert!(
+            at(pair[0].id) < at(pair[1].id),
+            "{} {}",
+            pair[0].id,
+            pair[1].id
+        );
+    }
+}
+
+/// A reader copies these blocks, so they are formatted as `cargo fmt` would.
+#[test]
+fn every_sample_is_formatted() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("samples");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut files = Vec::new();
+    for (index, controls) in Controls::all().enumerate() {
+        for (kind, text) in [
+            ("html", samples::html(controls)),
+            ("canvas", samples::canvas(controls)),
+        ] {
+            let path = dir.join(format!("{kind}_{index}.rs"));
+            std::fs::write(&path, text).unwrap();
+            files.push(path);
+        }
+    }
+    let output = std::process::Command::new("rustfmt")
+        .args(["--check", "--edition", "2021", "--color", "never"])
+        .args(&files)
+        .output()
+        .expect("rustfmt is installed");
+    let diff = String::from_utf8_lossy(&output.stdout);
+    let first: String = diff.lines().take(30).collect::<Vec<_>>().join("\n");
+    assert!(output.status.success(), "{first}");
 }

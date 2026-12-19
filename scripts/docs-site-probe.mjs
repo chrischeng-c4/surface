@@ -149,7 +149,7 @@ async function main() {
       errors.length = 0;
       await open(path);
       if (path.endsWith("buttons.html") || path === "index.html") await until(`document.querySelector('[data-gpu]').dataset.gpu !== 'loading'`);
-      check(`${path} at ${width}: no horizontal scroll`, await noScroll(), await js(`document.documentElement.scrollWidth + ' px'`));
+      check(`${path} at ${width}: no horizontal scroll`, await noScroll(), await js(`document.documentElement.scrollWidth + ' px: ' + [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > innerWidth + 1 && e.parentElement.getBoundingClientRect().right <= innerWidth + 1).slice(0, 6).map((e) => e.tagName + '.' + e.className + ' ' + Math.round(e.getBoundingClientRect().width)).join(', ')`));
       check(`${path} at ${width}: no script error`, errors.length === 0, errors.join("; "));
     }
   }
@@ -244,8 +244,8 @@ async function main() {
   });
   errors.length = 0;
   await open("components/buttons.html");
-  check("no WebGPU: says so", await until(`document.querySelector('[data-gpu]').dataset.gpu === 'unavailable' && !!document.querySelector('#no-webgpu').offsetParent`, 5000));
-  check("no WebGPU: no canvas", await js(`!document.querySelector('#gpu-canvas').offsetParent`));
+  check("no WebGPU: says so", await until(`document.querySelector('[data-gpu]').dataset.gpu === 'unavailable' && !!document.querySelector('#no-webgpu-gpu-canvas').offsetParent`, 5000));
+  check("no WebGPU: no canvas", await js(`!document.querySelector('#gpu-canvas').offsetParent`), await js(`(() => { const c = document.querySelector('#gpu-canvas'); return [c.outerHTML, getComputedStyle(c).display, c.closest('[data-gpu]').dataset.gpu].join(' '); })()`));
   await click(`[data-control="variant"][data-value="tonal"]`);
   check("no WebGPU: the controls change the HTML version", await js(`document.querySelector('#html-preview button').classList.contains('sm-button--tonal')`));
   check("no WebGPU: no script error", errors.length === 0, errors.join("; "));
