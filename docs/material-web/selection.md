@@ -57,7 +57,7 @@ Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
 | Track and handle | 52 × 32, outline 2; handle 16 off, 24 on or with icon (`switch::TRACK_*`, `THUMB_OFF_DIAMETER`, `THUMB_ON_DIAMETER`) | `SwitchTokens` | Met |
-| Pressed handle | 28 (`THUMB_PRESSED_DIAMETER`), from either side. Reduced motion: no transition | `SwitchTokens` PressedHandle | Met |
+| Pressed handle | 28 (`THUMB_PRESSED_DIAMETER`), from either side, around the same center. Reduced motion: the size and position do not move; only the shared 100 ms opacity fade stays | `SwitchTokens` PressedHandle | Met |
 | State layer | 40 round (`STATE_LAYER_SIZE`), centered on the handle. `primary` when on, `on-surface` when off. Hover 8%, focus 10%, pressed 10%. None when disabled | `SwitchTokens` StateLayerSize | Met |
 | Handle on hover, focus, pressed | Off: `on-surface-variant`. On: `primary-container` | `SwitchTokens` Hover, Focus, Pressed handle colors | Met |
 | Rest colors | Off: track `surface-container-highest`, outline and handle `outline`. On: track `primary`, handle `on-primary` | `SwitchTokens` | Met |

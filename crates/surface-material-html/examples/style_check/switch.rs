@@ -9,7 +9,7 @@ use crate::case::{
 };
 
 const SIZES: Rule = Rule::met("Track 52 x 32, outline 2; handle 16 off, 24 on");
-const PRESSED: Rule = Rule::met("Pressed handle 28; reduced motion: no transition");
+const PRESSED: Rule = Rule::met("Pressed handle 28; reduced motion: only the 100 ms opacity fade");
 const LAYER: Rule = Rule::met("State layer: 40 round, on the handle, 8/10/10%");
 const HANDLE: Rule =
     Rule::met("Handle on hover, focus, pressed: on-surface-variant, primary-container");
@@ -119,6 +119,16 @@ fn size_cases(f: &mut Family) {
         Expect::Style {
             prop: "transition-property",
             equals: "opacity",
+        },
+    ));
+    f.check(Check::new(
+        PRESSED,
+        "reduced-motion-duration",
+        "sw-off",
+        thumb("sw-off"),
+        Expect::Style {
+            prop: "transition-duration",
+            equals: "0.1s",
         },
     ));
 }
@@ -333,6 +343,24 @@ fn direction_cases(f: &mut Family) {
             )
             .modes(&[RTL]),
         );
+    }
+    // Pressed, the 28 handle keeps its center: 16 from the start when off,
+    // 36 when on.
+    for (id, page, ltr, rtl) in [("off", "sw-off", 18.0, 754.0), ("on", "sw-on", 38.0, 734.0)] {
+        for (suffix, left, mode) in [("", ltr, LIGHT), ("-rtl", rtl, RTL)] {
+            f.check(
+                Check::new(
+                    MIRROR,
+                    format!("pressed-x-{id}{suffix}"),
+                    page,
+                    thumb(page),
+                    Expect::px("rect.left", left),
+                )
+                .state(State::Pressed)
+                .target(format!("#{page}"))
+                .modes(&[mode]),
+            );
+        }
     }
     f.check(
         Check::new(
