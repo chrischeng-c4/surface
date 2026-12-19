@@ -272,6 +272,9 @@ pub enum Expect {
         relation: Relation,
         other: &'static str,
     },
+    /// The element, grown by `margin` (a focus ring, a state layer), is inside
+    /// the window and inside each ancestor that clips.
+    Unclipped { margin: f32 },
     /// The element has no sideways scroll. Use `html` for the page.
     NoSidewaysScroll,
     /// The corners and center of the element, or of a `min` px box at its
@@ -328,6 +331,9 @@ impl Expect {
             Self::Contrast(min) => json!({ "kind": "contrast", "min": min }),
             Self::Position { relation, other } => {
                 json!({ "kind": "position", "relation": relation.name(), "other": other })
+            }
+            Self::Unclipped { margin } => {
+                json!({ "kind": "position", "relation": "unclipped", "margin": margin })
             }
             Self::NoSidewaysScroll => {
                 json!({ "kind": "position", "relation": "no-sideways-scroll" })

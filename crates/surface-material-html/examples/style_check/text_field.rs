@@ -7,8 +7,8 @@ use surface_material_tokens::{
 };
 
 use crate::case::{
-    role, role_at, Check, Expect, Family, Mode, Relation, Rule, State, DENSE, FORCED, FORCED_LIGHT,
-    LIGHT, NARROW, RTL, SCHEMES,
+    role, role_at, Action, Check, Expect, Family, Mode, Relation, Rule, State, DENSE, FORCED,
+    FORCED_LIGHT, LIGHT, NARROW, RTL, SCHEMES,
 };
 
 const FACE: Rule = Rule::met("Face: 56 min, corner 4, side padding 16");
@@ -656,6 +656,26 @@ fn hit_cases(f: &mut Family) {
                 Expect::Hit { control, min: None },
             )
             .modes(&[LIGHT, RTL]),
+        );
+    }
+    for (id, page, part) in [
+        ("click-prefix", "tf-affix-value", "#tf-affix-value-prefix"),
+        ("click-suffix", "tf-affix-value", "#tf-affix-value-suffix"),
+        (
+            "click-trailing-icon",
+            "tf-icons",
+            "#tf-icons ~ .sm-text-field__icon--trailing",
+        ),
+    ] {
+        let input: &'static str = if page == "tf-icons" {
+            "#tf-icons"
+        } else {
+            "#tf-affix-value"
+        };
+        f.check(
+            Check::new(HIT, id, page, input, Expect::Matches(":focus"))
+                .before(Action::Click(part))
+                .modes(&[LIGHT, RTL]),
         );
     }
     let dense_touch = Mode {

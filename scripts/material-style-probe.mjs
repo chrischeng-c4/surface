@@ -196,6 +196,22 @@ const measure = (c) => {
     if (e.relation === "no-sideways-scroll") {
       return { ok: el.scrollWidth <= el.clientWidth + 1, got: `scroll ${el.scrollWidth}`, want: `at most ${el.clientWidth}` };
     }
+    if (e.relation === "unclipped") {
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) return miss("an empty rectangle");
+      const m = e.margin || 0;
+      let [left, top, right, bottom] = [0, 0, document.documentElement.clientWidth, window.innerHeight];
+      for (let n = el.parentElement; n && n !== document.documentElement; n = n.parentElement) {
+        const s = getComputedStyle(n);
+        if (s.overflowX === "visible" && s.overflowY === "visible") continue;
+        const box = n.getBoundingClientRect();
+        [left, top] = [Math.max(left, box.left), Math.max(top, box.top)];
+        [right, bottom] = [Math.min(right, box.right), Math.min(bottom, box.bottom)];
+      }
+      const ok = r.left - m >= left - 1 && r.top - m >= top - 1 && r.right + m <= right + 1 && r.bottom + m <= bottom + 1;
+      const show = (...v) => v.map(Math.round).join(",");
+      return { ok, got: `${show(r.left - m, r.top - m, r.right + m, r.bottom + m)} in ${show(left, top, right, bottom)}`, want: "not clipped" };
+    }
     const other = find(e.other);
     if (!other) return miss(`nothing matches ${e.other}`);
     const a = el.getBoundingClientRect();

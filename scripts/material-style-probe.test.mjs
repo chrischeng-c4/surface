@@ -27,9 +27,12 @@ body { margin: 0; padding: 16px; background: #fff; color: #000; }
 #next { width: 40px; height: 40px; }
 #cover { position: relative; height: 40px; }
 #cover > div { position: absolute; inset: 0; }
+#clip { height: 10px; overflow: hidden; }
+#cut { height: 30px; }
 `;
 const PAGE = `<!doctype html><html><head></head><body>
 <div id="box">Text</div><p id="pale">Pale</p><button id="next">b</button>
+<div id="clip"><div id="cut">cut</div></div>
 <div id="cover"><button id="covered">c</button><div></div></div></body></html>`;
 
 /** Run the runner on hand-written cases; these are runner tests, not components. */
@@ -141,6 +144,12 @@ test("position", async () => {
   await passes({ kind: "position", relation: "no-sideways-scroll" }, { selector: "html" });
   await fails({ kind: "position", relation: "inside", other: "#next" }, {}, /FAIL/);
   await fails({ kind: "position", relation: "start", other: "#pale" }, {}, /FAIL/);
+});
+
+test("not clipped", async () => {
+  await passes({ kind: "position", relation: "unclipped", margin: 4 });
+  await fails({ kind: "position", relation: "unclipped", margin: 20 }, {}, /FAIL/);
+  await fails({ kind: "position", relation: "unclipped" }, { selector: "#cut" }, /FAIL/);
 });
 
 test("hit area", async () => {
