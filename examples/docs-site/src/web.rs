@@ -55,7 +55,8 @@ pub fn mount_button(canvas: HtmlCanvasElement, on_start: js_sys::Function) -> Re
     start(canvas, PreviewApp::default(), on_start)
 }
 
-/// Indexes into the tables of `controls`, and the two switches.
+/// Indexes into the tables of `controls`, and the two switches. Returns the
+/// height that a canvas of this width needs.
 #[wasm_bindgen]
 pub fn set_button(
     variant: usize,
@@ -64,18 +65,22 @@ pub fn set_button(
     density: usize,
     dark: bool,
     disabled: bool,
-) {
-    preview::set_controls(Controls {
+    width: f32,
+) -> f32 {
+    let controls = Controls {
         variant: variant.min(4),
         size: size.min(4),
         shape: shape.min(1),
         density: density.min(3),
         dark,
         disabled,
-    });
+    };
+    let layout = preview::layout(controls, width);
+    preview::set_controls(controls, layout.stacked);
     WAKE.with(|wake| {
         if let Some(wake) = wake.borrow().as_ref() {
             wake.wake();
         }
     });
+    layout.height
 }

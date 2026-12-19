@@ -275,6 +275,8 @@ async function main() {
   check("390, Extra large: the canvas is drawn at its size", await until(`(() => { const c = document.querySelector('#gpu-canvas'); return Math.abs(c.height - c.getBoundingClientRect().height * devicePixelRatio) <= 1; })()`, 3000));
   if (process.env.SHOTS) {
     mkdirSync(process.env.SHOTS, { recursive: true });
+    await size(390, 2600); // tall enough for each element to fit
+    await sleep(500);
     writeFileSync(join(process.env.SHOTS, "button-390-extra-large.png"), Buffer.from(await shot(".card.pg"), "base64"));
     writeFileSync(join(process.env.SHOTS, "states-390-extra-large.png"), Buffer.from(await shot(".statesrow"), "base64"));
   }

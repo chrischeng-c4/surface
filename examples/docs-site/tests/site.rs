@@ -568,19 +568,25 @@ fn run(controls: Controls, width: f32) -> (Runtime<PreviewApp>, preview::Layout)
     (runtime, layout)
 }
 
-/// Style, size and disabled state of a node of the canvas.
+/// Style, size and disabled state of a canvas node and all its descendants.
 fn look(runtime: &Runtime<PreviewApp>, id: &str) -> String {
     let dom = runtime.dom();
-    let node = dom.by_id(id).unwrap_or_else(|| panic!("no node {id}"));
-    let bounds = runtime.computed().unwrap().nodes[node.index()].bounds;
-    let node = dom.get(node).unwrap();
-    format!(
-        "{:?} {} {} {}",
-        node.style(),
-        node.is_disabled(),
-        bounds.width,
-        bounds.height
-    )
+    let root = dom.by_id(id).unwrap_or_else(|| panic!("no node {id}"));
+    let mut nodes = vec![root];
+    let mut out = String::new();
+    while let Some(id) = nodes.pop() {
+        let bounds = runtime.computed().unwrap().nodes[id.index()].bounds;
+        let node = dom.get(id).unwrap();
+        out += &format!(
+            "{:?} {} {} {};",
+            node.style(),
+            node.is_disabled(),
+            bounds.width,
+            bounds.height
+        );
+        nodes.extend(dom.children(id));
+    }
+    out
 }
 
 #[test]

@@ -2,7 +2,6 @@
 
 Status: **built in part** (2026-12-19). Tracked in
 [issue 474](https://github.com/chrischeng-c4/surface/issues/474). Not built:
-the States section of the Button page, which waits for an owner decision,
 demos of the other families, and publishing. The owner approved the choices
 below on 2026-12-19.
 
@@ -33,7 +32,7 @@ A component page has these parts.
 | --- | --- |
 | HTML version | Builders in [`surface-material-html`](../crates/surface-material-html/src/lib.rs), run when the site is built. CSS and `surface-elements.js` from the same crate |
 | WebGPU version | Components in [`surface-material`](../crates/surface-material/src/lib.rs), with the demo from [`examples/material-gallery`](../examples/material-gallery/src/lib.rs) |
-| States and variants | The same Rust calls as the two versions |
+| States and variants | HTML: the sample of the current controls. Canvas: the live button, and an Enabled and a Disabled button |
 | Rust code | Sample files that CI compiles |
 | Usage and accessibility notes | Text for the site, checked against the family's spec in [`material-web/`](material-web.md) and the code |
 | Status and links | `material-coverage.json` |
@@ -63,6 +62,9 @@ gallery as a library. The gallery needs two small changes for that:
 - its `#[wasm_bindgen(start)]` behind a feature, so that the site's wasm module
   does not start the whole gallery.
 
+The Button page does not use the gallery: its board shows one live button, which
+the site's own preview draws from the samples.
+
 Reason: the gallery and its browser tests stay as they are, and the site can
 build many HTML pages.
 Alternative: add a docs mode to the gallery. It needs no new package, but one
@@ -76,9 +78,20 @@ below the HTML version. The HTML version is normal HTML in the page. The WebGPU
 version is a canvas that the site mounts with `surface_platform::mount`
 ([embedding](web-embed.md)).
 
-**Decision:** one canvas on each component page. It shows the live preview and,
-below it, the states and variants.
-Reason: each mounted app has its own GPU device and fonts
+**Decision** (owner, 2026-12-19): one canvas on each component page. On top is
+the live preview, which follows every control. Below it are an Enabled and a
+Disabled button, which follow every control except Disabled.
+
+The States section shows five cards: Enabled, Hover, Focus, Pressed and
+Disabled. It is HTML only. The cards are pictures of a state, so they take no
+input and are not in the Tab order. The site style sheet forces the looks of
+hover and focus on them.
+
+Reason: hover, focus and pressed on the canvas come only from real input, and
+the library gets no API to force a state. The reader sees them on the live
+button.
+
+Reason for one canvas: each mounted app has its own GPU device and fonts
 ([embedding](web-embed.md), [architecture](architecture.md)). One canvas is one
 device and one start result to handle.
 Alternative: one canvas for each example. The layout matches the HTML side more

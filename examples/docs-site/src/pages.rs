@@ -581,6 +581,55 @@ fn size_rows() -> String {
         .collect()
 }
 
+/// The States cards: state, name, class that forces its look, and note.
+const STATES: [(&str, &str, &str, &str); 5] = [
+    ("enabled", "Enabled", "", "Resting look."),
+    (
+        "hover",
+        "Hover",
+        "is-hover",
+        "State layer 8%. Elevated and Tonal add a shadow level.",
+    ),
+    (
+        "focus",
+        "Focus",
+        "is-focus",
+        "State layer 10% and a 3 px ring with a 2 px gap.",
+    ),
+    (
+        "pressed",
+        "Pressed",
+        "sm-button--pressing",
+        "State layer 10%. The corner shrinks to the pressed corner.",
+    ),
+    (
+        "disabled",
+        "Disabled",
+        "",
+        "Container On Surface at 10%. Label at 38%. No shadow.",
+    ),
+];
+
+/// Pictures of five states of the default button. The page script remakes
+/// them from the templates when a control changes.
+fn state_cards() -> String {
+    STATES
+        .iter()
+        .filter_map(|(state, name, class, note)| {
+            let controls = Controls {
+                disabled: *state == "disabled",
+                ..Controls::default()
+            };
+            let button = render_node(&samples::html_node(controls)?)
+                .replace(" id=\"save\"", &format!(" id=\"save-{state}\" tabindex=\"-1\""))
+                .replace(" sm-button--round\"", &format!(" sm-button--round {class}\""));
+            Some(format!(
+                "<div class=\"stc\" data-state=\"{state}\" data-class=\"{class}\"><span class=\"stl\">{name}</span><div class=\"stp\">{button}</div><span class=\"sted\">{note}</span></div>"
+            ))
+        })
+        .collect()
+}
+
 /// One inert preview for each variant, size, shape and disabled value.
 fn templates() -> String {
     Controls::all()
@@ -616,13 +665,14 @@ fn button_page(record: &Record, build: &Build<'_>) -> String {
         + &body
             .replace("{controls}", &controls_html())
             .replace("{preview}", &preview)
+            .replace("{states}", &state_cards())
             .replace(
                 "{pane}",
                 &gpu_pane(
                     "gpu-pane",
                     "",
                     &format!("../{}", build.script),
-                    "A button drawn on a canvas",
+                    "A live Save button, with an enabled and a disabled Save button below it",
                 ),
             )
             .replace("{copy_html}", &copy_button("copy-html", "code-html"))

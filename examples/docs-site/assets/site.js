@@ -103,20 +103,50 @@ if ($("#html-preview")) {
   let gpu = false;
   let samples;
   const key = () => `${value.variant}|${value.size}|${value.shape}|${value.disabled ? 1 : 0}`;
-  const send = () =>
-    gpu &&
-    gpu.set_button(index.variant, index.size, index.shape, index.density, value.theme === "dark", value.disabled);
+  // The canvas is as high as its content, which depends on the controls and
+  // on its width.
+  const send = () => {
+    if (!gpu) return;
+    const canvas = $("#gpu-canvas");
+    const height = gpu.set_button(
+      index.variant, index.size, index.shape, index.density, value.theme === "dark", value.disabled,
+      canvas.clientWidth,
+    );
+    $("#gpu-pane").style.setProperty("--h", `${height}px`);
+  };
+  addEventListener("resize", send);
+
+  // The HTML button of one combination, with the chosen density.
+  const sample = (disabled) => {
+    const template = $(`template[data-preview="${value.variant}|${value.size}|${value.shape}|${disabled ? 1 : 0}"]`);
+    const copy = template.content.cloneNode(true);
+    // The attribute that `ButtonOptions::density` writes.
+    if (value.density !== "0") copy.querySelector("button").setAttribute("data-sm-density", value.density);
+    return copy;
+  };
+
+  // The state cards: pictures, so out of the Tab order.
+  const states = () => {
+    $(".statesrow").classList.toggle("dark", value.theme === "dark");
+    for (const card of $$(".stc")) {
+      const copy = sample(card.dataset.state === "disabled");
+      const button = copy.querySelector("button");
+      button.id = `save-${card.dataset.state}`;
+      button.tabIndex = -1;
+      if (card.dataset.class) button.classList.add(card.dataset.class);
+      card.querySelector(".stp").replaceChildren(copy);
+      card.style.setProperty("--cw", `${Math.ceil(button.getBoundingClientRect().width) + 40}px`);
+    }
+  };
 
   const update = async () => {
     const preview = $("#html-preview");
-    const template = $(`template[data-preview="${key()}"]`);
-    preview.replaceChildren(template.content.cloneNode(true));
+    preview.replaceChildren(sample(value.disabled));
     const button = preview.querySelector("button");
-    // The attribute that `ButtonOptions::density` writes.
-    if (value.density !== "0") button.setAttribute("data-sm-density", value.density);
     preview.classList.toggle("dark", value.theme === "dark");
     $("#gpu-pane").parentElement.classList.toggle("dark", value.theme === "dark");
     send();
+    states();
     facts(button);
     const wanted = `${key()}|${value.density}|${value.theme}`;
     samples ??= fetch("../assets/button-code.json").then((response) => response.json());
