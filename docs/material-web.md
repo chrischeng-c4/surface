@@ -1,6 +1,6 @@
 # Material components for HTML pages
 
-Status: HTML builders exist for all 40 Material 3 (M3 Expressive default) families. The per-track status of each family is in [`material-coverage.json`](material-coverage.json) (`tracks.html`). That track is `partial` for every family: structural tests are in the repo, and Chromium end-to-end runs are in the `weave` repo and are not pinned here. Safari, Firefox, a real screen reader and live system contrast did not run.
+Status: HTML builders exist for all 40 Material 3 (M3 Expressive default) families. The per-track status of each family is in [`material-coverage.json`](material-coverage.json) (`tracks.html`). That track is `partial` for every family: structural tests are in the repo, and Chromium end-to-end runs are in the `weave` repo and are not pinned here. Safari, Firefox, a real screen reader and live system contrast did not run. Some evidence links point to the archive repository; see [Archive repository](verification.md#archive-repository).
 Date: 2026-12-16
 
 Surface has Material components that paint on a canvas. This document
