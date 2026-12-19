@@ -7,23 +7,35 @@ See `README.md` and `docs/architecture.md`.
 
 ## Order of each change
 
-Follow these steps in this order for each change.
+Each change follows these six steps in this order. A step starts only when
+the step before it is done.
 
-1. Open a GitHub issue first. It states the goal, the scope and the
-   acceptance criteria that a test can check. Look for an open issue that
-   covers the work before you open a new one.
-2. Update `docs/` for the planned change: architecture, specs, usage, and
-   the reason for an important decision.
-3. Update the design in the Claude Design canvas "Surface Design"
-   (https://claude.ai/artifact/9KWLe6EAppxzNHexgVgeTZ) when the change is
-   visible. The old Stitch project stays as reference and gets no new screens.
-4. Then use TDD. Write the tests and run them. They must fail because the
-   behavior is missing. Commit them, then write the code that makes them
-   pass. Do not weaken a test to make it pass.
+1. **Issue.** Open a GitHub issue first, or find an open one that covers the
+   work. Each iteration has one epic, with its work as sub-issues. The epic
+   states the goal, the scope and the order. Each issue states the goal, the
+   scope and the acceptance criteria that a test can check.
+2. **Docs.** Update `docs/` for the planned change: architecture, specs,
+   usage, and the reason for an important decision.
+3. **Design.** When the change is visible, update the Claude Design canvas
+   "Surface Design" (https://claude.ai/artifact/9KWLe6EAppxzNHexgVgeTZ). The
+   owner confirms it. When nothing is visible, skip this step and say so in
+   the pull request. The old Stitch project stays as reference and gets no
+   new screens.
+4. **TDD.** Write the tests and run them. They must fail because the behavior
+   is missing. Commit them, then write the code that makes them pass. Do not
+   weaken or remove a test to make it pass.
+5. **Review.** A person or session that did not write the code checks the
+   diff, the tests and the steps before. Fix the problems before the review
+   passes.
+6. **Merge.** Merge only after the required checks and the review pass.
+   Turn on auto-merge only after the review passed.
 
 - A bug fix starts with a test that shows the bug.
 - A change with no effect on behavior (docs, comments, format) needs no new
   test.
+- The owner decides closing issues, the `v1.0.0` tag, deployments (except the
+  docs site, which CI publishes after each merge to `main`), repository
+  settings and rulesets.
 
 ## Layers
 
@@ -54,7 +66,10 @@ Follow these steps in this order for each change.
 
 ## Pull requests
 
-- Start the PR body with `Closes #<n>` or `Refs #<n>`.
+- Start the PR body with `Refs #<n>`. Use `Closes #<n>` only when the owner
+  agreed to close that issue.
+- Open the pull request as a draft. Mark it ready for review only when the
+  steps before Review are done. Merge only when step 6 applies.
 - Do not write fix, close or resolve next to an issue number or link that the
   PR does not finish. GitHub closes that issue when the PR merges.
 - If you change a file imported from Core or a pinned font, update
