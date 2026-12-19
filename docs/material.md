@@ -110,7 +110,7 @@ Use `Theme::from_seed` to generate light or dark HCT color roles. `Theme::colors
 
 The runtime resolves hover, focus and press state layers and accepted pointer and keyboard (`Enter`/`Space`) ripples. Keep selection and error state in the application. Disabled controls stay inert and are not the same state as invalid controls. A held `Enter` or `Space` activates once, and `Space` activates on release; see [Keyboard activation](keyboard.md). Shared focus and adaptive witnesses check keyboard movement, opener return, viewport changes and compact scrolling. The Material ledger's complete flag covers this catalog only; the broader contract also tracks Chinese text and IME work and the Core and Jet migration.
 
-The exact candidate passed 519 browser cases, 55 native screenshot triples and 21 Metal tests. Browser color and Reduce Motion settings are emulated; native color and motion inputs are labeled test injections. These runs do not prove live OS settings, physical touch, or spoken screen-reader output. [Evidence and reproduction details](https://github.com/faberline/surface/tree/719cafc57659641706b71b4b8d63abc6fb40623e/docs/evidence/md3/material-foundations-v01136-local).
+The exact candidate passed 519 browser cases, 55 native screenshot triples and 21 Metal tests. Browser color and Reduce Motion settings are emulated; native color and motion inputs are labeled test injections. These runs do not prove live OS settings, physical touch, or spoken screen-reader output. [Evidence and reproduction details](https://github.com/chrischeng-c4/surface-old/tree/719cafc57659641706b71b4b8d63abc6fb40623e/docs/evidence/md3/material-foundations-v01136-local).
 
 ## Shape tokens
 
@@ -232,7 +232,7 @@ that supply their own CJK font bytes.
 Headless native runs reproduced the three weights in wide light and compact
 dark profiles. Two runs produced 12 matching PNGs through Page.screenshot,
 CLI and MCP. Chrome WebGPU M383–M384 also checked all three weights and
-keyboard focus return. [Runtime evidence](https://github.com/faberline/surface/tree/fd43be26bffab19a905a5e4c4e3b17b829d454cb/docs/evidence/md3/typography-medium-v01100-runtime)
+keyboard focus return. [Runtime evidence](https://github.com/chrischeng-c4/surface-old/tree/fd43be26bffab19a905a5e4c4e3b17b829d454cb/docs/evidence/md3/typography-medium-v01100-runtime)
 
 The bundled renderer applies letter spacing in logical pixels before it
 wraps and aligns text. Glyph paint, caret, and selection use the same layout.
@@ -398,7 +398,7 @@ Use `--forced-colors field-pair` for Canvas fallback. Use
 SelectedItem pair. The captures verify checked and mixed marks, disabled
 ink, focus, and the three error states in both widths. Browser M278–M281
 and M394–M396 check input, accessibility, and dark RTL at 200% text.
-[Checkbox v0.1.112 verification](https://github.com/faberline/surface/tree/3b3abbad55f711b814b3bd2845d10060d739cb11/docs/evidence/md3/checkbox-v01112-local)
+[Checkbox v0.1.112 verification](https://github.com/chrischeng-c4/surface-old/tree/3b3abbad55f711b814b3bd2845d10060d739cb11/docs/evidence/md3/checkbox-v01112-local)
 
 ## Radio button
 
@@ -440,7 +440,7 @@ The capture shows checked and disabled ink, focus, and the compact
 dark RTL layout at 200% text. The motion capture checks the spring
 and Reduce Motion. Browser M282–M285 and M391 check keyboard, pointer,
 focus, accessibility, adaptive layout, and the browser's palette.
-[Radio Buttons v0.1.111 verification](https://github.com/faberline/surface/tree/2dac5367e7c363f6bfda463dfa0b1278d5c68db4/docs/evidence/md3/radio-v01111-local)
+[Radio Buttons v0.1.111 verification](https://github.com/chrischeng-c4/surface-old/tree/2dac5367e7c363f6bfda463dfa0b1278d5c68db4/docs/evidence/md3/radio-v01111-local)
 
 ## Switch
 
@@ -504,7 +504,7 @@ Run it with `--forced-colors field-pair` or `--forced-colors radio-selected-pair
 The evidence includes inactive and selected controls, disabled ink, focus, and dark right-to-left layout.
 A separate Metal fixture checks motion growth, reversal, settling, and the Reduce Motion endpoint.
 Chrome emulates touch and Forced Colors. Physical touch, native OS color delivery, and spoken output were untested.
-[Switches v0.1.113 verification](https://github.com/faberline/surface/tree/3d56f17ddb0990784f31170e851a17acce2b16d4/docs/evidence/md3/switch-v01113-local)
+[Switches v0.1.113 verification](https://github.com/chrischeng-c4/surface-old/tree/3d56f17ddb0990784f31170e851a17acce2b16d4/docs/evidence/md3/switch-v01113-local)
 
 ## Snackbar
 
@@ -567,7 +567,7 @@ the Snackbar action to apply its change. Close and Escape dismiss the message
 without applying the action. The Gallery retains its feedback after the
 message expires or closes.
 
-[Exact Snackbar verification](https://github.com/faberline/surface/tree/f2b06a90d7c9c5c812c4d1e1b4edac993f03dcad/docs/evidence/md3/snackbar-v01109-local)
+[Exact Snackbar verification](https://github.com/chrischeng-c4/surface-old/tree/f2b06a90d7c9c5c812c4d1e1b4edac993f03dcad/docs/evidence/md3/snackbar-v01109-local)
 
 ## Badges
 
@@ -608,7 +608,7 @@ unrestricted. Opt-in `BadgeMotion` checks exit fade, reversal and immediate
 clearing with Reduce Motion. Headless input checks retain the owner's focus and
 hit bounds. Native input is synthetic. Physical touch and spoken VoiceOver
 output did not run. Browser forced-color checks cover the tested short-label
-sample only. https://github.com/faberline/surface/tree/6611dd03bf01a187e4c84cedbdd384659b2434d7/docs/evidence/md3/badge-v01107-local
+sample only. https://github.com/chrischeng-c4/surface-old/tree/6611dd03bf01a187e4c84cedbdd384659b2434d7/docs/evidence/md3/badge-v01107-local
 
 ## Flexible navigation bar
 
@@ -646,7 +646,7 @@ Use `flexible_navigation_bar_with_contrast` or
 host contrast colors and selected artwork. For an animated selection,
 use the matching `with_motion` method and keep a `NavigationBarMotion`.
 The app still owns the selected page. Tab skips disabled destinations.
-[Screenshots and reproduction steps](https://github.com/faberline/surface/tree/aef9d3064e13b138265c60b07bc3ab7664e00a4f/docs/evidence/md3/navigation-bar-v01133-local).
+[Screenshots and reproduction steps](https://github.com/chrischeng-c4/surface-old/tree/aef9d3064e13b138265c60b07bc3ab7664e00a4f/docs/evidence/md3/navigation-bar-v01133-local).
 
 Open **彈性導覽列** in the Gallery's **色彩** tab. Try three, four and five
 destinations with large text and right-to-left layout.
@@ -719,7 +719,7 @@ and call `preview_back`, `cancel_back` or `commit_back` as needed.
 This API does not itself supply a platform back gesture.
 
 In Material Gallery, open 寬導覽列 or 模態寬導覽列.
-[Screenshots and reproduction steps](https://github.com/faberline/surface/tree/c55c0b3fe412bbf48efd8327a5dc06cd13294dcf/docs/evidence/md3/navigation-rail-v01135-local).
+[Screenshots and reproduction steps](https://github.com/chrischeng-c4/surface-old/tree/c55c0b3fe412bbf48efd8327a5dc06cd13294dcf/docs/evidence/md3/navigation-rail-v01135-local).
 
 ## Navigation drawers
 
@@ -758,7 +758,7 @@ that edge free for the host.
 
 Pass host contrast colors to `Theme::navigation_drawer_item_with_system_colors` and the matching standard or modal `*_with_system_colors` builder. Selected destinations use Highlight and HighlightText. Disabled destinations use GrayText, or CanvasText when GrayText is absent. Focus uses CanvasText. The modal panel uses Canvas, and its scrim uses CanvasText at 32% opacity. The application still owns selection. The drawer keeps its keyboard navigation, focus restoration and 24 dp logical swipe edge. Browser evidence uses Chrome Forced Colors emulation; it does not prove live system palette delivery.
 
-[Screenshots and reproduction steps](https://github.com/faberline/surface/tree/aa8817b9260fa0da33e317f948c8f7358d2f1e68/docs/evidence/md3/navigation-drawer-v01134-local).
+[Screenshots and reproduction steps](https://github.com/chrischeng-c4/surface-old/tree/aa8817b9260fa0da33e317f948c8f7358d2f1e68/docs/evidence/md3/navigation-drawer-v01134-local).
 
 In Material Gallery, choose 浮層, then 導覽抽屜. The preview offers permanent,
 dismissible and modal drawers, right-to-left placement, dark mode and
@@ -971,7 +971,7 @@ session and commit rules. In the docked picker, Escape closes the
 month or year list and returns focus to its control. At a narrow
 width, pan horizontally to reach both edges of the calendar. Arrow
 keys skip unavailable dates across the adjacent month boundary.
-[Screenshots and reproduction steps](https://github.com/faberline/surface/tree/d8c5b1ce3a983b00bd03dc30d8c3988767b3145e/docs/evidence/md3/date-pickers-v01131-local).
+[Screenshots and reproduction steps](https://github.com/chrischeng-c4/surface-old/tree/d8c5b1ce3a983b00bd03dc30d8c3988767b3145e/docs/evidence/md3/date-pickers-v01131-local).
 
 In Material Gallery, choose 浮層, then 日期選擇器. The example can open
 either mode and switch locale, text scale, theme, and direction.
@@ -1195,7 +1195,7 @@ app follows its display contrast setting. The headless Gallery uses a
 synthetic palette for repeatable checks.
 In Material Gallery, choose 浮層, then 時間輸入, 時間錶盤 or 捲動選時.
 The Baseline examples are Baseline 時間輸入 and Baseline 錶盤.
-[Screenshots and reproduction steps](https://github.com/faberline/surface/tree/b1c972e9b0f08c6d2791514d3c637271536fec3b/docs/evidence/md3/time-pickers-v01132-local).
+[Screenshots and reproduction steps](https://github.com/chrischeng-c4/surface-old/tree/b1c972e9b0f08c6d2791514d3c637271536fec3b/docs/evidence/md3/time-pickers-v01132-local).
 
 ## Scroll fields
 
@@ -1244,7 +1244,7 @@ and committed value during a held drag. Reversing the drag also
 reverses the emphasis. A looping field keeps the same blend across
 the seam between its last and first rows. Reduce Motion snaps the
 selected style with the wheel. [Screenshots and reproduction
-steps](https://github.com/faberline/surface/tree/24cc26c57ca8c1f27dc41b777a073dac0c479dfe/docs/evidence/md3/scroll-fields-v01124-local).
+steps](https://github.com/chrischeng-c4/surface-old/tree/24cc26c57ca8c1f27dc41b777a073dac0c479dfe/docs/evidence/md3/scroll-fields-v01124-local).
 
 In Material Gallery, choose 選取, then 捲動欄位. 四位數 shows the editor
 fallback in a narrow window with 大字 enabled.
@@ -1412,7 +1412,7 @@ test control to switch between Normal and Increased. They check paint
 and focus for an invalid popup draft in light and dark themes.
 Live operating system notifications, live input methods, VoiceOver
 speech, and Windows forced-color captures remain open.
-[Contrast verification](https://github.com/faberline/surface/tree/codex/evidence-md3-scroll-contrast-v0142/docs/evidence/md3/scroll-contrast-v0.1.42)
+[Contrast verification](https://github.com/chrischeng-c4/surface/tree/codex/evidence-md3-scroll-contrast-v0142/docs/evidence/md3/scroll-contrast-v0.1.42)
 
 [W3C Spinbutton pattern](https://www.w3.org/WAI/ARIA/apg/patterns/spinbutton/)
 
@@ -1456,7 +1456,7 @@ and motion state to apply the host system contrast colors. It supports
 both `WebAnchored` and `NativeFloating`. Give every action a localized
 label. Disabled actions remain unavailable. Focus follows the same
 rules for the selected presentation.
-[Screenshots and reproduction steps](https://github.com/faberline/surface/tree/2f6d08672ed541a1970dd14f26090e685f04b26a/docs/evidence/md3/fab-menu-v01128-local).
+[Screenshots and reproduction steps](https://github.com/chrischeng-c4/surface-old/tree/2f6d08672ed541a1970dd14f26090e685f04b26a/docs/evidence/md3/fab-menu-v01128-local).
 
 In Material Gallery, choose 動作, then 浮動動作選單. The scene selects the
 presentation for the platform. It also lets you switch presentations
@@ -1542,7 +1542,7 @@ paint when forced colors end.
 The v0.1.123 candidate passed 474 headless Apple WebGPU Material cases.
 Six native captures match across Page.screenshot, CLI and MCP. The
 native replay supplies a synthetic host palette. All 21 offscreen
-Metal tests passed. [Screenshots and reproduction steps](https://github.com/faberline/surface/tree/008dec098eb969b96525d6077fb57f9ec5450f4f/docs/evidence/md3/sliders-v01123-local).
+Metal tests passed. [Screenshots and reproduction steps](https://github.com/chrischeng-c4/surface-old/tree/008dec098eb969b96525d6077fb57f9ec5450f4f/docs/evidence/md3/sliders-v01123-local).
 
 [Material 3 sliders](https://m3.material.io/components/sliders/specs) ·
 [WAI slider pattern](https://www.w3.org/WAI/ARIA/apg/patterns/slider/) ·
@@ -1588,7 +1588,7 @@ builders and controlled toggle API remain available.
 In Material Gallery, open Buttons, then choose 基準按鈕範例 to inspect
 the Baseline commands. The existing 按鈕範例 route shows Expressive
 commands and toggles.
-[Screenshots and reproduction steps](https://github.com/faberline/surface/tree/a954845fdd41cdc284e4b3ed1b07dcc1f233ebc0/docs/evidence/md3/buttons-v01127-local).
+[Screenshots and reproduction steps](https://github.com/chrischeng-c4/surface-old/tree/a954845fdd41cdc284e4b3ed1b07dcc1f233ebc0/docs/evidence/md3/buttons-v01127-local).
 
 ## Icons
 
@@ -1653,7 +1653,7 @@ stable ID as the description when it adds useful information.
 
 Pass the current host preference to `icon_button_with_options_and_display_contrast` when a standalone button follows system colors. It uses Canvas and CanvasText, the Button color pair, and GrayText when available. The fallback disabled icon uses the authored opacity. The caller supplies the theme for ordinary and increased contrast.
 Native testing injects the palette. Chrome supplies Forced Colors through browser emulation. The recorded accessibility checks cover roles, names and activation.
-[Icon Buttons v0.1.114 verification](https://github.com/faberline/surface/tree/283f7e5bd8ff21a2b05549fae557cc13762f1e51/docs/evidence/md3/icon-buttons-v01114-local)
+[Icon Buttons v0.1.114 verification](https://github.com/chrischeng-c4/surface-old/tree/283f7e5bd8ff21a2b05549fae557cc13762f1e51/docs/evidence/md3/icon-buttons-v01114-local)
 
 For Baseline, use `Theme::icon_button` or `icon_button_with_display_contrast`.
 The 24 dp glyph stays fixed inside a 40 dp round face and a 48 dp target.
@@ -1790,7 +1790,7 @@ content and motion state to apply host system contrast colors. The
 leading action and trailing toggle keep separate names and actions.
 The built-in menu moves focus and returns it on dismissal. Disabled
 actions stay unavailable.
-[Screenshots and reproduction steps](https://github.com/faberline/surface/tree/d8397eb9a13390b4c0cc15c2d9f9224857e4314a/docs/evidence/md3/split-button-v01130-local).
+[Screenshots and reproduction steps](https://github.com/chrischeng-c4/surface-old/tree/d8397eb9a13390b4c0cc15c2d9f9224857e4314a/docs/evidence/md3/split-button-v01130-local).
 
 In Material Gallery, choose 動作, then 分割按鈕. The example can place
 the control near the bottom to show how its menu flips. Run the scene
@@ -1882,7 +1882,7 @@ unfocused field is hovered. An error from the character counter uses the
 same icon. The validation region exposes an alert in Web and macOS
 accessibility. In Material Gallery, choose 動作, then 文字欄位錯誤圖示 or
 計數錯誤圖示.
-[Screenshots and reproduction steps](https://github.com/faberline/surface/tree/d0ae91b904a4c06e1d76101637cb6bc9fcd17654/docs/evidence/md3/text-fields-v01125-local).
+[Screenshots and reproduction steps](https://github.com/chrischeng-c4/surface-old/tree/d0ae91b904a4c06e1d76101637cb6bc9fcd17654/docs/evidence/md3/text-fields-v01125-local).
 
 ### Character counter
 
@@ -2100,7 +2100,7 @@ labels use GrayText when the host supplies it.
 In Material Gallery, choose 動作, then 分段按鈕. Open 可清除的單選
 to try the clearable group. Choose Connected button groups for the
 separate Expressive style.
-[Screenshots and reproduction steps](https://github.com/faberline/surface/tree/a903902737b7b411cd7e843bffe7f49d196e2fee/docs/evidence/md3/segmented-buttons-v01129-local).
+[Screenshots and reproduction steps](https://github.com/chrischeng-c4/surface-old/tree/a903902737b7b411cd7e843bffe7f49d196e2fee/docs/evidence/md3/segmented-buttons-v01129-local).
 
 The focus stroke shows for keyboard and assistive input. It stays above
 adjacent segments inside the same control, including inside a dialog.
@@ -2151,7 +2151,7 @@ Gallery, choose 動作, then 按鈕群組.
 
 When the host supplies a forced-color palette, pass its `SystemContrastColors` value to `Theme::button_group_with_system_colors`. Enabled unselected items use ButtonFace and ButtonText. Selected items use Highlight and HighlightText. Disabled items use Canvas with GrayText, or CanvasText when GrayText is absent. The focus mark uses CanvasText. The overflow menu uses Canvas and CanvasText. Selection stays app owned. The 48 dp targets, keyboard focus and overflow command stay available. Chrome emulates Forced Colors in this evidence; it does not prove live colors from every operating system.
 
-M488–M490 browser captures: [wide forced colors](https://github.com/faberline/surface/tree/3005b77a3eb812d3ec9f36e8b059c19aa0419ab1/docs/evidence/md3/button-groups-v01126-local/screenshots/button-group-system-wide-forced.png) · [overflow menu](https://github.com/faberline/surface/tree/3005b77a3eb812d3ec9f36e8b059c19aa0419ab1/docs/evidence/md3/button-groups-v01126-local/screenshots/button-group-system-overflow-menu-forced.png) · [compact RTL](https://github.com/faberline/surface/tree/3005b77a3eb812d3ec9f36e8b059c19aa0419ab1/docs/evidence/md3/button-groups-v01126-local/screenshots/button-group-system-compact-dark-rtl-forced.png) · [normal restore](https://github.com/faberline/surface/tree/3005b77a3eb812d3ec9f36e8b059c19aa0419ab1/docs/evidence/md3/button-groups-v01126-local/screenshots/button-group-system-compact-dark-rtl-normal.png). [Full Button Groups evidence](https://github.com/faberline/surface/tree/3005b77a3eb812d3ec9f36e8b059c19aa0419ab1/docs/evidence/md3/button-groups-v01126-local).
+M488–M490 browser captures: [wide forced colors](https://github.com/chrischeng-c4/surface-old/tree/3005b77a3eb812d3ec9f36e8b059c19aa0419ab1/docs/evidence/md3/button-groups-v01126-local/screenshots/button-group-system-wide-forced.png) · [overflow menu](https://github.com/chrischeng-c4/surface-old/tree/3005b77a3eb812d3ec9f36e8b059c19aa0419ab1/docs/evidence/md3/button-groups-v01126-local/screenshots/button-group-system-overflow-menu-forced.png) · [compact RTL](https://github.com/chrischeng-c4/surface-old/tree/3005b77a3eb812d3ec9f36e8b059c19aa0419ab1/docs/evidence/md3/button-groups-v01126-local/screenshots/button-group-system-compact-dark-rtl-forced.png) · [normal restore](https://github.com/chrischeng-c4/surface-old/tree/3005b77a3eb812d3ec9f36e8b059c19aa0419ab1/docs/evidence/md3/button-groups-v01126-local/screenshots/button-group-system-compact-dark-rtl-normal.png). [Full Button Groups evidence](https://github.com/chrischeng-c4/surface-old/tree/3005b77a3eb812d3ec9f36e8b059c19aa0419ab1/docs/evidence/md3/button-groups-v01126-local).
 
 [Material 3 button group specs](https://m3.material.io/components/button-groups/specs) ·
 [Published tokens](https://m3.material.io/_dsm/data/dsdb-m3/2026-11-19_06-20-01/TOKEN_TABLE.082d7fd6e058b011.json) ·
@@ -2524,7 +2524,7 @@ top and bottom, with and without the caret.
 [Pinned Compose motion](https://android.googlesource.com/platform/frameworks/support/+/c4cb9c1561c1d4315d2a5836b3ed88d1bd039514/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Tooltip.kt) ·
 [W3C hover and focus guidance](https://www.w3.org/WAI/WCAG22/Understanding/content-on-hover-or-focus.html)
 
-[Exact Tooltip verification](https://github.com/faberline/surface/tree/618f64e8fa1b0bd9f9ab75e1e337f69ffc35d894/docs/evidence/md3/tooltip-v01108-local)
+[Exact Tooltip verification](https://github.com/chrischeng-c4/surface-old/tree/618f64e8fa1b0bd9f9ab75e1e337f69ffc35d894/docs/evidence/md3/tooltip-v01108-local)
 
 ## Toolbars
 
@@ -2571,7 +2571,7 @@ keyboard focus, overflow, a paired FAB and automatic visibility.
 [MDC 1.14.0 Toolbar guide](https://github.com/material-components/material-components-android/blob/66c334b7946dabf33adfe1a2b7cad6bcaa4ea3ad/docs/components/DockedFloatingToolbars.md) ·
 [Pinned Compose Toolbar layout](https://android.googlesource.com/platform/frameworks/support/+/ffbddbd1295b99a57b395a5dcfb86af31f451492/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/FloatingToolbar.kt)
 
-[Toolbars v0.1.122 verification](https://github.com/faberline/surface/tree/983974f611db24b73481f044c0b521603d13d96e/docs/evidence/md3/toolbars-v01122-local)
+[Toolbars v0.1.122 verification](https://github.com/chrischeng-c4/surface-old/tree/983974f611db24b73481f044c0b521603d13d96e/docs/evidence/md3/toolbars-v01122-local)
 
 ## Search
 
@@ -2631,7 +2631,7 @@ colors, RTL, 200% text and the Chinese document list. At 599 and 600 dp,
 try a selection and type while the layout changes.
 
 [Material 3 Search](https://m3.material.io/components/search/overview) ·
-[Headless preflight](https://github.com/faberline/surface/tree/8500ce31b12126e0268b3da1552f1e857f90435d/docs/evidence/md3/search-adaptive/preflight)
+[Headless preflight](https://github.com/chrischeng-c4/surface-old/tree/8500ce31b12126e0268b3da1552f1e857f90435d/docs/evidence/md3/search-adaptive/preflight)
 
 ## App bars
 
@@ -3033,7 +3033,7 @@ The size, color and elevation come from the [pinned tokens](https://github.com/m
 
 Vertical touch movement that begins in sheet content scrolls the body while the heading, panel and modal scrim stay in place. A normal release keeps the new content offset. Cancellation restores the offset from the start of that contact. Horizontal movement toward the logical dismiss edge can still close the sheet. Browser touch evidence uses Chrome emulation; physical-device touch and spoken VoiceOver were not tested.
 
-[Exact Side Sheets verification](https://github.com/faberline/surface/tree/fadea28428d4717f9421d858c0da8ea9a126fd16/docs/evidence/md3/side-sheets-v01110-local)
+[Exact Side Sheets verification](https://github.com/chrischeng-c4/surface-old/tree/fadea28428d4717f9421d858c0da8ea9a126fd16/docs/evidence/md3/side-sheets-v01110-local)
 ## Motion
 
 `surface_material::motion` holds the Material 3 motion tokens, copied from

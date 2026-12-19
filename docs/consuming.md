@@ -1,13 +1,13 @@
 # Using Surface from another repository
 
 Surface crates are not published on crates.io yet. Depend on them by Git
-revision (`rev`) or tag from `https://github.com/faberline/surface`.
+revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
 
 ## Toolchain and pins
 
 - **Workspace version:** see `[workspace.package]` in the
   [root manifest](../Cargo.toml) at the revision you use. For a released
-  source snapshot, see the [GitHub releases](https://github.com/faberline/surface/releases).
+  source snapshot, see the [GitHub releases](https://github.com/chrischeng-c4/surface/releases).
 - **Tested toolchain:** Rust `1.96.1` via rustup (no `rust-version` MSRV is
   enforced yet).
 - **One revision per consumer:** pin every Surface crate in your workspace to
@@ -54,10 +54,10 @@ Pick the set that matches your target (see
 
 ```toml
 [dependencies]
-surface = { git = "https://github.com/faberline/surface", rev = "<commit>" }
-surface-app = { git = "https://github.com/faberline/surface", rev = "<commit>" }
-surface-material = { git = "https://github.com/faberline/surface", rev = "<commit>" }
-surface-platform = { git = "https://github.com/faberline/surface", rev = "<commit>" }
+surface = { git = "https://github.com/chrischeng-c4/surface", rev = "<commit>" }
+surface-app = { git = "https://github.com/chrischeng-c4/surface", rev = "<commit>" }
+surface-material = { git = "https://github.com/chrischeng-c4/surface", rev = "<commit>" }
+surface-platform = { git = "https://github.com/chrischeng-c4/surface", rev = "<commit>" }
 ```
 
 ## API stability

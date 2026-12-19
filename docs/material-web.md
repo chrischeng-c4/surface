@@ -34,7 +34,7 @@ Each component group has its own spec (40 MD3 families total):
 - [Acceptance page for the first batch](material-web/acceptance-page.md)
 - [Stitch visual boards (Material Web Kit)](stitch-md3/material-web-kit.md)
 
-Facts about Surface come from `main` at `bcf0b1fc`. Facts about Weave come
+Facts about Surface come from `main` at `d8323cf8`. Facts about Weave come
 from its `feat/forms` branch at `194670d`.
 
 ## Summary
