@@ -40,8 +40,10 @@ attributes.
       <div class="sm-dialog__header">
         <h2 id="confirm-delete-headline" class="sm-dialog__headline">Delete item?</h2>
       </div>
-      <p id="confirm-delete-supporting" class="sm-dialog__supporting">This cannot be undone.</p>
-      <div class="sm-dialog__body"><!-- optional body slot --></div>
+      <div class="sm-dialog__content">
+        <p id="confirm-delete-supporting" class="sm-dialog__supporting">This cannot be undone.</p>
+        <div class="sm-dialog__body"><!-- optional body slot --></div>
+      </div>
       <div class="sm-dialog__actions"><!-- optional action slots --></div>
     </div>
   </dialog>
@@ -62,7 +64,7 @@ attributes.
 | `sm-dialog` | Native `<dialog>` element |
 | `sm-dialog__surface` | Elevated Material container |
 | `sm-dialog__header`, `--centered` | Header wrapper (centered when `icon` is present) |
-| `sm-dialog__icon`, `__headline`, `__supporting`, `__body`, `__actions` | Dialog parts |
+| `sm-dialog__icon`, `__headline`, `__content`, `__supporting`, `__body`, `__actions` | Dialog parts |
 
 ## Usage
 
@@ -72,7 +74,7 @@ A dialog presents a modal decision or focused content. It uses the native HTML
 | Mode | Behavior |
 | --- | --- |
 | JavaScript off | A server-rendered `open(true)` dialog displays in place. Forms inside the dialog with `method="dialog"` or normal `action` submit natively. |
-| JavaScript on (`<surface-dialog>`) | Clicking `[data-sm-dialog-open="{id}"]` calls `dialog.showModal()` and records the trigger element. Clicking `[data-sm-dialog-close]`, clicking outside `.sm-dialog__surface` (unless `data-sm-close-on-backdrop="false"`), or pressing `Escape` calls `dialog.close(...)`. On the `close` event, focus returns to the opening trigger if still connected. |
+| JavaScript on (`<surface-dialog>`) | A server-rendered `open(true)` dialog becomes modal (`showModal()`), with no `close` event. Clicking `[data-sm-dialog-open="{id}"]` calls `dialog.showModal()` and records the trigger element. Clicking `[data-sm-dialog-close]`, clicking outside `.sm-dialog__surface` (unless `data-sm-close-on-backdrop="false"`), or pressing `Escape` calls `dialog.close(...)`. On the `close` event, focus returns to the opening trigger if still connected. |
 
 ## Accessibility
 
@@ -89,17 +91,17 @@ Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The
 | --- | --- | --- | --- |
 | Container | `surface-container-high`, corner 28 (`dialog::CORNER_RADIUS`), width 280 to 560 (`MIN_WIDTH`, `MAX_WIDTH`), padding 24 (`PADDING`) | `DialogTokens`, Compose `AlertDialog` | Met |
 | Type and color | Headline: Headline Small, `on-surface`. Text: Body Medium, `on-surface-variant`. Icon 24, `secondary`. Actions: Label Large, `primary` | `DialogTokens` | Met |
-| Modal when the server renders it open | With `<surface-dialog>`, a dialog rendered with `open(true)` becomes modal (`showModal()`): backdrop, focus inside, Escape, inert page. It fires no `close` event while it does so | [Contract, pillar 5](../md3-ux-contract.md#modal-focus-trap--mandatory-focus-restoration); canvas | planned, issue 505 |
-| Scrolling | Only the supporting text and body scroll. Headline, icon and actions stay in view | Compose `AlertDialog` | planned, issue 505 |
-| Long text | A word longer than the line breaks. No sideways scroll. Actions wrap to more rows | Shared rule | planned, issue 505 |
+| Modal when the server renders it open | With `<surface-dialog>`, a dialog rendered with `open(true)` becomes modal (`showModal()`): backdrop, focus inside, Escape, inert page. It fires no `close` event while it does so | [Contract, pillar 5](../md3-ux-contract.md#modal-focus-trap--mandatory-focus-restoration); canvas | Met |
+| Scrolling | Only the supporting text and body scroll. Headline, icon and actions stay in view | Compose `AlertDialog` | Met |
+| Long text | A word longer than the line breaks. No sideways scroll. Actions wrap to more rows | Shared rule | Met |
 | Right-to-left | Header, text and action order mirror | Canvas | Met; guard only |
-| Forced colors | Edge 2 in `CanvasText`, no shadow | Canvas `basic_dialog.rs` | planned, issue 505 (width 1 today) |
-| Exit motion | The surface and the backdrop fade out (effects fast). None under reduced motion. A browser without `transition-behavior: allow-discrete` closes at once | Canvas moving dialog | planned, issue 505 |
+| Forced colors | Edge 2 in `CanvasText`, no shadow | Canvas `basic_dialog.rs` | Met |
+| Exit motion | The surface and the backdrop fade out (effects fast). None under reduced motion. A browser without `transition-behavior: allow-discrete` closes at once | Canvas moving dialog | Met |
 | Narrow window | 16 from each side at 390 wide | Canvas | Met; guard only |
 
 ### Markup change
 
-`planned, issue 505`: the builder wraps the supporting text and the body in
+Since issue 505 the builder wraps the supporting text and the body in
 one `<div class="sm-dialog__content">`, which scrolls. No wrapper is written
 when both are empty. Builder and option names stay. The change can be seen by
 CSS or tests that select `.sm-dialog__surface > .sm-dialog__body` or

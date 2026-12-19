@@ -184,11 +184,14 @@ pub fn tabs<H: Host>(options: TabsOptions<'_, H>) -> Option<Node<H>> {
             tab_btn.push_flag("disabled", true);
         }
 
+        // The primary indicator takes the width of this wrapper.
+        let mut content = Element::new("span").attr("class", "sm-tabs__content");
+
         if let Some(icon) = item.icon {
-            tab_btn.push_child(icon_node(&icon, Some("sm-tabs__icon")));
+            content.push_child(icon_node(&icon, Some("sm-tabs__icon")));
         }
 
-        tab_btn.push_child(
+        content.push_child(
             Element::new("span")
                 .attr("class", "sm-tabs__label")
                 .text(item.label.to_owned())
@@ -196,7 +199,7 @@ pub fn tabs<H: Host>(options: TabsOptions<'_, H>) -> Option<Node<H>> {
         );
 
         if let Some(badge) = item.badge.filter(|b| !b.is_empty()) {
-            tab_btn.push_child(
+            content.push_child(
                 Element::new("span")
                     .attr("class", "sm-tabs__badge")
                     .text(badge.to_owned())
@@ -204,12 +207,14 @@ pub fn tabs<H: Host>(options: TabsOptions<'_, H>) -> Option<Node<H>> {
             );
         }
 
-        tab_btn.push_child(
+        content.push_child(
             Element::new("span")
                 .attr("class", "sm-tabs__indicator")
                 .flag("aria-hidden", true)
                 .into_node(),
         );
+
+        tab_btn.push_child(content.into_node());
 
         tablist.push_child(tab_btn.into_node());
 

@@ -48,14 +48,18 @@ or invalid `data-*` attributes.
       <button id="settings-tabs-tab-general" type="button"
               class="sm-tabs__tab sm-tabs__tab--active" role="tab"
               aria-selected="true" aria-controls="settings-tabs-panel-general" tabindex="0">
-        <span class="sm-tabs__label">General</span>
-        <span class="sm-tabs__indicator" aria-hidden="true"></span>
+        <span class="sm-tabs__content">
+          <span class="sm-tabs__label">General</span>
+          <span class="sm-tabs__indicator" aria-hidden="true"></span>
+        </span>
       </button>
       <button id="settings-tabs-tab-billing" type="button"
               class="sm-tabs__tab" role="tab"
               aria-selected="false" aria-controls="settings-tabs-panel-billing" tabindex="-1">
-        <span class="sm-tabs__label">Billing</span>
-        <span class="sm-tabs__indicator" aria-hidden="true"></span>
+        <span class="sm-tabs__content">
+          <span class="sm-tabs__label">Billing</span>
+          <span class="sm-tabs__indicator" aria-hidden="true"></span>
+        </span>
       </button>
     </div>
     <div class="sm-tabs__panels">
@@ -76,7 +80,7 @@ or invalid `data-*` attributes.
 | `sm-tabs`, `--primary`, `--secondary` | Root container and appearance |
 | `sm-tabs__list`, `__panels`, `__panel` | Tablist and panel containers |
 | `sm-tabs__tab`, `--active`, `--with-icon` | Tab button and modifiers |
-| `sm-tabs__icon`, `__label`, `__badge`, `__indicator` | Tab parts |
+| `sm-tabs__content`, `sm-tabs__icon`, `__label`, `__badge`, `__indicator` | Tab parts |
 
 ## Usage
 
@@ -104,21 +108,22 @@ Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
-| Height | 48 (`tabs::HEIGHT`), 64 with icon and label (`ICON_LABEL_HEIGHT`) | `PrimaryNavigationTabTokens` | Met |
-| Primary indicator | As wide as the content (icon, label and badge) less 2 on each side, at least 24; 3 high, top corners 3 (`PRIMARY_INDICATOR_*`) | Canvas `tab_bar/motion.rs`, Compose `TabRow` | planned, issue 505 |
+| Height | 48 (`tabs::HEIGHT`) | `PrimaryNavigationTabTokens` | Met |
+| Height with icon and label | 64 (`ICON_LABEL_HEIGHT`), 52 at density -3 | `PrimaryNavigationTabTokens` | Met |
+| Primary indicator | As wide as the content (icon, label and badge) less 2 on each side, at least 24; 3 high, top corners 3 (`PRIMARY_INDICATOR_*`) | Canvas `tab_bar/motion.rs`, Compose `TabRow` | Met |
 | Secondary indicator | The full tab width, 2 high | `SecondaryNavigationTabTokens` | Met |
-| Divider | 1 in `outline-variant`. `PrimaryNavigationTabTokens` uses `surface-variant`; HTML follows the canvas | Canvas `tab_bar.rs` | planned, issue 505 |
-| Colors | Active: `primary` (secondary tabs: `on-surface`). Inactive: `on-surface-variant`; under hover, focus or press: `on-surface` | `PrimaryNavigationTabTokens` | Inactive hover, focus, press planned, issue 505 |
-| State layers | Active tab: its own color. Inactive tab: `on-surface`. Hover 8%, focus 10%, pressed 10% | Canvas, `PrimaryNavigationTabTokens` | planned, issue 505 |
-| Focus with hover | Ring 3 inside the tab, layer at the focus opacity | Shared rule | planned, issue 505 |
+| Divider | 1 in `outline-variant`. `PrimaryNavigationTabTokens` uses `surface-variant`; HTML follows the canvas | Canvas `tab_bar.rs` | Met |
+| Colors | Active: `primary` (secondary tabs: `on-surface`). Inactive: `on-surface-variant`; under hover, focus or press: `on-surface` | `PrimaryNavigationTabTokens` | Met |
+| State layers | Active tab: its own color. Inactive tab: `on-surface`. Hover 8%, focus 10%, pressed 10% | Canvas, `PrimaryNavigationTabTokens` | Met |
+| Focus with hover | Ring 3 inside the tab, layer at the focus opacity | Shared rule | Met |
 | Disabled | `on-surface` 38%, no layer | Canvas | Met |
 | Long labels | One line; tabs keep their width and the row scrolls. The page does not scroll sideways at 390 | Canvas scrollable tabs | Met; guard only |
 | Right-to-left | Order and arrow keys mirror | Canvas | Met; guard only |
-| Forced colors | Indicator `Highlight`, divider `CanvasText`, disabled `GrayText` | Canvas | planned, issue 505 (disabled) |
+| Forced colors | Indicator `Highlight`, divider `CanvasText`, disabled `GrayText` | Canvas | Met |
 
 ### Markup change
 
-`planned, issue 505`: inside each tab the builder wraps the icon, label, badge
+Since issue 505, inside each tab the builder wraps the icon, label, badge
 and indicator in `<span class="sm-tabs__content">`, so that the indicator can
 take the width of the content. Names stay. The change can be seen by CSS or
 tests that select `.sm-tabs__tab > .sm-tabs__label` (or another part), and by
