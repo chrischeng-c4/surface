@@ -277,6 +277,13 @@
     padding-inline: 4px;
   }
 
+  /* A rule of its own: a browser that does not know this pseudo class drops
+     only this rule. */
+  .sm-text-field--outlined:not(.sm-text-field--label-above) .sm-text-field__input:-webkit-autofill ~ .sm-text-field__outline .sm-text-field__notch {
+    max-inline-size: calc(100% - 24px);
+    padding-inline: 4px;
+  }
+
   .sm-text-field--filled:not(.sm-text-field--label-above) .sm-text-field__input:focus ~ .sm-text-field__label,
   .sm-text-field--filled:not(.sm-text-field--label-above) .sm-text-field__input:not(:placeholder-shown) ~ .sm-text-field__label,
   .sm-text-field--filled:not(.sm-text-field--label-above) .sm-text-field__input:-webkit-autofill ~ .sm-text-field__label {
