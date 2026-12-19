@@ -5,10 +5,8 @@
 // Set CHROME to the Chrome or Chromium binary (default: the macOS Google Chrome
 // app). Exits 1 when a check fails. CI runs it in the browser-e2e job, and
 // scripts/check.sh runs it when a Chrome binary is available.
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { spawn } from "node:child_process";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
+import { checker, launch, sleep } from "./lib/cdp.mjs";
 
 const root = new URL("../crates/surface-material-html/assets/", import.meta.url);
 const [
@@ -17,86 +15,7 @@ const [
 ] = process.argv.slice(2);
 const js = readFileSync(jsPath, "utf8").replace(/^export /gm, "");
 const css = readFileSync(cssPath, "utf8");
-const port = Number(process.env.CDP_PORT || 9333);
-const userDataDir = mkdtempSync(join(tmpdir(), "surface-elements-probe-"));
-const chrome = spawn(
-  process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  [
-    "--headless=new",
-    ...(process.env.CHROME_NO_SANDBOX ? ["--no-sandbox"] : []),
-    `--remote-debugging-port=${port}`,
-    `--user-data-dir=${userDataDir}`,
-    "--no-first-run",
-    "about:blank",
-  ],
-  { stdio: "ignore" }
-);
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-let targets;
-for (let i = 0; i < 50; i += 1) {
-  try {
-    targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-    if (targets.some((t) => t.type === "page")) break;
-  } catch {}
-  await sleep(200);
-}
-const page = targets.find((t) => t.type === "page");
-const ws = new WebSocket(page.webSocketDebuggerUrl);
-await new Promise((r) => ws.addEventListener("open", r));
-let nextId = 1;
-const pending = new Map();
-ws.addEventListener("message", (e) => {
-  const msg = JSON.parse(e.data);
-  if (msg.id && pending.has(msg.id)) {
-    pending.get(msg.id)(msg);
-    pending.delete(msg.id);
-  }
-});
-const send = (method, params = {}) =>
-  new Promise((resolve) => {
-    const id = nextId++;
-    pending.set(id, resolve);
-    ws.send(JSON.stringify({ id, method, params }));
-  });
-await send("Page.bringToFront");
-await send("Emulation.setFocusEmulationEnabled", { enabled: true });
-const evaluate = async (expression) => {
-  const r = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
-  if (r.result.exceptionDetails) throw new Error(JSON.stringify(r.result.exceptionDetails));
-  return r.result.result.value;
-};
-const KEYS = {
-  Tab: { code: "Tab", keyCode: 9 },
-  Escape: { code: "Escape", keyCode: 27 },
-  ArrowLeft: { code: "ArrowLeft", keyCode: 37 },
-  ArrowRight: { code: "ArrowRight", keyCode: 39 },
-  PageUp: { code: "PageUp", keyCode: 33 },
-  PageDown: { code: "PageDown", keyCode: 34 },
-  d: { code: "KeyD", keyCode: 68, text: "d" },
-  e: { code: "KeyE", keyCode: 69, text: "e" },
-  7: { code: "Digit7", keyCode: 55, text: "7" },
-};
-const press = async (key) => {
-  const k = KEYS[key];
-  await send("Input.dispatchKeyEvent", {
-    type: k.text ? "keyDown" : "rawKeyDown",
-    key,
-    code: k.code,
-    windowsVirtualKeyCode: k.keyCode,
-    text: k.text,
-  });
-  await send("Input.dispatchKeyEvent", { type: "keyUp", key, code: k.code, windowsVirtualKeyCode: k.keyCode });
-  await sleep(30);
-};
-const clickOn = async (selector) => {
-  const box = await evaluate(
-    `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`
-  );
-  for (const type of ["mousePressed", "mouseReleased"]) {
-    await send("Input.dispatchMouseEvent", { type, x: box[0], y: box[1], button: "left", clickCount: 1 });
-  }
-  await sleep(30);
-};
+const { send, evaluate, press, clickOn, close } = await launch({ name: "surface-elements-probe" });
 const load = async (body) => {
   await send("Page.navigate", { url: "about:blank" });
   await sleep(200);
@@ -107,10 +26,7 @@ const load = async (body) => {
   await sleep(50);
 };
 
-const results = [];
-const check = (name, ok, detail = "") => {
-  results.push(`${ok ? "PASS" : "FAIL"} ${name}${detail ? ` (${detail})` : ""}`);
-};
+const { results, check } = checker();
 
 // H5 + H6: search inside a modal dialog.
 await load(`
@@ -375,10 +291,87 @@ check(
 );
 await send("Emulation.setEmulatedMedia", { features: [] });
 
+// Issue 505, dialog: a dialog that the server renders open becomes modal.
+await load(`<script>window.closes = 0; document.addEventListener("close", () => (window.closes += 1), true);</script>
+<button id="sd-behind">Behind</button>
+<surface-dialog data-sm-dialog-id="sd"><dialog class="sm-dialog" id="sd" open><div class="sm-dialog__surface">
+<div class="sm-dialog__content"><p>Text</p></div><button id="sd-cancel" data-sm-dialog-close="cancel">Cancel</button></div></dialog></surface-dialog>
+<button id="sd-open" data-sm-dialog-open="sd">Open</button>`);
+const sd = (expr) => evaluate(`(() => { const d = document.getElementById("sd"); return ${expr}; })()`);
+check("505 server-open dialog is modal and holds focus", await sd(`d.matches(":modal") && d.contains(document.activeElement)`));
+check("505 upgrade fires no close event", (await evaluate(`window.closes`)) === 0);
+check("505 page behind the modal dialog is inert", await evaluate(`(() => { const b = document.getElementById("sd-behind"); b.focus(); return document.activeElement !== b; })()`));
+await press("Escape");
+check("505 Escape closes the upgraded dialog once", (await sd(`!d.open`)) && (await evaluate(`window.closes`)) === 1);
+await clickOn("#sd-open");
+check("505 trigger opens it modal again", await sd(`d.matches(":modal")`));
+await clickOn("#sd-cancel");
+check("505 one click on a closer closes once", (await sd(`!d.open && d.returnValue === "cancel"`)) && (await evaluate(`window.closes`)) === 2);
+check("505 focus returns to the trigger", (await evaluate(`document.activeElement.id`)) === "sd-open");
+
+// The fade: sample frames until the dialog is gone.
+const fade = async (reduced) => {
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: reduced ? "reduce" : "no-preference" }] });
+  // Wait until the dialog is fully shown: a fade of the step before may still run.
+  await evaluate(`(async () => {
+    const d = document.getElementById("sd");
+    d.showModal();
+    await Promise.all(d.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {})));
+    return true;
+  })()`);
+  return evaluate(`new Promise((resolve) => {
+    const d = document.getElementById("sd");
+    const seen = [];
+    const step = () => {
+      const style = getComputedStyle(d);
+      if (style.display === "none") return resolve(seen);
+      seen.push([Number(style.opacity), Number(getComputedStyle(d, "::backdrop").opacity)]);
+      requestAnimationFrame(step);
+    };
+    d.close();
+    step();
+  })`);
+};
+const faded = await fade(false);
+check("505 surface and backdrop fade out", faded.some(([a, b]) => a > 0 && a < 1 && b > 0 && b < 1), JSON.stringify(faded.slice(0, 4)));
+const still = await fade(true);
+check("505 no exit fade under reduced motion", still.length === 0, `${still.length} frames`);
+await send("Emulation.setEmulatedMedia", { features: [] });
+
+// Issue 505, tabs: arrow keys mirror in right-to-left, one Tab stop.
+await load(`<div dir="rtl"><surface-tabs><div class="sm-tabs sm-tabs--primary"><div class="sm-tabs__list" role="tablist" aria-label="T">
+<button class="sm-tabs__tab sm-tabs__tab--active" role="tab" id="rt1" aria-selected="true" tabindex="0"><span class="sm-tabs__content"><span class="sm-tabs__label">One</span></span></button>
+<button class="sm-tabs__tab" role="tab" id="rt2" aria-selected="false" tabindex="-1"><span class="sm-tabs__content"><span class="sm-tabs__label">Two</span></span></button></div></div></surface-tabs></div>`);
+await press("Tab");
+await press("ArrowLeft");
+check("505 ArrowLeft goes to the next tab in right-to-left", (await evaluate(`[document.activeElement.id, document.activeElement.getAttribute("aria-selected")].join()`)) === "rt2,true");
+await clickOn("#rt1 .sm-tabs__label");
+check("505 a click on the content selects the tab", (await evaluate(`document.getElementById("rt1").getAttribute("aria-selected")`)) === "true");
+
+// Issue 505, list: the whole row is one target.
+const row = (id, attrs, action) => `<li class="sm-list__item sm-list__item--two-line" id="${id}"${attrs}><div class="sm-list__row"><span class="sm-list__leading">L</span>${action}<span class="sm-list__trailing"><button type="button" id="${id}-more">More</button></span></div></li>`;
+const act = (id, extra = "") => `<button type="button" class="sm-list__action" id="${id}-a"${extra}><span class="sm-list__text">Row</span></button>`;
+await load(`<surface-list data-sm-selection="none"><ul class="sm-list sm-list--standard">${row("l1", "", act("l1", ' tabindex="0"'))}${row("l2", "", act("l2", ' tabindex="-1"'))}${row("l3", "", act("l3", " disabled"))}
+<li class="sm-list__item" id="l4"><details class="sm-list__disclosure" id="l4-d"><summary class="sm-list__summary"><div class="sm-list__row"><span class="sm-list__leading" id="l4-lead">L</span>${act("l4", ' tabindex="-1"')}</div></summary><div class="sm-list__children">Child</div></details></li></ul></surface-list>
+<surface-list data-sm-selection="multiple"><ul class="sm-list sm-list--standard" role="listbox">${row("s1", ' role="option" aria-selected="false"', act("s1"))}</ul></surface-list><button id="after-list">After</button>`);
+await evaluate(`window.ran = {}; document.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) window.ran[b.id] = (window.ran[b.id] || 0) + 1; }, true); true`);
+const runs = () => evaluate(`JSON.stringify(window.ran)`);
+await clickOn("#l1 .sm-list__leading");
+check("505 a click on the leading content runs the row action once", (await runs()) === `{"l1-a":1}`, await runs());
+await evaluate(`window.ran = {}; true`);
+await clickOn("#l1-more");
+check("505 a trailing control runs only itself", (await runs()) === `{"l1-more":1}`, await runs());
+await evaluate(`window.ran = {}; true`);
+await clickOn("#l3 .sm-list__leading");
+check("505 a disabled row does not activate", (await runs()) === `{}`, await runs());
+await clickOn("#l4-lead");
+check("505 a click beside the action still opens a disclosure row", await evaluate(`document.getElementById("l4-d").open`));
+await clickOn("#s1 .sm-list__leading");
+check("505 a click beside the action still selects a selectable row", (await evaluate(`document.getElementById("s1").getAttribute("aria-selected")`)) === "true");
+await evaluate(`document.getElementById("l1-a").focus(); true`);
+await press("Tab");
+check("505 the larger hit area adds no Tab stop", (await evaluate(`document.activeElement.id`)) === "l1-more");
+
 console.log(results.join("\n"));
-ws.close();
-const closed = new Promise((r) => chrome.once("exit", r));
-chrome.kill();
-await Promise.race([closed, sleep(1000)]);
-try { rmSync(userDataDir, { recursive: true, force: true }); } catch {}
+await close();
 process.exit(results.some((r) => r.startsWith("FAIL")) ? 1 : 0);

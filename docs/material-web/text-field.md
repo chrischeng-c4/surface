@@ -251,3 +251,31 @@ A text field takes one line or several lines of text.
 16. Forced colors show the edge, the focus and the disabled state.
 17. At 320 px and 200% text, no text overlaps, left to right and right to
     left.
+
+## Material rules
+
+Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply too; they also explain the source names. "Met" rows hold today. The computed style check in [verification](../verification.md#html-computed-style-check) guards every row.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Face | 56 min (`text_field::FACE_MIN_HEIGHT`), corner 4 (`CORNER_RADIUS`), side padding 16 (`SIDE_PADDING`) | `OutlinedTextFieldTokens` | Met |
+| Outline and floating label | The outline opens behind the floating label: notch padding 4 (`NOTCH_PADDING`). No line crosses the text, on any background. The label has no background fill of its own. The same holds for a field that the browser autofilled | [Text field specs](https://m3.material.io/components/text-fields/specs) | Met |
+| Border width | 1 at rest, 3 on focus (`BORDER_WIDTH_REST`, `BORDER_WIDTH_FOCUSED`) | `OutlinedTextFieldTokens` | Met |
+| Focus with hover | A focused field keeps the focus colors (`primary`, or `error`) under the pointer, for the outline, the bottom line and the label | `OutlinedTextFieldTokens` FocusOutline, FocusLabel | Met |
+| Text start with a leading icon | Value, resting label, prefix and placeholder start at 52 (`LEADING_ICON_INSET`): 12 + icon 24 + 16 | Canvas, Compose `TextFieldDefaults` | Met |
+| Prefix and suffix | Hidden from sight while the label rests (empty and not focused). Shown once the label floats. They stay in the accessibility tree. With `label_above` they always show | Canvas `outlined_text_field.rs` | Met |
+| Trailing icon, invalid | `error`. On hover without focus: `on-error-container`. The leading icon stays `on-surface-variant` | `OutlinedTextFieldTokens` ErrorTrailingIcon | Met |
+| Trailing icon, disabled | `on-surface` 38% | `OutlinedTextFieldTokens` | Met |
+| Label and value type | Body Large; floating label Body Small | `OutlinedTextFieldTokens` | Met |
+| Long label | One line with an ellipsis, inside the face; the notch is never wider than the face less 24 | Canvas | Met |
+| Right-to-left | Icons, affixes, label and notch mirror | Canvas | Met; guard only |
+| Forced colors | Face edge 1, focus 3 in `CanvasText`, disabled `GrayText`; the notch stays open | Canvas | Met |
+| Hit area | The whole face places the caret, the empty padding included. 48 min on touch. A prefix or suffix glyph does so only with `<surface-text-field>`, see below | [MD3 UX contract](../md3-ux-contract.md#hit-target-routing-targetmodeauto) | Met |
+
+Without the script, a click on the prefix or suffix text does not place the
+caret. The text lets the pointer through to the face, and only the script
+moves a face click to the input: the input cannot lie under an affix of unknown
+width without a change of markup. The icons also let the pointer through. They
+are decorative SVG (`IconSource`), so no caller can put a control there.
+
+Markup does not change. The outline is drawn by `.sm-text-field__outline::before`, the notch and `::after`.

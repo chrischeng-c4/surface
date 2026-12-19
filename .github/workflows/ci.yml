@@ -83,7 +83,17 @@ jobs:
           CHROME: ${{ steps.chrome.outputs.chrome-path }}
           CHROME_NO_SANDBOX: "1"
         run: node scripts/elements-js-probe.mjs
+      - name: Run HTML computed style check (issue 505)
+        env:
+          CHROME: ${{ steps.chrome.outputs.chrome-path }}
+          CHROME_NO_SANDBOX: "1"
+        run: |
+          node --test scripts/material-style-probe.test.mjs
+          cargo run --locked -p surface-material-html --example style_check -- artifacts/material-style
+          node scripts/material-style-probe.mjs artifacts/material-style
       - name: Run surface-e2e
+        # Run it too when a check above failed.
+        if: ${{ !cancelled() }}
         env:
           SURFACE_CHROME: ${{ steps.chrome.outputs.chrome-path }}
           SURFACE_CHROME_ARGS: --enable-unsafe-webgpu --enable-features=Vulkan --use-vulkan=swiftshader --use-webgpu-adapter=swiftshader --use-angle=swiftshader

@@ -1,0 +1,46 @@
+//! Pages and cases of the HTML computed style check (issue 505).
+//!
+//! `cargo run -p surface-material-html --example style_check -- <dir>` writes
+//! one HTML file for each page and `cases.json` into `<dir>`.
+//! `node scripts/material-style-probe.mjs <dir>` runs them in headless Chrome.
+//! See `docs/verification.md`, "HTML computed style check".
+
+mod case;
+mod dialog;
+mod extended_fab;
+mod list;
+mod menu;
+mod progress;
+mod shared;
+mod snackbar;
+mod switch;
+mod tabs;
+mod text_field;
+mod tooltip;
+
+use std::{env, error::Error, fs, path::PathBuf};
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let dir = PathBuf::from(
+        env::args()
+            .nth(1)
+            .ok_or("usage: style_check <output dir>")?,
+    );
+    // One line for each family.
+    let families = [
+        text_field::family(),
+        switch::family(),
+        dialog::family(),
+        menu::family(),
+        tabs::family(),
+        snackbar::family(),
+        progress::family(),
+        list::family(),
+        tooltip::family(),
+        extended_fab::family(),
+        // Uses the pages above.
+        shared::family(),
+    ];
+    fs::create_dir_all(&dir)?;
+    case::write(&dir, &families)
+}

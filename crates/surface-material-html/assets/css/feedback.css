@@ -229,6 +229,16 @@
     color: var(--md-sys-color-inverse-primary);
   }
 
+  /* A button or link in the action takes the action color; its state layers
+     follow (currentColor). */
+  .sm-snackbar__action .sm-button:not(:disabled):not([aria-disabled="true"]) {
+    --sm-button-color: var(--md-sys-color-inverse-primary);
+  }
+
+  .sm-snackbar__action .sm-button:focus-visible {
+    outline-color: var(--md-sys-color-inverse-primary);
+  }
+
   .sm-snackbar__dismiss {
     flex: none;
     display: inline-flex;
@@ -243,6 +253,25 @@
     color: var(--md-sys-color-inverse-on-surface);
     cursor: pointer;
     appearance: none;
+  }
+
+  .sm-snackbar__dismiss {
+    position: relative;
+  }
+
+  /* Hit area: 48px on coarse pointers and data-sm-target="touch". */
+  .sm-snackbar__dismiss::after {
+    content: "";
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-start: 50%;
+    min-inline-size: max(100%, var(--sm-hit-target-min, 0px));
+    min-block-size: max(100%, var(--sm-hit-target-min, 0px));
+    translate: -50% -50%;
+  }
+
+  [dir="rtl"] .sm-snackbar__dismiss::after {
+    translate: 50% -50%;
   }
 
   .sm-snackbar__dismiss-icon {

@@ -11,5 +11,8 @@ description = "Material 3 semantic Light-DOM HTML components, renderer, CSS toke
 surface-material-tokens.workspace = true
 unicode-segmentation.workspace = true
 
+[dev-dependencies]
+serde_json.workspace = true
+
 [lints]
 workspace = true

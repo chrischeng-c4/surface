@@ -250,6 +250,17 @@ pub mod fab {
     pub const EXTENDED_CORNER_RADIUS: f32 = shape::RADIUS_LARGE;
     pub const EXTENDED_TYPE_ROLE: TypeRole = TypeRole::LabelLarge;
 
+    /// Side space, gap and type of the medium and large extended FAB.
+    /// Source: Compose `ExtendedFabMediumTokens` and `ExtendedFabLargeTokens`,
+    /// canvas `extended_fab.rs`. Their heights, icons and corners are the
+    /// `MEDIUM_*` and `LARGE_*` values of the FAB.
+    pub const EXTENDED_MEDIUM_PADDING_INLINE: f32 = 26.;
+    pub const EXTENDED_MEDIUM_GAP: f32 = 12.;
+    pub const EXTENDED_MEDIUM_TYPE_ROLE: TypeRole = TypeRole::TitleLarge;
+    pub const EXTENDED_LARGE_PADDING_INLINE: f32 = 28.;
+    pub const EXTENDED_LARGE_GAP: f32 = 16.;
+    pub const EXTENDED_LARGE_TYPE_ROLE: TypeRole = TypeRole::HeadlineSmall;
+
     pub const MENU_ITEM_HEIGHT: f32 = 56.;
     pub const MENU_ITEM_MIN_VISUAL_HEIGHT: f32 = 44.;
     pub const MENU_ITEM_PADDING_INLINE: f32 = 24.;
