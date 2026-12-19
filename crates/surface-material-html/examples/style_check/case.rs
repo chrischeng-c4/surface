@@ -214,6 +214,8 @@ pub enum Action {
     Click(&'static str),
     /// A key that `scripts/lib/cdp.mjs` knows.
     Press(&'static str),
+    /// Pause every animation at this time in ms (motion mode).
+    Seek(u32),
 }
 
 impl Action {
@@ -221,6 +223,7 @@ impl Action {
         match self {
             Self::Click(selector) => json!({ "click": selector }),
             Self::Press(key) => json!({ "press": key }),
+            Self::Seek(ms) => json!({ "seek": ms }),
         }
     }
 }

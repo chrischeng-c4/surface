@@ -119,7 +119,12 @@ const measure = (c) => {
 
   if (e.kind === "length") {
     let got;
-    if (e.prop.startsWith("rect.")) {
+    if (e.prop === "content.left" || e.prop === "content.right") {
+      // Where the text starts: the border box less its border and padding.
+      const side = e.prop.slice(8);
+      const inset = Number.parseFloat(cs.getPropertyValue(`border-${side}-width`)) + Number.parseFloat(cs.getPropertyValue(`padding-${side}`));
+      got = el.getBoundingClientRect()[side] + (side === "left" ? inset : -inset);
+    } else if (e.prop.startsWith("rect.")) {
       if (pseudo) return miss("a pseudo element has no rectangle");
       got = el.getBoundingClientRect()[e.prop.slice(5)];
     } else {
@@ -339,6 +344,8 @@ const run = async (c) => {
   for (const action of c.before || []) {
     if (action.click) await clickOn(action.click).catch((e) => miss(e.message));
     else if (action.press) await press(action.press);
+    else if (action.seek !== undefined)
+      await evaluate(`document.getAnimations().forEach((a) => { a.pause(); a.currentTime = ${action.seek}; }); true`);
     else miss(`no action ${q(action)}`);
     if (!c.mode.motion) await settle();
   }
