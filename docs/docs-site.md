@@ -194,5 +194,29 @@ Node build, and Surface's web build needs none ([web build](web-build.md)).
 
 ## Publishing
 
-Not part of this work. To turn on GitHub Pages is a repository setting and a
-separate decision of the owner.
+The site is published on GitHub Pages at
+<https://chrischeng-c4.github.io/surface/>. The workflow
+[`docs-site.yml`](../.github/workflows/docs-site.yml) builds it and deploys it
+on each push to `main` and by hand. It does not run for pull requests, and
+[CI](../.github/workflows/ci.yml) and its required checks do not change.
+
+- **Build.** The workflow runs `cargo xtask docs-site build` as a release
+  build, with the tool versions of CI: Rust 1.96.1, `wasm-bindgen` 0.2.130 and
+  Binaryen 133. A failed build stops the job before the upload, so the
+  published site stays as it was.
+- **Sub-path.** The site is served below `/surface/`. Every link, style, script
+  and wasm reference is relative to its page. A test checks that each one
+  resolves inside the site, and the browser probe serves the site below
+  `/surface/`.
+- **No build paths.** The build remaps the workspace and Cargo home paths in
+  the wasm module, and then checks every file of the site, the wasm module
+  included, for a path of the build machine. A file that holds one stops the
+  build. The same check runs locally in `cargo xtask docs-site build`.
+- **Permissions.** The build job has `contents: read` only. The deploy job
+  also has `pages: write` and `id-token: write`. Actions are pinned to full
+  commit ids.
+- **Deployments.** One deployment runs at a time. A new push waits for the
+  running deployment and does not cancel it.
+
+The repository setting for Pages (source: GitHub Actions) is the owner's
+decision and is not part of the workflow.
