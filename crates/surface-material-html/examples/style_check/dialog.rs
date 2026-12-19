@@ -604,6 +604,12 @@ fn inside_cases(family: &mut Family) {
         .action(vec![text_button("cancel", "Cancel")]);
     family.page("dialog-scroll-tip", &[build(no_supporting)]);
 
+    family.page(
+        "dialog-scroll-menu",
+        &[build(
+            long_actions().action(vec![drop_down("m", "menu-trigger")]),
+        )],
+    );
     for (id, page) in [
         ("tooltip-body", "dialog-popups"),
         ("tooltip-actions", "dialog-action-popups"),
@@ -625,6 +631,7 @@ fn inside_cases(family: &mut Family) {
     for (id, page) in [
         ("menu-body", "dialog-popups"),
         ("menu-actions", "dialog-action-popups"),
+        ("menu-actions-scrolling", "dialog-scroll-menu"),
     ] {
         family.check(
             Check::new(

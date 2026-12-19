@@ -11,6 +11,7 @@ mod extended_fab;
 mod list;
 mod menu;
 mod progress;
+mod shared;
 mod snackbar;
 mod switch;
 mod tabs;
@@ -37,6 +38,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         list::family(),
         tooltip::family(),
         extended_fab::family(),
+        // Uses the pages above.
+        shared::family(),
     ];
     fs::create_dir_all(&dir)?;
     case::write(&dir, &families)
