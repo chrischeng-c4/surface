@@ -9,7 +9,7 @@ case; a large window is about 250x70 (17,500 cells). Each cell has its own
 foreground, background and weight. There is a cursor. The grid changes many
 times per second. This note lists the ways to draw it, the choice, and what
 was built.
-Line numbers are from `origin/main` at `be588c63`.
+Line numbers are from `origin/main` at `3f355d37`.
 
 ## What exists
 

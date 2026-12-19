@@ -5,7 +5,7 @@ Date: 2026-11-14
 
 This record keeps the owner's decisions on observability and the defaults
 accepted with the plan. The design is in [observability.md](../observability.md).
-Line numbers below are from `origin/main` at `aff5844`.
+Line numbers below are from `origin/main` at `04a2100`.
 
 ## Context
 

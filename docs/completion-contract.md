@@ -1,7 +1,7 @@
 # Material, Chinese input, and consumer migration
 
 The full framework target is tracked in
-[surface@0.2.0](https://github.com/faberline/surface/milestone/2).
+[surface@0.2.0](https://github.com/chrischeng-c4/surface/milestone/2).
 The current [0.1.0 checkpoint](delivery-stages.md) is a partial foundation.
 Completion requires all three workstreams below. A starter set,
 an API-only test, or a compatible duplicate implementation does not close
@@ -20,7 +20,7 @@ time pickers, and tooltips. The official overview has 36 family cards,
 including extended FABs, FAB menus, split buttons and toolbars. Google's
 navigation adds the published Scroll fields family. Track all 37 families
 before declaring Material complete.
-[Catalog check on 2026-11-23](https://github.com/faberline/surface/blob/481422231a5e36fd7eaebd21b7c3c7813b061408/docs/evidence/md3/list-corners-v0.1.33/catalog-refresh.md)
+[Catalog check on 2026-11-23](https://github.com/chrischeng-c4/surface-old/blob/481422231a5e36fd7eaebd21b7c3c7813b061408/docs/evidence/md3/list-corners-v0.1.33/catalog-refresh.md)
 
 Shared foundations include color roles and generation, typography, shapes,
 elevation, motion, state layers, focus, selection, disabled/error behavior,

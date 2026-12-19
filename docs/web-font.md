@@ -20,7 +20,7 @@ The font database borrows the embedded bytes. Both fonts load during
 feature. Without it the build embeds no font bytes:
 
 ```toml
-surface-platform = { git = "https://github.com/faberline/surface", default-features = false }
+surface-platform = { git = "https://github.com/chrischeng-c4/surface", default-features = false }
 ```
 
 Cargo turns a feature on if any dependency in the graph asks for it. Set
