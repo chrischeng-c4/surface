@@ -168,10 +168,22 @@ rules as implementation details.
 | `story.rs` | Data: lede, controls, names of the option types, doc section | The build script and the package |
 | `html.rs` | One function that builds the HTML version with default values | The package |
 | `canvas.rs` | One function that builds the canvas version with default values | The package |
-| `preview.rs` | What only the site needs: state, messages, canvas height, size table, state cards, notes. The page does not show it | The package |
+| `preview.rs` | What only the site needs: state, messages, canvas height, size table, state cards, the words of the page. The page does not show it | The package |
 | `states.css` | Optional. Forced looks of the state cards | The generator |
 
-A new story is also listed in `stories/mod.rs` and `src/demos.rs`. The shared
+A new family needs its folder and its docs, and no other edit. The build script
+of the crate [`registry`](../examples/docs-site/registry/build.rs) declares one
+module for each folder with a `story.rs`. The build script of the site declares
+the demos. A second crate is needed because a build script cannot declare its
+own modules.
+
+`preview.rs` reads a control by its ID, with `Selection::chosen`, so the order
+of the controls in `story.rs` can change. The build fails on an unknown ID and
+on a read by position. A state card names only the controls that differ from
+the default. `PageText.follow` names the controls that the cards take from the
+page.
+
+The shared
 template (`src/template.rs`, `src/scene.rs`, `assets/site.js`,
 `assets/site.css`) names no component, and the build fails when one does.
 
@@ -188,18 +200,19 @@ Alternative: keep one hand-written generator for each family in the build
 script, as for Button now. It needs no format, but each family adds about 100
 lines of string code.
 
-What a person writes for one component, and what the build makes:
+What a person writes for one component, measured in lines:
 
-| A person writes | Lines in the examples above |
-| --- | --- |
-| `story.rs` | Button 58, checkbox 63, each with two controls |
-| `html.rs` | 7 and 7 |
-| `canvas.rs` | Button 11, checkbox 23 |
-| `preview.rs` | Not written yet, so not measured |
-| `Usage`, `Accessibility` and option notes in `docs/material-web/` | Not measured |
+| A person writes | Button | Checkbox | Switch (trial, not in the repository) |
+| --- | ---: | ---: | ---: |
+| `story.rs` | 177 | 113 | 84 |
+| `html.rs` | 7 | 7 | 7 |
+| `canvas.rs` | 11 | 25 | 22 |
+| `preview.rs` | 186 | 183 | 96 |
+| `states.css` | 3 | - | - |
 
-So the three files of the examples are 76 lines for Button and 93 for
-checkbox. The full Button story is longer, because it has all values.
+Also the `Usage` and `Accessibility` headings, and any option notes, in
+`docs/material-web/`. The Switch trial added seven lines of docs and no other
+file. Its states, sizes and notes were shorter than a finished page needs.
 
 The build makes the code of each combination, the compiled functions, the HTML
 previews, the code file that the page loads, the option table, the list of
@@ -212,7 +225,7 @@ A story does not hold:
 - HTML, CSS or JavaScript, or the layout of the page;
 - a claim about behavior that is not built.
 
-The only prose in a story is the lede, one sentence, the labels of the controls
+The only prose in `story.rs` is the lede, one sentence, the labels of the controls
 and the sample text of the component.
 
 The types:
@@ -522,11 +535,13 @@ pub fn terms_checkbox<M>(
   of both crates. The names differ between the crates for some families, for
   example `BasicDialogOptions` and `DialogOptions`.
 - A row is a public field, or a public method that takes `self` and returns
-  `Self`. So a private field with a setter counts too. A field and a setter
-  with one name make one row. A constructor such as `new` makes no row.
+  the type again, as `Self` or by its name. So a private field with a setter
+  counts too. A field and a setter with one name make one row. A constructor
+  such as `new` makes no row.
+- Items with `#[cfg(test)]` or `#[doc(hidden)]` make no row and no builder.
 - The columns are: option, canvas type or `-`, HTML type or `-`, and the text
-  of the doc comment. For a setter with no field, the type is the type of its
-  argument. If both crates have a comment, the cell shows both, with the form.
+  of the doc comment. For a setter with no field, the type is the types of its
+  arguments. If both crates have a comment, the cell shows both, with the form.
 - An option with no doc comment shows `-` in the last column. The build does
   not invent text.
 - A handwritten note under the family's `Options` heading in the docs can add
@@ -548,6 +563,9 @@ A note is a list item under the `Options` heading that starts with the option
 name in backticks and a colon, as in [`button.md`](material-web/button.md).
 What is not a field of the named types (the message, `name`, `value`, `form`)
 is text there.
+
+Raw HTML in a doc comment or in the docs Markdown shows as text. Links that
+start with `http:`, `https:` or `mailto:` stay as they are.
 
 ### Gaps in the sources, and the rule for each
 
@@ -594,14 +612,15 @@ Measured from the Button page on 2026-12-19 (generator output; gzip level 9).
 | Code combinations (also density and theme) | 800 | `buttons-code.json` 826 kB, about 1 kB each; 10.9 kB gzip |
 | Compiled sample functions | 400 HTML, 800 canvas | Size in the wasm module: not measured |
 
-**Decision** (owner, 2026-12-19): the limit for one story is 100 HTML previews and 800 code combinations,
+**Decision** (owner, 2026-12-19): the limit for one story is 100 HTML previews,
 as for Button. The build fails above it, and the author removes a control or a
-value. With Density and Theme, at most about 8 on/off controls fit the limit
-of 800: six of the story's own, plus these two. The Checkbox story has 24
-previews and 192 canvas combinations. Reason: the gzip sizes are small, but each combination is
-compiled, and all families share one wasm module. Alternative: change one
-control at a time (a sum, not a product). Many more controls fit, but the code
-block cannot show two changes together.
+value. Density and theme make eight times as many code combinations, so a story
+has at most 800. There is one limit, because a second one could never fail.
+At most six on/off controls fit (64 previews; seven make 128). The Checkbox
+story has 24 previews and 192 canvas combinations. Reason: the gzip sizes are
+small, but each combination is compiled, and all families share one wasm
+module. Alternative: change one control at a time (a sum, not a product). Many
+more controls fit, but the code block cannot show two changes together.
 
 Build time and wasm size for seven stories are not measured.
 
@@ -663,6 +682,14 @@ is no WebGL2 fallback
 The pages must work with the keyboard, at a width of 390 px, and in the light
 and dark themes.
 
+## What checks a change
+
+| When | What runs |
+| --- | --- |
+| On a pull request ([CI](../.github/workflows/ci.yml)) | The story checks of the build script; the tests of the site, which render the pages in memory; `cargo check` of the site for `wasm32-unknown-unknown`; fmt and clippy |
+| Only after the merge ([`docs-site.yml`](../.github/workflows/docs-site.yml)) | The wasm bundle, and the check for paths of the build machine |
+| Only locally | The browser probe, `node scripts/docs-site-probe.mjs` |
+
 ## Run it locally
 
 ```sh
@@ -672,17 +699,21 @@ node scripts/docs-site-probe.mjs    # browser checks, in headless Chrome
 ```
 
 `build --dev` skips wasm-opt. The requirements are the same as for a
-[web build](web-build.md#requirements). CI does not run the browser checks.
+[web build](web-build.md#requirements).
 
 ## Canvas, code and site
 
-1. A visible change starts on the Claude Design canvas
-   [Surface Design](https://claude.ai/artifact/9KWLe6EAppxzNHexgVgeTZ). The
-   first boards are home, component overview and Button, on the page
-   "Docs site".
-2. The owner reviews the design.
-3. Tests, then code.
-4. The site shows the change because it runs the real components.
+Each change follows one order (owner, 2026-12-19):
+
+1. An issue, under its epic.
+2. The docs.
+3. For a visible change, the Claude Design canvas
+   [Surface Design](https://claude.ai/artifact/9KWLe6EAppxzNHexgVgeTZ), and
+   the owner confirms the design. The first boards are home, component overview
+   and Button, on the page "Docs site".
+4. TDD: tests, then code.
+5. An independent review.
+6. Merge. The site then shows the change, because it runs the real components.
 
 The canvas says what comes next. The site says what the code does now.
 
