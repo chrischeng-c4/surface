@@ -109,7 +109,7 @@
     "archive_sha256": "cfb9cf8877777222e4a3bc7eb247e398b56baba500c38c1c46842431adc8b55c",
     "license": "MIT",
     "local_path": "third-party/rustybuzz",
-    "note": "The src/hb/buffer.rs patch makes reverse_groups reverse the last group and the whole buffer once, after its loop. Only the sources, manifest, readme and license are copied; the manifest omits upstream example, bench and test targets."
+    "note": "The src/hb/buffer.rs patch makes reverse_groups reverse the last group and the whole buffer once, after its loop, and merge_clusters_impl extend the start of a range while idx < start, as HarfBuzz does. Only the sources, manifest, readme and license are copied; the manifest omits upstream example, bench and test targets."
   },
   "material_symbols": {
     "repository": "https://github.com/google/material-design-icons",

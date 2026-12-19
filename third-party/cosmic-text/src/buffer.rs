@@ -862,9 +862,9 @@ impl Buffer {
                         new_cursor_glyph = glyph_i;
 
                         let cluster = crate::cluster_text(run.text, glyph.start, glyph.end);
-                        let total = cluster.grapheme_indices(true).count();
+                        let total = cluster.grapheme_indices(true).count().max(1);
                         let mut egc_x = glyph.x;
-                        let egc_w = glyph.w / (total as f32);
+                        let egc_w = glyph.w / (total.max(1) as f32);
                         for (egc_i, egc) in cluster.grapheme_indices(true) {
                             if x >= egc_x && x <= egc_x + egc_w {
                                 new_cursor_char = egc_i;

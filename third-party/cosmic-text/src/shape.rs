@@ -973,18 +973,23 @@ impl ShapeLine {
     ) -> Self {
         let mut spans = Vec::new();
 
-        let bidi = unicode_bidi::BidiInfo::new(line, None);
-        let rtl = if bidi.paragraphs.is_empty() {
-            false
-        } else {
-            bidi.paragraphs[0].level.is_rtl()
-        };
+        let mut bidi = unicode_bidi::BidiInfo::new(line, None);
+        let first_level = bidi.paragraphs.first().map(|para| para.level);
+        // A line can hold paragraph separators other than a line ending. It
+        // stays one line, and every paragraph takes the first one's direction.
+        if bidi
+            .paragraphs
+            .iter()
+            .any(|para| Some(para.level.is_rtl()) != first_level.map(|level| level.is_rtl()))
+        {
+            bidi = unicode_bidi::BidiInfo::new(line, first_level);
+        }
+        let rtl = first_level.is_some_and(|level| level.is_rtl());
 
         log::trace!("Line {}: '{}'", if rtl { "RTL" } else { "LTR" }, line);
 
         for para_info in bidi.paragraphs.iter() {
-            let line_rtl = para_info.level.is_rtl();
-            assert_eq!(line_rtl, rtl);
+            let line_rtl = rtl;
 
             let line_range = para_info.range.clone();
             let levels = Self::adjust_levels(&unicode_bidi::Paragraph::new(&bidi, para_info));
@@ -1136,7 +1141,12 @@ impl ShapeLine {
         // <http://www.unicode.org/reports/tr9/#L2>
 
         // Stop at the lowest *odd* level.
-        min_level = min_level.new_lowest_ge_rtl().expect("Level error");
+        // A line wholly at the highest level, which is even, has no odd level
+        // at or above its lowest, so nothing is reversed.
+        let Ok(lowest_rtl) = min_level.new_lowest_ge_rtl() else {
+            return runs;
+        };
+        min_level = lowest_rtl;
 
         while max_level >= min_level {
             // Look for the start of a sequence of consecutive runs of max_level or higher.

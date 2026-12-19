@@ -36,3 +36,13 @@ version did this on each turn of the loop, which gave a wrong glyph order.
 
 The local cosmic-text copy also never ends a cluster before its start, and
 reads cluster text with `get` so that a bad range cannot stop the process.
+
+`merge_clusters_impl` in the same file extends the start of a range while
+`idx < start`, as HarfBuzz does. The published version compared `end`, so the
+start was never extended.
+
+A cosmic-text line that holds paragraph separators takes the direction of its
+first paragraph, and a line wholly at the highest bidi level is not reordered.
+
+The published rustybuzz stays in the dependency tree through
+`glyphon-upstream`, which is used for its error types only.

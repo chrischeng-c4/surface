@@ -46,7 +46,7 @@ pub fn cursor_glyph_opt(cursor: &Cursor, run: &LayoutRun) -> Option<(usize, f32)
                     total += 1;
                 }
 
-                let offset = glyph.w * (before as f32) / (total as f32);
+                let offset = glyph.w * (before as f32) / (total.max(1) as f32);
                 return Some((glyph_i, offset));
             }
         }
@@ -137,7 +137,7 @@ impl<'buffer> Editor<'buffer> {
                         for glyph in run.glyphs.iter() {
                             // Guess x offset based on characters
                             let cluster = crate::cluster_text(run.text, glyph.start, glyph.end);
-                            let total = cluster.grapheme_indices(true).count();
+                            let total = cluster.grapheme_indices(true).count().max(1);
                             let mut c_x = glyph.x;
                             let c_w = glyph.w / total as f32;
                             for (i, c) in cluster.grapheme_indices(true) {

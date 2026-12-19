@@ -870,7 +870,8 @@ impl hb_buffer_t {
         }
 
         // Extend start
-        while end < start && self.info[start - 1].cluster == self.info[start].cluster {
+        // Surface patch: `idx < start`, as in HarfBuzz.
+        while self.idx < start && self.info[start - 1].cluster == self.info[start].cluster {
             start -= 1;
         }
 
