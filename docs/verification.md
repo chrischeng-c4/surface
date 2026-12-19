@@ -546,6 +546,73 @@ a case fails, skips a step, runs no check, or when no case runs.
 The rows above that name `node scripts/*.mjs` or `scripts/bridge-e2e.py`
 record runs of the earlier scripts, which these suites replace (#62).
 
+## HTML computed style check
+
+Status: planned, issue 505. It guards the "Material rules" tables in
+[`material-web/`](material-web.md). It extends the two checks that exist:
+`tests/html_parity_446.rs` (CSS text) and `scripts/elements-js-probe.mjs`
+(behavior, and computed styles of the slider, wavy progress and time input).
+Both stay.
+
+### Parts
+
+| Part | File | Work |
+| --- | --- | --- |
+| Fixtures and expected values | `crates/surface-material-html/examples/style_check/` | A Rust example. It builds each case with the public builders and writes `page` HTML files and `cases.json`. It inlines no value by hand: numbers come from `surface-material-tokens` |
+| Family list | `main.rs` in that folder, one module per family | A new family is one new module and one line in the list |
+| Browser driver | `scripts/lib/cdp.mjs` | The Chrome launch, DevTools calls, trusted keys, mouse and `check` helper, moved out of `elements-js-probe.mjs`. That probe imports it; its checks do not change |
+| Runner | `scripts/material-style-probe.mjs <dir>` | Loads each page with the built `surface-material.css` and `surface-elements.js`, runs the cases, prints PASS or FAIL, exits 1 on a failure |
+
+It needs no npm package. `serde_json`, already in the workspace, becomes a
+dev-dependency of `surface-material-html`.
+
+### A case
+
+A case names a selector, a state, a mode, an optional pseudo element
+(`::before`, `::after`, `::backdrop`) and what to expect:
+
+| Kind | How it is read | Tolerance |
+| --- | --- | --- |
+| Length, radius, border | `getComputedStyle` or `getBoundingClientRect` | 0.5 px |
+| Type role | Font size, line height, weight and tracking, compared with a probe element that uses `var(--md-sys-typescale-…)` | exact |
+| Color role | The computed color and `var(--md-sys-color-…)` (with its opacity), both painted on a 1 px canvas | 1 of 255 per channel |
+| Contrast | Text color over the composited background of its ancestors | at least 4.5:1 |
+| Position | Rectangles compared with each other: inside the box, start or end side, no overlap, no sideways scroll | 1 px |
+| Hit area | `elementFromPoint` at the corners and center of the row or the 48 px box returns the control; one trusted click runs it once | none |
+| Painted pixels | A clipped `Page.captureScreenshot`, decoded on a canvas in the page. Used where Chrome gives no computed style (`::-webkit-progress-value`) and for a line behind a label | 2 of 255 |
+
+Expected values that are a choice of role (for example `inverse-primary`) are
+written in the family module with the Material source as a comment. A number
+that the token crate lacks is added to the crate first. Known ones: the tab
+indicator minimum and inset, and the side space, gap and type role of the
+medium and large extended FAB.
+
+### States and modes
+
+- States: rest, hover (mouse moved), keyboard focus (Tab), focus with hover,
+  pressed (button held), disabled, invalid, open, selected.
+- Modes: light, dark, forced colors (both), right-to-left, 390 px wide, long
+  text, `data-sm-target="touch"`, density `-3` where a height depends on it.
+- A case lists only the modes that can change its result.
+- Sizes and colors are read with reduced motion on, so that no transition is in
+  flight. The dialog exit and the indeterminate bar have cases with motion on.
+- Server-rendered dialog: loaded with and without the script.
+
+### Where it runs
+
+- CI: the `browser-e2e` job, which is already required, after the
+  `surface-elements.js` probe:
+  `cargo run --locked -p surface-material-html --example style_check -- artifacts/material-style`
+  and `node scripts/material-style-probe.mjs artifacts/material-style`.
+  The artifacts upload keeps the pages of a failed run.
+- Local: `scripts/check.sh`, when Chrome is found.
+- Time limit: the runner fails if it takes more than 3 minutes. The first run
+  records the real time here.
+
+It reads headless Chrome only. It says nothing about Safari, Firefox or a
+screen reader.
+
+
 ## Remaining qualification
 
 Windows/Linux native GPU runtime, other browsers, full IME editing,

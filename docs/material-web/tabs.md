@@ -97,3 +97,34 @@ It follows the
 - Each panel uses `role="tabpanel"`, `aria-labelledby="{id}-tab-{item.id}"`, `tabindex="0"`, and `hidden` when inactive.
 - With `<surface-tabs>`, an arrow key moves the focus and selects the tab at
   once. Disabled tabs are skipped.
+
+## Material rules
+
+Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply too; they also explain the source names. "Met" rows hold today. The computed style check in [verification](../verification.md#html-computed-style-check) will guard every row.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Height | 48 (`tabs::HEIGHT`), 64 with icon and label (`ICON_LABEL_HEIGHT`) | `PrimaryNavigationTabTokens` | Met |
+| Primary indicator | As wide as the content (icon, label and badge) less 2 on each side, at least 24; 3 high, top corners 3 (`PRIMARY_INDICATOR_*`) | Canvas `tab_bar/motion.rs`, Compose `TabRow` | planned, issue 505 |
+| Secondary indicator | The full tab width, 2 high | `SecondaryNavigationTabTokens` | Met |
+| Divider | 1 in `outline-variant`. `PrimaryNavigationTabTokens` uses `surface-variant`; HTML follows the canvas | Canvas `tab_bar.rs` | planned, issue 505 |
+| Colors | Active: `primary` (secondary tabs: `on-surface`). Inactive: `on-surface-variant`; under hover, focus or press: `on-surface` | `PrimaryNavigationTabTokens` | Inactive hover, focus, press planned, issue 505 |
+| State layers | Active tab: its own color. Inactive tab: `on-surface`. Hover 8%, focus 10%, pressed 10% | Canvas, `PrimaryNavigationTabTokens` | planned, issue 505 |
+| Focus with hover | Ring 3 inside the tab, layer at the focus opacity | Shared rule | planned, issue 505 |
+| Disabled | `on-surface` 38%, no layer | Canvas | Met |
+| Long labels | One line; tabs keep their width and the row scrolls. The page does not scroll sideways at 390 | Canvas scrollable tabs | Met; guard only |
+| Right-to-left | Order and arrow keys mirror | Canvas | Met; guard only |
+| Forced colors | Indicator `Highlight`, divider `CanvasText`, disabled `GrayText` | Canvas | planned, issue 505 (disabled) |
+
+### Markup change
+
+`planned, issue 505`: inside each tab the builder wraps the icon, label, badge
+and indicator in `<span class="sm-tabs__content">`, so that the indicator can
+take the width of the content. Names stay. The change can be seen by CSS or
+tests that select `.sm-tabs__tab > .sm-tabs__label` (or another part), and by
+a renderer that compares the node tree.
+
+### Differences that stay
+
+- An arrow key selects the tab at once. The canvas waits for Enter by default. Both are allowed by the contract and the ARIA pattern.
+- The indicator does not slide between tabs.

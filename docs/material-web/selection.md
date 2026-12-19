@@ -50,6 +50,30 @@ A switch turns one setting on or off.
 - Supporting text links with `aria-describedby="{id}-support"`.
 - The track and the thumb are `aria-hidden="true"`.
 
+### Material rules
+
+Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply too; they also explain the source names. "Met" rows hold today. The computed style check in [verification](../verification.md#html-computed-style-check) will guard every row.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Track and handle | 52 × 32, outline 2; handle 16 off, 24 on or with icon (`switch::TRACK_*`, `THUMB_OFF_DIAMETER`, `THUMB_ON_DIAMETER`) | `SwitchTokens` | Met |
+| Pressed handle | 28 (`THUMB_PRESSED_DIAMETER`), from either side. Reduced motion: no transition | `SwitchTokens` PressedHandle | planned, issue 505 |
+| State layer | 40 round (`STATE_LAYER_SIZE`), centered on the handle. `primary` when on, `on-surface` when off. Hover 8%, focus 10%, pressed 10%. None when disabled | `SwitchTokens` StateLayerSize | planned, issue 505 |
+| Handle on hover, focus, pressed | Off: `on-surface-variant`. On: `primary-container` | `SwitchTokens` Hover, Focus, Pressed handle colors | planned, issue 505 |
+| Rest colors | Off: track `surface-container-highest`, outline and handle `outline`. On: track `primary`, handle `on-primary` | `SwitchTokens` | Met |
+| Disabled | Off: track `surface-container-highest` 12%, outline `on-surface` 12%, handle `on-surface` 38%. On: track `on-surface` 12%, handle `surface` | `SwitchTokens` | Met |
+| Focus with hover | The focus ring stays, and the layer uses the focus opacity | Shared rule | planned, issue 505 |
+| Right-to-left | The handle and its layer travel the other way | Canvas, Compose `Switch` | Handle met; layer planned, issue 505 |
+| Forced colors | Off: edge and handle `ButtonText`. On: `Highlight`. Disabled, off or on: edge, handle and label `GrayText` | Canvas `switch_colors` | planned, issue 505 (disabled) |
+| Long label | Wraps beside the control; the control keeps 52 × 32 | Shared rule | Met; guard only |
+| Hit area | Control and label both toggle. 48 min on touch | [MD3 UX contract](../md3-ux-contract.md#hit-target-routing-targetmodeauto) | Met; guard only |
+
+Markup does not change. The state layer is a pseudo element of `.sm-switch__thumb`.
+
+#### Differences that stay
+
+- The label comes after the control. The canvas puts it before. Material sets no rule, and a change would move the label on every existing page. The owner can choose the canvas order on the design board.
+
 ---
 
 ## Radio and Radio Group

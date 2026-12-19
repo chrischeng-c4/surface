@@ -208,6 +208,20 @@ All three live in `crates/surface-material-html/src/fab.rs`:
 | JavaScript off | Standalone `fab` and `extended_fab` are native `<button>`/`<a>`. An `open(true)` `fab_menu` displays its action pills directly for native link/submit use. |
 | JavaScript on (`<surface-fab-menu>`) | Toggle button opens/closes `.sm-fab-menu__list`, swaps icon and `aria-label` to `close_label`, moves focus into the list (`ArrowUp`/`ArrowDown`/`Home`/`End` + 500ms typeahead), checks viewport bounds (`data-sm-placement`), and closes on `Escape`, item activation, or outside click while restoring focus to the toggle FAB. |
 
+### Material rules
+
+Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply too; they also explain the source names. "Met" rows hold today. The computed style check in [verification](../verification.md#html-computed-style-check) will guard every row.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Medium | 80 high, corner 20, icon 28, side space 26, gap 12, Title Large | `ExtendedFabMediumTokens`, canvas `extended_fab.rs` | planned, issue 505 |
+| Large | 96 high, corner 28, icon 36, side space 28, gap 16, Headline Small | `ExtendedFabLargeTokens`, canvas `extended_fab.rs` | planned, issue 505 |
+| Density | Height follows the FAB rule: Medium not under 68, Large not under 84 (`fab::*_MIN_VISUAL_HEIGHT`) | Contract, pillar 2 | planned, issue 505 |
+| Collapsed | A square of the size's height with the size's icon | Canvas | planned, issue 505 |
+| Long label | Wraps inside the face and the face grows | [Canvas board record](../stitch-md3/extended-fab.md) | planned, issue 505 |
+
+The standard size does not change. Markup does not change.
+
 ## CSS & CSP
 
 - CSS files: `icon-button.css`, `segmented-button.css`, `button-group.css`, `split-button.css`, `fab.css` (included in `surface-material.css` inside `@layer surface-material`).

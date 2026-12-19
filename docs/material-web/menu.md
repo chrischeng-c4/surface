@@ -106,3 +106,28 @@ a link, a form submit button or a command.
 - Items use `role="menuitem"` (or `menuitemradio` / `menuitemcheckbox` for choice menus) and **roving `tabindex`**: the active focused item has `tabindex="0"` while sibling items hold `tabindex="-1"`.
 - Dividers use `<hr role="separator">`.
 - When upgraded by `<surface-menu>`, the trigger control receives `aria-haspopup="menu"`, `aria-controls="{id}-list"`, and synced `aria-expanded="true"|"false"`.
+
+## Material rules
+
+Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply too; they also explain the source names. "Met" rows hold today. The computed style check in [verification](../verification.md#html-computed-style-check) will guard every row.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Container | `surface-container`, corner 4 (`menu::CORNER_RADIUS`), level 2, padding 8 top and bottom (`CONTAINER_PADDING_BLOCK`). `MenuTokens` and `StandardMenuTokens` disagree, and so do `menu_at` and the command menu on the canvas; HTML follows `MenuTokens` and the command menu | `MenuTokens` | Met |
+| Width | As wide as the longest item, from 112 to 280 (`MIN_WIDTH`, `MAX_WIDTH`), and never wider than the window less 16 | [Menu specs](https://m3.material.io/components/menus/specs) | planned, issue 505 |
+| Item | 48 high (`ITEM_HEIGHT`), side padding 12, gap 12, icon 24, Label Large `on-surface`; trailing text Label Medium `on-surface-variant` | [Menu specs](https://m3.material.io/components/menus/specs) | Met |
+| Long label | One line up to the maximum width. Only a longer label wraps; it is never cut and a short word is never split | Shared rule | planned, issue 505 |
+| State layers | `on-surface`: hover 8%, focus 10%, pressed 10% | Shared state layers | Met |
+| Focus with hover | Ring 3 inside the item, layer at the focus opacity | Shared rule | planned, issue 505 |
+| Disabled | `on-surface` 38%, no layer | `StandardMenuTokens` | Met |
+| Right-to-left | The list opens from the start edge; icons and trailing text mirror | Canvas | Met; guard only |
+| Forced colors | List edge `CanvasText`, disabled `GrayText`, focus ring visible | Canvas | Met; guard only |
+
+Markup does not change.
+
+### Differences that stay
+
+- Disabled items are skipped by the arrow keys. The canvas keeps them focusable. HTML uses the native `disabled` attribute, which also stops a submit without JavaScript.
+- No submenus and no check items in the builder. They would be new options.
+- Without JavaScript the items have `tabindex="-1"`, so Tab does not reach an item of a server-open menu. This is focus order without JavaScript, a later batch of [epic 504](https://github.com/chrischeng-c4/surface/issues/504).
+- The enter motion grows downward only. It stays as it is.

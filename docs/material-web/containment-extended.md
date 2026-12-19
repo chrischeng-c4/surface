@@ -128,6 +128,20 @@ Requires no JavaScript.
 | JavaScript off | Native links, submit rows, embedded checkboxes/switches, and `<details>` expandable rows work without JS. |
 | JavaScript on (`<surface-list>`) | Roving `tabindex` for selectable/interactive lists (`ArrowDown`/`ArrowUp`/`Home`/`End`, skipping disabled rows); `Enter`/`Space` activates or toggles selection; `ArrowRight`/`ArrowLeft` expand/collapse disclosure rows; Expressive selected rows morph corners per Pillar 1. |
 
+### Material rules
+
+Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply too; they also explain the source names. "Met" rows hold today. The computed style check in [verification](../verification.md#html-computed-style-check) will guard every row.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Row hit area | A click anywhere on a row with an action runs that action: padding, leading and trailing content included. A control in the trailing or leading slot keeps its own click | Compose `ListItem` | planned, issue 505 |
+| Tab stops | The larger hit area adds no element and no Tab stop. Each row action is one control; `<surface-list>` keeps one roving stop for the list | Contract, pillar 4 | planned, issue 505 |
+| Focus ring | 3 around the whole row, also under the pointer | Canvas | planned, issue 505 |
+| Nested rows | The hit area ends at the row; an expanded subtree keeps its own rows | Canvas | planned, issue 505 |
+| Disabled | No part of the row activates | Canvas | Met; guard only |
+
+Markup does not change. The action gets a pseudo element that covers `.sm-list__row`.
+
 ---
 
 ## Tooltip (`<surface-tooltip>`)
@@ -165,6 +179,18 @@ Requires no JavaScript.
 | --- | --- |
 | JavaScript off | Trigger links its `aria-describedby="{id}-tip"` to the tooltip text so screen readers still announce it; CSS `:focus-visible` can show plain tooltips without JS. |
 | JavaScript on (`<surface-tooltip>`) | Shows after hover delay (`500ms`, gated by `@media (hover: hover)`) or immediately on `:focus-visible`, stays open while pointer moves onto a `Rich` tooltip popup (WCAG 1.4.13 Hoverable), flips `data-sm-placement` (`top <-> bottom`, `start <-> end`) to stay inside viewport bounds, and closes on `Escape` **without closing any enclosing Dialog or Sheet** (Escape layer isolation). |
+
+### Material rules
+
+Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply too; they also explain the source names. "Met" rows hold today. The computed style check in [verification](../verification.md#html-computed-style-check) will guard every row.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Width | As wide as the text, 40 to 320 (`tooltip::MIN_WIDTH`, `MAX_WIDTH`), and never wider than the window less 32 | `PlainTooltipTokens`, canvas. Compose `Tooltip` uses 200; see [the board record](../stitch-md3/tooltips.md) | planned, issue 505 |
+| Long text | Wraps inside the box, the box grows in height. Long words break | Compose `Tooltip` | planned, issue 505 |
+| Box | `inverse-surface`, `inverse-on-surface`, corner 4, padding 8 and 4, 24 min | `PlainTooltipTokens` | Met |
+
+Markup does not change. Moving a wide tooltip away from the side edge of the window is not part of issue 505.
 
 ## CSS & CSP
 

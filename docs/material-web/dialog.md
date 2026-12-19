@@ -80,3 +80,35 @@ A dialog presents a modal decision or focused content. It uses the native HTML
 - When `supporting_text` is non-blank, adds `aria-describedby="{id}-supporting"`.
 - Modal top-layer and focus trapping come from native `dialog.showModal()`.
 - `Escape` closes the dialog, also with `close_on_backdrop(false)`.
+
+## Material rules
+
+Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply too; they also explain the source names. "Met" rows hold today. The computed style check in [verification](../verification.md#html-computed-style-check) will guard every row.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Container | `surface-container-high`, corner 28 (`dialog::CORNER_RADIUS`), width 280 to 560 (`MIN_WIDTH`, `MAX_WIDTH`), padding 24 (`PADDING`) | `DialogTokens`, Compose `AlertDialog` | Met |
+| Type and color | Headline: Headline Small, `on-surface`. Text: Body Medium, `on-surface-variant`. Icon 24, `secondary`. Actions: Label Large, `primary` | `DialogTokens` | Met |
+| Modal when the server renders it open | With `<surface-dialog>`, a dialog rendered with `open(true)` becomes modal (`showModal()`): backdrop, focus inside, Escape, inert page. It fires no `close` event while it does so | [Contract, pillar 5](../md3-ux-contract.md#modal-focus-trap--mandatory-focus-restoration); canvas | planned, issue 505 |
+| Scrolling | Only the supporting text and body scroll. Headline, icon and actions stay in view | Compose `AlertDialog` | planned, issue 505 |
+| Long text | A word longer than the line breaks. No sideways scroll. Actions wrap to more rows | Shared rule | planned, issue 505 |
+| Right-to-left | Header, text and action order mirror | Canvas | Met; guard only |
+| Forced colors | Edge 2 in `CanvasText`, no shadow | Canvas `basic_dialog.rs` | planned, issue 505 (width 1 today) |
+| Exit motion | The surface and the backdrop fade out (effects fast). None under reduced motion. A browser without `transition-behavior: allow-discrete` closes at once | Canvas moving dialog | planned, issue 505 |
+| Narrow window | 16 from each side at 390 wide | Canvas | Met; guard only |
+
+### Markup change
+
+`planned, issue 505`: the builder wraps the supporting text and the body in
+one `<div class="sm-dialog__content">`, which scrolls. No wrapper is written
+when both are empty. Builder and option names stay. The change can be seen by
+CSS or tests that select `.sm-dialog__surface > .sm-dialog__body` or
+`> .sm-dialog__supporting`, and by a renderer that compares the node tree.
+
+A page that uses `open(true)` and `<surface-dialog>` will see a modal dialog
+with a backdrop, where it saw an in-place box. Without JavaScript nothing
+changes. A dialog that must stay in place is not a dialog; use a card.
+
+### Differences that stay
+
+- No `alertdialog` role. The canvas has an option for it. A new option is not part of issue 505.

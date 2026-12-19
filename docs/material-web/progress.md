@@ -78,6 +78,18 @@ discrete quantized percentage classes/attributes (`data-sm-progress="0..100"`)
 or SVG `stroke-dashoffset` attributes (`pathLength="100"`) for Circular
 indicators.
 
+### Material rules
+
+Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply too; they also explain the source names. "Met" rows hold today. The computed style check in [verification](../verification.md#html-computed-style-check) will guard every row.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Linear determinate | 4 high (`progress::LINEAR_TRACK_HEIGHT`), round ends, value `primary` on `secondary-container`. The native `<progress>` draws no look of its own | `ProgressIndicatorTokens`, canvas | planned, issue 505 |
+| Right-to-left | Determinate fills from the right. The indeterminate bar moves inside the track, right to left | Compose `ProgressIndicator`, canvas | planned, issue 505 |
+| Forced colors | The value is visible in `Highlight` inside a `CanvasText` edge | Canvas | planned, issue 505 |
+
+The 4 gap and the stop dot of Material stay a difference of a later batch. Markup does not change.
+
 ---
 
 ## Expressive Loading Indicator (`loading_indicator`)
