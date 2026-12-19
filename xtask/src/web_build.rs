@@ -74,6 +74,8 @@ pub struct BuildOptions {
     pub no_default_features: bool,
     pub out: PathBuf,
     pub compress: bool,
+    /// Remap the workspace and Cargo home paths in this build (the docs site).
+    pub remap_paths: bool,
 }
 
 pub struct Report {
@@ -185,7 +187,39 @@ fn cargo_build(ws: &Workspace, options: &BuildOptions) -> Result<()> {
     if !options.features.is_empty() {
         command.args(["--features", &options.features.join(",")]);
     }
+    if options.remap_paths {
+        command.env("RUSTFLAGS", remapped_rustflags(ws)?);
+        command.env_remove("CARGO_ENCODED_RUSTFLAGS");
+    }
     run(&mut command, "cargo build")
+}
+
+/// The rustflags of this build, with the remap flags added at the end. The
+/// flags of `CARGO_ENCODED_RUSTFLAGS` and `RUSTFLAGS` are kept.
+fn remapped_rustflags(ws: &Workspace) -> Result<String> {
+    let home = crate::docs_site::cargo_home()?;
+    for path in [&ws.root, &home] {
+        if path.to_string_lossy().contains(char::is_whitespace) {
+            bail!(
+                "{} has a space; the remap flags cannot name it",
+                path.display()
+            );
+        }
+    }
+    let mut flags = Vec::new();
+    if let Ok(encoded) = std::env::var("CARGO_ENCODED_RUSTFLAGS") {
+        flags.extend(
+            encoded
+                .split('\x1f')
+                .filter(|f| !f.is_empty())
+                .map(str::to_owned),
+        );
+    } else if let Ok(plain) = std::env::var("RUSTFLAGS") {
+        flags.extend(plain.split_whitespace().map(str::to_owned));
+    }
+    let sysroot = crate::docs_site::sysroot()?;
+    flags.push(crate::docs_site::remap_flags(&ws.root, &home, &sysroot));
+    Ok(flags.join(" "))
 }
 
 fn run(command: &mut Command, what: &str) -> Result<()> {
@@ -421,7 +455,7 @@ pub fn copy_dir(from: &Path, to: &Path) -> Result<()> {
 }
 
 /// `target/web/dev/showcase` -> `target/web/dev/.showcase.<label>`.
-fn sibling(out: &Path, label: &str) -> Result<PathBuf> {
+pub(crate) fn sibling(out: &Path, label: &str) -> Result<PathBuf> {
     let name = out
         .file_name()
         .with_context(|| format!("{} has no directory name", out.display()))?
@@ -431,7 +465,7 @@ fn sibling(out: &Path, label: &str) -> Result<PathBuf> {
     Ok(parent.join(format!(".{name}.{label}")))
 }
 
-fn remove_dir_if_present(dir: &Path) -> Result<()> {
+pub(crate) fn remove_dir_if_present(dir: &Path) -> Result<()> {
     match std::fs::remove_dir_all(dir) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
             Err(error).with_context(|| format!("removing {}", dir.display()))
@@ -442,7 +476,7 @@ fn remove_dir_if_present(dir: &Path) -> Result<()> {
 
 /// Moves `staging` to `out`. The old output is renamed aside first, so a
 /// server reading `out` sees either the old or the new build.
-fn replace_dir(staging: &Path, out: &Path) -> Result<()> {
+pub(crate) fn replace_dir(staging: &Path, out: &Path) -> Result<()> {
     if !staging.is_dir() {
         bail!(
             "{} is missing; keeping the previous build",

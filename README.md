@@ -205,7 +205,9 @@ See [verification](docs/verification.md#real-device-verification-reach-cu-agent)
 
 See [architecture](docs/architecture.md), [migration](docs/migration.md),
 and [remaining work](docs/roadmap.md).
-A component documentation website is [planned](docs/docs-site.md), not built.
+The component documentation website is [in progress](docs/docs-site.md). It is
+deployed to GitHub Pages at <https://chrischeng-c4.github.io/surface/> from each
+push to `main`.
 
 ## Origin and license
 

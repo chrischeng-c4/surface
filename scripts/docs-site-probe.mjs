@@ -4,7 +4,8 @@
 // Usage: cargo xtask docs-site build && node scripts/docs-site-probe.mjs [site-dir]
 // Set CHROME to the Chrome or Chromium binary (default: the macOS app), and
 // SHOTS to a directory to write screenshots. It starts its own file server
-// and a headless Chrome with a temporary profile, and stops both.
+// and a headless Chrome with a temporary profile, and stops both. The site is
+// served below /surface/.
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
@@ -17,8 +18,16 @@ if (!existsSync(join(root, "index.html"))) {
   process.exit(1);
 }
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".wasm": "application/wasm", ".css": "text/css", ".json": "application/json" };
+// The site is served below /surface/, as on GitHub Pages. A request outside
+// that path is a 404, so a link to the site root would fail here too.
+const PREFIX = "/surface/";
 const server = createServer((request, response) => {
-  let path = normalize(decodeURIComponent(new URL(request.url, "http://x").pathname)).replace(/^\/+/, "");
+  const pathname = decodeURIComponent(new URL(request.url, "http://x").pathname);
+  if (!pathname.startsWith(PREFIX)) {
+    response.writeHead(404).end("not found");
+    return;
+  }
+  let path = normalize(pathname.slice(PREFIX.length)).replace(/^\/+/, "");
   if (path === "" || path.endsWith("/")) path += "index.html";
   try {
     const body = readFileSync(join(root, path));
@@ -29,7 +38,7 @@ const server = createServer((request, response) => {
   }
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
-const base = `http://127.0.0.1:${server.address().port}/`;
+const base = `http://127.0.0.1:${server.address().port}${PREFIX}`;
 
 const profile = mkdtempSync(join(tmpdir(), "surface-docs-probe-"));
 const chrome = spawn(

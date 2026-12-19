@@ -4,6 +4,7 @@
 //! `generate` binary then writes the pages next to it.
 
 use anyhow::{bail, Context, Result};
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::apps::App;
@@ -74,35 +75,60 @@ pub fn run(ws: &Workspace, args: Vec<String>) -> Result<()> {
                     no_default_features: false,
                     out: ws.web_dir(profile, &APP),
                     compress: false,
+                    remap_paths: true,
                 },
             )?;
-            if out.exists() {
-                std::fs::remove_dir_all(&out)
-                    .with_context(|| format!("removing {}", out.display()))?;
+            // The site is written beside `out` and replaces it only when every
+            // step, the path check included, has passed.
+            let staging = web_build::sibling(&out, "staging")?;
+            web_build::remove_dir_if_present(&staging)?;
+            std::fs::create_dir_all(&staging)
+                .with_context(|| format!("creating {}", staging.display()))?;
+            let result = (|| {
+                let wasm = [&report.manifest.js, &report.manifest.wasm];
+                for name in wasm {
+                    std::fs::copy(report.out.join(name), staging.join(name))
+                        .with_context(|| format!("copying {name}"))?;
+                }
+                let snippets = report.out.join("snippets");
+                if snippets.is_dir() {
+                    web_build::copy_dir(&snippets, &staging.join("snippets"))?;
+                }
+                let status = Command::new(ws.cargo())
+                    .current_dir(&ws.root)
+                    .args(["run", "--locked", "--quiet", "--package", APP.package])
+                    .args(["--bin", "generate", "--"])
+                    .arg(&staging)
+                    .arg(&report.manifest.js)
+                    .status()
+                    .context("starting the page generator")?;
+                if !status.success() {
+                    bail!("the page generator failed with {status}");
+                }
+                let found = find_build_paths(&staging, &forbidden_paths(ws)?)?;
+                if !found.is_empty() {
+                    let list: Vec<String> = found
+                        .iter()
+                        .map(|(file, path)| format!("  {file}: {path}"))
+                        .collect();
+                    bail!(
+                        "the site holds paths of the build machine; keeping the previous site:\n{}",
+                        list.join("\n")
+                    );
+                }
+                Ok(())
+            })();
+            match result {
+                Ok(()) => {
+                    web_build::replace_dir(&staging, &out)?;
+                    println!("built the docs site -> {}", out.display());
+                    Ok(())
+                }
+                Err(error) => {
+                    let _ = std::fs::remove_dir_all(&staging);
+                    Err(error)
+                }
             }
-            std::fs::create_dir_all(&out)?;
-            let wasm = [&report.manifest.js, &report.manifest.wasm];
-            for name in wasm {
-                std::fs::copy(report.out.join(name), out.join(name))
-                    .with_context(|| format!("copying {name}"))?;
-            }
-            let snippets = report.out.join("snippets");
-            if snippets.is_dir() {
-                web_build::copy_dir(&snippets, &out.join("snippets"))?;
-            }
-            let status = Command::new(ws.cargo())
-                .current_dir(&ws.root)
-                .args(["run", "--locked", "--quiet", "--package", APP.package])
-                .args(["--bin", "generate", "--"])
-                .arg(&out)
-                .arg(&report.manifest.js)
-                .status()
-                .context("starting the page generator")?;
-            if !status.success() {
-                bail!("the page generator failed with {status}");
-            }
-            println!("built the docs site -> {}", out.display());
-            Ok(())
         }
         Task::Serve { host, port } => {
             if !out.join("index.html").is_file() {
@@ -124,9 +150,154 @@ pub fn run(ws: &Workspace, args: Vec<String>) -> Result<()> {
     }
 }
 
+/// Paths of the build machine that were found in `dir`, as `(file, path)`.
+/// The files are read as bytes, so the wasm module is checked too.
+pub fn find_build_paths(dir: &Path, forbidden: &[String]) -> Result<Vec<(String, String)>> {
+    let mut found = Vec::new();
+    let mut pending = vec![dir.to_path_buf()];
+    while let Some(folder) = pending.pop() {
+        for entry in
+            std::fs::read_dir(&folder).with_context(|| format!("reading {}", folder.display()))?
+        {
+            let path = entry?.path();
+            if path.is_dir() {
+                pending.push(path);
+                continue;
+            }
+            let bytes =
+                std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
+            let name = path.strip_prefix(dir)?.to_string_lossy().replace('\\', "/");
+            for needle in forbidden.iter().filter(|needle| !needle.is_empty()) {
+                if bytes
+                    .windows(needle.len())
+                    .any(|window| window == needle.as_bytes())
+                {
+                    found.push((name.clone(), needle.clone()));
+                }
+            }
+        }
+    }
+    found.sort();
+    Ok(found)
+}
+
+/// `--remap-path-prefix` flags that replace the workspace and the Cargo home
+/// with fixed names, so that no path of the build machine is compiled in.
+pub fn remap_flags(workspace: &Path, cargo_home: &Path, sysroot: &Path) -> String {
+    format!(
+        "--remap-path-prefix={}=/surface --remap-path-prefix={}=/cargo --remap-path-prefix={}=/rustc-sysroot",
+        workspace.display(),
+        cargo_home.display(),
+        sysroot.display()
+    )
+}
+
+/// The sysroot of the active toolchain. The standard library's source paths
+/// point there, so it is remapped too.
+pub fn sysroot() -> Result<PathBuf> {
+    let output = Command::new("rustc")
+        .args(["--print", "sysroot"])
+        .output()
+        .context("starting rustc --print sysroot")?;
+    if !output.status.success() {
+        bail!("rustc --print sysroot failed with {}", output.status);
+    }
+    Ok(PathBuf::from(String::from_utf8(output.stdout)?.trim()))
+}
+
+/// The Cargo home: `CARGO_HOME`, or `~/.cargo`.
+pub fn cargo_home() -> Result<PathBuf> {
+    if let Some(home) = std::env::var_os("CARGO_HOME") {
+        return Ok(PathBuf::from(home));
+    }
+    let home = std::env::var_os("HOME").context("neither CARGO_HOME nor HOME is set")?;
+    Ok(PathBuf::from(home).join(".cargo"))
+}
+
+/// Strings that must not occur in any file of the site: the usual home
+/// folders of the build machines, the workspace and the Cargo home.
+fn forbidden_paths(ws: &Workspace) -> Result<Vec<String>> {
+    let mut forbidden: Vec<String> = ["/Users/", "/home/", "/private/var/", "/var/folders/"]
+        .map(str::to_owned)
+        .into();
+    forbidden.push(ws.root.display().to_string());
+    forbidden.push(cargo_home()?.display().to_string());
+    Ok(forbidden)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("surface-docs-site-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("nested")).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_build_path_is_found_in_text_and_in_binary_files() {
+        let dir = scratch("found");
+        std::fs::write(dir.join("page.html"), "<p>no path here</p>").unwrap();
+        std::fs::write(
+            dir.join("app_bg.wasm"),
+            b"\0asm\x01\0\0\0panicked at /Users/ci/src/lib.rs\0",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("nested/glue.js"),
+            "const cargo = '/home/runner/.cargo';",
+        )
+        .unwrap();
+        let forbidden = ["/Users/".to_owned(), "/home/runner".to_owned()];
+        let mut found = find_build_paths(&dir, &forbidden).unwrap();
+        found.sort();
+        assert_eq!(
+            found,
+            vec![
+                ("app_bg.wasm".to_owned(), "/Users/".to_owned()),
+                ("nested/glue.js".to_owned(), "/home/runner".to_owned()),
+            ]
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_clean_site_has_no_build_path() {
+        let dir = scratch("clean");
+        std::fs::write(dir.join("page.html"), "<p>ok</p>").unwrap();
+        std::fs::write(
+            dir.join("nested/app_bg.wasm"),
+            b"\0asm\x01\0\0\0/surface/x.rs",
+        )
+        .unwrap();
+        let forbidden = ["/Users/".to_owned()];
+        assert!(find_build_paths(&dir, &forbidden).unwrap().is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn remap_flags_name_the_workspace_and_the_cargo_home() {
+        let flags = remap_flags(
+            Path::new("/work/surface"),
+            Path::new("/home/me/.cargo"),
+            Path::new("/home/me/.rustup/toolchains/stable"),
+        );
+        assert!(
+            flags.contains("--remap-path-prefix=/work/surface=/surface"),
+            "{flags}"
+        );
+        assert!(
+            flags.contains("--remap-path-prefix=/home/me/.cargo=/cargo"),
+            "{flags}"
+        );
+        assert!(
+            flags.contains("--remap-path-prefix=/home/me/.rustup/toolchains/stable=/rustc-sysroot"),
+            "{flags}"
+        );
+    }
 
     fn task(args: &[&str]) -> Result<Task> {
         parse(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>())
