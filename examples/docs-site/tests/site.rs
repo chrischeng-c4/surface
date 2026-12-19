@@ -686,3 +686,49 @@ fn the_canvas_buttons_fit_their_canvas() {
     assert!(preview::layout(large, 300.).stacked);
     assert!(!preview::layout(Controls::default(), 460.).stacked);
 }
+
+/// Each track has its own status here, so a status under another track's
+/// label cannot pass.
+#[test]
+fn each_status_stands_beside_the_label_of_its_own_track() {
+    let tracks = [
+        ("canvas_native", "Canvas, native", "declared"),
+        ("canvas_web", "Canvas, web", "partial"),
+        ("html", "HTML", "none"),
+    ];
+    let mut data = json();
+    for family in data["families"].as_array_mut().unwrap() {
+        for (key, _, status) in tracks {
+            family["tracks"][key]["status"] = status.into();
+        }
+    }
+    let changed = site_from(&data.to_string());
+    let overview = page(&changed, "components/index.html");
+    // The column headings name the tracks in the order of the cells.
+    assert!(overview.contains(
+        "<span>Family</span><span>Canvas, native</span><span>Canvas, web</span><span>HTML</span>"
+    ));
+    for family in FAMILIES {
+        let path = format!("components/{}.html", family.id);
+        let own = page(&changed, &path);
+        let link = format!("href=\"{}.html\"", family.id);
+        let row = &overview[overview.find(&link).expect("a row")..];
+        let row = &row[..row.find("</li>").unwrap()];
+        let chip = |status: &str| {
+            format!("<span class=\"st st-{status}\"><span class=\"mk\"></span>{status}</span>")
+        };
+        let in_order = |html: &str, class: &str| {
+            let at: Vec<usize> = tracks
+                .iter()
+                .map(|(_, label, status)| {
+                    let cell = format!("<span class=\"{class}\">{label}</span>{}", chip(status));
+                    html.find(&cell)
+                        .unwrap_or_else(|| panic!("{}: no {cell}", family.id))
+                })
+                .collect();
+            assert!(at.windows(2).all(|p| p[0] < p[1]), "{}: {at:?}", family.id);
+        };
+        in_order(row, "trk-l");
+        in_order(own, "tkl");
+    }
+}
