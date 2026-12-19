@@ -21,6 +21,21 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", "
 // The site is served below /surface/, as on GitHub Pages. A request outside
 // that path is a 404, so a link to the site root would fail here too.
 const PREFIX = "/surface/";
+// A page that no story makes: the parts of the page script for components
+// that hold text or open an overlay. It uses the site's own script and styles.
+const opt = (control, value, index, on, more = "") => `<button type="button" data-control="${control}" data-value="${value}" data-index="${index}" aria-pressed="${on}"${more} disabled>${value}</button>`;
+const parts = (disabled) => `<div class="sm-x"><input id="name" type="text" value="first"${disabled ? " disabled" : ""}><input id="agree" type="checkbox"${disabled ? " disabled" : ""}><button type="button" id="tab" aria-controls="panel">Tab</button><div id="panel" aria-labelledby="tab" aria-describedby="hint count" tabindex="0">Panel</div></div>`;
+const overlay = (disabled) => `<div class="ovtrig"><button type="button" id="trigger" data-sm-dialog-open="dlg">Open</button></div><surface-dialog class="sm-dialog-host" data-sm-dialog-id="dlg"><dialog id="dlg" class="sm-dialog"><div class="sm-dialog__surface"><h2>Title</h2><button type="button" data-sm-dialog-close>Close</button></div></dialog></surface-dialog>${parts(disabled)}`;
+// State cards are copies of the whole preview, so their page has no overlay.
+const fixture = (body, cards) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="../assets/surface-material.css"><link rel="stylesheet" href="../assets/site.css"><script type="module" src="../assets/site.js"></script></head><body>
+<div class="card pg" data-family="fixture" data-code="code.json">${opt("disabled", "on", 1, false, " data-toggle")}${["0", "-1", "-2", "-3"].map((d, i) => opt("density", d, i, i === 0, ` data-hint="${d}"`)).join("")}<p id="density-hint">0</p>${opt("theme", "light", 0, true)}${opt("theme", "dark", 1, false)}
+<div class="m3 pbody ov" id="html-preview" data-density=".sm-x">${body(false)}</div></div>${cards ? `
+<div class="m3 card statesrow"><div class="stc" data-state="focus" data-class="" data-set=""><div class="stp">${body(false)}</div></div></div>` : ""}
+<template data-preview="0">${body(false)}</template><template data-preview="1">${body(true)}</template></body></html>`;
+const FIXTURES = { "fixture/overlay.html": fixture(overlay, false), "fixture/cards.html": fixture((d) => `<div>${parts(d)}</div>`, true) };
+const CODE = {};
+for (const v of [0, 1]) for (const d of [0, 1, 2, 3]) for (const t of [0, 1]) CODE[`${v}|${d}|${t}`] = {};
+
 const server = createServer((request, response) => {
   const pathname = decodeURIComponent(new URL(request.url, "http://x").pathname);
   if (!pathname.startsWith(PREFIX)) {
@@ -28,6 +43,12 @@ const server = createServer((request, response) => {
     return;
   }
   let path = normalize(pathname.slice(PREFIX.length)).replace(/^\/+/, "");
+  if (path in FIXTURES || path === "fixture/code.json") {
+    const json = path.endsWith(".json");
+    response.writeHead(200, { "content-type": TYPES[json ? ".json" : ".html"] });
+    response.end(json ? JSON.stringify(CODE) : FIXTURES[path]);
+    return;
+  }
   if (path === "" || path.endsWith("/")) path += "index.html";
   try {
     const body = readFileSync(join(root, path));
@@ -365,7 +386,44 @@ async function main() {
   check("checkbox: the error text of the preview is the error color", own === wanted, `${own} ${wanted}`);
   check("checkbox: no script error", errors.length === 0, errors.join("; "));
 
+  // The fixture page: typed text, the trigger of an overlay, state cards.
+  for (const width of [1280, 390]) {
+    await size(width);
+    await open("fixture/overlay.html");
+    errors.length = 0;
+    await click("#html-preview #name");
+    await send("Input.insertText", { text: " typed" });
+    await click("#html-preview #agree");
+    const typed = await js(`document.querySelector('#html-preview #name').value`);
+    await click('[data-control="disabled"]');
+    await sleep(200);
+    check(`fixture at ${width}: a control change keeps the typed text`, (await js(`(() => { const i = document.querySelector('#html-preview #name'); return i.disabled ? i.value : 'not changed'; })()`)) === typed, typed);
+    check(`fixture at ${width}: a control still sets a checkbox`, !(await js(`document.querySelector('#html-preview #agree').checked`)));
+    await click('[data-control="disabled"]');
+    await click('[data-control="theme"][data-value="dark"]');
+    await sleep(200);
+    check(`fixture at ${width}: the text stays after more changes`, (await js(`document.querySelector('#html-preview #name').value`)) === typed);
+    await click('[data-control="density"][data-value="-3"]');
+    await sleep(200);
+    check(`fixture at ${width}: the trigger takes the density`, (await js(`document.querySelector('#html-preview .ovtrig').dataset.smDensity`)) === "-3");
+    await click("#html-preview #trigger");
+    check(`fixture at ${width}: the trigger opens the dialog over the page`, await js(`document.querySelector('#html-preview dialog').matches(':modal')`));
+    await press("Escape", "Escape", 27);
+    check(`fixture at ${width}: Escape closes it`, await until(`!document.querySelector('#html-preview dialog').open`, 2000), await js(`document.activeElement.outerHTML.slice(0, 120)`));
+    check(`fixture at ${width}: no script error on the overlay`, errors.length === 0, errors.join("; "));
+    await open("fixture/cards.html");
+    errors.length = 0;
+    await click('[data-control="theme"][data-value="dark"]');
+    await sleep(200);
+    const card = await js(`(() => { const c = document.querySelector('.stp'); const q = (s) => c.querySelector(s); return [q('[aria-controls]').getAttribute('aria-controls'), q('[aria-labelledby]').getAttribute('aria-labelledby'), q('[aria-describedby]').getAttribute('aria-describedby'), q('[aria-labelledby]').tabIndex].join(); })()`);
+    check(`fixture at ${width}: a state card renames every reference`, card === "panel-focus,tab-focus,hint-focus count-focus,-1", card);
+    check(`fixture at ${width}: no script error`, errors.length === 0, errors.join("; "));
+  }
+
   // The demos menu.
+  await size(1280);
+  await open("components/checkbox.html");
+  errors.length = 0;
   await click(".demos summary");
   check("menu: it opens", await js(`document.querySelector('.demos').open && !!document.querySelector('.menu a[href$="buttons.html"]').offsetParent`));
   for (const width of [390, 1280]) {
