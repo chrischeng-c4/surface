@@ -288,3 +288,203 @@ pub fn other(o: u8) -> View<M> { todo!() }
     );
     assert_eq!(table::summary(""), "-");
 }
+
+fn root() -> std::path::PathBuf {
+    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+fn story_folders() -> Vec<String> {
+    let mut folders: Vec<String> = std::fs::read_dir(root().join("stories"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.join("story.rs").is_file())
+        .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    folders.sort();
+    folders
+}
+
+#[test]
+fn the_registered_stories_are_the_folders() {
+    let registered: Vec<&str> = surface_docs_site::stories::FOLDERS
+        .iter()
+        .map(|(folder, _)| *folder)
+        .collect();
+    assert_eq!(registered, story_folders());
+    let demos: Vec<&str> = surface_docs_site::demos::DEMOS
+        .iter()
+        .map(|demo| demo.story.family)
+        .collect();
+    assert_eq!(demos, registered);
+}
+
+fn files(path: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+    if path.is_dir() {
+        for entry in std::fs::read_dir(path).unwrap() {
+            files(&entry.unwrap().path(), out);
+        }
+    } else {
+        out.push(path.to_owned());
+    }
+}
+
+/// A new story needs its folder and its docs, and no edit of the site. The
+/// family table is the one place that names every family.
+#[test]
+fn no_file_of_the_site_names_a_family_with_a_story() {
+    let mut all = Vec::new();
+    for part in [
+        "build.rs",
+        "build",
+        "registry",
+        "src",
+        "assets",
+        "Cargo.toml",
+    ] {
+        files(&root().join(part), &mut all);
+    }
+    let mut found = Vec::new();
+    for file in all.iter().filter(|f| !f.ends_with("families.rs")) {
+        let text = std::fs::read_to_string(file).unwrap();
+        for name in story_folders() {
+            for form in [
+                format!("\"{name}\""),
+                format!("{name}::"),
+                format!("::{name}"),
+                format!("{name}.html"),
+                format!("stories/{name}"),
+            ] {
+                if text.contains(&form) {
+                    found.push(format!("{}: {form}", file.display()));
+                }
+            }
+        }
+    }
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+/// `cargo fmt` does not see the modules that the build script declares.
+#[test]
+fn every_story_file_is_formatted() {
+    let mut all = Vec::new();
+    files(&root().join("stories"), &mut all);
+    let rust = all
+        .iter()
+        .filter(|f| f.extension().is_some_and(|e| e == "rs"));
+    let status = std::process::Command::new("rustfmt")
+        .args(["--edition", "2021", "--check"])
+        .args(rust)
+        .status()
+        .expect("rustfmt runs");
+    assert!(status.success());
+}
+
+/// The same controls in another order read the same values.
+#[test]
+fn controls_are_read_by_id_in_any_order() {
+    use surface_docs_site::template::Selection;
+    const FIRST: [Control; 2] = [toggle("error"), toggle("disabled")];
+    const SECOND: [Control; 2] = [toggle("disabled"), toggle("error")];
+    for (controls, values) in [(&FIRST, [0, 1]), (&SECOND, [1, 0])] {
+        let story = story(controls);
+        let selection = Selection {
+            values: values.to_vec(),
+            density: 0,
+            dark: false,
+        };
+        assert_eq!(selection.chosen(&story, "disabled"), 1);
+        assert_eq!(selection.chosen(&story, "error"), 0);
+    }
+}
+
+#[test]
+fn a_preview_that_reads_an_unknown_control_fails() {
+    const CONTROLS: [Control; 1] = [toggle("disabled")];
+    let good = "let a = selection.chosen(Self::STORY, \"disabled\");";
+    check::reads(&story(&CONTROLS), good).unwrap();
+    let bad = "let a = selection.chosen(\n    Self::STORY,\n    \"sparkle\",\n);";
+    names_story(
+        &check::reads(&story(&CONTROLS), bad).unwrap_err(),
+        "sparkle",
+    );
+}
+
+#[test]
+fn raw_html_of_docs_and_doc_comments_shows_as_text() {
+    let out = docs::markup(
+        "docs/material-web/demo.md",
+        "Takes Vec<u8> and <b>bold</b>.\n\n<script>x()</script>\n",
+    );
+    for tag in ["<u8>", "<b>", "<script>"] {
+        assert!(!out.contains(tag), "{out}");
+    }
+    assert!(out.contains("Vec&lt;u8&gt;"), "{out}");
+    assert!(out.contains("&lt;script&gt;"), "{out}");
+    assert_eq!(table::inline("A Vec<u8>."), "A Vec&lt;u8&gt;.");
+    assert_eq!(table::inline("`Vec<u8>`"), "<code>Vec&lt;u8&gt;</code>");
+}
+
+#[test]
+fn absolute_links_stay_as_they_are() {
+    for link in [
+        "http://example.com/a",
+        "https://example.com/a",
+        "mailto:a@example.com",
+    ] {
+        let out = docs::markup("docs/material-web/demo.md", &format!("[x]({link})"));
+        assert!(out.contains(&format!("href=\"{link}\"")), "{out}");
+    }
+    let out = docs::markup("docs/material-web/demo.md", "<a@example.com>");
+    assert!(out.contains("href=\"mailto:a@example.com\""), "{out}");
+}
+
+const HIDDEN: &str = "
+pub struct DemoOptions<'a> {
+    pub id: &'a str,
+    #[doc(hidden)]
+    pub internal: bool,
+    #[cfg(test)]
+    pub probe: bool,
+}
+impl<'a> DemoOptions<'a> {
+    pub fn label(mut self, label: &'a str) -> DemoOptions<'a> { self }
+    pub fn on_key(mut self, on_key: Box<dyn Fn(u8)>) -> Self { self }
+    pub fn pair(mut self, name: &'a str, value: (u8, Option<u16>)) -> Self { self }
+    pub fn other(mut self) -> Other<'a> { todo!() }
+    #[doc(hidden)]
+    pub fn secret(mut self, a: u8) -> Self { self }
+    #[cfg(test)]
+    pub fn fake(mut self, a: u8) -> Self { self }
+}
+#[cfg(test)]
+impl DemoOptions<'_> {
+    pub fn only_in_tests(mut self, a: u8) -> Self { self }
+}
+#[cfg(test)]
+pub fn demo_for_tests(o: DemoOptions) -> View<M> { todo!() }
+#[doc(hidden)]
+pub fn demo_hidden(o: DemoOptions) -> View<M> { todo!() }
+";
+
+#[test]
+fn the_option_reader_leaves_out_hidden_and_test_items() {
+    let fields = options(HIDDEN);
+    let found: Vec<(&str, &str)> = fields
+        .iter()
+        .map(|f| (f.name.as_str(), f.ty.as_str()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("id", "&'a str"),
+            // A setter that returns its own concrete type counts.
+            ("label", "&'a str"),
+            ("on_key", "Box<dyn Fn(u8)>"),
+            // Several arguments show their types.
+            ("pair", "&'a str, (u8, Option<u16>)"),
+        ]
+    );
+    assert!(source::builders(&["DemoOptions"], &sources(HIDDEN)).is_empty());
+    let rows = table::build("demo", &fields, &[], &[]).unwrap();
+    check::table_complete("demo", &rows, &["DemoOptions"], &sources(HIDDEN)).unwrap();
+}

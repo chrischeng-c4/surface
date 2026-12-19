@@ -284,19 +284,19 @@ fn every_code_block_is_the_text_of_a_sample_file() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("samples/desktop.Cargo.toml"),
     )
     .unwrap();
-    let default = Controls::default();
-    let checkbox = Selection::of(&stories::checkbox::STORY);
-    let allowed = [
-        toml.clone(),
-        samples::html(default).to_owned(),
-        samples::canvas(default).to_owned(),
-        surface_docs_site::demos::checkbox::code::HTML
-            [checkbox.html_index(&stories::checkbox::STORY)]
-        .to_owned(),
-        surface_docs_site::demos::checkbox::code::CANVAS
-            [checkbox.canvas_index(&stories::checkbox::STORY)]
-        .to_owned(),
-    ];
+    let mut allowed = vec![toml];
+    for demo in &surface_docs_site::demos::DEMOS {
+        let default = Selection::of(demo.story);
+        for sample in [
+            demo.html.get(default.html_index(demo.story)),
+            demo.canvas.get(default.canvas_index(demo.story)),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            allowed.push((*sample).to_owned());
+        }
+    }
     let mut found = Vec::new();
     for (path, html) in site().iter().filter(|(p, _)| p.ends_with(".html")) {
         for block in code_blocks(html) {
