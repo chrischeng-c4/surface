@@ -605,7 +605,8 @@ medium and large extended FAB.
 ### States and modes
 
 - States: rest, hover (mouse moved), keyboard focus (Tab), focus with hover,
-  pressed (button held), disabled, invalid, open, selected.
+  pressed (button held), autofill (forced with DevTools, because headless
+  Chrome fills no form by itself), disabled, invalid, open, selected.
 - Modes: light, dark, forced colors (both), right-to-left, 390 px wide, long
   text, `data-sm-target="touch"`, density `-3` where a height depends on it.
 - A case lists only the modes that can change its result.
@@ -621,11 +622,11 @@ medium and large extended FAB.
   pages of a failed run.
 - Local: `scripts/check.sh`, when Chrome is found.
 - Time limit: the runner fails if it takes more than 3 minutes. On 2026-12-20,
-  663 cases on a busy macOS arm64 machine (load average 80 to 210) took 89 s.
-  With `--no-reuse` they took 115 s, with the same result and the same measured
-  value for each case. The runner tests took about 60 s. The time on the CI
-  runner is not measured yet. Inside `scripts/check.sh` the same day they took
-  73 s.
+  698 cases took 80 s inside `scripts/check.sh` on a macOS arm64 machine. The
+  time on the CI runner is not measured yet. When 663 cases were compared, a
+  busy machine (load average 80 to 210) took 89 s with shared loads and 115 s
+  with `--no-reuse`, with the same result and the same measured value for each
+  case. The runner tests took about 60 s.
 - Cases that only read, on the same page in the same mode at rest, share one
   load. A new kind of check that changes the page must stay out of that list
   (`shared` in the runner).
@@ -657,7 +658,9 @@ family.check(
   open something first.
 - The runner loads the page new for each case that needs it (see above). It waits for the transitions to
   end; in a `motion` mode it does not wait.
-- A page is `family.page(id, &nodes)`, or `page_without_script`. The nodes come
+- `.before(Action::Resize(560))` changes the window width.
+- A page is `family.page(id, &nodes)`, or `page_without_script`, or
+  `page_with_css` to put the component in a place. The nodes come
   from the public builders. Page ids are unique across families.
 
 ### Add a family
