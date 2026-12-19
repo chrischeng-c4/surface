@@ -332,8 +332,7 @@ impl<'syntax_system, 'buffer> ViEditor<'syntax_system, 'buffer> {
                                 let mut before = 0;
                                 let mut total = 0;
 
-                                let cluster =
-                                    crate::cluster_text(run.text, glyph.start, glyph.end);
+                                let cluster = crate::cluster_text(run.text, glyph.start, glyph.end);
                                 for (i, _) in cluster.grapheme_indices(true) {
                                     if glyph.start + i < cursor.index {
                                         before += 1;

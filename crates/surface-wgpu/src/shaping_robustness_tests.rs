@@ -10,7 +10,9 @@ use glyphon::cosmic_text::{
 use std::cell::Cell as ThreadCell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Once;
-use surface::{Cell, CellGrid, Color, FontFamily, TextAlignment, TextMeasurer, TextSpan, TextStyle};
+use surface::{
+    Cell, CellGrid, Color, FontFamily, TextAlignment, TextMeasurer, TextSpan, TextStyle,
+};
 
 const SEPARATORS: [char; 5] = ['\u{2029}', '\u{85}', '\u{1c}', '\u{1d}', '\u{1e}'];
 
