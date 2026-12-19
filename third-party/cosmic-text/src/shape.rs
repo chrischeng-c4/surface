@@ -100,6 +100,42 @@ impl fmt::Debug for ShapeBuffer {
     }
 }
 
+/// The source text of a cluster, or nothing when the range is reversed, out
+/// of bounds or inside a character.
+#[doc(hidden)]
+pub fn cluster_text(text: &str, start: usize, end: usize) -> &str {
+    text.get(start..end).unwrap_or_default()
+}
+
+/// Set where each cluster of one shaped run ends. Every glyph comes in with
+/// its own start and the end of the run.
+#[doc(hidden)]
+pub fn set_cluster_ends(glyphs: &mut [ShapeGlyph], rtl: bool) {
+    if rtl {
+        for i in 1..glyphs.len() {
+            let next_start = glyphs[i - 1].start;
+            let next_end = glyphs[i - 1].end;
+            let prev = &mut glyphs[i];
+            if prev.start == next_start {
+                prev.end = next_end;
+            } else if prev.start < next_start {
+                prev.end = next_start;
+            }
+        }
+    } else {
+        for i in (1..glyphs.len()).rev() {
+            let next_start = glyphs[i].start;
+            let next_end = glyphs[i].end;
+            let prev = &mut glyphs[i - 1];
+            if prev.start == next_start {
+                prev.end = next_end;
+            } else if prev.start < next_start {
+                prev.end = next_start;
+            }
+        }
+    }
+}
+
 fn shape_fallback(
     scratch: &mut ShapeBuffer,
     glyphs: &mut Vec<ShapeGlyph>,
@@ -184,30 +220,7 @@ fn shape_fallback(
         });
     }
 
-    // Adjust end of glyphs
-    if rtl {
-        for i in glyph_start + 1..glyphs.len() {
-            let next_start = glyphs[i - 1].start;
-            let next_end = glyphs[i - 1].end;
-            let prev = &mut glyphs[i];
-            if prev.start == next_start {
-                prev.end = next_end;
-            } else if prev.start < next_start {
-                prev.end = next_start;
-            }
-        }
-    } else {
-        for i in (glyph_start + 1..glyphs.len()).rev() {
-            let next_start = glyphs[i].start;
-            let next_end = glyphs[i].end;
-            let prev = &mut glyphs[i - 1];
-            if prev.start == next_start {
-                prev.end = next_end;
-            } else if prev.start < next_start {
-                prev.end = next_start;
-            }
-        }
-    }
+    set_cluster_ends(&mut glyphs[glyph_start..], rtl);
 
     // Restore the buffer to save an allocation.
     scratch.rustybuzz_buffer = Some(glyph_buffer.clear());
@@ -223,9 +236,7 @@ fn shape_fallback(
         || tables.svg.is_some();
     if !is_color_font {
         for glyph in &glyphs[glyph_start..] {
-            let has_vs16 = line
-                .get(glyph.start..glyph.end)
-                .is_some_and(|cluster| cluster.contains('\u{FE0F}'));
+            let has_vs16 = cluster_text(line, glyph.start, glyph.end).contains('\u{FE0F}');
             if has_vs16 && !missing.contains(&glyph.start) {
                 missing.push(glyph.start);
             }
