@@ -487,6 +487,11 @@
       border-color: CanvasText;
     }
 
+    /* Forced colors would paint the transparent notch copy of the label. */
+    .sm-text-field__notch {
+      forced-color-adjust: none;
+    }
+
     .sm-text-field--disabled .sm-text-field__outline::before,
     .sm-text-field--disabled .sm-text-field__outline::after,
     .sm-text-field--disabled .sm-text-field__notch {

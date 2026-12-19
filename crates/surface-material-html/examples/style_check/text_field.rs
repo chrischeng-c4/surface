@@ -624,6 +624,20 @@ fn forced_cases(f: &mut Family) {
         )
         .modes(FORCED),
     );
+    // Only the label shows the text; the notch copy stays unseen.
+    f.check(
+        Check::new(
+            FORCED_RULE,
+            "forced-notch-text",
+            "tf-value",
+            format!("{} > .sm-text-field__notch", outline("tf-value")),
+            Expect::Style {
+                prop: "color",
+                equals: "rgba(0, 0, 0, 0)",
+            },
+        )
+        .modes(FORCED),
+    );
 }
 
 fn hit_cases(f: &mut Family) {
