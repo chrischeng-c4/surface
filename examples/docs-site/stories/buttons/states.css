@@ -1,0 +1,3 @@
+/* The state cards are pictures. These rules force the looks of hover and focus. */
+.sm-button.is-hover:not(:disabled){--sm-button-state-layer-opacity:var(--md-sys-state-hover-opacity,0.08);box-shadow:var(--sm-button-hover-shadow)}
+.sm-button.is-focus{--sm-button-state-layer-opacity:var(--md-sys-state-focus-opacity,0.1);outline:var(--md-sys-state-focus-ring-width,3px) solid var(--md-sys-color-secondary);outline-offset:var(--md-sys-state-focus-ring-gap,2px)}

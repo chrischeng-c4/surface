@@ -56,7 +56,7 @@ if ($("#q")) {
 }
 
 // Mounts a canvas app in `pane`, or shows why there is none.
-async function canvas(pane, mount) {
+async function canvas(pane, mount, ...args) {
   const unavailable = () => (pane.dataset.gpu = "unavailable") && false;
   const show = () => {
     unavailable();
@@ -68,7 +68,7 @@ async function canvas(pane, mount) {
     const module = await import(new URL(pane.dataset.wasm, document.baseURI));
     await module.default();
     return await new Promise((done) => {
-      module[mount](pane.querySelector("canvas"), (error) => {
+      module[mount](...args, pane.querySelector("canvas"), (error) => {
         if (error) {
           console.warn(error);
           done(show());
@@ -86,106 +86,140 @@ async function canvas(pane, mount) {
 
 if ($("#home-gpu")) canvas($("#home-gpu"), "mount_home");
 
-// Button page: one set of controls drives both versions.
-if ($("#html-preview")) {
+// The demos menu: Escape and a press outside close it.
+const menu = $(".demos");
+addEventListener("click", (event) => {
+  if (menu && !menu.contains(event.target)) menu.open = false;
+});
+addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || !menu?.open) return;
+  menu.open = false;
+  menu.querySelector("summary").focus();
+});
+
+// A component page: one set of controls drives both versions.
+const demo = $(".pg[data-family]");
+if (demo) {
   const buttons = $$("[data-control]");
+  // In the order of the page: the controls of the story, density and theme.
+  const ids = [...new Set(buttons.map((button) => button.dataset.control))];
+  const own = ids.filter((id) => id !== "density" && id !== "theme");
   const value = {};
   const index = {};
-  const remember = (button) => {
+  const press = (button) => {
     const { control } = button.dataset;
     value[control] = button.dataset.value;
     index[control] = Number(button.dataset.index);
     for (const other of $$(`[data-control="${control}"]`)) other.setAttribute("aria-pressed", other === button);
   };
-  for (const button of $$('[data-control][aria-pressed="true"]')) remember(button);
-  value.disabled = false;
+  const toggle = (button) => {
+    const on = button.getAttribute("aria-pressed") !== "true";
+    button.setAttribute("aria-pressed", on);
+    index[button.dataset.control] = Number(on);
+  };
+  for (const button of buttons) {
+    if ("toggle" in button.dataset) {
+      index[button.dataset.control] = Number(button.getAttribute("aria-pressed") === "true");
+    } else if (button.getAttribute("aria-pressed") === "true") {
+      press(button);
+    }
+  }
+  const values = () => own.map((id) => index[id]);
 
   let gpu = false;
-  let samples;
-  const key = () => `${value.variant}|${value.size}|${value.shape}|${value.disabled ? 1 : 0}`;
+  let code;
   // The canvas is as high as its content, which depends on the controls and
   // on its width.
   const send = () => {
     if (!gpu) return;
-    const canvas = $("#gpu-canvas");
-    const height = gpu.set_button(
-      index.variant, index.size, index.shape, index.density, value.theme === "dark", value.disabled,
-      canvas.clientWidth,
+    const height = gpu.set_story(
+      demo.dataset.family, Uint32Array.from(values()), index.density, value.theme === "dark",
+      $("#gpu-canvas").clientWidth,
     );
     $("#gpu-pane").style.setProperty("--h", `${height}px`);
   };
   addEventListener("resize", send);
 
-  // The HTML button of one combination, with the chosen density.
-  const sample = (disabled) => {
-    const template = $(`template[data-preview="${value.variant}|${value.size}|${value.shape}|${disabled ? 1 : 0}"]`);
-    const copy = template.content.cloneNode(true);
-    // The attribute that `ButtonOptions::density` writes.
-    if (value.density !== "0") copy.querySelector("button").setAttribute("data-sm-density", value.density);
+  const preview = $("#html-preview");
+  // The HTML component of one set of values, with the chosen density.
+  const sample = (set) => {
+    const copy = $(`template[data-preview="${set.join("|")}"]`).content.cloneNode(true);
+    const target = preview.dataset.density;
+    // The attribute that the builder writes for a density.
+    if (target && value.density !== "0") copy.querySelector(target).setAttribute("data-sm-density", value.density);
     return copy;
   };
 
-  // The state cards: pictures, so out of the Tab order.
+  // The state cards: pictures, with their own IDs and out of the Tab order.
   const states = () => {
-    $(".statesrow").classList.toggle("dark", value.theme === "dark");
+    $(".statesrow")?.classList.toggle("dark", value.theme === "dark");
     for (const card of $$(".stc")) {
-      const copy = sample(card.dataset.state === "disabled");
-      const button = copy.querySelector("button");
-      button.id = `save-${card.dataset.state}`;
-      button.tabIndex = -1;
-      if (card.dataset.class) button.classList.add(card.dataset.class);
+      const set = values();
+      for (const pair of card.dataset.set.split(" ").filter(Boolean)) {
+        const [at, fixed] = pair.split(":").map(Number);
+        set[at] = fixed;
+      }
+      const copy = sample(set);
+      for (const name of ["id", "for", "aria-describedby"]) {
+        for (const node of copy.querySelectorAll(`[${name}]`)) node.setAttribute(name, `${node.getAttribute(name)}-${card.dataset.state}`);
+      }
+      const controls = copy.querySelectorAll("button, input, a, select, textarea");
+      for (const node of controls) node.tabIndex = -1;
+      if (card.dataset.class) controls[0]?.classList.add(card.dataset.class);
       card.querySelector(".stp").replaceChildren(copy);
-      card.style.setProperty("--cw", `${Math.ceil(button.getBoundingClientRect().width) + 40}px`);
+      const width = card.querySelector(".stp").firstElementChild.firstElementChild.getBoundingClientRect().width;
+      card.style.setProperty("--cw", `${Math.max(190, Math.ceil(width) + 40)}px`);
+    }
+  };
+
+  // The current row of the size table.
+  const sizes = () => {
+    const table = $("table[data-sizes]");
+    if (!table) return;
+    for (const row of table.querySelectorAll("tr[data-row]")) {
+      const current = Number(row.dataset.row) === index[table.dataset.sizes];
+      row.classList.toggle("cur", current);
+      row.querySelector(".mark").textContent = current ? " (current)" : "";
     }
   };
 
   const update = async () => {
-    const preview = $("#html-preview");
-    preview.replaceChildren(sample(value.disabled));
-    const button = preview.querySelector("button");
-    preview.classList.toggle("dark", value.theme === "dark");
-    $("#gpu-pane").parentElement.classList.toggle("dark", value.theme === "dark");
+    const dark = value.theme === "dark";
+    let measured;
+    if (preview) {
+      preview.replaceChildren(sample(values()));
+      preview.classList.toggle("dark", dark);
+      measured = preview.firstElementChild?.firstElementChild ?? preview.firstElementChild;
+    }
+    $("#gpu-pane")?.parentElement.classList.toggle("dark", dark);
+    const hint = $(`[data-control="density"][data-value="${value.density}"]`);
+    $("#density-hint").textContent = hint.dataset.hint;
     send();
     states();
-    facts(button);
-    const wanted = `${key()}|${value.density}|${value.theme}`;
-    samples ??= fetch("../assets/button-code.json").then((response) => response.json());
-    const code = (await samples)[wanted];
-    if (wanted !== `${key()}|${value.density}|${value.theme}`) return;
-    $("#code-html").textContent = code.html;
-    $("#code-canvas").textContent = code.canvas;
-  };
-
-  const facts = (button) => {
-    for (const row of $$(".gr[data-size]")) {
-      const current = row.dataset.size === value.size;
-      row.classList.toggle("cur", current);
-      row.querySelector(".mark").textContent = current ? " (current)" : "";
-    }
-    const cells = [...$(`.gr[data-size="${value.size}"]`).children].map((cell) => cell.textContent);
-    const name = cells[0].replace(" (current)", "");
-    const height = Math.round(button.getBoundingClientRect().height);
-    const [, base, floor, side, icon, gap, square, pressed, border, type] = cells;
-    $("#facts").textContent =
-      `${name}: ${height} dp tall in HTML (base ${base}, floor ${floor}), side padding ${side}, ` +
-      `icon ${icon}, gap ${gap}, square corner ${square}, pressed corner ${pressed}, border ${border}, ${type}.`;
+    sizes();
+    const height = Math.round(measured?.getBoundingClientRect().height ?? 0);
+    const wanted = [...values(), index.density, value.theme === "dark" ? 1 : 0].join("|");
+    code ??= fetch(demo.dataset.code).then((response) => response.json());
+    const entry = (await code)[wanted];
+    if (wanted !== [...values(), index.density, value.theme === "dark" ? 1 : 0].join("|")) return;
+    if (entry.html) $("#code-html").textContent = entry.html;
+    if (entry.canvas) $("#code-canvas").textContent = entry.canvas;
+    if (entry.facts) $("#facts").textContent = entry.facts.replace("{h}", height);
   };
 
   for (const button of buttons) {
     button.disabled = false;
     button.addEventListener("click", () => {
-      if (button.dataset.control === "disabled") {
-        value.disabled = !value.disabled;
-        button.setAttribute("aria-pressed", value.disabled);
-      } else {
-        remember(button);
-      }
+      if ("toggle" in button.dataset) toggle(button);
+      else press(button);
       update();
     });
   }
 
-  canvas($("#gpu-pane"), "mount_button").then((module) => {
-    gpu = module;
-    send();
-  });
+  if ($("#gpu-pane")) {
+    canvas($("#gpu-pane"), "mount_story", demo.dataset.family).then((module) => {
+      gpu = module;
+      send();
+    });
+  }
 }

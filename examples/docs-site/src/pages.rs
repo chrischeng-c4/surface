@@ -7,23 +7,26 @@ use surface_material_html::{
     escape_html, render_node, ButtonAction, ButtonAppearance, ButtonOptions, Plain, SubmitAction,
     COMBINED_CSS, ELEMENTS_JS,
 };
-use surface_material_tokens::components::button as tokens;
 
-use crate::controls::{Controls, DENSITIES, SHAPES, SIZES, VARIANTS};
 use crate::coverage::{Coverage, Record};
+use crate::demos::DEMOS;
 use crate::families::{Family, FAMILIES, GROUPS};
-use crate::samples;
+use crate::story::Form;
+use crate::template::{self, gpu_pane, Demo, Selection};
 
 /// URL of the wasm-bindgen module, relative to the site root.
 pub struct Build<'a> {
     pub script: &'a str,
 }
 
-const REPO: &str = "https://github.com/chrischeng-c4/surface";
+pub const REPO: &str = "https://github.com/chrischeng-c4/surface";
 const SITE_CSS: &str = include_str!("../assets/site.css");
 const SITE_JS: &str = include_str!("../assets/site.js");
 const CARGO_SAMPLE: &str = include_str!("../samples/desktop.Cargo.toml");
-const BUTTON: &str = "buttons";
+
+fn demo(family: &str) -> Option<&'static Demo> {
+    DEMOS.iter().find(|demo| demo.story.family == family)
+}
 
 /// Every file that the generator writes, by path relative to the site root.
 pub fn render(coverage: &Coverage, build: &Build<'_>) -> Result<BTreeMap<String, String>, String> {
@@ -32,16 +35,19 @@ pub fn render(coverage: &Coverage, build: &Build<'_>) -> Result<BTreeMap<String,
     let mut add = |path: &str, text: String| site.insert(path.to_owned(), text);
     add("assets/surface-material.css", COMBINED_CSS.to_owned());
     add("assets/surface-elements.js", ELEMENTS_JS.to_owned());
-    add("assets/site.css", SITE_CSS.to_owned());
+    let css: String = DEMOS.iter().map(|demo| demo.text.css).collect();
+    add("assets/site.css", format!("{SITE_CSS}{css}"));
     add("assets/site.js", SITE_JS.to_owned());
-    add("assets/button-code.json", button_code());
+    for demo in &DEMOS {
+        let path = format!("assets/{}-code.json", demo.story.family);
+        add(&path, code_file(demo));
+    }
     add("index.html", home(build));
     add("components/index.html", overview(coverage, &families));
     for (family, record) in &families {
-        let html = if family.id == BUTTON {
-            button_page(record, build)
-        } else {
-            empty_page(family, record)
+        let html = match demo(family.id) {
+            Some(demo) => component_page(family, record, demo, build),
+            None => empty_page(family, record),
         };
         add(&format!("components/{}.html", family.id), html);
     }
@@ -70,26 +76,82 @@ fn families(coverage: &Coverage) -> Result<Vec<(&'static Family, &Record)>, Stri
         .collect()
 }
 
-fn button_code() -> String {
+/// The code of each combination, and the line below the previews.
+fn code_file(demo: &Demo) -> String {
+    let story = demo.story;
     let mut out = String::from("{\n");
-    for controls in Controls::all() {
-        let entry = serde_json::json!({
-            "html": samples::html(controls),
-            "canvas": samples::canvas(controls),
-        });
-        writeln!(out, "{}:{entry},", serde_json::Value::from(controls.key())).unwrap();
+    for selection in Selection::all(story) {
+        let mut entry = serde_json::Map::new();
+        if story.forms.has(Form::Html) {
+            entry.insert("html".into(), demo.html[selection.html_index(story)].into());
+        }
+        if story.forms.has(Form::Canvas) {
+            entry.insert(
+                "canvas".into(),
+                demo.canvas[selection.canvas_index(story)].into(),
+            );
+        }
+        if let Some(facts) = demo.text.facts {
+            entry.insert("facts".into(), facts(&selection).text.into());
+        }
+        writeln!(
+            out,
+            "{}:{},",
+            serde_json::Value::from(selection.key()),
+            serde_json::Value::Object(entry)
+        )
+        .unwrap();
     }
     out.truncate(out.len() - 2);
     out.push_str("\n}\n");
     out
 }
 
+/// The families with a demo, in groups, in a menu that works without a script.
+fn menu(root: &str, current: &str) -> String {
+    let groups: String = GROUPS
+        .iter()
+        .filter_map(|group| {
+            let links: String = FAMILIES
+                .iter()
+                .filter(|family| family.group == group.id && demo(family.id).is_some())
+                .map(|family| {
+                    let mark = if family.id == current {
+                        " aria-current=\"page\""
+                    } else {
+                        ""
+                    };
+                    format!(
+                        "<li><a href=\"{root}components/{}.html\"{mark}>{}</a></li>",
+                        family.id, family.name
+                    )
+                })
+                .collect();
+            (!links.is_empty()).then(|| {
+                format!(
+                    "<div class=\"mg\"><span class=\"mgh\">{}</span><ul>{links}</ul></div>",
+                    escape_html(group.name)
+                )
+            })
+        })
+        .collect();
+    let shown = FAMILIES
+        .iter()
+        .find(|family| family.id == current && demo(family.id).is_some());
+    let (label, mark) = match shown {
+        Some(family) => (family.name, " aria-current=\"page\""),
+        None => ("Demos", ""),
+    };
+    format!(
+        "<details class=\"demos\"><summary{mark}>{label}</summary><div class=\"menu\"><p class=\"mnote\">Components with a demo</p>{groups}</div></details>"
+    )
+}
+
 /// The shell of a page. `root` leads from the page to the site root.
 fn shell(root: &str, current: &str, title: &str, main: &str, sources: &[&str]) -> String {
-    let nav: String = [
+    let mut nav: String = [
         ("home", "index.html", "Home"),
         ("components", "components/index.html", "Components"),
-        ("button", "components/buttons.html", "Button"),
     ]
     .iter()
     .map(|(id, path, label)| {
@@ -101,6 +163,7 @@ fn shell(root: &str, current: &str, title: &str, main: &str, sources: &[&str]) -
         format!("<li><a href=\"{root}{path}\"{mark}>{label}</a></li>")
     })
     .collect();
+    write!(nav, "<li>{}</li>", menu(root, current)).unwrap();
     let sources: String = sources
         .iter()
         .map(|s| format!("<code>{s}</code>"))
@@ -132,26 +195,6 @@ fn shell(root: &str, current: &str, title: &str, main: &str, sources: &[&str]) -
 fn chip(status: &str) -> String {
     let status = escape_html(status);
     format!("<span class=\"st st-{status}\"><span class=\"mk\"></span>{status}</span>")
-}
-
-fn copy_button(id: &str, target: &str) -> String {
-    format!("<button class=\"copy\" type=\"button\" id=\"{id}\" data-copy=\"#{target}\" disabled><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"9\" y=\"9\" width=\"12\" height=\"12\" rx=\"2\"/><path d=\"M5 15V5a2 2 0 0 1 2-2h10\"/></svg><span>Copy</span></button>")
-}
-
-/// A canvas with its two fallbacks.
-fn gpu_pane(id: &str, class: &str, wasm: &str, label: &str) -> String {
-    format!(
-        r#"<div class="gpu {class}" id="{id}" data-gpu="loading" data-wasm="{wasm}">
-<canvas id="{canvas}" aria-label="{label}"></canvas>
-<div class="nogpu" id="no-webgpu-{canvas}" role="status" hidden><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M10.3 3.9L2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg><div><strong>WebGPU is not available</strong><p>WebGPU is unavailable. Use a browser with WebGPU on HTTPS or localhost.</p><p>The HTML version and the rest of this page work.</p></div></div>
-<noscript><style>#{canvas}{{display:none}}</style><p class="noscript">JavaScript is off, so there is no canvas and the controls do nothing. The HTML version works.</p></noscript>
-</div>"#,
-        canvas = if id == "gpu-pane" {
-            "gpu-canvas"
-        } else {
-            "home-canvas"
-        },
-    )
 }
 
 fn home(build: &Build<'_>) -> String {
@@ -259,7 +302,7 @@ fn home(build: &Build<'_>) -> String {
 <div class="sec-head"><h2 id="comps">Components</h2><p>{count} Material 3 families. The status of each track comes from the coverage record.</p></div>
 <div class="grid2">
 <a class="card go" href="components/index.html"><h3>Component overview</h3><p>Every family in six groups, with the status of the canvas native, canvas web and HTML tracks.</p><span class="more">Open the overview</span></a>
-<a class="card go" href="components/buttons.html"><h3>Button</h3><p>The HTML and WebGPU versions side by side. Variants, sizes, density and the Rust code for both.</p><span class="more">Open the Button page</span></a>
+<a class="card go" href="components/{featured}.html"><h3>Button</h3><p>The HTML and WebGPU versions side by side. Variants, sizes, density and the Rust code for both.</p><span class="more">Open the Button page</span></a>
 </div>
 <ul class="grps" aria-label="Component groups">{groups}</ul>
 </section>"##,
@@ -271,9 +314,10 @@ fn home(build: &Build<'_>) -> String {
             build.script,
             "Filled, Tonal and Outlined buttons drawn on a canvas",
         ),
-        copy = copy_button("copy-toml", "toml"),
+        copy = template::copy_button("copy-toml", "toml"),
         toml = escape_html(CARGO_SAMPLE),
         count = FAMILIES.len(),
+        featured = crate::families::FEATURED,
     );
     shell(
         "",
@@ -487,212 +531,29 @@ fn empty_page(family: &Family, record: &Record) -> String {
     )
 }
 
-fn controls_html() -> String {
-    let default = Controls::default();
-    let option = |control: &str, value: &str, index: usize, label: &str, on: bool| {
-        format!("<button type=\"button\" class=\"opt\" data-control=\"{control}\" data-value=\"{value}\" data-index=\"{index}\" aria-pressed=\"{on}\" disabled>{label}</button>")
+fn component_page(family: &Family, record: &Record, demo: &Demo, build: &Build<'_>) -> String {
+    let head = family_head(family, record, demo.text.title, demo.story.lede);
+    let body = template::component(demo).replace("{wasm}", &format!("../{}", build.script));
+    let mut sources: Vec<String> = Vec::new();
+    let mut add = |path: String| {
+        if !sources.contains(&path) {
+            sources.push(path);
+        }
     };
-    let group = |id: &str, label: &str, options: String| {
-        format!("<div class=\"cg\"><span class=\"tl\" id=\"c-{id}\">{label}</span><div class=\"seg\" role=\"group\" aria-labelledby=\"c-{id}\">{options}</div></div>")
-    };
-    let mut out = group(
-        "variant",
-        "Variant",
-        VARIANTS
-            .iter()
-            .enumerate()
-            .map(|(i, v)| option("variant", v.1, i, v.2, i == default.variant))
-            .collect(),
-    );
-    out += &group(
-        "size",
-        "Size",
-        SIZES
-            .iter()
-            .enumerate()
-            .map(|(i, v)| option("size", v.1, i, v.2, i == default.size))
-            .collect(),
-    );
-    out += &group(
-        "shape",
-        "Shape",
-        SHAPES
-            .iter()
-            .enumerate()
-            .map(|(i, v)| option("shape", v.1, i, v.2, i == default.shape))
-            .collect(),
-    );
-    out += &group(
-        "density",
-        "Density",
-        DENSITIES
-            .iter()
-            .enumerate()
-            .map(|(i, v)| option("density", v.1, i, v.1, i == default.density))
-            .collect(),
-    );
-    out += &group(
-        "theme",
-        "Theme",
-        option("theme", "light", 0, "Light", true) + &option("theme", "dark", 1, "Dark", false),
-    );
-    out += &group(
-        "disabled",
-        "Disabled",
-        option("disabled", "toggle", 0, "Disabled", false),
-    );
-    out
-}
-
-/// Expressive sizes from the token source.
-fn size_rows() -> String {
-    let rows = [
-        (tokens::EXTRA_SMALL, "Label Large"),
-        (tokens::SMALL, "Label Large"),
-        (tokens::MEDIUM, "Title Medium"),
-        (tokens::LARGE, "Headline Small"),
-        (tokens::EXTRA_LARGE, "Headline Large"),
-    ];
-    rows.iter()
-        .zip(SIZES)
-        .enumerate()
-        .map(|(i, ((size, type_name), (_, id, name)))| {
-            let current = i == Controls::default().size;
-            let floor = (size.min_height - 12.).max(tokens::MIN_VISUAL_HEIGHT);
-            let numbers: String = [
-                size.min_height,
-                floor,
-                size.side_padding,
-                size.icon_size,
-                size.gap,
-                size.square_corner,
-                size.pressed_corner,
-                size.border_width,
-            ]
-            .iter()
-            .map(|n| format!("<span role=\"cell\" class=\"n\">{n}</span>"))
-            .collect();
-            format!(
-                "<div class=\"gr{}\" role=\"row\" data-size=\"{id}\"><span role=\"cell\">{name}<span class=\"mark\">{}</span></span>{numbers}<span role=\"cell\">{type_name}</span></div>",
-                if current { " cur" } else { "" },
-                if current { " (current)" } else { "" },
-            )
-        })
-        .collect()
-}
-
-/// The States cards: state, name, class that forces its look, and note.
-const STATES: [(&str, &str, &str, &str); 5] = [
-    ("enabled", "Enabled", "", "Resting look."),
-    (
-        "hover",
-        "Hover",
-        "is-hover",
-        "State layer 8%. Elevated and Tonal add a shadow level.",
-    ),
-    (
-        "focus",
-        "Focus",
-        "is-focus",
-        "State layer 10% and a 3 px ring with a 2 px gap.",
-    ),
-    (
-        "pressed",
-        "Pressed",
-        "sm-button--pressing",
-        "State layer 10%. The corner shrinks to the pressed corner.",
-    ),
-    (
-        "disabled",
-        "Disabled",
-        "",
-        "Container On Surface at 10%. Label at 38%. No shadow.",
-    ),
-];
-
-/// Pictures of five states of the default button. The page script remakes
-/// them from the templates when a control changes.
-fn state_cards() -> String {
-    STATES
-        .iter()
-        .filter_map(|(state, name, class, note)| {
-            let controls = Controls {
-                disabled: *state == "disabled",
-                ..Controls::default()
-            };
-            let button = render_node(&samples::html_node(controls)?)
-                .replace(" id=\"save\"", &format!(" id=\"save-{state}\" tabindex=\"-1\""))
-                .replace(" sm-button--round\"", &format!(" sm-button--round {class}\""));
-            Some(format!(
-                "<div class=\"stc\" data-state=\"{state}\" data-class=\"{class}\"><span class=\"stl\">{name}</span><div class=\"stp\">{button}</div><span class=\"sted\">{note}</span></div>"
-            ))
-        })
-        .collect()
-}
-
-/// One inert preview for each variant, size, shape and disabled value.
-fn templates() -> String {
-    Controls::all()
-        .filter(|c| c.density == 0 && !c.dark)
-        .filter_map(|c| {
-            let node = samples::html_node(c)?;
-            Some(format!(
-                "<template data-preview=\"{}\">{}</template>\n",
-                c.preview_key(),
-                render_node(&node)
-            ))
-        })
-        .collect()
-}
-
-fn button_page(record: &Record, build: &Build<'_>) -> String {
-    let default = Controls::default();
-    let family = FAMILIES
-        .iter()
-        .find(|f| f.id == BUTTON)
-        .expect("in the table");
-    let head = family_head(
-        family,
-        record,
-        "Button",
-        "A button runs one action: it submits a form, follows a link or calls a handler.",
-    );
-    let preview = samples::html_node(default)
-        .map(|node| render_node(&node))
-        .unwrap_or_default();
-    let body = include_str!("../assets/button.html");
-    let main = head
-        + &body
-            .replace("{controls}", &controls_html())
-            .replace("{preview}", &preview)
-            .replace("{states}", &state_cards())
-            .replace(
-                "{pane}",
-                &gpu_pane(
-                    "gpu-pane",
-                    "",
-                    &format!("../{}", build.script),
-                    "A live Save button, with an enabled and a disabled Save button below it",
-                ),
-            )
-            .replace("{copy_html}", &copy_button("copy-html", "code-html"))
-            .replace("{copy_canvas}", &copy_button("copy-canvas", "code-canvas"))
-            .replace("{html_code}", &escape_html(samples::html(default)))
-            .replace("{canvas_code}", &escape_html(samples::canvas(default)))
-            .replace("{size_rows}", &size_rows())
-        + &templates();
-    shell(
-        "../",
-        "button",
-        "Button",
-        &main,
-        &[
-            "docs/material-web/button.md",
-            "crates/surface-material/src/button.rs",
-            "crates/surface-material-html/src/button.rs",
-            "crates/surface-material-html/assets/css/button.css",
-            "docs/md3-ux-contract.md",
-            "docs/material-coverage.json",
-        ],
-    )
+    if let Some(doc) = &demo.meta.doc {
+        add(doc.path.to_owned());
+    }
+    for shown in demo.meta.shown {
+        add(shown.file.to_owned());
+    }
+    for style in demo.meta.styles {
+        add((*style).to_owned());
+    }
+    add(format!(
+        "crates/surface-material-tokens/src/components/{}.rs",
+        family.group
+    ));
+    add("docs/material-coverage.json".to_owned());
+    let sources: Vec<&str> = sources.iter().map(String::as_str).collect();
+    shell("../", family.id, demo.text.title, &(head + &body), &sources)
 }

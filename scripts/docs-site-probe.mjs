@@ -1,4 +1,4 @@
-// Browser checks for the docs site (issue 474) over the Chrome DevTools
+// Browser checks for the docs site (issues 474 and 489) over the Chrome DevTools
 // Protocol, with trusted input and no npm dependencies.
 //
 // Usage: cargo xtask docs-site build && node scripts/docs-site-probe.mjs [site-dir]
@@ -151,13 +151,13 @@ async function main() {
   const noScroll = () => js(`document.documentElement.scrollWidth <= document.documentElement.clientWidth`);
 
   // Every page, both widths.
-  const paths = ["index.html", "components/index.html", "components/buttons.html", "components/progress-indicators.html"];
+  const paths = ["index.html", "components/index.html", "components/buttons.html", "components/checkbox.html", "components/progress-indicators.html"];
   for (const width of [1280, 390]) {
     for (const path of paths) {
       await size(width);
       errors.length = 0;
       await open(path);
-      if (path.endsWith("buttons.html") || path === "index.html") await until(`document.querySelector('[data-gpu]').dataset.gpu !== 'loading'`);
+      if (path.endsWith("buttons.html") || path.endsWith("checkbox.html") || path === "index.html") await until(`document.querySelector('[data-gpu]').dataset.gpu !== 'loading'`);
       check(`${path} at ${width}: no horizontal scroll`, await noScroll(), await js(`document.documentElement.scrollWidth + ' px: ' + [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > innerWidth + 1 && e.parentElement.getBoundingClientRect().right <= innerWidth + 1).slice(0, 6).map((e) => e.tagName + '.' + e.className + ' ' + Math.round(e.getBoundingClientRect().width)).join(', ')`));
       check(`${path} at ${width}: no script error`, errors.length === 0, errors.join("; "));
     }
@@ -203,7 +203,7 @@ async function main() {
     ["shape", "square", true],
     ["density", "-3", true],
     ["theme", "dark", true],
-    ["disabled", "toggle", true],
+    ["disabled", "on", true],
   ]) {
     const [a, c, t] = [await html(), await shot("#gpu-canvas"), await code()];
     await click(`[data-control="${control}"][data-value="${value}"]`);
@@ -213,7 +213,7 @@ async function main() {
     if (codeChanges) check(`button: ${control} changes the code`, await until(`[document.querySelector('#code-html').textContent, document.querySelector('#code-canvas').textContent].join('\\n') !== ${JSON.stringify(t)}`, 5000));
     check(`button: ${control} is marked`, (await js(`document.querySelector('[data-control="${control}"][data-value="${value}"]').getAttribute('aria-pressed')`)) === "true");
   }
-  check("button: the current size row is marked", (await js(`document.querySelector('.gr.cur').textContent`)).startsWith("Large (current)"));
+  check("button: the current size row is marked", (await js(`document.querySelector('table[data-sizes] tr.cur').textContent`)).startsWith("Large (current)"));
   await click(`[data-control="size"][data-value="extra-small"]`);
   check(
     "button: HTML height at Extra small, density -3, is 30",
@@ -243,7 +243,7 @@ async function main() {
     check(`states: the cards follow ${control}`, moved && after.length === 5 && after.every((card, i) => card !== before[i]), after.join(" | "));
   }
   const before = await cards();
-  await click(`[data-control="disabled"][data-value="toggle"]`);
+  await click(`[data-control="disabled"][data-value="on"]`);
   await sleep(400);
   check("states: the cards ignore Disabled", (await cards()).join() === before.join());
 
@@ -252,7 +252,7 @@ async function main() {
   await until(`document.querySelector('[data-gpu]').dataset.gpu === 'ready'`);
   await sleep(500);
   const resting = await shot("#gpu-canvas");
-  await js(`document.querySelector('[data-control="disabled"]').focus(); true`);
+  await js(`document.querySelector('[data-control="theme"][data-value="dark"]').focus(); true`);
   let inCanvas = false;
   for (let i = 0; i < 5 && !inCanvas; i += 1) {
     await press("Tab", "Tab", 9);
@@ -301,6 +301,80 @@ async function main() {
   await press(" ", "Space", 32, " ");
   check("keyboard: Tab reaches a control and Space sets it", reached && (await js(`document.querySelector('#html-preview button').classList.contains('sm-button--tonal')`)));
 
+  // Checkbox: real mouse and Tab input on both versions.
+  await size(1280);
+  await open("components/checkbox.html");
+  errors.length = 0;
+  check("checkbox: WebGPU preview starts", await until(`document.querySelector('[data-gpu]').dataset.gpu === 'ready'`));
+  const box = () => js(`(() => { const host = document.querySelector('#html-preview'); const root = host.querySelector('.sm-checkbox'); const s = getComputedStyle(host.querySelector('.sm-checkbox__box')); return [root.outerHTML, s.backgroundColor, s.borderColor, root.getBoundingClientRect().height, getComputedStyle(host).backgroundColor].join(); })()`);
+  for (const [control, value, canvasChanges] of [
+    ["value", "checked", true],
+    ["value", "mixed", true],
+    // Before Error: the error text replaces the supporting text.
+    ["supporting", "on", false],
+    ["error", "on", true],
+    ["density", "-3", false],
+    ["theme", "dark", true],
+    ["disabled", "on", true],
+  ]) {
+    const [a, c, t] = [await box(), await shot("#gpu-canvas"), await code()];
+    await click(`[data-control="${control}"][data-value="${value}"]`);
+    await sleep(400);
+    check(`checkbox: ${control} ${value} changes the HTML version`, (await box()) !== a);
+    check(`checkbox: ${control} ${value} ${canvasChanges ? "changes" : "keeps"} the canvas`, ((await shot("#gpu-canvas")) !== c) === canvasChanges);
+    check(`checkbox: ${control} ${value} changes the code`, await until(`[document.querySelector('#code-html').textContent, document.querySelector('#code-canvas').textContent].join('\\n') !== ${JSON.stringify(t)}`, 5000));
+  }
+  check("checkbox: the facts follow the density", (await js(`document.querySelector('#facts').textContent`)).includes("row 28 dp at density -3"));
+
+  await open("components/checkbox.html");
+  await until(`document.querySelector('[data-gpu]').dataset.gpu === 'ready'`);
+  const checked = () => js(`document.querySelector('#html-preview input').checked`);
+  await click("#html-preview input");
+  check("checkbox: a click checks the HTML checkbox", await checked());
+  await js(`document.querySelector('#html-preview input').focus(); true`);
+  await press(" ", "Space", 32, " ");
+  check("checkbox: Space unchecks the HTML checkbox", !(await checked()));
+  await sleep(500);
+  const before2 = await shot("#gpu-canvas");
+  // The live checkbox is the first thing in the canvas, 16 px from its top.
+  const at = await js(`(() => { const c = document.querySelector('#gpu-canvas'); c.scrollIntoView({block:'center'}); const r = c.getBoundingClientRect(); return [r.x + r.width / 2, r.y + 40]; })()`);
+  for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: at[0], y: at[1], button: "left", clickCount: 1 });
+  await sleep(600);
+  const clicked = await shot("#gpu-canvas");
+  check("checkbox: a click checks the canvas checkbox", clicked !== before2);
+  await js(`document.querySelector('#html-preview input').focus(); true`);
+  let onCanvas = false;
+  for (let i = 0; i < 4 && !onCanvas; i += 1) {
+    await press("Tab", "Tab", 9);
+    onCanvas = await js(`document.querySelector('#gpu-pane').contains(document.activeElement)`);
+  }
+  await sleep(600);
+  const focused = await shot("#gpu-canvas");
+  await press(" ", "Space", 32, " ");
+  await sleep(600);
+  check("checkbox: Tab reaches the canvas checkbox and Space toggles it", onCanvas && (await shot("#gpu-canvas")) !== focused);
+  check("checkbox: five state cards", (await js(`document.querySelectorAll('.stc').length`)) === 5);
+  check("checkbox: the state cards are out of the Tab order", await js(`[...document.querySelectorAll('.stc input')].every((i) => i.tabIndex === -1)`));
+  // The error text keeps the color of the component.
+  const colors = () => js(`(() => { const p = document.querySelector('.stc[data-state="error"] .sm-checkbox__support'); const probe = document.createElement('span'); probe.style.color = 'var(--md-sys-color-error)'; p.parentElement.append(probe); const all = [getComputedStyle(p).color, getComputedStyle(probe).color]; probe.remove(); return all; })()`);
+  let [own, wanted] = await colors();
+  check("checkbox: the error text of a card is the error color", own === wanted, `${own} ${wanted}`);
+  await click(`[data-control="error"][data-value="on"]`);
+  await sleep(300);
+  [own, wanted] = await js(`(() => { const p = document.querySelector('#html-preview .sm-checkbox__support'); const probe = document.createElement('span'); probe.style.color = 'var(--md-sys-color-error)'; p.parentElement.append(probe); const all = [getComputedStyle(p).color, getComputedStyle(probe).color]; probe.remove(); return all; })()`);
+  check("checkbox: the error text of the preview is the error color", own === wanted, `${own} ${wanted}`);
+  check("checkbox: no script error", errors.length === 0, errors.join("; "));
+
+  // The demos menu.
+  await click(".demos summary");
+  check("menu: it opens", await js(`document.querySelector('.demos').open && !!document.querySelector('.menu a[href$="buttons.html"]').offsetParent`));
+  for (const width of [390, 1280]) {
+    await size(width);
+    check(`menu at ${width}: it stays in the window`, await js(`(() => { const r = document.querySelector('.menu').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; })()`));
+  }
+  await press("Escape", "Escape", 27);
+  check("menu: Escape closes it", !(await js(`document.querySelector('.demos').open`)));
+
   // JavaScript off.
   await send("Emulation.setScriptExecutionDisabled", { value: true });
   await open("components/buttons.html");
@@ -312,6 +386,10 @@ async function main() {
   const tree = await send("Accessibility.getFullAXTree");
   const texts = tree.result.nodes.map((n) => n.name?.value || "").join(" ");
   check("no JavaScript: the message is shown", texts.includes("JavaScript is off"), texts.slice(0, 200));
+  await open("components/checkbox.html");
+  const checkboxDom = await send("DOM.getDocument", { depth: -1 });
+  const found = (await send("DOM.querySelectorAll", { nodeId: checkboxDom.result.root.nodeId, selector: "#html-preview surface-checkbox input" })).result.nodeIds.length;
+  check("no JavaScript: the HTML checkbox is there", found === 1);
   await send("Emulation.setScriptExecutionDisabled", { value: false });
 
   // No WebGPU.
@@ -329,7 +407,7 @@ async function main() {
 
   if (process.env.SHOTS) {
     mkdirSync(process.env.SHOTS, { recursive: true });
-    const names = { "index.html": "home", "components/index.html": "components", "components/buttons.html": "button" };
+    const names = { "index.html": "home", "components/index.html": "components", "components/buttons.html": "button", "components/checkbox.html": "checkbox" };
     for (const width of [1280, 390]) {
       for (const theme of ["light", "dark"]) {
         for (const [path, name] of Object.entries(names)) {
@@ -337,7 +415,7 @@ async function main() {
           await open(path);
           if (name !== "components") await until(`document.querySelector('[data-gpu]').dataset.gpu === 'ready'`);
           // "Dark" is the theme of the previews: the site chrome is light only.
-          if (name === "button" && theme === "dark") await click(`[data-control="theme"][data-value="dark"]`);
+          if ((name === "button" || name === "checkbox") && theme === "dark") await click(`[data-control="theme"][data-value="dark"]`);
           const height = await js(`document.documentElement.scrollHeight`);
           await size(width, height, theme);
           await js(`scrollTo(0, 0); document.activeElement?.blur(); true`);

@@ -7,10 +7,7 @@ use surface_platform::{mount, HostConfig, HostError, MountedApp, WakeHandle};
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
-use crate::{
-    controls::Controls,
-    preview::{self, HomeApp, PreviewApp},
-};
+use crate::{demos, home::HomeApp, scene, template::Selection};
 
 thread_local! {
     static APP: RefCell<Option<MountedApp>> = const { RefCell::new(None) };
@@ -19,7 +16,7 @@ thread_local! {
 
 /// Mounts `app` and calls `on_start` once: with nothing after the first
 /// frame, or with the error that stopped the start.
-fn start<A: Application>(
+pub(crate) fn start<A: Application>(
     canvas: HtmlCanvasElement,
     app: A,
     on_start: js_sys::Function,
@@ -51,32 +48,24 @@ pub fn mount_home(canvas: HtmlCanvasElement, on_start: js_sys::Function) -> Resu
 }
 
 #[wasm_bindgen]
-pub fn mount_button(canvas: HtmlCanvasElement, on_start: js_sys::Function) -> Result<(), JsValue> {
-    start(canvas, PreviewApp::default(), on_start)
+pub fn mount_story(
+    family: &str,
+    canvas: HtmlCanvasElement,
+    on_start: js_sys::Function,
+) -> Result<(), JsValue> {
+    demos::mount(family, canvas, on_start)
 }
 
-/// Indexes into the tables of `controls`, and the two switches. Returns the
-/// height that a canvas of this width needs.
+/// The chosen value of each control of the story, then density and theme.
+/// Returns the height that a canvas of this width needs.
 #[wasm_bindgen]
-pub fn set_button(
-    variant: usize,
-    size: usize,
-    shape: usize,
-    density: usize,
-    dark: bool,
-    disabled: bool,
-    width: f32,
-) -> f32 {
-    let controls = Controls {
-        variant: variant.min(4),
-        size: size.min(4),
-        shape: shape.min(1),
-        density: density.min(3),
-        dark,
-        disabled,
+pub fn set_story(family: &str, values: Vec<u32>, density: u32, dark: bool, width: f32) -> f32 {
+    let values = values.into_iter().map(|value| value as usize).collect();
+    let selection = Selection::new(values, (density as usize).min(3), dark);
+    let Some(layout) = demos::layout(family, &selection, width) else {
+        return 0.;
     };
-    let layout = preview::layout(controls, width);
-    preview::set_controls(controls, layout.stacked);
+    scene::set_selection(selection, layout.stacked);
     WAKE.with(|wake| {
         if let Some(wake) = wake.borrow().as_ref() {
             wake.wake();

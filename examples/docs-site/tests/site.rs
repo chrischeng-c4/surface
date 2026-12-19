@@ -7,14 +7,115 @@ use surface::{ExtendedDisplayList, TextMeasurer};
 use surface_app::Event;
 use surface_app::Runtime;
 use surface_docs_site::{
-    controls::{Controls, DENSITIES},
     coverage::{Coverage, JSON},
+    demos::buttons::ButtonScene,
     families::{FAMILIES, GROUPS},
     pages::{self, Build},
-    preview::{self, PreviewApp},
-    samples,
+    scene::StoryApp,
+    stories,
+    template::Selection,
 };
 use surface_material_html::render_node;
+
+/// The names that these tests used before the Button page came from a story.
+/// Variant, size, shape and disabled are the four controls of the story.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Controls {
+    variant: usize,
+    size: usize,
+    shape: usize,
+    density: usize,
+    dark: bool,
+    disabled: bool,
+}
+
+impl Default for Controls {
+    fn default() -> Self {
+        let story = Selection::of(&stories::buttons::STORY);
+        Self {
+            variant: story.chosen(&stories::buttons::STORY, "variant"),
+            size: story.chosen(&stories::buttons::STORY, "size"),
+            shape: story.chosen(&stories::buttons::STORY, "shape"),
+            density: story.density,
+            dark: story.dark,
+            disabled: story.chosen(&stories::buttons::STORY, "disabled") == 1,
+        }
+    }
+}
+
+impl Controls {
+    fn selection(self) -> Selection {
+        // In the order of the story; `a_sample_says_what_its_controls_say`
+        // would fail on another order.
+        let values = vec![
+            self.variant,
+            self.size,
+            self.shape,
+            usize::from(self.disabled),
+        ];
+        Selection::new(values, self.density, self.dark)
+    }
+
+    fn all() -> impl Iterator<Item = Self> {
+        Selection::all(&stories::buttons::STORY)
+            .into_iter()
+            .map(|s| Self {
+                variant: s.chosen(&stories::buttons::STORY, "variant"),
+                size: s.chosen(&stories::buttons::STORY, "size"),
+                shape: s.chosen(&stories::buttons::STORY, "shape"),
+                density: s.density,
+                dark: s.dark,
+                disabled: s.chosen(&stories::buttons::STORY, "disabled") == 1,
+            })
+    }
+
+    fn key(self) -> String {
+        self.selection().key()
+    }
+
+    fn preview_key(self) -> String {
+        self.selection().preview_key()
+    }
+}
+
+/// `data-sm-density` of each step.
+const DENSITIES: [&str; 4] = ["0", "-1", "-2", "-3"];
+
+mod samples {
+    use surface_docs_site::{demos::buttons::code, stories::buttons::STORY};
+    use surface_material_html::{Node, Plain};
+
+    use super::Controls;
+
+    pub fn html(c: Controls) -> &'static str {
+        code::HTML[c.selection().html_index(&STORY)]
+    }
+
+    pub fn html_node(c: Controls) -> Option<Node<Plain>> {
+        Some(code::node(c.selection().html_index(&STORY)))
+    }
+
+    pub fn canvas(c: Controls) -> &'static str {
+        code::CANVAS[c.selection().canvas_index(&STORY)]
+    }
+}
+
+mod preview {
+    use surface_docs_site::demos::buttons;
+    pub use surface_docs_site::scene::Layout;
+
+    use super::Controls;
+
+    pub fn layout(c: Controls, width: f32) -> Layout {
+        buttons::layout(&c.selection(), width)
+    }
+}
+
+type PreviewApp = StoryApp<ButtonScene>;
+
+fn app(controls: Controls, stacked: bool) -> PreviewApp {
+    StoryApp::new(controls.selection(), stacked)
+}
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -118,7 +219,7 @@ fn every_family_has_a_page_and_the_overview_links_it() {
             family.name
         };
         assert!(page.contains(&format!("<h1>{name}</h1>")), "{}", family.id);
-        if family.id != "buttons" {
+        if !stories::ALL.iter().any(|story| story.family == family.id) {
             assert!(
                 page.contains("The demo for this family is not built yet."),
                 "{}",
@@ -182,12 +283,19 @@ fn every_code_block_is_the_text_of_a_sample_file() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("samples/desktop.Cargo.toml"),
     )
     .unwrap();
-    let default = Controls::default();
-    let allowed = [
-        toml.clone(),
-        samples::html(default).to_owned(),
-        samples::canvas(default).to_owned(),
-    ];
+    let mut allowed = vec![toml];
+    for demo in &surface_docs_site::demos::DEMOS {
+        let default = Selection::of(demo.story);
+        for sample in [
+            demo.html.get(default.html_index(demo.story)),
+            demo.canvas.get(default.canvas_index(demo.story)),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            allowed.push((*sample).to_owned());
+        }
+    }
     let mut found = Vec::new();
     for (path, html) in site().iter().filter(|(p, _)| p.ends_with(".html")) {
         for block in code_blocks(html) {
@@ -205,7 +313,7 @@ fn every_code_block_is_the_text_of_a_sample_file() {
 fn the_code_of_every_combination_is_a_compiled_sample() {
     let site = site();
     let data: serde_json::Value =
-        serde_json::from_str(page(&site, "assets/button-code.json")).unwrap();
+        serde_json::from_str(page(&site, "assets/buttons-code.json")).unwrap();
     assert_eq!(data.as_object().unwrap().len(), 800);
     for controls in Controls::all() {
         let entry = &data[controls.key()];
@@ -277,7 +385,7 @@ fn the_button_page_holds_100_previews_made_by_the_samples() {
         let plain = &previews[&controls.preview_key()];
         let mut expected = render_node(&samples::html_node(controls).unwrap());
         if controls.density != 0 {
-            let attr = format!(" data-sm-density=\"{}\"", DENSITIES[controls.density].1);
+            let attr = format!(" data-sm-density=\"{}\"", DENSITIES[controls.density]);
             assert!(expected.contains(&attr), "{}", controls.key());
             expected = expected.replace(&attr, "");
         }
@@ -312,11 +420,7 @@ impl TextMeasurer for Fonts {
 }
 
 fn paint(controls: Controls) -> ExtendedDisplayList {
-    let mut runtime = Runtime::new(PreviewApp {
-        controls,
-        ..Default::default()
-    })
-    .unwrap();
+    let mut runtime = Runtime::new(app(controls, false)).unwrap();
     runtime.set_reduced_motion(true);
     runtime.render_extended(360., 220., &mut Fonts).unwrap()
 }
@@ -452,14 +556,14 @@ fn every_sample_is_formatted() {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("samples");
     std::fs::create_dir_all(&dir).unwrap();
     let mut files = Vec::new();
-    for (index, controls) in Controls::all().enumerate() {
-        for (kind, text) in [
-            ("html", samples::html(controls)),
-            ("canvas", samples::canvas(controls)),
-        ] {
-            let path = dir.join(format!("{kind}_{index}.rs"));
-            std::fs::write(&path, text).unwrap();
-            files.push(path);
+    use surface_docs_site::demos::DEMOS;
+    for demo in &DEMOS {
+        for (kind, texts) in [("html", demo.html), ("canvas", demo.canvas)] {
+            for (index, text) in texts.iter().enumerate() {
+                let path = dir.join(format!("{}_{kind}_{index}.rs", demo.story.family));
+                std::fs::write(&path, text).unwrap();
+                files.push(path);
+            }
         }
     }
     let output = std::process::Command::new("rustfmt")
@@ -556,11 +660,7 @@ const FIXED: [&str; 2] = ["state-enabled", "state-disabled"];
 
 fn run(controls: Controls, width: f32) -> (Runtime<PreviewApp>, preview::Layout) {
     let layout = preview::layout(controls, width);
-    let mut runtime = Runtime::new(PreviewApp {
-        controls,
-        stacked: layout.stacked,
-    })
-    .unwrap();
+    let mut runtime = Runtime::new(app(controls, layout.stacked)).unwrap();
     runtime.set_reduced_motion(true);
     runtime
         .render_extended(width, layout.height, &mut Fonts)
@@ -808,7 +908,7 @@ fn links_are_relative_and_resolve_below_a_sub_path() {
     };
     for (path, text) in &site {
         if path.ends_with(".html") {
-            for name in ["href", "src", "data-wasm"] {
+            for name in ["href", "src", "data-wasm", "data-code"] {
                 for reference in attribute_values(text, name) {
                     check(path, &reference);
                 }
@@ -816,14 +916,11 @@ fn links_are_relative_and_resolve_below_a_sub_path() {
         }
     }
     // The page script is loaded by the home page and the component pages.
-    // Its `import` is relative to the script, and its `fetch` to the Button
-    // page, which is the only page that calls it.
+    // Its `import` is relative to the script. It fetches the URL that the
+    // component page gives in `data-code`, which is checked above.
     let script = &site["assets/site.js"];
     for reference in script_values(script, "from \"") {
         check("assets/site.js", &reference);
-    }
-    for reference in script_values(script, "fetch(\"") {
-        check("components/buttons.html", &reference);
     }
     assert!(checked > 200, "only {checked} references were checked");
 }

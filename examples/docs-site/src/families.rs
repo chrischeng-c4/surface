@@ -6,6 +6,9 @@ pub struct Group {
     pub name: &'static str,
 }
 
+/// The family that the home page links to.
+pub const FEATURED: &str = "buttons";
+
 pub const GROUPS: [Group; 6] = [
     Group {
         id: "actions",
@@ -44,7 +47,7 @@ const fn family(id: &'static str, name: &'static str, group: &'static str) -> Fa
 }
 
 pub const FAMILIES: [Family; 40] = [
-    family("buttons", "Buttons", "actions"),
+    family(FEATURED, "Buttons", "actions"),
     family("icon-buttons", "Icon buttons", "actions"),
     family("segmented-buttons", "Segmented buttons", "actions"),
     family("button-groups", "Button groups", "actions"),

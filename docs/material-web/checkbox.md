@@ -61,17 +61,22 @@ invalid `data-*` attributes.
 | `sm-checkbox__row`, `__control`, `__input`, `__box`, `__label`, `__support` | Structural parts |
 | `sm-checkbox__icon`, `--check`, `--indeterminate` | Checkmark (`MaterialSymbol::Check`) and dash (`MaterialSymbol::Remove`) SVGs |
 
-## ARIA and semantics
+## Usage
+
+A checkbox lets a user select one or more independent options or represent a
+mixed (indeterminate) parent state.
+
+### Behavior
+
+| Mode | Behavior |
+| --- | --- |
+| JavaScript off | Native checkbox toggles on click and `Space`, submits `name=value` when checked, respects `required` and `disabled`, and renders indeterminate visuals via `.sm-checkbox--indeterminate`. |
+| JavaScript on (`<surface-checkbox>`) | Sets the IDL `input.indeterminate = true` property when `data-sm-indeterminate="true"` is present. On the first user `change`, clears `input.indeterminate`, removes `data-sm-indeterminate` and `aria-checked="mixed"`, and removes `.sm-checkbox--indeterminate`. |
+
+## Accessibility
 
 - Native `<input type="checkbox">` paired with `<label for="{id}">`.
 - Indeterminate state emits `aria-checked="mixed"` and `data-sm-indeterminate` on `<input>`.
 - Active error (when not disabled) emits `aria-invalid="true"` on `<input>` and links `<p id="{id}-support">` via `aria-describedby`.
 - Supporting text also links `<p id="{id}-support">` via `aria-describedby`.
 - The visual box `.sm-checkbox__box` is marked `aria-hidden="true"`.
-
-## Behavior
-
-| Mode | Behavior |
-| --- | --- |
-| JavaScript off | Native checkbox toggles on click and `Space`, submits `name=value` when checked, respects `required` and `disabled`, and renders indeterminate visuals via `.sm-checkbox--indeterminate`. |
-| JavaScript on (`<surface-checkbox>`) | Sets the IDL `input.indeterminate = true` property when `data-sm-indeterminate="true"` is present. On the first user `change`, clears `input.indeterminate`, removes `data-sm-indeterminate` and `aria-checked="mixed"`, and removes `.sm-checkbox--indeterminate`. |
