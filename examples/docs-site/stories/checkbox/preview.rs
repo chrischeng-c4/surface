@@ -41,7 +41,7 @@ fn options<'a>(
         name: None,
         value,
         disabled,
-        error: selection.values[1] == 1,
+        error: selection.chosen(&crate::stories::checkbox::STORY, "error") == 1,
         error_description: None,
         direction: LayoutDirection::LeftToRight,
         text_scale: 1.,
@@ -54,7 +54,7 @@ fn options<'a>(
 pub struct CheckboxScene {
     live: Option<CheckValue>,
     chosen: usize,
-    motions: [CheckboxMotion; 3],
+    motion: CheckboxMotion,
 }
 
 impl CheckboxScene {
@@ -68,7 +68,7 @@ impl Scene for CheckboxScene {
     const STORY: &'static Story = &crate::stories::checkbox::STORY;
 
     fn select(&mut self, selection: &Selection) {
-        let chosen = selection.values[0];
+        let chosen = selection.chosen(Self::STORY, "value");
         if chosen != self.chosen {
             (self.chosen, self.live) = (chosen, None);
         }
@@ -82,23 +82,16 @@ impl Scene for CheckboxScene {
         code::canvas(
             selection.canvas_index(Self::STORY),
             self.value(),
-            &self.motions[0],
+            &self.motion,
             |value| value,
         )
     }
 
-    fn fixed(&self, selection: &Selection, disabled: bool) -> Option<View<CheckValue>> {
-        let (id, motion) = if disabled {
-            ("state-disabled", &self.motions[2])
-        } else {
-            ("state-enabled", &self.motions[1])
-        };
-        let options = options(id, VALUES[selection.values[0]], selection, disabled);
-        Some(
-            scene::theme(selection)
-                .checkbox_with_options(options, motion, |value| value)
-                .without_interaction(None),
-        )
+    fn fixed(&self, selection: &Selection, id: &str, disabled: bool) -> Option<View<CheckValue>> {
+        let value = VALUES[selection.chosen(Self::STORY, "value")];
+        let options = options(id, value, selection, disabled);
+        let motion = CheckboxMotion::default();
+        Some(scene::theme(selection).checkbox_with_options(options, &motion, |value| value))
     }
 
     fn advance(
@@ -109,42 +102,36 @@ impl Scene for CheckboxScene {
         press: Option<FramePress<'_>>,
         hovered: Option<&str>,
     ) -> AnimationUpdate {
-        let disabled = selection.values[3] == 1;
+        let disabled = selection.chosen(Self::STORY, "disabled") == 1;
         let value = self.value();
         let options = options("terms", value, selection, disabled);
-        self.motions[0].advance(options, &frame, &input, press, hovered)
+        self.motion.advance(options, &frame, &input, press, hovered)
     }
 }
 
 fn sizes() -> Sizes {
-    let rows = [
-        ("Row height", tokens::ROW_HEIGHT),
-        ("Row floor with density", tokens::MIN_VISUAL_HEIGHT),
-        ("Minimum touch target", tokens::MIN_TARGET),
-        ("Box", tokens::BOX_SIZE),
-        ("Box corner radius", tokens::BOX_CORNER_RADIUS),
-        ("Outline", tokens::OUTLINE_WIDTH),
-        ("State layer", tokens::STATE_LAYER_SIZE),
-        ("Gap to the label", tokens::LABEL_GAP),
-    ]
-    .map(|(name, value)| vec![name.to_owned(), value.to_string()])
-    .into();
-    Sizes {
-        label: "Checkbox sizes",
-        intro: "Fixed sizes. A checkbox has no size option.",
-        head: &["Measure", "dp"],
-        rows,
-        control: None,
-        note: "Numbers from <span class=\"mono\">crates/surface-material-tokens/src/components/inputs.rs</span>.",
-    }
+    Sizes::fixed(
+        "Checkbox sizes",
+        "Fixed sizes. A checkbox has no size option.",
+        "crates/surface-material-tokens/src/components/inputs.rs",
+        &[
+            ("Row height", tokens::ROW_HEIGHT),
+            ("Row floor with density", tokens::MIN_VISUAL_HEIGHT),
+            ("Minimum touch target", tokens::MIN_TARGET),
+            ("Box", tokens::BOX_SIZE),
+            ("Box corner radius", tokens::BOX_CORNER_RADIUS),
+            ("Outline", tokens::OUTLINE_WIDTH),
+            ("State layer", tokens::STATE_LAYER_SIZE),
+            ("Gap to the label", tokens::LABEL_GAP),
+        ],
+    )
 }
 
 fn facts(selection: &Selection) -> Facts {
-    let (error, support, disabled) = (
-        selection.values[1] == 1,
-        selection.values[2] == 1,
-        selection.values[3] == 1,
-    );
+    let story = &crate::stories::checkbox::STORY;
+    let error = selection.chosen(story, "error") == 1;
+    let support = selection.chosen(story, "supporting") == 1;
+    let disabled = selection.chosen(story, "disabled") == 1;
     let mut text = format!(
         "Box {} dp, row {} dp at density {}.",
         tokens::BOX_SIZE,
@@ -163,74 +150,34 @@ fn facts(selection: &Selection) -> Facts {
     }
 }
 
-/// Each card sets every control that changes the look.
 const STATES: [State; 5] = [
-    State {
-        name: "Unchecked",
-        note: "The default.",
-        class: "",
-        set: &[
-            ("value", 0),
-            ("error", 0),
-            ("supporting", 0),
-            ("disabled", 0),
-        ],
-    },
-    State {
-        name: "Checked",
-        note: "state(CheckboxState::Checked)",
-        class: "",
-        set: &[
-            ("value", 1),
-            ("error", 0),
-            ("supporting", 0),
-            ("disabled", 0),
-        ],
-    },
-    State {
-        name: "Mixed",
-        note: "state(CheckboxState::Indeterminate)",
-        class: "",
-        set: &[
-            ("value", 2),
-            ("error", 0),
-            ("supporting", 0),
-            ("disabled", 0),
-        ],
-    },
-    State {
-        name: "Error",
-        note: "error(..). The text replaces the supporting text.",
-        class: "",
-        set: &[
-            ("value", 0),
-            ("error", 1),
-            ("supporting", 0),
-            ("disabled", 0),
-        ],
-    },
-    State {
-        name: "Disabled",
-        note: "disabled(true). No error styling.",
-        class: "",
-        set: &[
-            ("value", 1),
-            ("error", 0),
-            ("supporting", 0),
-            ("disabled", 1),
-        ],
-    },
+    State::new("Unchecked", "The default.", &[]),
+    State::new("Checked", "state(CheckboxState::Checked)", &[("value", 1)]),
+    State::new(
+        "Mixed",
+        "state(CheckboxState::Indeterminate)",
+        &[("value", 2)],
+    ),
+    State::new(
+        "Error",
+        "error(..). The text replaces the supporting text.",
+        &[("error", 1)],
+    ),
+    State::new(
+        "Disabled",
+        "disabled(true). No error styling.",
+        &[("value", 1), ("disabled", 1)],
+    ),
 ];
 
 pub static TEXT: PageText = PageText {
-    title: "Checkbox",
-    html_note: "Native <span class=\"mono\">&lt;input type=\"checkbox\"&gt;</span>. Works with JavaScript off.",
+    element: "<input type=\"checkbox\">",
     canvas_note: "Click the top checkbox, or move to it with Tab and press Space. Hover, focus and pressed come only from real input. The canvas draws no error text: the application draws it.",
     canvas_label: "A live Accept terms checkbox, with an enabled and a disabled one below it",
     code_intro: "Follows the controls above. The value of a canvas checkbox belongs to the application.",
     states_intro: "The HTML version. Only states that options set. To see hover, focus and pressed, use the previews.",
     states: &STATES,
-    css: "",
     sizes: Some(sizes),
     facts: Some(facts),
+    ..PageText::new("Checkbox")
 };

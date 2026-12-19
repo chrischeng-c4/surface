@@ -9,16 +9,19 @@ use std::{env, fs};
 
 #[path = "build/mod.rs"]
 mod checks;
-#[path = "stories/mod.rs"]
-mod stories;
-#[allow(dead_code)]
-#[path = "src/story.rs"]
-mod story;
+mod story {
+    pub use surface_docs_stories::story::*;
+}
+
+use surface_docs_stories::stories;
 
 use checks::{check, docs, source, table};
 use story::{Form, Line, Story};
 
-const DENSITIES: [&str; check::DENSITIES] = ["Standard", "Comfortable", "Compact", "Dense"];
+/// Values of the two controls that the template adds: density and theme.
+const DENSITY_VALUES: usize = 4;
+const THEME_VALUES: usize = 2;
+const DENSITIES: [&str; DENSITY_VALUES] = ["Standard", "Comfortable", "Compact", "Dense"];
 const HTML_CRATE: &str = "surface_material_html";
 const CANVAS_CRATE: &str = "surface_material";
 
@@ -194,6 +197,9 @@ fn story_code(
     let (html, canvas) = (read("html.rs"), read("canvas.rs"));
     check::story(story, folder, html.is_some(), canvas.is_some())?;
     check::limits(story)?;
+    let preview =
+        read("preview.rs").ok_or_else(|| format!("story `{folder}`: preview.rs is missing"))?;
+    check::reads(story, &preview)?;
 
     let types = &story.types;
     let fields = |names: &[&str], krate: &Crate| source::options(folder, names, &krate.sources);
@@ -269,7 +275,7 @@ fn story_code(
     // Code of each combination.
     let counts: Vec<usize> = story.controls.iter().map(|c| c.values.len()).collect();
     let mut radix = counts.clone();
-    radix.push(check::DENSITIES);
+    radix.push(DENSITY_VALUES);
     let has_density = html_fields.iter().any(|field| field.name == "density");
     let mut html_samples = Samples::default();
     if let Some(base) = &html {
@@ -300,7 +306,7 @@ fn story_code(
             html_samples.add(copy(base, HTML_CRATE, &lines, &[]));
         }
     }
-    radix.push(check::THEMES);
+    radix.push(THEME_VALUES);
     let mut canvas_samples = Samples::default();
     if let Some(base) = &canvas {
         check::marker(folder, "canvas.rs", base)?;
@@ -424,6 +430,104 @@ fn story_code(
     Ok(())
 }
 
+/// The type of `preview.rs` that implements `Scene`.
+fn scene(folder: &str, text: &str) -> String {
+    syn::parse_file(text)
+        .unwrap_or_else(|error| panic!("story `{folder}`: preview.rs: {error}"))
+        .items
+        .into_iter()
+        .find_map(|item| {
+            let syn::Item::Impl(block) = item else {
+                return None;
+            };
+            let (_, path, _) = block.trait_?;
+            if path.segments.last()?.ident != "Scene" {
+                return None;
+            }
+            let syn::Type::Path(path) = *block.self_ty else {
+                return None;
+            };
+            Some(path.path.segments.last()?.ident.to_string())
+        })
+        .unwrap_or_else(|| panic!("story `{folder}`: preview.rs has no `Scene`"))
+}
+
+/// The modules of the story folders, the list of demos, and the two calls that
+/// pick one by family.
+fn demos(manifest: &Path, out: &Path) {
+    const NATIVE: &str = "#[cfg(not(target_arch = \"wasm32\"))]";
+    let mut modules = String::new();
+    let mut list = String::new();
+    let mut layouts = String::new();
+    let mut mounts = String::new();
+    for (folder, _) in stories::FOLDERS {
+        let module = folder.replace('-', "_");
+        let dir = manifest.join("stories").join(folder);
+        let preview = dir.join("preview.rs");
+        writeln!(modules, "#[path = {preview:?}]\npub mod {module};").unwrap();
+        // The base files, compiled as written. The pages show the copies.
+        for (file, gate) in [("canvas", ""), ("html", NATIVE)] {
+            let path = dir.join(format!("{file}.rs"));
+            if path.is_file() {
+                writeln!(
+                    modules,
+                    "{gate}\n#[allow(dead_code)]\n#[path = {path:?}]\nmod {module}_{file};"
+                )
+                .unwrap();
+            }
+        }
+        let node = if dir.join("html.rs").is_file() {
+            format!("Some({module}::code::node)")
+        } else {
+            "None".to_owned()
+        };
+        writeln!(
+            list,
+            "    crate::template::Demo {{ story: &crate::stories::{module}::STORY, meta: &{module}::code::META, text: &{module}::TEXT, html: &{module}::code::HTML, canvas: &{module}::code::CANVAS, node: {node} }},"
+        )
+        .unwrap();
+        writeln!(
+            layouts,
+            "        {folder:?} => Some({module}::layout(selection, width)),"
+        )
+        .unwrap();
+        let text = fs::read_to_string(&preview).unwrap();
+        let scene = scene(folder, &text);
+        writeln!(
+            mounts,
+            "        {folder:?} => crate::web::start(canvas, crate::scene::StoryApp::<{module}::{scene}>::default(), on_start),"
+        )
+        .unwrap();
+    }
+    let count = stories::FOLDERS.len();
+    let all = format!(
+        "{modules}
+{NATIVE}
+pub static DEMOS: [crate::template::Demo; {count}] = [
+{list}];
+
+/// The canvas height of one family at one width.
+pub fn layout(family: &str, selection: &Selection, width: f32) -> Option<Layout> {{
+    match family {{
+{layouts}        _ => None,
+    }}
+}}
+
+#[cfg(target_arch = \"wasm32\")]
+pub fn mount(
+    family: &str,
+    canvas: web_sys::HtmlCanvasElement,
+    on_start: js_sys::Function,
+) -> Result<(), wasm_bindgen::JsValue> {{
+    match family {{
+{mounts}        _ => Err(wasm_bindgen::JsValue::from_str(\"no demo\")),
+    }}
+}}
+"
+    );
+    fs::write(out.join("demos.rs"), all).unwrap();
+}
+
 fn main() {
     let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("set by cargo"));
     let root = manifest.join("../..");
@@ -461,4 +565,5 @@ fn main() {
     for (folder, story) in stories::FOLDERS {
         story_code(&root, &out, folder, story, &crates).unwrap_or_else(|error| panic!("{error}"));
     }
+    demos(&manifest, &out);
 }

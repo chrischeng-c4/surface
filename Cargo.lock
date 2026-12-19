@@ -4032,6 +4032,7 @@ dependencies = [
  "serde_json",
  "surface",
  "surface-app",
+ "surface-docs-stories",
  "surface-material",
  "surface-material-html",
  "surface-material-tokens",
@@ -4041,6 +4042,10 @@ dependencies = [
  "wasm-bindgen",
  "web-sys",
 ]
+
+[[package]]
+name = "surface-docs-stories"
+version = "0.1.138"
 
 [[package]]
 name = "surface-driver"

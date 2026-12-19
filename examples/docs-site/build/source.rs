@@ -36,7 +36,30 @@ fn written(tokens: &impl ToTokens) -> String {
     ] {
         text = text.replace(from, to);
     }
-    text
+    // `Fn (u8)` is `Fn(u8)`.
+    let mut out = String::new();
+    for c in text.chars() {
+        if c == '(' && out.ends_with(' ') {
+            let before = out.trim_end().chars().next_back();
+            if before.is_some_and(|b| b.is_alphanumeric() || b == '_') {
+                out.pop();
+            }
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Whether an item is only for tests, or hidden from the docs.
+fn skipped(attrs: &[Attribute]) -> bool {
+    attrs.iter().any(|attr| {
+        let Ok(list) = attr.meta.require_list() else {
+            return false;
+        };
+        let inside = list.tokens.to_string();
+        (attr.path().is_ident("cfg") && inside == "test")
+            || (attr.path().is_ident("doc") && inside == "hidden")
+    })
 }
 
 /// All lines of the doc comment.
@@ -63,6 +86,12 @@ fn items(sources: &[(String, String)]) -> Vec<(String, Item)> {
             parsed
                 .items
                 .into_iter()
+                .filter(|item| !match item {
+                    Item::Struct(item) => skipped(&item.attrs),
+                    Item::Impl(item) => skipped(&item.attrs),
+                    Item::Fn(item) => skipped(&item.attrs),
+                    _ => false,
+                })
                 .map(move |item| (file.clone(), item))
         })
         .collect()
@@ -81,30 +110,25 @@ fn base_name(ty: &syn::Type) -> Option<String> {
     }
 }
 
-fn setter(signature: &Signature, attrs: &[Attribute]) -> Option<Field> {
+/// A method of `owner` that takes `self` and returns the type again.
+fn setter(owner: &str, signature: &Signature, attrs: &[Attribute]) -> Option<Field> {
     let ReturnType::Type(_, returns) = &signature.output else {
         return None;
     };
     let mut inputs = signature.inputs.iter();
     let by_value = matches!(inputs.next(), Some(FnArg::Receiver(r)) if r.reference.is_none());
-    if !by_value || written(returns) != "Self" {
+    let own = matches!(&**returns, syn::Type::Path(_))
+        && base_name(returns).is_some_and(|name| name == "Self" || name == owner);
+    if !by_value || !own {
         return None;
     }
-    let args: Vec<(String, String)> = inputs
+    let types: Vec<String> = inputs
         .filter_map(|input| match input {
-            FnArg::Typed(arg) => Some((written(&arg.pat), written(&arg.ty))),
+            FnArg::Typed(arg) => Some(written(&arg.ty)),
             FnArg::Receiver(_) => None,
         })
         .collect();
-    // One argument shows its type, more show their names.
-    let ty = match args.as_slice() {
-        [(_, ty)] => ty.clone(),
-        _ => args
-            .iter()
-            .map(|(n, _)| n.as_str())
-            .collect::<Vec<_>>()
-            .join(", "),
-    };
+    let ty = types.join(", ");
     Some(Field {
         name: signature.ident.to_string(),
         ty,
@@ -130,7 +154,11 @@ pub fn options(
         let Some(found) = found else {
             return Err(format!("story `{story}`: the source has no type `{name}`"));
         };
-        for field in found.fields.iter().filter(|f| is_public(&f.vis)) {
+        for field in found
+            .fields
+            .iter()
+            .filter(|f| is_public(&f.vis) && !skipped(&f.attrs))
+        {
             fields.push(Field {
                 name: field.ident.as_ref().expect("a named field").to_string(),
                 ty: written(&field.ty),
@@ -145,8 +173,8 @@ pub fn options(
             }
             for item in &block.items {
                 if let ImplItem::Fn(method) = item {
-                    if is_public(&method.vis) {
-                        setters.extend(setter(&method.sig, &method.attrs));
+                    if is_public(&method.vis) && !skipped(&method.attrs) {
+                        setters.extend(setter(name, &method.sig, &method.attrs));
                     }
                 }
             }
@@ -165,15 +193,26 @@ pub fn public_field_names(name: &str, sources: &[(String, String)]) -> Vec<Strin
     let mut names = Vec::new();
     for (_, text) in sources {
         let mut inside = false;
+        // The next item is only for tests, or hidden.
+        let mut skip = false;
         for line in text.lines() {
+            let attribute = line.trim();
+            if attribute == "#[cfg(test)]" || attribute == "#[doc(hidden)]" {
+                skip = true;
+                continue;
+            }
+            if attribute.starts_with("#[") || attribute.starts_with("//") {
+                continue;
+            }
+            let skipped = std::mem::take(&mut skip);
             if let Some(rest) = line.strip_prefix("pub struct ") {
                 let end = rest
                     .find(|c: char| !c.is_ascii_alphanumeric() && c != '_')
                     .unwrap_or(rest.len());
-                inside = &rest[..end] == name && !rest.ends_with(';');
+                inside = !skipped && &rest[..end] == name && !rest.ends_with(';');
             } else if line.starts_with('}') {
                 inside = false;
-            } else if inside {
+            } else if inside && !skipped {
                 let field = line.trim().strip_prefix("pub ");
                 if let Some((field, _)) = field.and_then(|field| field.split_once(':')) {
                     names.push(field.to_owned());
@@ -211,7 +250,10 @@ pub fn builders(types: &[&str], sources: &[(String, String)]) -> Vec<Function> {
                 continue;
             };
             let returns = written(returns);
-            if is_public(&vis) && takes && (returns.contains("View<") || returns.contains("Node<"))
+            if is_public(&vis)
+                && !skipped(&attrs)
+                && takes
+                && (returns.contains("View<") || returns.contains("Node<"))
             {
                 found.push(Function {
                     name: signature.ident.to_string(),

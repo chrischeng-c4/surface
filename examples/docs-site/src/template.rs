@@ -43,6 +43,17 @@ impl Selection {
             .map(|(value, control)| (*value, control.values.len()))
     }
 
+    /// The chosen value of the control `id`, in any order of the story.
+    ///
+    /// # Panics
+    ///
+    /// When the story has no such control. The build checks `preview.rs`.
+    pub fn chosen(&self, story: &Story, id: &str) -> usize {
+        let at = story.controls.iter().position(|control| control.id == id);
+        let at = at.unwrap_or_else(|| panic!("{}: no control {id}", story.family));
+        self.values[at]
+    }
+
     /// The index of the HTML sample. The theme is CSS, so it is not in it.
     pub fn html_index(&self, story: &Story) -> usize {
         index(self.controls(story).chain([(self.density, 4)]))
@@ -107,8 +118,29 @@ pub struct State {
     pub note: &'static str,
     /// A class that forces a look, or nothing.
     pub class: &'static str,
-    /// Control id and value. The other controls follow the page.
+    /// Control id and value, for the controls that differ from the default.
     pub set: &'static [(&'static str, usize)],
+}
+
+impl State {
+    pub const fn new(
+        name: &'static str,
+        note: &'static str,
+        set: &'static [(&'static str, usize)],
+    ) -> Self {
+        Self {
+            name,
+            note,
+            class: "",
+            set,
+        }
+    }
+
+    /// The card forces a look with `class`.
+    pub const fn forced(mut self, class: &'static str) -> Self {
+        self.class = class;
+        self
+    }
 }
 
 /// The size table of a component.
@@ -120,7 +152,29 @@ pub struct Sizes {
     /// The control whose values are the rows, in order.
     pub control: Option<&'static str>,
     /// Markup.
-    pub note: &'static str,
+    pub note: String,
+}
+
+impl Sizes {
+    /// Fixed sizes: one row for each name and token. `file` holds the tokens.
+    pub fn fixed(
+        label: &'static str,
+        intro: &'static str,
+        file: &str,
+        measures: &[(&str, f32)],
+    ) -> Self {
+        Self {
+            label,
+            intro,
+            head: &["Measure", "dp"],
+            rows: measures
+                .iter()
+                .map(|(name, value)| vec![(*name).to_owned(), value.to_string()])
+                .collect(),
+            control: None,
+            note: format!("Numbers from <span class=\"mono\">{file}</span>."),
+        }
+    }
 }
 
 /// The line below the previews.
@@ -134,13 +188,17 @@ pub struct Facts {
 /// The words of one page that only the site needs.
 pub struct PageText {
     pub title: &'static str,
+    /// The native element of the HTML version, such as `<button>`.
+    pub element: &'static str,
     /// Markup below each preview.
-    pub html_note: &'static str,
     pub canvas_note: &'static str,
     pub canvas_label: &'static str,
     pub code_intro: &'static str,
     pub states_intro: &'static str,
     pub states: &'static [State],
+    /// The controls that the state cards take from the page. The cards hold
+    /// every other control at its default, or at the value that they set.
+    pub follow: &'static [&'static str],
     /// Style rules for the state cards.
     pub css: &'static str,
     pub sizes: Option<fn() -> Sizes>,
@@ -152,12 +210,13 @@ impl PageText {
     pub const fn new(title: &'static str) -> Self {
         Self {
             title,
-            html_note: "",
+            element: "",
             canvas_note: "",
             canvas_label: "",
             code_intro: "Follows the controls above.",
             states_intro: "",
             states: &[],
+            follow: &[],
             css: "",
             sizes: None,
             facts: None,
@@ -289,6 +348,14 @@ mod page {
         format!("<figure class=\"pane\"><figcaption class=\"ph\"><strong>{title}</strong><span class=\"mono\">{krate}</span></figcaption>")
     }
 
+    fn native(element: &str) -> String {
+        if element.is_empty() {
+            return String::new();
+        }
+        let element = element.replace('<', "&lt;").replace('>', "&gt;");
+        format!("Native <span class=\"mono\">{element}</span>. Works with JavaScript off.")
+    }
+
     fn try_section(demo: &Demo) -> String {
         let story = demo.story;
         let default = Selection::of(story);
@@ -318,7 +385,7 @@ mod page {
                 "{}<div class=\"m3 pbody\" id=\"html-preview\"{target}>{}</div>\n<p class=\"pnote\"><span>{}{why}</span></p></figure>",
                 pane_head("HTML", "surface-material-html"),
                 demo.markup(&default).unwrap_or_default(),
-                demo.text.html_note,
+                native(demo.text.element),
             )
             .unwrap();
         }
@@ -403,13 +470,16 @@ mod page {
             .iter()
             .filter_map(|state| {
                 let mut selection = Selection::of(demo.story);
-                let set: Vec<String> = state
-                    .set
+                for (id, value) in state.set {
+                    selection.values[at(id)] = *value;
+                }
+                let set: Vec<String> = demo
+                    .story
+                    .controls
                     .iter()
-                    .map(|(id, value)| {
-                        selection.values[at(id)] = *value;
-                        format!("{}:{value}", at(id))
-                    })
+                    .enumerate()
+                    .filter(|(_, control)| !demo.text.follow.contains(&control.id))
+                    .map(|(i, _)| format!("{i}:{}", selection.values[i]))
                     .collect();
                 let key = slug(state.name);
                 let markup = picture(&demo.markup(&selection)?, &key, state.class);

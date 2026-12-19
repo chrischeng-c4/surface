@@ -302,7 +302,7 @@ fn home(build: &Build<'_>) -> String {
 <div class="sec-head"><h2 id="comps">Components</h2><p>{count} Material 3 families. The status of each track comes from the coverage record.</p></div>
 <div class="grid2">
 <a class="card go" href="components/index.html"><h3>Component overview</h3><p>Every family in six groups, with the status of the canvas native, canvas web and HTML tracks.</p><span class="more">Open the overview</span></a>
-<a class="card go" href="components/buttons.html"><h3>Button</h3><p>The HTML and WebGPU versions side by side. Variants, sizes, density and the Rust code for both.</p><span class="more">Open the Button page</span></a>
+<a class="card go" href="components/{featured}.html"><h3>Button</h3><p>The HTML and WebGPU versions side by side. Variants, sizes, density and the Rust code for both.</p><span class="more">Open the Button page</span></a>
 </div>
 <ul class="grps" aria-label="Component groups">{groups}</ul>
 </section>"##,
@@ -317,6 +317,7 @@ fn home(build: &Build<'_>) -> String {
         copy = template::copy_button("copy-toml", "toml"),
         toml = escape_html(CARGO_SAMPLE),
         count = FAMILIES.len(),
+        featured = crate::families::FEATURED,
     );
     shell(
         "",

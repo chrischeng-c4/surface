@@ -69,8 +69,10 @@ pub trait Scene: Default + 'static {
     fn update(&mut self, _message: Self::Message) {}
     /// The live component, made by the compiled sample.
     fn live(&self, selection: &Selection) -> View<Self::Message>;
-    /// The same component with no input, enabled or disabled.
-    fn fixed(&self, selection: &Selection, disabled: bool) -> Option<View<Self::Message>>;
+    /// The same component with another `id`, enabled or disabled. The
+    /// template takes its input away.
+    fn fixed(&self, selection: &Selection, id: &str, disabled: bool)
+        -> Option<View<Self::Message>>;
     fn advance(
         &mut self,
         _selection: &Selection,
@@ -201,8 +203,13 @@ impl<S: Scene> Application for StoryApp<S> {
         let row = Node::new(Role::Group, "Fixed states")
             .styled(row.align(Align::Center).gap(GAP).shrink(0.));
         let fixed = [false, true].into_iter().filter_map(|disabled| {
-            let component = self.scene.fixed(&self.selection, disabled)?;
-            Some(captioned(&theme, disabled, component))
+            let id = ["state-enabled", "state-disabled"][usize::from(disabled)];
+            let component = self.scene.fixed(&self.selection, id, disabled)?;
+            Some(captioned(
+                &theme,
+                disabled,
+                component.without_interaction(None),
+            ))
         });
         stage(
             &theme,

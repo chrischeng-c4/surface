@@ -5,12 +5,9 @@ use crate::story::{Form, Forms, Line, Story};
 use super::source::{self, Field};
 use super::table::Row;
 
-/// HTML previews and code combinations of one story.
+/// HTML previews of one story. Its code combinations are these times the
+/// values of the two controls below, so at most 800.
 pub const PREVIEW_LIMIT: usize = 100;
-pub const CODE_LIMIT: usize = 800;
-/// Values of the two controls that the template adds: density and theme.
-pub const DENSITIES: usize = 4;
-pub const THEMES: usize = 2;
 /// The line of a base file that the lines of the chosen values replace.
 pub const MARKER: &str = "//@ options";
 
@@ -71,18 +68,30 @@ pub fn story(story: &Story, folder: &str, html: bool, canvas: bool) -> Result<()
 
 pub fn limits(story: &Story) -> Result<(), String> {
     let previews: usize = story.controls.iter().map(|c| c.values.len()).product();
-    let code = previews * DENSITIES * THEMES;
     if previews > PREVIEW_LIMIT {
         return fail(
             story.family,
             format!("{previews} HTML previews, and the limit is {PREVIEW_LIMIT}"),
         );
     }
-    if code > CODE_LIMIT {
-        return fail(
-            story.family,
-            format!("{code} code combinations, and the limit is {CODE_LIMIT}"),
-        );
+    Ok(())
+}
+
+/// `preview.rs` reads each control by the ID of one of the story, and never
+/// by its position.
+pub fn reads(story: &Story, preview: &str) -> Result<(), String> {
+    let name = story.family;
+    if preview.contains("selection.values") {
+        return fail(name, "preview.rs reads a control by position");
+    }
+    for call in preview.split(".chosen(").skip(1) {
+        let call = call.split(')').next().unwrap_or_default();
+        let Some(id) = call.split('"').nth(1) else {
+            return fail(name, "preview.rs reads a control by a name in a variable");
+        };
+        if !story.controls.iter().any(|control| control.id == id) {
+            return fail(name, format!("preview.rs reads the unknown control `{id}`"));
+        }
     }
     Ok(())
 }

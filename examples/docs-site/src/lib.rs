@@ -9,9 +9,7 @@ pub mod meta;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod pages;
 pub mod scene;
-#[path = "../stories/mod.rs"]
-pub mod stories;
-pub mod story;
+pub use surface_docs_stories::{stories, story};
 pub mod template;
 #[cfg(target_arch = "wasm32")]
 mod web;

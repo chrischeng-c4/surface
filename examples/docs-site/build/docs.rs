@@ -1,6 +1,6 @@
 //! The `Usage`, `Accessibility` and `Options` headings of a docs page.
 
-use pulldown_cmark::{html, CowStr, Event, Options, Parser, Tag};
+use pulldown_cmark::{html, CowStr, Event, LinkType, Options, Parser, Tag};
 
 use super::REPO;
 
@@ -70,7 +70,11 @@ pub fn markup(path: &str, text: &str) -> String {
             dest_url,
             title,
             id,
-        }) if !dest_url.starts_with("https://") => {
+        }) if link_type != LinkType::Email
+            && !["http://", "https://", "mailto:"]
+                .iter()
+                .any(|scheme| dest_url.starts_with(scheme)) =>
+        {
             let target = match dest_url.strip_prefix('#') {
                 Some(anchor) => format!("{path}#{anchor}"),
                 None => join(path, &dest_url),
@@ -91,6 +95,8 @@ pub fn markup(path: &str, text: &str) -> String {
                 .replace('"', "&quot;");
             Event::InlineHtml(CowStr::from(format!("<code>{code}</code>")))
         }
+        // Raw HTML of a source is text, not markup of the page.
+        Event::Html(text) | Event::InlineHtml(text) => Event::Text(text),
         other => other,
     });
     let mut out = String::new();

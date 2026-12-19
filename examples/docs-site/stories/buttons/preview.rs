@@ -35,7 +35,7 @@ const TYPES: [&str; 5] = [
 const LABEL: [f32; 5] = [32.2, 32.2, 36.3, 50.8, 67.9];
 
 pub fn layout(selection: &Selection, width: f32) -> Layout {
-    let size = selection.values[1];
+    let size = selection.chosen(&crate::stories::buttons::STORY, "size");
     let tokens = TOKENS[size];
     // Density takes 4 dp a step. The layout keeps at least the hit target.
     let button = (tokens.min_height - 4. * selection.density as f32).max(48.);
@@ -54,14 +54,9 @@ impl Scene for ButtonScene {
         code::canvas(selection.canvas_index(Self::STORY), Pressed)
     }
 
-    /// The live button's options with another ID, and no input.
-    fn fixed(&self, selection: &Selection, disabled: bool) -> Option<View<Pressed>> {
+    /// The live button's options with another ID.
+    fn fixed(&self, selection: &Selection, id: &str, disabled: bool) -> Option<View<Pressed>> {
         use surface_material::{ButtonAppearance, ButtonShape, ButtonSize};
-        let id = if disabled {
-            "state-disabled"
-        } else {
-            "state-enabled"
-        };
         let mut options = ButtonOptions::new(id, "Save", 240.);
         options.appearance = [
             ButtonAppearance::Elevated,
@@ -69,19 +64,18 @@ impl Scene for ButtonScene {
             ButtonAppearance::Tonal,
             ButtonAppearance::Outlined,
             ButtonAppearance::Text,
-        ][selection.values[0]];
+        ][selection.chosen(Self::STORY, "variant")];
         options.size = [
             ButtonSize::ExtraSmall,
             ButtonSize::Small,
             ButtonSize::Medium,
             ButtonSize::Large,
             ButtonSize::ExtraLarge,
-        ][selection.values[1]];
-        options.shape = [ButtonShape::Round, ButtonShape::Square][selection.values[2]];
+        ][selection.chosen(Self::STORY, "size")];
+        options.shape =
+            [ButtonShape::Round, ButtonShape::Square][selection.chosen(Self::STORY, "shape")];
         options.disabled = disabled;
-        scene::theme(selection)
-            .button_with_options(options, Pressed)
-            .map(|button| button.without_interaction(None))
+        scene::theme(selection).button_with_options(options, Pressed)
     }
 }
 
@@ -132,13 +126,13 @@ fn sizes() -> Sizes {
         ],
         rows,
         control: Some("size"),
-        note: "Density lowers the height by 4 dp a step: 0, -1, -2, -3 give 0, -4, -8, -12 dp, never below the floor. In HTML, Extra small and Small stop at 30 px at density -3, because the label sets the height. Baseline has one size: minimum height 40, icon 18, gap 8, Label Large, border 1.",
+        note: String::from("Density lowers the height by 4 dp a step: 0, -1, -2, -3 give 0, -4, -8, -12 dp, never below the floor. In HTML, Extra small and Small stop at 30 px at density -3, because the label sets the height. Baseline has one size: minimum height 40, icon 18, gap 8, Label Large, border 1."),
     }
 }
 
 /// `{h}` stands for the height that the page measures.
 fn facts(selection: &Selection) -> Facts {
-    let size = selection.values[1];
+    let size = selection.chosen(&crate::stories::buttons::STORY, "size");
     let [base, floor, side, icon, gap, square, pressed, border] = numbers(TOKENS[size]);
     let (name, kind) = (NAMES[size], TYPES[size]);
     Facts {
@@ -149,48 +143,43 @@ fn facts(selection: &Selection) -> Facts {
     }
 }
 
-/// The disabled card sets the Disabled control. Every other card turns it off.
+/// The cards follow the variant, size and shape of the page.
 const STATES: [State; 5] = [
-    State {
-        name: "Enabled",
-        note: "Resting look.",
-        class: "",
-        set: &[("disabled", 0)],
-    },
-    State {
-        name: "Hover",
-        note: "State layer 8%. Elevated and Tonal add a shadow level.",
-        class: "is-hover",
-        set: &[("disabled", 0)],
-    },
-    State {
-        name: "Focus",
-        note: "State layer 10% and a 3 px ring with a 2 px gap.",
-        class: "is-focus",
-        set: &[("disabled", 0)],
-    },
-    State {
-        name: "Pressed",
-        note: "State layer 10%. The corner shrinks to the pressed corner.",
-        class: "sm-button--pressing",
-        set: &[("disabled", 0)],
-    },
-    State {
-        name: "Disabled",
-        note: "Container On Surface at 10%. Label at 38%. No shadow.",
-        class: "",
-        set: &[("disabled", 1)],
-    },
+    State::new("Enabled", "Resting look.", &[]),
+    State::new(
+        "Hover",
+        "State layer 8%. Elevated and Tonal add a shadow level.",
+        &[],
+    )
+    .forced("is-hover"),
+    State::new(
+        "Focus",
+        "State layer 10% and a 3 px ring with a 2 px gap.",
+        &[],
+    )
+    .forced("is-focus"),
+    State::new(
+        "Pressed",
+        "State layer 10%. The corner shrinks to the pressed corner.",
+        &[],
+    )
+    .forced("sm-button--pressing"),
+    State::new(
+        "Disabled",
+        "Container On Surface at 10%. Label at 38%. No shadow.",
+        &[("disabled", 1)],
+    ),
 ];
 
 pub static TEXT: PageText = PageText {
     title: "Button",
-    html_note: "Native <span class=\"mono\">&lt;button&gt;</span>. Works with JavaScript off.",
+    element: "<button>",
     canvas_note: "One canvas, drawn by <span class=\"mono\">surface-material</span>. Hover the top button, move to it with Tab, or press it to see its states.",
     canvas_label: "A live Save button, with an enabled and a disabled Save button below it",
     code_intro: "Follows the variant, size, shape, density, theme and disabled switch above. The theme of the HTML version is CSS, so only the canvas code names it.",
     states_intro: "The HTML version, with the variant, size, shape, density and theme chosen above. To see these states on WebGPU, use the button in the WebGPU preview.",
     states: &STATES,
+    follow: &["variant", "size", "shape"],
     css: include_str!("states.css"),
     sizes: Some(sizes),
     facts: Some(facts),
