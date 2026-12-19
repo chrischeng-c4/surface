@@ -20,10 +20,15 @@ cap cargo check --locked --target wasm32-unknown-unknown -p ui-runtime --all-fea
 cap cargo check --locked --target wasm32-unknown-unknown -p ui-runtime --no-default-features --lib --test consumer_contract
 cap cargo check --locked --target wasm32-unknown-unknown -p surface-element --lib
 # Browser checks for surface-elements.js and the HTML slider, wavy progress and
-# time input (issue #446). Needs Chrome: set CHROME, or install the macOS app.
+# time input (issue #446), and the HTML computed style check (issue #505).
+# Needs Chrome: set CHROME, or install the macOS app.
 chrome="${CHROME:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
 if [ -x "$chrome" ]; then
   CHROME="$chrome" node scripts/elements-js-probe.mjs
+  CHROME="$chrome" node --test scripts/material-style-probe.test.mjs
+  cap cargo run --locked -p surface-material-html --example style_check -- artifacts/material-style
+  CHROME="$chrome" node scripts/material-style-probe.mjs artifacts/material-style
 else
   echo "elements-js-probe: did not run (no Chrome; set CHROME)"
+  echo "material-style-probe: did not run (no Chrome; set CHROME)"
 fi
