@@ -4,9 +4,10 @@
 
 use surface_material_tokens::components::state;
 
-use crate::case::{Check, Expect, Family, Mode, Rule, DENSE, SCHEMES, TOUCH};
+use crate::case::{Check, Expect, Family, Mode, Rule, DENSE, FORCED, SCHEMES, TOUCH};
 
 const CONTRAST: Rule = Rule::met("Shared: labels and actions are at least 4.5:1");
+const FORCED_RULE: Rule = Rule::met("Shared: forced colors, disabled uses GrayText");
 const HIT: Rule = Rule::met("Shared: hit area at least 48 x 48 on touch");
 
 /// Id, page and element of an enabled label or action.
@@ -68,6 +69,16 @@ pub fn family() -> Family {
             .modes(SCHEMES),
         );
     }
+    family.check(
+        Check::new(
+            FORCED_RULE,
+            "forced-list-disabled",
+            "list-basic",
+            "#off .sm-list__headline",
+            Expect::color("color", "GrayText"),
+        )
+        .modes(FORCED),
+    );
     let dense_touch = Mode {
         touch: true,
         ..DENSE
