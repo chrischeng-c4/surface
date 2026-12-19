@@ -194,10 +194,22 @@ template (`src/template.rs`, `src/scene.rs`, `assets/site.js`,
 
 The build script copies `html.rs` and `canvas.rs` once for each combination of
 controls. It replaces the line `//@ options` with the lines of the chosen
-values, adds the names to the `use` line, and writes `let mut options` when a
-line assigns to it. For theme and density it rewrites the one
-`Theme::light()` call. The compiler checks each copy, so it checks each line in
-`story.rs`. The code block shows the copy without the marker.
+values and adds the names to the `use` line. For theme and density it rewrites
+the one `Theme::light()` call. The compiler checks each copy, so it checks each
+line in `story.rs`. The code block shows the copy without the markers.
+
+A line changes anything that the base file binds with `let` before the builder
+call: an option (`options.NAME`), a list of items or actions, or a second
+struct such as the confirm options of a dialog. The build adds `mut` to a
+binding when a chosen line assigns to it or changes it with `push`, `insert`,
+`remove`, `retain`, `truncate`, `pop`, `clear` or `extend`. A line that names
+no option and no binding fails the build. So does a line with an unknown
+option.
+
+A value can replace the builder call. The base file puts `//@ call` on a line
+of its own above the last expression of the function, and the value's code
+starts with `//@ call` and holds the other expression. At most one control of a
+combination replaces the call.
 
 Reason: the two base files are normal Rust that an editor and the compiler
 check. The only code in strings is one line for each control value.
@@ -716,20 +728,43 @@ more controls fit, but the code block cannot show two changes together.
 
 Build time and wasm size for seven stories are not measured.
 
-**A component that opens an overlay** (Dialog, Menu), not built yet.
+**A component that opens an overlay** (Dialog, Menu). The template part is
+built; no story uses it yet.
 **Decision** (owner, 2026-12-19): both previews show a trigger button and open
 on press. The HTML dialog opens as the real component does, over the whole
 page. The canvas dialog stays in its canvas. The story declares no `open`
-control. With JavaScript off, the HTML preview renders `open(true)` in place,
-because the trigger cannot open it. For the canvas overlay,
-the dialog gets the canvas size as `window_size`, and `preview.rs` reserves the
-height. Alternative: always render the overlay open. No press is needed, but
-the reader does not see how it opens and closes.
+control. With JavaScript off, the HTML preview shows the `open(true)` form in
+place, because the trigger cannot open it. Alternative: always render the
+overlay open. No press is needed, but the reader does not see how it opens and
+closes.
+
+A story asks for this in `preview.rs`:
+
+- `PageText.overlay`, for builds outside wasm. `open` is `code::open_node`,
+  which the build makes when the HTML option types have `open`. `trigger` is
+  the button in front of the component, or `None` when the component holds its
+  own, as a menu does.
+- `Scene::resize` gets the size of the canvas, which a dialog passes as
+  `window_size`. `layout` gives the height that the canvas keeps.
+- `Scene::fixed` returns `None` for both, and the canvas has no divider and no
+  pair row.
+
+With a script, the page holds the closed form. The open form is inside
+`<noscript>`, because `surface-elements.js` makes a dialog that the server
+renders open modal as soon as it starts.
 
 **A component that holds text** (Text field). **Decision:** the story fixes the
 label and the first value; there is no free text control. A control change
 keeps what the reader typed, in both forms. Alternative: reset on each change.
-It needs no code to copy the value, but the reader loses the text.
+It needs no code to copy the value, but the reader loses the text. In the HTML
+version the page script copies the text into the new preview. In the canvas
+version the scene keeps it.
+
+A scene that needs the runtime queue, as tab motion does, gets it from
+`Scene::attach_queue`.
+
+In the state cards, each ID and each reference to it (`for`, `aria-controls`,
+`aria-labelledby`, `aria-describedby`) has the name of the card at its end.
 
 ### Template
 
