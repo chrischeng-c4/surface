@@ -33,7 +33,8 @@ use crate::story::{Form, Forms};
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Selection {
-    pub values: Vec<usize>,
+    /// Private, so that a preview reads by ID with [`Selection::chosen`].
+    values: Vec<usize>,
     pub density: usize,
     pub dark: bool,
 }
@@ -44,6 +45,15 @@ fn index(digits: impl Iterator<Item = (usize, usize)>) -> usize {
 }
 
 impl Selection {
+    /// One value for each control, in the order of the story.
+    pub fn new(values: Vec<usize>, density: usize, dark: bool) -> Self {
+        Self {
+            values,
+            density,
+            dark,
+        }
+    }
+
     pub fn of(story: &Story) -> Self {
         Self {
             values: story.controls.iter().map(|c| c.default).collect(),

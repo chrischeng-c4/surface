@@ -33,40 +33,39 @@ impl Default for Controls {
     fn default() -> Self {
         let story = Selection::of(&stories::buttons::STORY);
         Self {
-            variant: story.values[0],
-            size: story.values[1],
-            shape: story.values[2],
+            variant: story.chosen(&stories::buttons::STORY, "variant"),
+            size: story.chosen(&stories::buttons::STORY, "size"),
+            shape: story.chosen(&stories::buttons::STORY, "shape"),
             density: story.density,
             dark: story.dark,
-            disabled: story.values[3] == 1,
+            disabled: story.chosen(&stories::buttons::STORY, "disabled") == 1,
         }
     }
 }
 
 impl Controls {
     fn selection(self) -> Selection {
-        Selection {
-            values: vec![
-                self.variant,
-                self.size,
-                self.shape,
-                usize::from(self.disabled),
-            ],
-            density: self.density,
-            dark: self.dark,
-        }
+        // In the order of the story; `a_sample_says_what_its_controls_say`
+        // would fail on another order.
+        let values = vec![
+            self.variant,
+            self.size,
+            self.shape,
+            usize::from(self.disabled),
+        ];
+        Selection::new(values, self.density, self.dark)
     }
 
     fn all() -> impl Iterator<Item = Self> {
         Selection::all(&stories::buttons::STORY)
             .into_iter()
             .map(|s| Self {
-                variant: s.values[0],
-                size: s.values[1],
-                shape: s.values[2],
+                variant: s.chosen(&stories::buttons::STORY, "variant"),
+                size: s.chosen(&stories::buttons::STORY, "size"),
+                shape: s.chosen(&stories::buttons::STORY, "shape"),
                 density: s.density,
                 dark: s.dark,
-                disabled: s.values[3] == 1,
+                disabled: s.chosen(&stories::buttons::STORY, "disabled") == 1,
             })
     }
 

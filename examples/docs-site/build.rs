@@ -13,6 +13,10 @@ mod story {
     pub use surface_docs_stories::story::*;
 }
 
+#[allow(dead_code)]
+#[path = "src/families.rs"]
+mod families;
+
 use surface_docs_stories::stories;
 
 use checks::{check, docs, source, table};
@@ -197,8 +201,8 @@ fn story_code(
     let (html, canvas) = (read("html.rs"), read("canvas.rs"));
     check::story(story, folder, html.is_some(), canvas.is_some())?;
     check::limits(story)?;
-    let preview =
-        read("preview.rs").ok_or_else(|| format!("story `{folder}`: preview.rs is missing"))?;
+    check::listed(story, &families::FAMILIES.map(|family| family.id))?;
+    let preview = check::preview(folder, read("preview.rs"))?;
     check::reads(story, &preview)?;
 
     let types = &story.types;

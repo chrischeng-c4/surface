@@ -387,11 +387,7 @@ fn controls_are_read_by_id_in_any_order() {
     const SECOND: [Control; 2] = [toggle("disabled"), toggle("error")];
     for (controls, values) in [(&FIRST, [0, 1]), (&SECOND, [1, 0])] {
         let story = story(controls);
-        let selection = Selection {
-            values: values.to_vec(),
-            density: 0,
-            dark: false,
-        };
+        let selection = Selection::new(values.to_vec(), 0, false);
         assert_eq!(selection.chosen(&story, "disabled"), 1);
         assert_eq!(selection.chosen(&story, "error"), 0);
     }

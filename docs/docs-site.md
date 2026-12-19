@@ -178,8 +178,11 @@ the demos. A second crate is needed because a build script cannot declare its
 own modules.
 
 `preview.rs` reads a control by its ID, with `Selection::chosen`, so the order
-of the controls in `story.rs` can change. The build fails on an unknown ID and
-on a read by position. A state card names only the controls that differ from
+of the controls in `story.rs` can change. The values of a selection are
+private, so a read by position does not compile. The build fails on an unknown
+ID, on an ID held in a variable, and on a story whose family is not in the
+family table. The ID check reads the text of `preview.rs`: it sees only calls
+of the form `.chosen(..)`. A state card names only the controls that differ from
 the default. `PageText.follow` names the controls that the cards take from the
 page.
 

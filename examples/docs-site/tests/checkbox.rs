@@ -36,11 +36,7 @@ fn run(
 }
 
 fn selection(values: [usize; 4], density: usize, dark: bool) -> Selection {
-    Selection {
-        values: values.to_vec(),
-        density,
-        dark,
-    }
+    Selection::new(values.to_vec(), density, dark)
 }
 
 #[test]

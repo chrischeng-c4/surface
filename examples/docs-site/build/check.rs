@@ -77,13 +77,10 @@ pub fn limits(story: &Story) -> Result<(), String> {
     Ok(())
 }
 
-/// `preview.rs` reads each control by the ID of one of the story, and never
-/// by its position.
+/// `preview.rs` reads each control by the ID of one of the story. A read by
+/// position does not compile, because the values of a selection are private.
 pub fn reads(story: &Story, preview: &str) -> Result<(), String> {
     let name = story.family;
-    if preview.contains("selection.values") {
-        return fail(name, "preview.rs reads a control by position");
-    }
     for call in preview.split(".chosen(").skip(1) {
         let call = call.split(')').next().unwrap_or_default();
         let Some(id) = call.split('"').nth(1) else {
@@ -94,6 +91,22 @@ pub fn reads(story: &Story, preview: &str) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// The family of a story is in the family table, so that it gets a page.
+pub fn listed(story: &Story, families: &[&str]) -> Result<(), String> {
+    if !families.contains(&story.family) {
+        return fail(story.family, "its family is not in the family table");
+    }
+    Ok(())
+}
+
+/// The text of `preview.rs`.
+pub fn preview(story: &str, text: Option<String>) -> Result<String, String> {
+    match text {
+        Some(text) => Ok(text),
+        None => fail(story, "preview.rs is missing"),
+    }
 }
 
 /// The names that a line sets: `options.NAME`.

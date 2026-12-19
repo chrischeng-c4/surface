@@ -60,11 +60,8 @@ pub fn mount_story(
 /// Returns the height that a canvas of this width needs.
 #[wasm_bindgen]
 pub fn set_story(family: &str, values: Vec<u32>, density: u32, dark: bool, width: f32) -> f32 {
-    let selection = Selection {
-        values: values.into_iter().map(|value| value as usize).collect(),
-        density: (density as usize).min(3),
-        dark,
-    };
+    let values = values.into_iter().map(|value| value as usize).collect();
+    let selection = Selection::new(values, (density as usize).min(3), dark);
     let Some(layout) = demos::layout(family, &selection, width) else {
         return 0.;
     };

@@ -121,6 +121,5 @@ fn parts_without_a_source_are_left_out() {
 #[test]
 fn the_selection_of_a_story_starts_at_its_defaults() {
     let selection = Selection::of(&MANY);
-    assert_eq!(selection.values, [0; 6]);
-    assert_eq!((selection.density, selection.dark), (0, false));
+    assert_eq!(selection, Selection::new(vec![0; 6], 0, false));
 }
