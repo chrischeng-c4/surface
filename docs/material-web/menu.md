@@ -122,6 +122,7 @@ Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The
 | Focus with hover | Ring 3 inside the item, layer at the focus opacity | Shared rule | Met |
 | Disabled | `on-surface` 38%, no layer | `StandardMenuTokens` | Met |
 | Right-to-left | The list opens from the start edge; icons and trailing text mirror | Canvas | Met; guard only |
+| Window edge | With the script, the open list stays inside the window, 8 from each side. It uses the preferred edge of the trigger, else the other edge, else it moves inside. This also holds for a menu that the server rendered open, after a resize, and inside a dialog that scrolls. Right-to-left is the mirror image | Canvas `place_menu` | Met |
 | Forced colors | List edge `CanvasText`, disabled `GrayText`, focus ring visible | Canvas | Met; guard only |
 
 Markup does not change.
@@ -132,3 +133,4 @@ Markup does not change.
 - No submenus and no check items in the builder. They would be new options.
 - Without JavaScript the items have `tabindex="-1"`, so Tab does not reach an item of a server-open menu. This is focus order without JavaScript, a later batch of [epic 504](https://github.com/chrischeng-c4/surface/issues/504).
 - The enter motion grows downward only. It stays as it is.
+- Without the script the list does not move. It opens from the start edge of the trigger, or from the end edge for the `bottom-end` and `top-end` variants. Near a window edge it can reach past the window, and the page then scrolls sideways. Choose the variant that fits the place of the trigger.
