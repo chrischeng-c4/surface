@@ -10,7 +10,7 @@ use surface::{Length, Node, Role, Style, TextMeasurer};
 use surface_app::{Application, Event, Runtime, View};
 
 /// Allocations in 100 click+render cycles, measured once on `origin/main`
-/// (`a273b50`) without the feature.
+/// (`f84a161`) without the feature.
 const CYCLE_ALLOCS: u64 = 4001;
 const CYCLES: usize = 100;
 

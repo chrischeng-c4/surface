@@ -1,5 +1,10 @@
 # Framework verification
 
+Evidence from before the history rebuild is in the archived repository,
+`chrischeng-c4/surface-old`. Links to commits that are not on `main` point
+there, and that archive may not be public. Commit ids on `main` use their new
+ids in `chrischeng-c4/surface`.
+
 ## Native coverage scope
 
 CI runs the tests of the selected packages. It has no line coverage
@@ -39,7 +44,7 @@ cap cargo llvm-cov --locked \
 
 ### Interaction checks
 
-For [#435](https://github.com/faberline/surface/issues/435), compare the same
+For [#435](https://github.com/chrischeng-c4/surface/issues/435), compare the same
 input sequence before and after a change in state or layout. A focus test
 should check which control owns focus and which rectangles are visible.
 For an invalid field, include its description when the field and description
@@ -432,7 +437,7 @@ clear the runtime focus.
 
 Linux hosted CI also passed at implementation commit
 `7a57f4c65ad93569b735a86e6e5160f67792ea1d` in
-[run 41773509204](https://github.com/faberline/surface/actions/runs/41773509204).
+[run 41773509204](https://github.com/chrischeng-c4/surface-old/actions/runs/41773509204).
 It ran format, Clippy with warnings denied, workspace all-feature tests
 and WASM checks for both examples. The push run 41773481274 passed too.
 
@@ -545,14 +550,14 @@ Upgrade the graphics stack before claiming support for later toolchains.
 
 ## Hosted CI
 
-Surface is public. [Run 41762321151](https://github.com/faberline/surface/actions/runs/41762321151)
+Surface is public. [Run 41762321151](https://github.com/chrischeng-c4/surface-old/actions/runs/41762321151)
 passed at `1754a2e96e487ea693be558041abdf21ffc63d27`: Linux format,
 Clippy, workspace all-feature tests and WASM check. This is the input
 checkpoint, before the Material/export changes above. Later commits need
 their own run.
 
-[Run 42172139938](https://github.com/faberline/surface/actions/runs/42172139938)
-passed at `b3c49177a442ab85a84effd0037bbc810435de5d`, which tag `v0.1.0`
+[Run 42172139938](https://github.com/chrischeng-c4/surface-old/actions/runs/42172139938)
+passed at `1efb5be0a3235acfebf5c232d9c3d4be76bddbbc`, which tag `v0.1.0`
 points at. It ran the provenance check, format, Clippy, workspace
 all-feature tests (117 passed, 0 failed, 4 ignored) and the wasm32 checks.
 The wasm32 checks cover both examples, and `ui-runtime` with all features
@@ -560,7 +565,7 @@ and with no default features. The 4 ignored GPU tests did not run.
 
 ### Historical startup block
 
-[Initial run 41668157876](https://github.com/faberline/surface/actions/runs/41668157876)
+[Initial run 41668157876](https://github.com/chrischeng-c4/surface-old/actions/runs/41668157876)
 ended with `failure` before executing any job step. GitHub's check
 annotation states:
 

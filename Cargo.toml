@@ -9,7 +9,7 @@ version = "0.1.138"
 edition = "2021"
 license = "MIT"
 authors = ["Faberline contributors"]
-repository = "https://github.com/faberline/surface"
+repository = "https://github.com/chrischeng-c4/surface"
 
 [workspace.dependencies]
 surface = { path = "crates/surface" }

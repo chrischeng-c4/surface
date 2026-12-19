@@ -1,6 +1,6 @@
 # Core and Jet migration
 
-Surface has a new home: `faberline/surface`. This repository does not depend
+Surface has a new home: `chrischeng-c4/surface`. This repository does not depend
 on Core or Jet. Their working trees and release tags were not changed.
 
 The existing `surface` and `ui-runtime` sources were imported from Core
@@ -21,7 +21,7 @@ The reviewable migration proposals are:
 Both pin `1754a2e96e487ea693be558041abdf21ffc63d27`. Surface is public.
 Its Linux CI passes at that revision. Neither consumer PR is merged.
 That revision is not an ancestor of Surface main. Tag `v0.1.0` was cut
-from main at `b3c4917`. The plan below replaces the `1754a2e` pin with that
+from main at `1efb5be`. The plan below replaces the `1754a2e` pin with that
 tag.
 
 Core's mixed-source behavior/type tests pass locally. Core CI stops at
@@ -41,7 +41,7 @@ started. A measured spike, D1, decides whether Surface takes over Jet's
 layout, text and GPU rendering.
 
 Citations are pinned to exact commits. Plain paths are Surface commit
-`8b4e205` (main before PR #55), unless the text names `b3c4917`. Paths that
+`d51ccf5` (main before PR #55), unless the text names `1efb5be`. Paths that
 start with `jet:` are Jet main `a584413`.
 
 ### Dependency direction
@@ -69,12 +69,12 @@ start with `jet:` are Jet main `a584413`.
 - Core commit `eaa4b1b` makes `Props` and `Component` fields private. It
   sits between Core v0.4.14 and `41c352e`. Jet's runtime and generated code
   still use the public fields.
-- At `8b4e205`, the wasm32 check built `surface` only through the two
+- At `d51ccf5`, the wasm32 check built `surface` only through the two
   examples (`scripts/check.sh:9`). No workspace crate depended on
   `ui-runtime`. So `ui-runtime` and the `debug` feature that Jet enables
   (`jet:wasm/Cargo.toml:61`) were not wasm-checked. Step 3 added both
   checks.
-- Surface's GPU tests are ignored by default (one at `8b4e205`,
+- Surface's GPU tests are ignored by default (one at `d51ccf5`,
   `crates/surface-wgpu/tests/it.rs:44`). Main now has four. Only
   `scripts/check-gpu.sh` runs them. No gate runs the browser smoke journey.
 - In standalone Jet, `wasm_build_end_to_end` fails early. It looks for
@@ -139,16 +139,16 @@ Steps:
    headless Chromium without WebGPU, the same command fails. Keep both logs.
    Needs step 1.
 3. **Surface: freeze the consumer contract, then tag. Done.** PR #56 landed
-   as `b3c4917`. It added the compile-only `consumer_contract.rs` test and
+   as `1efb5be`. It added the compile-only `consumer_contract.rs` test and
    `cargo xtask provenance`. The provenance check verifies the
    [`provenance.json`](provenance.json) hashes. Known divergences are
    listed under `modified_since_import`. The wasm32 step in
    `scripts/check.sh` and in CI checks `ui-runtime` twice, with
    `--all-features` and with `--no-default-features`
-   (`scripts/check.sh:13-14` at `b3c4917`). The annotated tag `v0.1.0`
-   points at `b3c4917`.
-   Evidence: hosted CI passed at `b3c4917`
-   ([run 42172139938](https://github.com/faberline/surface/actions/runs/42172139938)).
+   (`scripts/check.sh:13-14` at `1efb5be`). The annotated tag `v0.1.0`
+   points at `1efb5be`.
+   Evidence: hosted CI passed at `1efb5be`
+   ([run 42172139938](https://github.com/chrischeng-c4/surface-old/actions/runs/42172139938)).
    Its log prints "provenance: 23 of 27 Core files unchanged, 4 listed as
    modified, 2 font files match (14 self-test cases passed)" and "test
    consumer_contract_compiles ... ok".
@@ -359,7 +359,7 @@ The D1 gate:
 If D1 passes:
 
 20. **Surface: canvas accessibility companion tree
-    ([#54](https://github.com/faberline/surface/issues/54)).** Mirror
+    ([#54](https://github.com/chrischeng-c4/surface/issues/54)).** Mirror
     roles, names, states and focus into hidden DOM nodes beside the
     canvas. `MicroDom` stays free of web types.
     Gate: a Chromium test finds controls with `getByRole` and their names.

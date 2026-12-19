@@ -1,5 +1,5 @@
 //! Pins the `Style` JSON bytes for styles that use only the fields that
-//! existed at 8b4e205. The literals were written from that commit's field
+//! existed at d51ccf5. The literals were written from that commit's field
 //! order. New fields must not appear for such styles.
 
 use surface::{Color, Length, Style};

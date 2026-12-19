@@ -668,7 +668,7 @@ mod parity {
         lines
     }
 
-    /// Captured from `execute_bridge` on `origin/main` (`02197c2`), default build.
+    /// Captured from `execute_bridge` on `origin/main` (`8167039`), default build.
     const FIXTURES: &[&str] = &[
         r##"{"version":1,"id":1,"status":"ok","result":{"application":"Surface","methods":["capabilities","snapshot","query","activate","fill","set_value","key"],"role_names":"Surface Role enum names; for example TextInput","runtime":"surface","selection_offsets":"utf8_bytes","snapshot_schema":"surface.dom.v1","version":1}}"##,
         r##"{"version":1,"id":2,"status":"error","code":"no_focused_control","message":"focus a control first"}"##,

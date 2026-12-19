@@ -6,7 +6,7 @@ and an MCP server. A human inspector UI is out of scope for now.
 
 The decision is in [0002-devtools-protocol](decisions/0002-devtools-protocol.md).
 Items are named O1 to O18. They are not GitHub issue numbers.
-Line numbers are from `origin/main` at `aff5844`.
+Line numbers are from `origin/main` at `04a2100`.
 
 ## Current state
 
