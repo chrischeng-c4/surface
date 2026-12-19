@@ -128,6 +128,7 @@ fn web(command: &str, args: Vec<String>) -> Result<()> {
                 no_default_features: flags.no_default_features,
                 out,
                 compress: profile == Profile::Release && !flags.no_compress,
+                remap_paths: false,
             };
             let report = web_build::build(&ws, &options)?;
             report.print();
