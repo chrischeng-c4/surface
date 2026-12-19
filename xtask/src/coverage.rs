@@ -8,12 +8,19 @@ use crate::workspace::Workspace;
 
 const TRACKS: [&str; 3] = ["canvas_native", "canvas_web", "html"];
 const STATUSES: [&str; 4] = ["complete", "partial", "declared", "none"];
-const PIN_PREFIX: &str = "https://github.com/faberline/surface/tree/";
+/// Repository prefixes that a pinned evidence link may use: the live repository,
+/// and the archive that keeps commits which are not on `main`.
+const PIN_PREFIXES: [&str; 2] = [
+    "https://github.com/chrischeng-c4/surface/tree/",
+    "https://github.com/chrischeng-c4/surface-old/tree/",
+];
 
 fn is_pinned(link: &str) -> bool {
-    link.strip_prefix(PIN_PREFIX).is_some_and(|rest| {
-        let sha = rest.split(['/', '#']).next().unwrap_or("");
-        sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit())
+    PIN_PREFIXES.iter().any(|prefix| {
+        link.strip_prefix(prefix).is_some_and(|rest| {
+            let sha = rest.split(['/', '#']).next().unwrap_or("");
+            sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit())
+        })
     })
 }
 
@@ -291,9 +298,8 @@ mod tests {
     #[test]
     fn archived_repository_pinned_commit_is_accepted() {
         let mut v = good();
-        let archive = format!(
-            "https://github.com/chrischeng-c4/surface-old/tree/{SHA}/docs/evidence/md3/x"
-        );
+        let archive =
+            format!("https://github.com/chrischeng-c4/surface-old/tree/{SHA}/docs/evidence/md3/x");
         v["families"][0]["tracks"]["canvas_native"]["evidence"] =
             json!(["crates/a/tests/t.rs", archive]);
         assert_eq!(check(&v), Vec::<String>::new());
