@@ -13,8 +13,8 @@ use crate::case::{
     SCHEMES, TOUCH,
 };
 
-const ACTION: Rule = Rule::planned("Action label: inverse-primary, Label Large, at least 4.5:1");
-const ACTION_RING: Rule = Rule::planned("Action focus ring: inverse-primary");
+const ACTION: Rule = Rule::met("Action label: inverse-primary, Label Large, at least 4.5:1");
+const ACTION_RING: Rule = Rule::met("Action focus ring: inverse-primary");
 const DISMISS_RING: Rule = Rule::met("Action focus ring: as on the dismiss button");
 const CONTAINER: Rule =
     Rule::met("Container and message: inverse-surface, inverse-on-surface, corner 4");
@@ -24,7 +24,7 @@ const SIZE: Rule = Rule::met("Contract, pillar 2: 48 high, 36 at density -3, 288
 const LONG: Rule = Rule::met("Shared: long text stays inside; no sideways scroll at 390");
 const ORDER: Rule = Rule::met("Shared: right-to-left mirrors the order");
 const CLOSED: Rule = Rule::met("A closed snackbar is not shown");
-const HIT: Rule = Rule::planned("Shared: hit area at least 48 x 48 on touch");
+const HIT: Rule = Rule::met("Shared: hit area at least 48 x 48 on touch");
 
 const ACTIONS: [(&str, &str); 2] = [("action", "#undo"), ("link", "#view")];
 

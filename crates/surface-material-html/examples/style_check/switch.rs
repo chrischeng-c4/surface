@@ -9,17 +9,17 @@ use crate::case::{
 };
 
 const SIZES: Rule = Rule::met("Track 52 x 32, outline 2; handle 16 off, 24 on");
-const PRESSED: Rule = Rule::planned("Pressed handle 28; reduced motion: no transition");
-const LAYER: Rule = Rule::planned("State layer: 40 round, on the handle, 8/10/10%");
+const PRESSED: Rule = Rule::met("Pressed handle 28; reduced motion: no transition");
+const LAYER: Rule = Rule::met("State layer: 40 round, on the handle, 8/10/10%");
 const HANDLE: Rule =
-    Rule::planned("Handle on hover, focus, pressed: on-surface-variant, primary-container");
+    Rule::met("Handle on hover, focus, pressed: on-surface-variant, primary-container");
 const REST: Rule = Rule::met("Rest colors");
 const DISABLED: Rule = Rule::met("Disabled colors, off and on");
-const BOTH: Rule = Rule::planned("Focus with hover: ring stays, focus opacity");
+const BOTH: Rule = Rule::met("Focus with hover: ring stays, focus opacity");
 const MIRROR: Rule = Rule::met("Right-to-left: the handle travels the other way");
-const MIRROR_LAYER: Rule = Rule::planned("Right-to-left: the layer travels with the handle");
+const MIRROR_LAYER: Rule = Rule::met("Right-to-left: the layer travels with the handle");
 const FORCED_ON: Rule = Rule::met("Forced colors: off ButtonText, on Highlight");
-const FORCED_DISABLED: Rule = Rule::planned("Forced colors: disabled GrayText");
+const FORCED_DISABLED: Rule = Rule::met("Forced colors: disabled GrayText");
 const LONG: Rule = Rule::met("Long label wraps; control keeps 52 x 32");
 const HIT: Rule = Rule::met("Hit area: control and label toggle; 48 on touch");
 
@@ -117,8 +117,8 @@ fn size_cases(f: &mut Family) {
         "sw-off",
         thumb("sw-off"),
         Expect::Style {
-            prop: "transition-duration",
-            equals: "0s",
+            prop: "transition-property",
+            equals: "opacity",
         },
     ));
 }

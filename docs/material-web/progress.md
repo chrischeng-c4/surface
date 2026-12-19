@@ -84,9 +84,9 @@ Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
-| Linear determinate | 4 high (`progress::LINEAR_TRACK_HEIGHT`), round ends, value `primary` on `secondary-container`. The native `<progress>` draws no look of its own | `ProgressIndicatorTokens`, canvas | planned, issue 505 |
-| Right-to-left | Determinate fills from the right. The indeterminate bar moves inside the track, right to left | Compose `ProgressIndicator`, canvas | planned, issue 505 |
-| Forced colors | The value is visible in `Highlight` inside a `CanvasText` edge | Canvas | planned, issue 505 |
+| Linear determinate | 4 high (`progress::LINEAR_TRACK_HEIGHT`), round ends, value `primary` on `secondary-container`. The native `<progress>` draws no look of its own | `ProgressIndicatorTokens`, canvas | Met |
+| Right-to-left | Determinate fills from the right. The indeterminate bar moves inside the track, right to left | Compose `ProgressIndicator`, canvas | Met |
+| Forced colors | The value is visible in `Highlight` inside a `CanvasText` edge | Canvas | Met |
 
 The 4 gap and the stop dot of Material stay a difference of a later batch. Markup does not change.
 

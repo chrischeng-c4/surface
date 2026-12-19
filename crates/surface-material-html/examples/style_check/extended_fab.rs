@@ -9,12 +9,12 @@ use crate::case::{
     Check, Expect, Family, Mode, Relation, Rule, DENSE, FORCED, LIGHT, NARROW, RTL, SCHEMES,
 };
 
-const MEDIUM: Rule = Rule::planned("Medium: 80, corner 20, icon 28, side 26, gap 12, Title Large");
-const LARGE: Rule = Rule::planned("Large: 96, corner 28, icon 36, side 28, gap 16, Headline Small");
-const DENSITY: Rule = Rule::planned("Density: medium not under 68, large not under 84");
-const COLLAPSED: Rule = Rule::planned("Collapsed: a square of the height with the size's icon");
-const LONG: Rule = Rule::planned("Long label wraps inside the face and the face grows");
-const TYPE: Rule = Rule::planned("Shared: type role of the label");
+const MEDIUM: Rule = Rule::met("Medium: 80, corner 20, icon 28, side 26, gap 12, Title Large");
+const LARGE: Rule = Rule::met("Large: 96, corner 28, icon 36, side 28, gap 16, Headline Small");
+const DENSITY: Rule = Rule::met("Density: medium not under 68, large not under 84");
+const COLLAPSED: Rule = Rule::met("Collapsed: a square of the height with the size's icon");
+const LONG: Rule = Rule::met("Long label wraps inside the face and the face grows");
+const TYPE: Rule = Rule::met("Shared: type role of the label");
 const STANDARD: Rule = Rule::met("The standard size does not change");
 
 const LONG_LABEL: &str =

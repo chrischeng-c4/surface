@@ -37,6 +37,15 @@
     transition: background-color var(--sm-motion-effects-default, 200ms linear);
   }
 
+  /* 48px on touch, also at density -3. */
+  .sm-text-field__face {
+    min-block-size: max(
+      calc(var(--sm-text-field-min-height, 56px) + var(--sm-density-step, 0px)),
+      var(--sm-text-field-min-visual-height, 40px),
+      var(--sm-hit-target-min, 0px)
+    );
+  }
+
   .sm-text-field__face:has(> .sm-text-field__icon--leading) {
     padding-inline-start: var(--sm-text-field-leading-start-padding, 12px);
   }
@@ -66,24 +75,53 @@
       block-size var(--md-sys-motion-state-duration, 200ms) var(--md-sys-motion-state-easing);
   }
 
-  /* Outlined border & notch */
+  /* Outlined border & notch. Three pieces draw the edge, so that the notch
+     really opens: `::before` (start), the notch (bottom only) and `::after`. */
   .sm-text-field__outline {
     position: absolute;
     inset: 0;
     display: flex;
     pointer-events: none;
-    border-radius: var(--sm-text-field-corner, 4px);
-    box-shadow: inset 0 0 0 var(--sm-text-field-indicator-width) var(--sm-text-field-border-color);
-    transition: box-shadow var(--md-sys-motion-state-duration, 200ms) var(--md-sys-motion-state-easing);
+  }
+
+  .sm-text-field__outline::before,
+  .sm-text-field__outline::after,
+  .sm-text-field__notch {
+    box-sizing: border-box;
+    border: 0 solid var(--sm-text-field-border-color);
+    transition:
+      border-color var(--md-sys-motion-state-duration, 200ms) var(--md-sys-motion-state-easing),
+      border-width var(--md-sys-motion-state-duration, 200ms) var(--md-sys-motion-state-easing);
+  }
+
+  .sm-text-field__outline::before {
+    content: "";
+    flex: none;
+    inline-size: 12px;
+    border-width: var(--sm-text-field-indicator-width);
+    border-inline-end-width: 0;
+    border-start-start-radius: var(--sm-text-field-corner, 4px);
+    border-end-start-radius: var(--sm-text-field-corner, 4px);
+  }
+
+  .sm-text-field__outline::after {
+    content: "";
+    flex: 1 1 0;
+    border-width: var(--sm-text-field-indicator-width);
+    border-inline-start-width: 0;
+    border-start-end-radius: var(--sm-text-field-corner, 4px);
+    border-end-end-radius: var(--sm-text-field-corner, 4px);
   }
 
   .sm-text-field__notch {
-    visibility: hidden;
+    flex: none;
     max-inline-size: 0;
     overflow: hidden;
     white-space: nowrap;
+    text-overflow: ellipsis;
     padding-inline: 0;
-    margin-inline-start: 12px;
+    border-block-end-width: var(--sm-text-field-indicator-width);
+    color: transparent;
     font-family: var(--md-sys-typescale-body-small-font);
     font-size: var(--md-sys-typescale-body-small-size);
     line-height: var(--md-sys-typescale-body-small-line-height);
@@ -109,6 +147,50 @@
     letter-spacing: var(--md-sys-typescale-body-large-tracking);
     font-weight: var(--md-sys-typescale-body-large-weight);
     outline: none;
+  }
+
+  /* The input covers the empty padding of the face, so that a click there
+     places the caret. Text still starts where the padding ended. An affix
+     keeps the input beside it on its side. */
+  .sm-text-field__face > .sm-text-field__input {
+    --sm-text-field-start-space: var(--sm-text-field-padding-inline, 16px);
+    --sm-text-field-end-space: var(--sm-text-field-padding-inline, 16px);
+    margin-inline: calc(-1 * var(--sm-text-field-start-space)) calc(-1 * var(--sm-text-field-end-space));
+    padding-inline: var(--sm-text-field-start-space) var(--sm-text-field-end-space);
+  }
+
+  /* Leading icon: 12 + icon 24 + 16 = 52. */
+  .sm-text-field__face > .sm-text-field__icon--leading ~ .sm-text-field__input {
+    --sm-text-field-start-space: 52px;
+  }
+
+  .sm-text-field__face:has(> .sm-text-field__icon--trailing) > .sm-text-field__input {
+    --sm-text-field-end-space: 48px;
+  }
+
+  .sm-text-field__face > .sm-text-field__prefix ~ .sm-text-field__input {
+    margin-inline-start: 0;
+    padding-inline-start: 0;
+  }
+
+  .sm-text-field__face:has(> .sm-text-field__suffix) > .sm-text-field__input {
+    margin-inline-end: 0;
+    padding-inline-end: 0;
+  }
+
+  .sm-text-field__face > :is(.sm-text-field__icon, .sm-text-field__prefix, .sm-text-field__suffix) {
+    pointer-events: none;
+  }
+
+  .sm-text-field__icon--leading {
+    margin-inline-end: 8px;
+  }
+
+  /* While the label rests, the affixes are hidden from sight only. */
+  .sm-text-field:not(.sm-text-field--label-above)
+    .sm-text-field__face:has(> .sm-text-field__input:placeholder-shown:not(:focus):not(:autofill))
+    > :is(.sm-text-field__prefix, .sm-text-field__suffix) {
+    opacity: 0;
   }
 
   .sm-text-field--filled:not(.sm-text-field--label-above) .sm-text-field__input {
@@ -187,7 +269,6 @@
     inset-inline-start: 12px;
     transform: translateY(-50%);
     padding-inline: 4px;
-    background-color: var(--md-sys-color-surface);
   }
 
   .sm-text-field--outlined:not(.sm-text-field--label-above) .sm-text-field__input:focus ~ .sm-text-field__outline .sm-text-field__notch,
@@ -283,7 +364,7 @@
 
   /* Hover */
   @media (hover: hover) {
-    .sm-text-field--outlined:not(.sm-text-field--disabled):not(.sm-text-field--error) .sm-text-field__face:hover {
+    .sm-text-field--outlined:not(.sm-text-field--disabled):not(.sm-text-field--error):not(:focus-within) .sm-text-field__face:hover {
       --sm-text-field-border-color: var(--md-sys-color-on-surface);
       --sm-text-field-label-color: var(--md-sys-color-on-surface);
     }
@@ -294,6 +375,9 @@
         var(--md-sys-color-on-surface) 8%,
         var(--md-sys-color-surface-container-highest)
       );
+    }
+
+    .sm-text-field--filled:not(.sm-text-field--disabled):not(:focus-within) .sm-text-field__face:hover {
       --sm-text-field-indicator-color: var(--md-sys-color-on-surface);
     }
 
@@ -301,6 +385,10 @@
       --sm-text-field-border-color: var(--md-sys-color-on-error-container);
       --sm-text-field-indicator-color: var(--md-sys-color-on-error-container);
       --sm-text-field-label-color: var(--md-sys-color-on-error-container);
+    }
+
+    .sm-text-field--error:not(.sm-text-field--disabled):not(:focus-within) .sm-text-field__face:hover .sm-text-field__icon--trailing {
+      color: var(--md-sys-color-on-error-container);
     }
   }
 
@@ -325,6 +413,10 @@
     --sm-text-field-border-color: var(--md-sys-color-error);
     --sm-text-field-indicator-color: var(--md-sys-color-error);
     --sm-text-field-label-color: var(--md-sys-color-error);
+  }
+
+  .sm-text-field--error:not(.sm-text-field--disabled) .sm-text-field__icon--trailing {
+    color: var(--md-sys-color-error);
   }
 
   /* Disabled state */
@@ -379,15 +471,26 @@
     .sm-text-field__face {
       background-color: Field;
       color: FieldText;
+    }
+
+    .sm-text-field--filled .sm-text-field__face {
       border: 1px solid FieldText;
     }
 
-    .sm-text-field__outline {
-      box-shadow: none;
+    .sm-text-field--filled:not(.sm-text-field--disabled):focus-within .sm-text-field__face {
+      border: 3px solid CanvasText;
     }
 
-    .sm-text-field:not(.sm-text-field--disabled):focus-within .sm-text-field__face {
-      border: 3px solid CanvasText;
+    .sm-text-field__outline::before,
+    .sm-text-field__outline::after,
+    .sm-text-field__notch {
+      border-color: CanvasText;
+    }
+
+    .sm-text-field--disabled .sm-text-field__outline::before,
+    .sm-text-field--disabled .sm-text-field__outline::after,
+    .sm-text-field--disabled .sm-text-field__notch {
+      border-color: GrayText;
     }
 
     .sm-text-field__input,
@@ -404,7 +507,7 @@
       color: CanvasText;
     }
 
-    .sm-text-field--disabled .sm-text-field__face {
+    .sm-text-field--filled.sm-text-field--disabled .sm-text-field__face {
       border-color: GrayText;
     }
 

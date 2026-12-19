@@ -8,9 +8,9 @@ use surface_material_tokens::components::tooltip as tokens;
 
 use crate::case::{role, Check, Expect, Family, Rule, FORCED, LIGHT, NARROW, RTL, SCHEMES};
 
-const WIDTH: Rule = Rule::planned("Width: as the text, 40 to 320, at most window less 32");
-const LONG: Rule = Rule::planned("Long text wraps inside the box; long words break");
-const TYPE: Rule = Rule::planned("Shared: type role Body Small");
+const WIDTH: Rule = Rule::met("Width: as the text, 40 to 320, at most window less 32");
+const LONG: Rule = Rule::met("Long text wraps inside the box; long words break");
+const TYPE: Rule = Rule::met("Shared: type role Body Small");
 const BOX: Rule =
     Rule::met("Box: inverse-surface, inverse-on-surface, corner 4, padding 8 and 4, 24 min");
 

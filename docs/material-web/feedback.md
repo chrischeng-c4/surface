@@ -72,8 +72,8 @@ Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
-| Action label | `inverse-primary`, Label Large, for a button or a link in `.sm-snackbar__action`; its state layers use the same color. At least 4.5:1 in light and dark | `SnackbarTokens` ActionLabelText | planned, issue 505 |
-| Action focus ring | `inverse-primary`, as on the dismiss button | Canvas | planned, issue 505 |
+| Action label | `inverse-primary`, Label Large, for a button or a link in `.sm-snackbar__action`; its state layers use the same color. At least 4.5:1 in light and dark | `SnackbarTokens` ActionLabelText | Met |
+| Action focus ring | `inverse-primary`, as on the dismiss button | Canvas | Met |
 | Container and message | `inverse-surface`, `inverse-on-surface`, corner 4 | `SnackbarTokens` | Met |
 | Forced colors | Action and message use system colors | Canvas | Met; guard only |
 

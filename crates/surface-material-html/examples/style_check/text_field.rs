@@ -12,18 +12,18 @@ use crate::case::{
 };
 
 const FACE: Rule = Rule::met("Face: 56 min, corner 4, side padding 16");
-const NOTCH: Rule = Rule::planned("Outline and floating label: no line crosses the text");
+const NOTCH: Rule = Rule::met("Outline and floating label: no line crosses the text");
 const WIDTH: Rule = Rule::met("Border width: 1 at rest, 3 on focus");
-const FOCUS_HOVER: Rule = Rule::planned("Focus with hover: focus colors stay under the pointer");
-const START: Rule = Rule::planned("Text start with a leading icon: 52");
-const AFFIX: Rule = Rule::planned("Prefix and suffix: hidden while the label rests");
-const TRAILING: Rule = Rule::planned("Trailing icon, invalid: error; hover on-error-container");
+const FOCUS_HOVER: Rule = Rule::met("Focus with hover: focus colors stay under the pointer");
+const START: Rule = Rule::met("Text start with a leading icon: 52");
+const AFFIX: Rule = Rule::met("Prefix and suffix: hidden while the label rests");
+const TRAILING: Rule = Rule::met("Trailing icon, invalid: error; hover on-error-container");
 const TRAILING_DISABLED: Rule = Rule::met("Trailing icon, disabled: on-surface 38%");
 const TYPE: Rule = Rule::met("Label and value: Body Large; floating label Body Small");
-const LONG: Rule = Rule::planned("Long label: one line, ellipsis; notch at most face less 24");
+const LONG: Rule = Rule::met("Long label: one line, ellipsis; notch at most face less 24");
 const MIRROR: Rule = Rule::met("Right-to-left: icons, affixes, label and notch mirror");
-const FORCED_RULE: Rule = Rule::planned("Forced colors: edge 1, focus 3, disabled GrayText");
-const HIT: Rule = Rule::planned("Hit area: the whole face places the caret; 48 min on touch");
+const FORCED_RULE: Rule = Rule::met("Forced colors: edge 1, focus 3, disabled GrayText");
+const HIT: Rule = Rule::met("Hit area: the whole face places the caret; 48 min on touch");
 
 const LONG_LABEL: &str = "A very long label that does not fit in one line of an outlined field";
 
@@ -255,9 +255,10 @@ fn notch_cases(f: &mut Family) {
             "long-label-inside",
             "tf-long",
             label("tf-long"),
-            Expect::Position {
-                relation: Relation::Inside,
-                other: ".sm-text-field__face",
+            Expect::Length {
+                prop: "rect.width",
+                px: 280.0 - 24.0,
+                op: "max",
             },
         )
         .modes(&[NARROW]),

@@ -242,7 +242,7 @@ const measure = (c) => {
     if (want === null) return miss(`${e.value} is not a color here`);
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height) return miss("an empty rectangle");
-    return { clip: { x: r.x, y: r.y, width: r.width, height: r.height }, want: paint("#fff", want) };
+    return { clip: { x: r.x, y: r.y, width: r.width, height: r.height }, want: paint(resolve("Canvas"), want) };
   }
   return miss(`no check kind "${e.kind}"`);
 };

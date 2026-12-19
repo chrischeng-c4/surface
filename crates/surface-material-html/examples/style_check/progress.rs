@@ -7,10 +7,9 @@ use crate::case::{
     role, Action, Check, Expect, Family, Mode, Relation, Rule, FORCED, LIGHT, RTL, SCHEMES,
 };
 
-const LINEAR: Rule = Rule::planned("Linear: 4 high, round ends, primary on secondary-container");
-const MIRROR: Rule =
-    Rule::planned("Right-to-left: fills from the right; the bar stays in the track");
-const FORCED_RULE: Rule = Rule::planned("Forced colors: Highlight value inside a CanvasText edge");
+const LINEAR: Rule = Rule::met("Linear: 4 high, round ends, primary on secondary-container");
+const MIRROR: Rule = Rule::met("Right-to-left: fills from the right; the bar stays in the track");
+const FORCED_RULE: Rule = Rule::met("Forced colors: Highlight value inside a CanvasText edge");
 const HEIGHT: Rule = Rule::met("Linear: 4 high");
 
 fn page(family: &mut Family, id: &'static str, options: ProgressIndicatorOptions<'static>) {
