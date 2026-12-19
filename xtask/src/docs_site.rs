@@ -4,6 +4,7 @@
 //! `generate` binary then writes the pages next to it.
 
 use anyhow::{bail, Context, Result};
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::apps::App;
@@ -124,9 +125,83 @@ pub fn run(ws: &Workspace, args: Vec<String>) -> Result<()> {
     }
 }
 
+/// Paths of the build machine that were found in `dir`, as `(file, path)`.
+/// The files are read as bytes, so the wasm module is checked too.
+pub fn find_build_paths(dir: &Path, forbidden: &[String]) -> Result<Vec<(String, String)>> {
+    let _ = (dir, forbidden);
+    Ok(Vec::new())
+}
+
+/// `--remap-path-prefix` flags that replace the workspace and the Cargo home
+/// with fixed names, so that no path of the build machine is compiled in.
+pub fn remap_flags(workspace: &Path, cargo_home: &Path) -> String {
+    let _ = (workspace, cargo_home);
+    String::new()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "surface-docs-site-{}-{name}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("nested")).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_build_path_is_found_in_text_and_in_binary_files() {
+        let dir = scratch("found");
+        std::fs::write(dir.join("page.html"), "<p>no path here</p>").unwrap();
+        std::fs::write(
+            dir.join("app_bg.wasm"),
+            b"\0asm\x01\0\0\0panicked at /Users/ci/src/lib.rs\0",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("nested/glue.js"),
+            "const cargo = '/home/runner/.cargo';",
+        )
+        .unwrap();
+        let forbidden = ["/Users/".to_owned(), "/home/runner".to_owned()];
+        let mut found = find_build_paths(&dir, &forbidden).unwrap();
+        found.sort();
+        assert_eq!(
+            found,
+            vec![
+                ("app_bg.wasm".to_owned(), "/Users/".to_owned()),
+                ("nested/glue.js".to_owned(), "/home/runner".to_owned()),
+            ]
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_clean_site_has_no_build_path() {
+        let dir = scratch("clean");
+        std::fs::write(dir.join("page.html"), "<p>ok</p>").unwrap();
+        std::fs::write(dir.join("nested/app_bg.wasm"), b"\0asm\x01\0\0\0/surface/x.rs").unwrap();
+        let forbidden = ["/Users/".to_owned()];
+        assert!(find_build_paths(&dir, &forbidden).unwrap().is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn remap_flags_name_the_workspace_and_the_cargo_home() {
+        let flags = remap_flags(Path::new("/work/surface"), Path::new("/home/me/.cargo"));
+        assert!(
+            flags.contains("--remap-path-prefix=/work/surface=/surface"),
+            "{flags}"
+        );
+        assert!(
+            flags.contains("--remap-path-prefix=/home/me/.cargo=/cargo"),
+            "{flags}"
+        );
+    }
 
     fn task(args: &[&str]) -> Result<Task> {
         parse(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>())

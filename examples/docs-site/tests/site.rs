@@ -732,3 +732,98 @@ fn each_status_stands_beside_the_label_of_its_own_track() {
         in_order(own, "tkl");
     }
 }
+
+/// Values of `name="..."` in the text, such as `href` or `src`.
+fn attribute_values(text: &str, name: &str) -> Vec<String> {
+    let mut values = Vec::new();
+    let mut rest = text;
+    let key = format!("{name}=\"");
+    while let Some(at) = rest.find(&key) {
+        let after = &rest[at + key.len()..];
+        let end = after.find('"').expect("a closing quote");
+        values.push(after[..end].to_owned());
+        rest = &after[end..];
+    }
+    values
+}
+
+/// Values of `call("...")` or `from "..."` in a script.
+fn script_values(text: &str, call: &str) -> Vec<String> {
+    let mut values = Vec::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(call) {
+        let after = &rest[at + call.len()..];
+        let end = after.find('"').expect("a closing quote");
+        values.push(after[..end].to_owned());
+        rest = &after[end..];
+    }
+    values
+}
+
+/// Where `reference` leads from the file at `from`, relative to the site
+/// root. `None` when it leaves the root, which would break below a sub-path.
+fn resolve(from: &str, reference: &str) -> Option<String> {
+    let reference = reference.split(['#', '?']).next().unwrap();
+    let mut parts: Vec<&str> = from.split('/').collect();
+    parts.pop();
+    if reference.starts_with('/') {
+        return None;
+    }
+    for part in reference.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            name => parts.push(name),
+        }
+    }
+    Some(parts.join("/"))
+}
+
+/// Every page and script of the site must refer only to files that the site
+/// has, relative to the place where it is loaded. The site is served below
+/// `/surface/`, so a path that starts with `/` or leaves the site root would
+/// break there. The wasm module lives below `pkg/`, which the build adds.
+#[test]
+fn links_are_relative_and_resolve_below_a_sub_path() {
+    let site = site();
+    let mut checked = 0;
+    let mut check = |loaded_from: &str, reference: &str| {
+        checked += 1;
+        if reference.is_empty()
+            || reference.starts_with('#')
+            || reference.starts_with("data:")
+            || reference.starts_with("https://")
+        {
+            return;
+        }
+        let target = resolve(loaded_from, reference).unwrap_or_else(|| {
+            panic!("{loaded_from}: `{reference}` is absolute or leaves the site")
+        });
+        assert!(
+            site.contains_key(&target) || target.starts_with("pkg/"),
+            "{loaded_from}: `{reference}` is not a file of the site"
+        );
+    };
+    for (path, text) in &site {
+        if path.ends_with(".html") {
+            for name in ["href", "src", "data-wasm"] {
+                for reference in attribute_values(text, name) {
+                    check(path, &reference);
+                }
+            }
+        }
+    }
+    // The page script is loaded by the home page and the component pages.
+    // Its `import` is relative to the script, and its `fetch` to the Button
+    // page, which is the only page that calls it.
+    let script = &site["assets/site.js"];
+    for reference in script_values(script, "from \"") {
+        check("assets/site.js", &reference);
+    }
+    for reference in script_values(script, "fetch(\"") {
+        check("components/buttons.html", &reference);
+    }
+    assert!(checked > 200, "only {checked} references were checked");
+}
