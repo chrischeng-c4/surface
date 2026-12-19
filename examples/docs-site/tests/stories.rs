@@ -488,3 +488,26 @@ fn the_option_reader_leaves_out_hidden_and_test_items() {
     let rows = table::build("demo", &fields, &[], &[]).unwrap();
     check::table_complete("demo", &rows, &["DemoOptions"], &sources(HIDDEN)).unwrap();
 }
+
+#[test]
+fn a_preview_that_holds_a_control_id_in_a_variable_fails() {
+    const CONTROLS: [Control; 1] = [toggle("disabled")];
+    let preview = "let a = selection.chosen(Self::STORY, name);";
+    names_story(
+        &check::reads(&story(&CONTROLS), preview).unwrap_err(),
+        "variable",
+    );
+}
+
+#[test]
+fn a_story_folder_without_a_preview_fails() {
+    names_story(&check::preview("demo", None).unwrap_err(), "preview.rs");
+    assert_eq!(check::preview("demo", Some("x".into())).unwrap(), "x");
+}
+
+#[test]
+fn a_story_whose_family_is_not_in_the_family_table_fails() {
+    let error = check::listed(&story(&[]), &["other"]).unwrap_err();
+    names_story(&error, "family table");
+    check::listed(&story(&[]), &["other", "demo"]).unwrap();
+}

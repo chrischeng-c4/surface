@@ -15,6 +15,22 @@ use crate::story::{Form, Forms};
 
 /// The chosen value of each control of a story, and of the two controls that
 /// the template adds.
+///
+/// A `preview.rs` reads a control by its ID:
+///
+/// ```
+/// use surface_docs_site::{stories, template::Selection};
+/// let story = stories::ALL[0];
+/// let _ = Selection::of(story).chosen(story, story.controls[0].id);
+/// ```
+///
+/// A read by position does not compile:
+///
+/// ```compile_fail,E0616
+/// use surface_docs_site::{stories, template::Selection};
+/// let story = stories::ALL[0];
+/// let _ = Selection::of(story).values[0];
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Selection {
     pub values: Vec<usize>,
