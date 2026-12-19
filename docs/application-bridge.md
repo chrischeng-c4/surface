@@ -133,6 +133,111 @@ to a node with a `0 px` slop threshold—before `PointDrag`, `on_press`, or
   active scope, or receives `PointerPhase::Cancel`, the runtime dispatches
   `PointerPhase::Cancel` to the handler and clears the capture.
 
+### Modifier changes under a still pointer (planned, issue #497)
+
+This API is not in the code yet. `View::on_pointer_input` runs only for
+pointer events. This handler also runs when a modifier key goes down or up
+while the pointer does not move.
+
+```rust,ignore
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct PointerModifiers {
+    /// Logical window coordinates. `None`: the pointer left the node.
+    pub position: Option<(f32, f32)>,
+    /// The node's unclipped logical bounds.
+    pub bounds: Rect,
+    pub modifiers: Modifiers,
+}
+
+impl<M> View<M> {
+    pub fn on_modifiers_change(
+        self,
+        handler: impl Fn(PointerModifiers) -> Option<M> + 'static,
+    ) -> Self;
+}
+
+impl<A: Application> Runtime<A> {
+    /// The host's current modifier keys. Hosts call it on each change.
+    pub fn dispatch_modifiers(&mut self, modifiers: Modifiers) -> Result<bool, AppError>;
+}
+```
+
+The handler is on a node, not on `Application`. A node handler knows its
+bounds, follows modal scope and hit testing like `on_pointer_input`, and
+needs no node lookup in the application. All names are new, so existing
+matches and struct literals still compile.
+
+**When it runs**
+
+- The keys differ from the last `dispatch_modifiers` call, and the pointer
+  is over the node or one of its children. The same state twice does nothing.
+- Only one node gets the call: the topmost one under the pointer with this
+  handler. Another node painted over it hides it. Returning `None` does not
+  pass the call to a node below.
+- The pointer leaves the node, for another node or out of the window. The
+  call has `position: None`, with or without held keys. Give the node a
+  stable ID; without one there is no leave call.
+- The window or the app loses focus (`Event::Blur`) while a key is held. The
+  node under the pointer gets empty `modifiers` once. The runtime then holds
+  no key, so a key released in another window leaves nothing behind.
+
+**When it does not run**
+
+- The pointer is outside the window or over no such node.
+- The node is disabled or outside the active modal scope. A node that a modal
+  covers gets the leave call. A removed node gets no call.
+- Touch only: there is no pointer position.
+- After a resize or scale change, until the pointer moves.
+
+The runtime checks for a leave on pointer events and modifier changes, not on
+a rebuild alone.
+
+**Related behavior**
+
+- Entry with a key already held makes no call. Read `PointerInput::modifiers`
+  on the first move. A change that no node received still counts as the last
+  state.
+- During a raw pointer capture, the captured node gets the calls, also with
+  the pointer outside its bounds. A leave waits for the release.
+- After the handler's message updates the view, the native host reads
+  `View::cursor` again, with no pointer movement.
+- Key handlers, shortcuts, text input and IME do not change. Traces and
+  replay do not record this call.
+
+**Web canvas host.** The browser reports keys only while the page has focus
+on Surface (canvas, text field or accessibility tree). The web canvas host
+sends no raw pointer input and does not apply `View::cursor` today, so the
+first-move rule and the cursor refresh are native only.
+
+**Headless.** Send a pointer move, then the keys, on a rendered runtime
+(`Driver::runtime_mut` gives the same one):
+
+```rust,ignore
+runtime.dispatch_pointer_input(move_over_link)?;
+runtime.dispatch_modifiers(Modifiers { meta: true, ..Default::default() })?;
+```
+
+**Example: underline a link while Command is held**
+
+```rust,ignore
+// In `view`: `link` has a stable ID. `model.hot` decides the underline.
+let mut link = View::new(link_node(model.hot))
+    .on_modifiers_change(|input| {
+        let hot = input.position.is_some() && input.modifiers.meta;
+        Some(Message::LinkHot(hot))
+    })
+    .on_pointer_input(|input| {
+        (input.phase == PointerPhase::Move)
+            .then(|| Message::LinkHot(input.modifiers.meta))
+    });
+if model.hot {
+    link = link.cursor(CursorStyle::Pointer);
+}
+```
+
+The leave call sets `hot` to `false`.
+
 ### Programmatic caret and selection (`Queue`)
 
 Controlled `TextInput` fields can request caret or selection updates through
