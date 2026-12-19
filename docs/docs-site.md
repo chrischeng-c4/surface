@@ -516,6 +516,93 @@ pub fn terms_checkbox<M>(
 }
 ```
 
+### Batch 1 pages
+
+Status: planned
+([issue 488](https://github.com/chrischeng-c4/surface/issues/488)). No story of
+these five exists yet. Each page also has the Density and Theme controls. A
+control with no mark changes both forms.
+
+**Owner** (2026-12-19): a dialog and a menu open when a trigger button is
+pressed. The HTML dialog opens over the whole page as the real component does
+(`showModal`). The canvas dialog stays in its pane. With JavaScript off the
+page shows the dialog open. The menu page follows the same rules, and its
+canvas menu stays in its pane.
+
+A missing option is marked in two places. A control for one form says "HTML
+only" or "Canvas only". The option table shows `-` for the form that lacks it.
+The note below a preview says what the form does not do, as listed below.
+
+#### Text field
+
+| Part | Content |
+| --- | --- |
+| Example | An "Email" field with the name `email`. HTML kind Email |
+| Builders | `text_field`, `outlined_text_field`; `filled_text_field` for Filled |
+| Controls | Appearance: Outlined, Filled. Editing: Editable, Read-only, Disabled. Error: off, on. Supporting text: off, on. Required (HTML only): off, on |
+| HTML previews | 2 × 3 × 2 × 2 × 2 = 48 |
+| States | Enabled, Read-only, Disabled, Error |
+| Sizes | Fixed: face height 56, width 280, side padding 16, icon 24, border 1 and 3 |
+| Canvas | The live field with its label and supporting or error text, then an enabled and a disabled field |
+| Missing | No Required on the canvas. The canvas has several lines and a counter only in other builders |
+
+The typed text stays when a control changes, in both forms.
+
+#### Switch
+
+| Part | Content |
+| --- | --- |
+| Example | A "Wi-Fi" switch |
+| Builders | `switch`, `switch_with_options` |
+| Controls | Value: Off, On. Icons: off, on. Supporting text (HTML only): off, on. Disabled: off, on |
+| HTML previews | 2 × 2 × 2 × 2 = 16 |
+| States | Off, On, Disabled off, Disabled on |
+| Sizes | Fixed: track 52 × 32, thumb 16 off, 24 on, 28 pressed, row 40, touch target 48 |
+| Canvas | The live switch, then an enabled and a disabled one. The application keeps the value |
+| Missing | The canvas has no supporting text. It has no `required` and no form value |
+
+#### Dialog
+
+| Part | Content |
+| --- | --- |
+| Example | A trigger "Delete item" and the dialog "Delete item?" with "This cannot be undone.", Cancel and Delete |
+| Builders | `dialog`, `basic_dialog_with_confirm` |
+| Controls | Icon: off, on. Supporting text: off, on. Actions: One, Two. Backdrop closes: off, on. Confirm style (Canvas only): Text, Filled. Confirm disabled (Canvas only): off, on |
+| HTML previews | 2 to the power 6 = 64. The limit counts every control |
+| States | No part: a closed dialog has no state that options set |
+| Sizes | Fixed: width 280 to 560, corner 28, padding 24, action gap 8 |
+| Canvas | The trigger. A press opens the dialog inside a canvas 420 high. No enabled and disabled pair |
+| Missing | The HTML version has no confirm style or disabled confirm: the caller passes action buttons. The canvas has no `open` for a server render |
+
+Escape and the dialog buttons close it, and focus goes back to the trigger.
+"Backdrop closes" off leaves Escape working.
+
+#### Menu
+
+| Part | Content |
+| --- | --- |
+| Example | A trigger "Actions" with Edit, Duplicate and Delete |
+| Builders | `menu`, `command_menu` |
+| Controls | Icons: off, on. Divider: off, on. Disabled item: off, on. Placement (HTML only): Bottom start, Bottom end, Top start, Top end. Shortcut text (HTML only): off, on |
+| HTML previews | 2 × 2 × 2 × 4 × 2 = 64 |
+| States | No part |
+| Sizes | Fixed: item height 48, width 112 to 280, maximum height 384, icon 24 |
+| Canvas | The trigger. A press opens the menu inside the canvas. No enabled and disabled pair |
+| Missing | The canvas places the menu itself and draws no shortcut text. `command_menu` has no typeahead; `command_menu_with_typeahead` has it. A canvas item has a message, not a link or a form submit |
+
+#### Tabs
+
+| Part | Content |
+| --- | --- |
+| Example | "Settings" tabs General, Billing and Team, each with one line of panel text |
+| Builders | `tabs`, `tab_bar` with `tab_panel` |
+| Controls | Appearance: Primary, Secondary. Icons: off, on. Disabled tab: off, on. Badge (HTML only): off, on. Activation (Canvas only): Manual, Automatic |
+| HTML previews | 2 × 2 × 2 × 2 × 2 = 32 |
+| States | Default, Disabled tab |
+| Sizes | Fixed: height 48, with icon and label 64, indicator 3 and 2 |
+| Canvas | The live tabs and panel, then an enabled tab bar and one with a disabled tab |
+| Missing | HTML arrow keys always select at once. The canvas draws badges only with `tab_bar_with_badges`. The Scrollable layout is canvas only and not shown |
+
 ### Source of each part
 
 | Part | Source | How the build gets it | When it is missing |
@@ -579,12 +666,12 @@ module and a docs page.
 | Gap | Where | Rule (**Decision**) | Alternative |
 | --- | --- | --- | --- |
 | The two forms have different option types and fields. Canvas checkbox has `error: bool` and a description; HTML has `error: Option<&str>`, `supporting_text` and `required`. The value types differ too (`CheckValue`, `CheckboxState`; `ChoiceState`, `checked`) | Compared for Button and Checkbox; Switch, Text field and Dialog differ too | A control value holds one line for each form. A control for one form only is labelled "HTML only" or "Canvas only" | Show only the options that both forms have. Simpler, but it hides real options |
-| More than one builder. Canvas: baseline button; filled, multiline, adornment and counter text fields; basic and full-screen dialog; command, context, vertical and submenu menus; tab bar with badges; older `checkbox`, `switch`, `tabs`, `dialog`, `menu_item` helpers. HTML: `baseline_button` | All seven | One story shows one builder for each form: `button_with_options`, `checkbox_with_options`, `outlined_text_field`, `switch_with_options`, `basic_dialog`, `command_menu`, `tab_bar`. The page lists the other builders. See [Other builders](#other-builders) | One demo block for each builder. Complete, but long, and each needs its own limit |
+| More than one builder. Canvas: baseline button; filled, multiline, adornment and counter text fields; basic and full-screen dialog; command, context, vertical and submenu menus; tab bar with badges; older `checkbox`, `switch`, `tabs`, `dialog`, `menu_item` helpers. HTML: `baseline_button` | All seven | One story shows one builder for each form: `button_with_options`, `checkbox_with_options`, `outlined_text_field`, `switch_with_options`, `basic_dialog_with_confirm`, `command_menu`, `tab_bar`. The page lists the other builders. See [Other builders](#other-builders) | One demo block for each builder. Complete, but long, and each needs its own limit |
 | Canvas variants are separate builders, HTML variants are an option | Text field (`filled_text_field`, HTML `appearance`) | A value may replace the builder call, marked in `canvas.rs` with `//@ call` | A second story for the filled field |
 | The application must keep state, and for some advance motion | Checkbox, Switch, Tabs (value, motion); Text field (value); Dialog (open, motion); Menu (open, measurement) | `preview.rs` holds it. The code block shows the builder call with the state as arguments | Show a whole application in the code block. It runs as shown, but the call is harder to find |
 | Docs pages cover several families | `selection.md` (Switch, Radio, Select); also `actions-extended.md`, `containment-extended.md`, `feedback.md` | `story.rs` names the file and the heading | Split the files |
-| No `Usage` or `Accessibility` heading in any of the docs pages of the seven. The Button page text was in the site itself | All seven | Add the two headings to the docs, then delete the page copy. Done for Button and Checkbox | Keep text in the story. It then has two originals |
-| `text-field.md` says "not built", and the builders exist (`button.md` is corrected) | Button, Text field | Correct the lines in the step that adds the headings | Do not show status lines, and leave them |
+| No `Usage` or `Accessibility` heading in any of the docs pages of the seven. The Button page text was in the site itself | All seven | The two headings are in the docs, one original of the text | Keep text in the story. It then has two originals |
+| A status line that said "not built" while the builders exist | Button, Text field | Corrected in both pages | Do not show status lines, and leave them |
 | The docs pages describe the HTML form | All seven | The page says that usage and accessibility text is for HTML | Write canvas sections too |
 | No size choices. The token module has fixed numbers only. Button's type names are written in the generator | All except Button | A table of the fixed numbers | No size part for these families |
 | The site forces hover, focus and pressed looks for Button only | All except Button | State cards only for states that options set, such as disabled, error or checked. Button keeps its five cards | Add forced looks to the site CSS for each component. It repeats component CSS |

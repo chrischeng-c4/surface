@@ -1,6 +1,6 @@
 # HTML Text field
 
-Status: accepted on 2026-12-12, not built. Read the [shared design](../material-web.md) first.
+Status: implemented. Read the [shared design](../material-web.md) first.
 
 A text field takes one line or several lines of text. The numbers come from
 [`outlined_text_field.rs`](../../crates/surface-material/src/outlined_text_field.rs),
@@ -154,24 +154,6 @@ focus mark of this component, so there is no extra ring.
 both appearances. The focus border is 3 px in `CanvasText`. Labels above the field
 and text below it use `CanvasText`. Disabled parts use `GrayText`.
 
-## Errors
-
-- `error` replaces the supporting text, adds the error class and sets
-  `aria-invalid="true"`.
-- A disabled field shows no error and is never invalid. This matches the
-  canvas.
-- The error text is part of the description. `aria-errormessage` is not
-  used.
-- After a failed submit, the server returns the page with the typed text
-  and the error. Set `autofocus` on the first wrong field. A screen reader
-  then reads its name, state and error.
-- The component writes no live region. Nothing changes after the page
-  loads. The canvas announces new errors at once. An island will need
-  that too, after Weave v0.4.
-- Native checks such as `required` still run in the browser and show the
-  browser's own message. Put `novalidate` on the form to leave all checks
-  to the server. The server must always check.
-
 ## Counter
 
 The counter counts what a reader sees as one character, as the canvas does.
@@ -181,24 +163,6 @@ while the user types. That needs JavaScript.
 The limit is soft. The field does not write `maxlength`, because
 [`maxlength`](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/input)
 counts UTF-16 units. One emoji can be several. The server checks the limit.
-
-## Behavior
-
-| Input | One line | Several lines |
-| --- | --- | --- |
-| Tab | Reaches the field once | The same |
-| Enter | Submits the form | Adds a line |
-| Click on the face or label | Puts the caret in the field | The same |
-
-- Text input, selection, clipboard and Chinese input are native.
-- A read-only field can be focused, selected and copied. It is submitted.
-  [`required`](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Attributes/readonly)
-  has no effect on it, so the builder leaves it out.
-- A disabled field cannot be focused and is not submitted.
-- `Grow` uses `field-sizing: content`. A browser without it shows a field
-  with one row that the user can resize. `FixedRows` scrolls inside.
-- Do not put a text field in a Weave island before v0.4. The island builds
-  the field again and loses the typed text.
 
 ## Classes
 
@@ -210,6 +174,52 @@ counts UTF-16 units. One emoji can be several. The server checks the limit.
 | `sm-text-field__face`, `__input`, `__label`, `__outline`, `__notch` | The field |
 | `sm-text-field__icon`, `__prefix`, `__suffix` | Extras |
 | `sm-text-field__below`, `__support`, `__count` | The row below |
+
+## Usage
+
+A text field takes one line or several lines of text.
+
+- **Name.** `name` is required. A field without a name is not submitted.
+- **Errors.** `error` replaces the supporting text, adds the error class and
+  sets `aria-invalid="true"`. A disabled field shows no error and is never
+  invalid.
+- **After a failed submit.** The server returns the page with the typed text
+  and the error. Set `autofocus` on the first wrong field.
+- **Browser checks.** `required` and `kind` still run in the browser and show
+  the browser's own message. Put `novalidate` on the form to leave all checks
+  to the server. The server must always check.
+- **Password.** The HTML never holds the value.
+- **Read-only and disabled.** A read-only field can be focused, selected and
+  copied, and it is submitted. The builder leaves
+  [`required`](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Attributes/readonly)
+  out, because it has no effect. A disabled field cannot be focused and is not
+  submitted.
+- **Several lines.** `Grow` uses `field-sizing: content`. In a browser without
+  it, `<surface-text-field>` sets the rows from the line breaks. `Multiline`
+  scrolls inside.
+- **Without JavaScript** the field is a native input. The counter keeps the
+  count that the server sent.
+- **Weave.** Do not put a text field in a Weave island before v0.4. The island
+  builds the field again and loses the typed text.
+
+## Accessibility
+
+| Input | One line | Several lines |
+| --- | --- | --- |
+| Tab | Reaches the field once | The same |
+| Enter | Submits the form | Adds a line |
+| Click on the face or label | Puts the caret in the field | The same |
+
+- **Native input.** Text input, selection, clipboard and Chinese input are
+  native.
+- **Name.** The `<label>` is linked with `for`.
+- **Description.** `aria-describedby` lists the supporting or error text, the
+  prefix, the suffix and the counter, when they exist. `aria-errormessage` is
+  not used.
+- **Prefix and suffix.** The visible text is hidden from assistive technology,
+  which gets the spoken name.
+- **No live region.** The component writes none.
+- **Forced colors.** The face keeps a border, and focus makes it 3 px.
 
 ## Acceptance
 

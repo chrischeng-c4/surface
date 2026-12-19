@@ -27,11 +27,28 @@ JavaScript using native HTML form elements and CSS.
 | `on_change` | `None` | `Event::Change` on `<input>` |
 | `data_attrs` | `[]` | Validated `data-*` on `.sm-switch` |
 
-### HTML, classes, and ARIA
+### HTML and classes
 
 - Emits `<input id class="sm-switch__input" type="checkbox" role="switch" name value>` inside `.sm-switch__control`, paired with `.sm-switch__track` (`aria-hidden="true"`) -> `.sm-switch__thumb` (with optional `.sm-switch__icon--on` / `.sm-switch__icon--off`) and `<label class="sm-switch__label" for="{id}">`.
 - Root `.sm-switch` adds `.sm-switch--disabled` and `.sm-switch--with-icons` as applicable.
-- Supporting text links via `aria-describedby="{id}-support"`.
+
+### Usage
+
+A switch turns one setting on or off.
+
+- **Form.** When it is on, the form sends `name=value`. `value` is `"on"` by
+  default.
+- **Without JavaScript** it works: it is a native checkbox. No custom
+  JavaScript controller is needed.
+- **No error state.** The options have no `error`.
+
+### Accessibility
+
+- Native `<input type="checkbox" role="switch">` paired with
+  `<label for="{id}">`.
+- `Space` and a click on the label toggle it.
+- Supporting text links with `aria-describedby="{id}-support"`.
+- The track and the thumb are `aria-hidden="true"`.
 
 ---
 

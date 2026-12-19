@@ -75,22 +75,34 @@ invalid `SubmitAction::form` ID, or invalid `data-*` attributes.
 | `sm-menu__item`, `__item-label`, `__item-trailing-text` | Item parts |
 | `sm-menu__item-icon`, `--leading`, `--trailing` | Item icon parts |
 
-## ARIA and semantics
-
-- List uses `role="menu"` and `aria-label` (default `"Menu"`).
-- Items use `role="menuitem"` (or `menuitemradio` / `menuitemcheckbox` for choice menus) and **roving `tabindex`**: the active focused item has `tabindex="0"` while sibling items hold `tabindex="-1"`.
-- Dividers use `<hr role="separator">`.
-- When upgraded by `<surface-menu>`, the trigger control receives `aria-haspopup="menu"`, `aria-controls="{id}-list"`, and synced `aria-expanded="true"|"false"`.
-
 ## Motion, density, and viewport collision flip
 
 - **Expressive motion**: Opening and closing animate with `--sm-motion-spatial-default` (default `MotionScheme::Expressive`; switches to Standard under `data-sm-motion="standard"` and settles instantaneously under `@media (prefers-reduced-motion: reduce)`).
 - **Density**: Inherits ancestor `data-sm-density` or applies its own `.density(Density)`, scaling item height from `48dp` (`0`) down to `32dp` (`-3`). Under `@media (pointer: coarse)`, hit targets remain `48dp`.
 - **Viewport collision flip**: On open (and viewport resize while open), `<surface-menu>` measures `.sm-menu__list` against the viewport (`8px` safe inset). If overflowing the bottom edge with more room above, it flips `bottom-*` ↔ `top-*`; if overflowing the trailing edge with more room on the leading side, it flips `*-start` ↔ `*-end`. The resolved placement is written to `data-sm-placement` (CSS-driven, zero inline `style` attributes), and tall lists scroll internally inside `.sm-menu__list`.
 
-## Behavior
+## Usage
+
+A menu shows a temporary list of actions next to a trigger control. An item is
+a link, a form submit button or a command.
 
 | Mode | Behavior |
 | --- | --- |
-| JavaScript off | A server-rendered `open(true)` menu displays its links and submit buttons directly; all `Link` and `Submit` items work natively. |
-| JavaScript on (`<surface-menu>`) | Trigger click toggles open/close and focuses the first enabled item (`tabindex="0"`). `ArrowDown` on trigger opens and focuses the first item; `ArrowUp` opens and focuses the last. Inside the menu: `ArrowDown`/`ArrowUp` wrap across enabled items updating roving `tabindex`; `Home`/`End` jump to first/last; **500ms typeahead** jumps to the next enabled item whose label starts with typed printable characters; `Escape` closes the menu, calls `stopPropagation()` so enclosing `<surface-dialog>` / `<surface-sheet>` / `<surface-drawer>` overlays stay open (Escape layer isolation), and **restores focus to the trigger**; `Tab` closes and advances naturally; clicking an enabled item or outside closes the menu. |
+| JavaScript off | A server-rendered `open(true)` menu displays its links and submit buttons directly; all `Link` and `Submit` items work natively. A `Command` item does nothing. |
+| JavaScript on (`<surface-menu>`) | Trigger click toggles open/close and focuses the first enabled item. Clicking an enabled item or outside closes the menu. |
+
+## Accessibility
+
+| Input | Result (`<surface-menu>`) |
+| --- | --- |
+| `ArrowDown`, `ArrowUp` on the trigger | Opens and focuses the first or the last enabled item |
+| `ArrowDown`, `ArrowUp` in the menu | Moves over enabled items and wraps |
+| `Home`, `End` | First or last enabled item |
+| Printable characters | Within 500 ms, moves to the next enabled item whose label starts with them |
+| `Escape` | Closes the menu and focuses the trigger. An enclosing dialog, sheet or drawer stays open |
+| `Tab` | Closes the menu and moves on |
+
+- List uses `role="menu"` and `aria-label` (default `"Menu"`).
+- Items use `role="menuitem"` (or `menuitemradio` / `menuitemcheckbox` for choice menus) and **roving `tabindex`**: the active focused item has `tabindex="0"` while sibling items hold `tabindex="-1"`.
+- Dividers use `<hr role="separator">`.
+- When upgraded by `<surface-menu>`, the trigger control receives `aria-haspopup="menu"`, `aria-controls="{id}-list"`, and synced `aria-expanded="true"|"false"`.

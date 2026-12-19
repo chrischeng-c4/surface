@@ -78,15 +78,22 @@ or invalid `data-*` attributes.
 | `sm-tabs__tab`, `--active`, `--with-icon` | Tab button and modifiers |
 | `sm-tabs__icon`, `__label`, `__badge`, `__indicator` | Tab parts |
 
-## ARIA and semantics
+## Usage
 
-- Tab bar uses `role="tablist"` with `aria-label`.
-- Each tab uses `role="tab"`, `aria-selected="true"|"false"`, `aria-controls="{id}-panel-{item.id}"`, and roving `tabindex="0"|"-1"`.
-- Each panel uses `role="tabpanel"`, `aria-labelledby="{id}-tab-{item.id}"`, `tabindex="0"`, and `hidden` when inactive.
-
-## Behavior
+Tabs organize related views into switchable panels.
 
 | Mode | Behavior |
 | --- | --- |
 | JavaScript off | Server-rendered active tab and panel display cleanly; inactive panels stay `hidden`. For full server-driven tab switching without JS, use navigation links. |
 | JavaScript on (`<surface-tabs>`) | Clicking an enabled tab or pressing `ArrowLeft`/`ArrowRight` (RTL-aware), `Home`, or `End` activates the target tab, updates `aria-selected`, `tabindex`, `.sm-tabs__tab--active`, and panel `hidden` state, and dispatches a bubbling `change` event on `.sm-tabs` without requiring WASM. |
+
+## Accessibility
+
+It follows the
+[WAI-ARIA Tabs pattern](https://www.w3.org/WAI/ARIA/apg/patterns/tabs/).
+
+- Tab bar uses `role="tablist"` with `aria-label`.
+- Each tab uses `role="tab"`, `aria-selected="true"|"false"`, `aria-controls="{id}-panel-{item.id}"`, and roving `tabindex="0"|"-1"`.
+- Each panel uses `role="tabpanel"`, `aria-labelledby="{id}-tab-{item.id}"`, `tabindex="0"`, and `hidden` when inactive.
+- With `<surface-tabs>`, an arrow key moves the focus and selects the tab at
+  once. Disabled tabs are skipped.
