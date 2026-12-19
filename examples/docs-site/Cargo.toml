@@ -1,0 +1,33 @@
+[package]
+name = "surface-docs-site"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "The Surface docs site: page generator, compiled code samples and WebGPU previews."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+surface.workspace = true
+surface-app.workspace = true
+surface-material.workspace = true
+surface-platform = { workspace = true, features = ["bundled-fonts"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+surface-material-html.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "=0.2.130"
+console_error_panic_hook = "0.1"
+web-sys = { version = "0.3", features = ["HtmlCanvasElement"] }
+
+[dev-dependencies]
+toml = "0.8"
+serde_json.workspace = true
+
+[lints]
+workspace = true

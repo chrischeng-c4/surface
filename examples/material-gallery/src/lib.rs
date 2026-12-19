@@ -172,6 +172,18 @@ const TYPOGRAPHY_SECTION: usize = 4;
 
 const RAIL_IDS: [&str; 3] = ["rail-home", "rail-search", "rail-more"];
 
+/// The button demo alone. Not built yet.
+#[derive(Default)]
+pub struct ButtonDemoApp;
+
+impl Application for ButtonDemoApp {
+    type Message = Message;
+    fn update(&mut self, _message: Message) {}
+    fn view(&self) -> View<Message> {
+        Theme::light().page([])
+    }
+}
+
 pub struct Gallery {
     pub section: usize,
     pub dark: bool,

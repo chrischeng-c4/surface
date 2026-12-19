@@ -1,0 +1,405 @@
+//! Acceptance tests of the docs site (issue 474).
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+use surface::{ExtendedDisplayList, TextMeasurer};
+use surface_app::Runtime;
+use surface_docs_site::{
+    controls::{Controls, DENSITIES},
+    coverage::{Coverage, JSON},
+    families::{FAMILIES, GROUPS},
+    pages::{self, Build},
+    preview::PreviewApp,
+    samples,
+};
+use surface_material_html::render_node;
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn json() -> serde_json::Value {
+    serde_json::from_str(JSON).unwrap()
+}
+
+fn family_ids() -> BTreeSet<String> {
+    json()["families"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|family| family["id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+fn site_from(text: &str) -> BTreeMap<String, String> {
+    let coverage = Coverage::parse(text).unwrap();
+    let build = Build {
+        script: "pkg/site.js",
+    };
+    pages::render(&coverage, &build).unwrap()
+}
+
+fn site() -> BTreeMap<String, String> {
+    site_from(JSON)
+}
+
+fn page<'a>(site: &'a BTreeMap<String, String>, path: &str) -> &'a str {
+    site.get(path)
+        .unwrap_or_else(|| panic!("the site has no {path}"))
+}
+
+fn unescape(text: &str) -> String {
+    text.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&")
+}
+
+/// Text of every `<pre>...<code>` block.
+fn code_blocks(html: &str) -> Vec<String> {
+    html.split("<pre")
+        .skip(1)
+        .map(|part| {
+            let start = part.find("<code").expect("a <pre> holds <code>");
+            let start = start + part[start..].find('>').unwrap() + 1;
+            let end = part.find("</code>").unwrap();
+            unescape(&part[start..end])
+        })
+        .collect()
+}
+
+#[test]
+fn the_family_table_matches_the_coverage_file_and_the_token_groups() {
+    let table: BTreeSet<String> = FAMILIES.iter().map(|f| f.id.to_owned()).collect();
+    assert_eq!(table, family_ids());
+    assert_eq!(table.len(), FAMILIES.len(), "a family is listed twice");
+    for group in GROUPS {
+        let path = root().join(format!(
+            "crates/surface-material-tokens/src/components/{}.rs",
+            group.id
+        ));
+        let text = std::fs::read_to_string(&path).unwrap();
+        let header: String = text.lines().take_while(|l| l.starts_with("//!")).collect();
+        let listed: BTreeSet<&str> = header.split('`').skip(1).step_by(2).collect();
+        let ours: BTreeSet<&str> = FAMILIES
+            .iter()
+            .filter(|f| f.group == group.id)
+            .map(|f| f.id)
+            .collect();
+        assert_eq!(ours, listed, "{}", group.id);
+    }
+}
+
+#[test]
+fn every_family_has_a_page_and_the_overview_links_it() {
+    let site = site();
+    let overview = page(&site, "components/index.html");
+    let pages: BTreeSet<String> = site
+        .keys()
+        .filter_map(|path| path.strip_prefix("components/")?.strip_suffix(".html"))
+        .filter(|name| *name != "index")
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(pages, family_ids());
+    for family in FAMILIES {
+        assert!(
+            overview.contains(&format!("href=\"{}.html\"", family.id)),
+            "{}",
+            family.id
+        );
+        let page = page(&site, &format!("components/{}.html", family.id));
+        assert!(page.contains(family.name), "{}", family.id);
+        if family.id != "buttons" {
+            assert!(
+                page.contains("The demo for this family is not built yet."),
+                "{}",
+                family.id
+            );
+        }
+    }
+}
+
+#[test]
+fn a_family_without_a_table_entry_is_an_error() {
+    let mut data = json();
+    let mut extra = data["families"][0].clone();
+    extra["id"] = "new-family".into();
+    data["families"].as_array_mut().unwrap().push(extra);
+    let coverage = Coverage::parse(&data.to_string()).unwrap();
+    let error = pages::render(&coverage, &Build { script: "x.js" }).unwrap_err();
+    assert!(error.contains("new-family"), "{error}");
+}
+
+#[test]
+fn statuses_come_only_from_the_coverage_file() {
+    let count = |html: &str, status: &str| html.matches(&format!("st st-{status}\"")).count();
+    let mut data = json();
+    for family in data["families"].as_array_mut().unwrap() {
+        for track in ["canvas_native", "canvas_web", "html"] {
+            family["tracks"][track]["status"] = "declared".into();
+        }
+    }
+    let changed = site_from(&data.to_string());
+    let overview = page(&changed, "components/index.html");
+    // 3 tracks of 40 families, and 1 entry in the legend.
+    assert_eq!(count(overview, "declared"), 121);
+    assert_eq!(count(overview, "complete"), 1);
+    let button = page(&changed, "components/buttons.html");
+    assert_eq!(count(button, "declared"), 3);
+    assert_eq!(count(button, "complete") + count(button, "partial"), 0);
+}
+
+#[test]
+fn the_overview_shows_the_legend_the_filters_and_what_has_not_run() {
+    let site = site();
+    let overview = page(&site, "components/index.html");
+    let data = json();
+    for (_, text) in data["statuses"].as_object().unwrap() {
+        assert!(overview.contains(text.as_str().unwrap()));
+    }
+    for item in data["not_run"].as_array().unwrap() {
+        assert!(overview.contains(item.as_str().unwrap()));
+    }
+    assert!(overview.contains(data["inspected"].as_str().unwrap()));
+    assert!(overview.contains("type=\"search\""));
+    assert!(overview.contains("data-filter=\"all\""));
+    assert!(overview.contains("data-filter=\"partial\""));
+    assert!(overview.contains("No family matches"));
+}
+
+#[test]
+fn every_code_block_is_the_text_of_a_sample_file() {
+    let toml = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("samples/desktop.Cargo.toml"),
+    )
+    .unwrap();
+    let default = Controls::default();
+    let allowed = [
+        toml.clone(),
+        samples::html(default).to_owned(),
+        samples::canvas(default).to_owned(),
+    ];
+    let mut found = Vec::new();
+    for (path, html) in site().iter().filter(|(p, _)| p.ends_with(".html")) {
+        for block in code_blocks(html) {
+            assert!(!block.trim().is_empty(), "{path}");
+            assert!(allowed.contains(&block), "{path}: {block}");
+            found.push(block);
+        }
+    }
+    for sample in &allowed {
+        assert!(found.contains(sample), "not on a page: {sample}");
+    }
+}
+
+#[test]
+fn the_code_of_every_combination_is_a_compiled_sample() {
+    let site = site();
+    let data: serde_json::Value =
+        serde_json::from_str(page(&site, "assets/button-code.json")).unwrap();
+    assert_eq!(data.as_object().unwrap().len(), 800);
+    for controls in Controls::all() {
+        let entry = &data[controls.key()];
+        assert_eq!(entry["html"], samples::html(controls), "{}", controls.key());
+        assert_eq!(entry["canvas"], samples::canvas(controls));
+    }
+}
+
+#[test]
+fn a_sample_says_what_its_controls_say() {
+    let default = Controls::default();
+    assert!(samples::html(default).contains("pub fn save_button() -> Node<Plain>"));
+    assert!(!samples::html(default).contains(".appearance("));
+    assert!(samples::canvas(default).contains("Theme::light()"));
+    let other = Controls {
+        variant: 3,
+        size: 4,
+        shape: 1,
+        density: 2,
+        dark: true,
+        disabled: true,
+    };
+    let html = samples::html(other);
+    for part in [
+        "ButtonAppearance::Outlined",
+        "ButtonSize::ExtraLarge",
+        "ButtonShape::Square",
+        "Density::Compact",
+        ".disabled(true)",
+    ] {
+        assert!(html.contains(part), "{part}\n{html}");
+    }
+    let canvas = samples::canvas(other);
+    for part in [
+        "ButtonAppearance::Outlined",
+        "ButtonSize::ExtraLarge",
+        "ButtonShape::Square",
+        "Theme::dark().with_density(Density::Compact)",
+        "options.disabled = true;",
+    ] {
+        assert!(canvas.contains(part), "{part}\n{canvas}");
+    }
+    let node = render_node(&samples::html_node(other).unwrap());
+    for part in [
+        "sm-button--outlined",
+        "sm-button--extra-large",
+        "sm-button--square",
+        "data-sm-density=\"-2\"",
+        " disabled",
+    ] {
+        assert!(node.contains(part), "{part}\n{node}");
+    }
+}
+
+/// The page holds one preview for each variant, size, shape and disabled
+/// value. It sets density as the attribute that the builder writes.
+#[test]
+fn the_button_page_holds_100_previews_made_by_the_samples() {
+    let site = site();
+    let button = page(&site, "components/buttons.html");
+    let mut previews = BTreeMap::new();
+    for part in button.split("<template data-preview=\"").skip(1) {
+        let (key, rest) = part.split_once("\">").unwrap();
+        let (markup, _) = rest.split_once("</template>").unwrap();
+        assert!(previews.insert(key.to_owned(), markup.to_owned()).is_none());
+    }
+    assert_eq!(previews.len(), 100);
+    for controls in Controls::all() {
+        let plain = &previews[&controls.preview_key()];
+        let mut expected = render_node(&samples::html_node(controls).unwrap());
+        if controls.density != 0 {
+            let attr = format!(" data-sm-density=\"{}\"", DENSITIES[controls.density].1);
+            assert!(expected.contains(&attr), "{}", controls.key());
+            expected = expected.replace(&attr, "");
+        }
+        assert_eq!(*plain, expected, "{}", controls.key());
+    }
+}
+
+#[test]
+fn the_button_page_works_without_javascript_and_without_webgpu() {
+    let site = site();
+    let button = page(&site, "components/buttons.html");
+    assert!(button.contains("<noscript>"));
+    assert!(button.contains("WebGPU is not available"));
+    let default = render_node(&samples::html_node(Controls::default()).unwrap());
+    let live = button.split("<template").next().unwrap();
+    assert!(live.contains(&default), "no HTML version without a script");
+    // Six groups of controls, off until the script takes over.
+    for label in ["Variant", "Size", "Shape", "Density", "Theme", "Disabled"] {
+        assert!(button.contains(label), "{label}");
+    }
+    assert!(!button.contains("Preview without WebGPU"));
+}
+
+struct Fonts;
+
+impl TextMeasurer for Fonts {
+    fn measure(&mut self, text: &str, font: f32, width: Option<f32>) -> (f32, f32) {
+        let natural = text.chars().count() as f32 * font * 0.6;
+        let limit = width.unwrap_or(natural).max(font);
+        (natural.min(limit), font * 1.5)
+    }
+}
+
+fn paint(controls: Controls) -> ExtendedDisplayList {
+    let mut runtime = Runtime::new(PreviewApp { controls }).unwrap();
+    runtime.set_reduced_motion(true);
+    runtime.render_extended(360., 220., &mut Fonts).unwrap()
+}
+
+#[test]
+fn each_of_the_six_controls_changes_both_versions() {
+    let base = Controls::default();
+    let changed = [
+        Controls { variant: 3, ..base },
+        Controls { size: 3, ..base },
+        Controls { shape: 1, ..base },
+        Controls { density: 2, ..base },
+        Controls { dark: true, ..base },
+        Controls {
+            disabled: true,
+            ..base
+        },
+    ];
+    let before = format!("{:?}", paint(base).ops());
+    for controls in changed {
+        assert_ne!(
+            format!("{:?}", paint(controls).ops()),
+            before,
+            "canvas {}",
+            controls.key()
+        );
+        let html = |c: Controls| {
+            (
+                render_node(&samples::html_node(c).expect("a sample")),
+                c.dark,
+            )
+        };
+        assert_ne!(html(controls), html(base), "html {}", controls.key());
+    }
+}
+
+#[test]
+fn the_home_page_shows_the_cargo_sample_with_the_current_repository() {
+    let text = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("samples/desktop.Cargo.toml"),
+    )
+    .unwrap();
+    let manifest: toml::Table = toml::from_str(&text).unwrap();
+    let dependencies = manifest["dependencies"].as_table().expect("dependencies");
+    assert!(!dependencies.is_empty());
+    for (name, dependency) in dependencies {
+        assert!(
+            root().join(format!("crates/{name}/Cargo.toml")).is_file(),
+            "no crate {name}"
+        );
+        assert_eq!(
+            dependency["git"].as_str(),
+            Some("https://github.com/chrischeng-c4/surface")
+        );
+    }
+    let site = site();
+    assert!(code_blocks(page(&site, "index.html")).contains(&text));
+}
+
+#[test]
+fn pages_link_the_current_repository_and_only_existing_files() {
+    let site = site();
+    // Home, overview and one page for each family.
+    assert_eq!(site.keys().filter(|p| p.ends_with(".html")).count(), 42);
+    for (path, html) in site.iter().filter(|(p, _)| p.ends_with(".html")) {
+        assert!(!html.contains("faberline/surface"), "{path}");
+        assert!(
+            html.contains("https://github.com/chrischeng-c4/surface"),
+            "{path}"
+        );
+        assert!(html.contains("<html lang=\"en\">"), "{path}");
+        let base = Path::new(path).parent().unwrap();
+        for part in html
+            .split("<template")
+            .next()
+            .unwrap()
+            .split("href=\"")
+            .skip(1)
+        {
+            let target = part.split('"').next().unwrap();
+            let target = target.split('#').next().unwrap();
+            if target.is_empty() || target.starts_with("https://") || target.starts_with("data:") {
+                continue;
+            }
+            let mut full: Vec<&str> = base.iter().map(|p| p.to_str().unwrap()).collect();
+            for segment in target.split('/') {
+                match segment {
+                    ".." => {
+                        full.pop().expect("inside the site");
+                    }
+                    other => full.push(other),
+                }
+            }
+            assert!(site.contains_key(&full.join("/")), "{path}: {target}");
+        }
+    }
+}
