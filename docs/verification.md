@@ -610,6 +610,9 @@ medium and large extended FAB.
 - Modes: light, dark, forced colors (both), right-to-left, 390 px wide, long
   text, `data-sm-target="touch"`, density `-3` where a height depends on it.
 - A case lists only the modes that can change its result.
+- Chrome starts as a desktop with a mouse on every machine
+  (`scripts/lib/cdp.mjs`). Headless Chrome on Linux reports no pointer, and
+  then `(hover: hover)` rules do not apply and `(pointer: none)` rules do.
 - Sizes and colors are read with reduced motion on, so that no transition is in
   flight. The dialog exit and the indeterminate bar have cases with motion on.
 - Server-rendered dialog: loaded with and without the script.
@@ -622,8 +625,8 @@ medium and large extended FAB.
   pages of a failed run.
 - Local: `scripts/check.sh`, when Chrome is found.
 - Time limit: the runner fails if it takes more than 3 minutes. On 2026-12-20,
-  698 cases took 80 s inside `scripts/check.sh` on a macOS arm64 machine. The
-  time on the CI runner is not measured yet. When 663 cases were compared, a
+  698 cases took 80 s inside `scripts/check.sh` on a macOS arm64 machine. On the
+  Linux CI runner 663 cases took 70 s. When 663 cases were compared, a
   busy machine (load average 80 to 210) took 89 s with shared loads and 115 s
   with `--no-reuse`, with the same result and the same measured value for each
   case. The runner tests took about 60 s.

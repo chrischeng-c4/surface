@@ -60,6 +60,9 @@ export const launch = async ({ name = "surface-cdp" } = {}) => {
       ...(process.env.CHROME_NO_SANDBOX ? ["--no-sandbox"] : []),
       `--remote-debugging-port=${Number(process.env.CDP_PORT || 0)}`,
       `--user-data-dir=${userDataDir}`,
+      // A desktop with a mouse on every machine. Headless Chrome on Linux
+      // reports none, and then `(hover: hover)` rules do not apply.
+      "--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4",
       "--no-first-run",
       "about:blank",
     ],

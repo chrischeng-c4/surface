@@ -183,7 +183,8 @@ fn notch_cases(f: &mut Family) {
             equals: "rgba(0, 0, 0, 0)",
         },
     ));
-    // A point on the outline, inside the start padding of the floating label.
+    // Points on the outline, inside the start padding of the floating label
+    // (12 to 16 px of 280): no glyph is there, whatever the font.
     f.check(
         Check::new(
             NOTCH,
@@ -191,7 +192,7 @@ fn notch_cases(f: &mut Family) {
             "tf-value",
             outline("tf-value"),
             Expect::Pixels {
-                points: &[(0.05, 0.005), (0.07, 0.005)],
+                points: &[(0.047, 0.005), (0.053, 0.005)],
                 value: role("surface"),
                 differs: false,
             },
@@ -298,7 +299,7 @@ fn autofill_cases(f: &mut Family) {
             "tf-empty",
             outline("tf-empty"),
             Expect::Pixels {
-                points: &[(0.05, 0.005), (0.07, 0.005)],
+                points: &[(0.047, 0.005), (0.053, 0.005)],
                 value: role("outline"),
                 differs: true,
             },

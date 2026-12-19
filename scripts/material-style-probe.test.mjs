@@ -29,6 +29,7 @@ body { margin: 0; padding: 16px; background: #fff; color: #000; }
 #cover > div { position: absolute; inset: 0; }
 #clip { height: 10px; overflow: hidden; }
 #cut { height: 30px; }
+@media (hover: hover) and (pointer: fine) { #pale { width: 90px; } }
 #filled { width: 30px; padding: 0; border: 0; }
 #filled:autofill { width: 70px; }
 `;
@@ -103,6 +104,10 @@ test("a case that is not measured is a failure", async () => {
 test("a state that is not reached is a failure", async () => {
   await fails(width(100), { state: "hover", selector: "#covered" }, /not measured: hover not reached/);
   await fails(width(100), { state: "focus" }, /not measured: focus not reached/);
+});
+
+test("the browser has a mouse, as a desktop", async () => {
+  await passes(width(90), { selector: "#pale" });
 });
 
 test("states reach the element", async () => {
