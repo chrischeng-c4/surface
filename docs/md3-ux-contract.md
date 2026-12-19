@@ -348,7 +348,7 @@ When a `Menu` or exposed `Select` popup is open:
   - Initial focus moves to the designated primary focus target (e.g. first
     interactive input, active date cell, or close button).
   - A dialog that the server renders open becomes modal when
-    `<surface-dialog>` upgrades it (planned, issue 505). Without JavaScript it
+    `<surface-dialog>` upgrades it. Without JavaScript it
     stays in place and is not modal.
 - **Focus restoration**:
   - Closing **any** overlay (modal or anchored popup) via `Escape`, scrim /
@@ -421,7 +421,7 @@ enhancement and Content Security Policy rules:
 
 Added for [issue 505](https://github.com/chrischeng-c4/surface/issues/505).
 Each page in [`material-web/`](material-web.md) has a "Material rules" table
-for its family. A rule marked "planned, issue 505" is not met by the code yet.
+for its family. A rule marked "planned" is not met by the code yet.
 The rules below apply to the families of that batch now, and to the other
 families when [epic 504](https://github.com/chrischeng-c4/surface/issues/504)
 reaches them.
@@ -433,17 +433,17 @@ follows the canvas, and the rule says so.
 
 | Topic | Rule | State |
 | --- | --- | --- |
-| State order | One state layer at a time. Pressed, then focus, then hover. Disabled has no layer | planned, issue 505 |
-| Focus with hover | A keyboard-focused control shows its focus color and ring under the pointer too. A hover rule must not override a focus rule | planned, issue 505 |
-| Contrast | Each label and action is at least 4.5:1 against what is behind it, in light and dark. Disabled parts are left out | planned, issue 505 |
-| Forced colors | Text and edges use system colors. Selected uses `Highlight`, disabled uses `GrayText`, focus stays visible. A state is never shown by a fill alone | planned, issue 505 |
-| Right-to-left | Layout, motion and fills mirror under `dir="rtl"` | planned, issue 505 |
-| Long text | Text wraps or ends in an ellipsis inside its component. It never leaves its box, and the page has no sideways scroll at 390 wide. Each family table says which | planned, issue 505 |
-| Hit area | What looks like one target is one target. On a coarse pointer or `data-sm-target="touch"` it is at least 48 × 48 | planned, issue 505 |
+| State order | One state layer at a time. Pressed, then focus, then hover. Disabled has no layer | Met for the families of issue 505 |
+| Focus with hover | A keyboard-focused control shows its focus color and ring under the pointer too. A hover rule must not override a focus rule | Met for the families of issue 505 |
+| Contrast | Each label and action is at least 4.5:1 against what is behind it, in light and dark. Disabled parts are left out | Met for the families of issue 505 |
+| Forced colors | Text and edges use system colors. Selected uses `Highlight`, disabled uses `GrayText`, focus stays visible. A state is never shown by a fill alone | Met for the families of issue 505 |
+| Right-to-left | Layout, motion and fills mirror under `dir="rtl"` | Met for the families of issue 505 |
+| Long text | Text wraps or ends in an ellipsis inside its component. It never leaves its box, and the page has no sideways scroll at 390 wide. Each family table says which | Met for the families of issue 505 |
+| Hit area | What looks like one target is one target. On a coarse pointer or `data-sm-target="touch"` it is at least 48 × 48 | Met for the families of issue 505 |
 
 The HTML style sheets write their sizes as CSS values. They do not read the
 token crate. The [computed style check](verification.md#html-computed-style-check)
-(planned, issue 505) is what keeps them equal to it.
+is what keeps them equal to it.
 
 ---
 

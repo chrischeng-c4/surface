@@ -78,7 +78,8 @@
     inline-size: 100%;
     min-block-size: max(
       calc(var(--sm-menu-item-height, 48px) + var(--sm-density-step, 0px)),
-      var(--sm-menu-item-min-height, 32px)
+      var(--sm-menu-item-min-height, 32px),
+      var(--sm-hit-target-min, 0px)
     );
     padding-block: 4px;
     padding-inline: 12px;

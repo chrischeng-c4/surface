@@ -179,5 +179,14 @@
       background-color: Highlight;
       color: HighlightText;
     }
+
+    /* Gray text, not only a fade. */
+    .sm-list__item--disabled {
+      opacity: 1;
+    }
+
+    .sm-list__item--disabled * {
+      color: GrayText;
+    }
   }
 }

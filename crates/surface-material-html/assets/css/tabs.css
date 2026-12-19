@@ -35,7 +35,8 @@
     box-sizing: border-box;
     min-block-size: max(
       calc(var(--sm-tabs-height, 48px) + var(--sm-density-step, 0px)),
-      var(--sm-tabs-min-height, 36px)
+      var(--sm-tabs-min-height, 36px),
+      var(--sm-hit-target-min, 0px)
     );
     padding-block: 0;
     padding-inline: max(calc(16px + var(--sm-density-step, 0px) * 0.25), 12px);

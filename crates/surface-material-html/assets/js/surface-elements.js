@@ -386,8 +386,9 @@ function applyViewportFlip(
   const vh = window.innerHeight || 0;
   if (vw === 0 || vh === 0) return;
 
-  const spaceBelow = vh - anchorRect.bottom - VIEWPORT_SAFE_INSET;
-  const spaceAbove = anchorRect.top - VIEWPORT_SAFE_INSET;
+  const clip = dialogClipRect(rootEl);
+  const spaceBelow = (clip ? clip.bottom : vh - VIEWPORT_SAFE_INSET) - anchorRect.bottom;
+  const spaceAbove = anchorRect.top - (clip ? clip.top : VIEWPORT_SAFE_INSET);
   let vertical = preferredVertical;
   if (vertical === "below" && popupRect.height > spaceBelow && spaceAbove > spaceBelow) {
     vertical = "above";
@@ -849,6 +850,41 @@ export class SurfaceCheckboxElement extends SurfaceElement {
 }
 
 /**
+ * The box that clips `el` inside a dialog that scrolls, or null when nothing
+ * clips it. Popups are placed inside this box.
+ * @param {Element} el
+ * @returns {DOMRect | null}
+ */
+function dialogClipRect(el) {
+  const content = el.closest(".sm-dialog__content");
+  if (!content || content.hasAttribute("data-sm-fits")) return null;
+  return content.getBoundingClientRect();
+}
+
+/**
+ * Focus for a dialog that just opened: `autofocus`, else the first control.
+ * Without one, the browser's choice stays (the scroll box or the dialog).
+ * @param {HTMLDialogElement} dialog
+ */
+function focusDialogStart(dialog) {
+  const usable = (/** @type {Element} */ el) =>
+    el instanceof HTMLElement &&
+    !el.matches(":disabled") &&
+    !el.closest("[inert]") &&
+    el.getClientRects().length > 0;
+  const target =
+    Array.from(dialog.querySelectorAll("[autofocus]")).find(usable) ||
+    Array.from(dialog.querySelectorAll(FOCUSABLE_SELECTOR)).find(
+      (el) => usable(el) && /** @type {HTMLElement} */ (el).tabIndex >= 0
+    );
+  if (!(target instanceof HTMLElement)) return;
+  target.focus({ preventScroll: true });
+  // The start of the text stays in view.
+  const content = dialog.querySelector(".sm-dialog__content");
+  if (content) content.scrollTop = 0;
+}
+
+/**
  * `<surface-dialog>`: Light-DOM enhancement for native `<dialog class="sm-dialog">`.
  * Includes Escape layer isolation so inner open menus/tooltips/popups close first.
  */
@@ -866,11 +902,37 @@ export class SurfaceDialogElement extends SurfaceElement {
     const dialogId = this.getAttribute("data-sm-dialog-id") || dialog.id;
     const surface = dialog.querySelector(".sm-dialog__surface");
 
+    const content = dialog.querySelector(".sm-dialog__content");
+    // A text that does not scroll must not clip popups and focus rings.
+    const syncFits = () => {
+      if (!content || !surface || !dialog.open) return;
+      // An open popup adds to the scroll size; keep the last answer then.
+      if (hasOpenInnerOverlay(dialog)) return;
+      content.removeAttribute("data-sm-fits");
+      const fits =
+        content.scrollHeight <= content.clientHeight &&
+        content.scrollWidth <= content.clientWidth;
+      content.toggleAttribute("data-sm-fits", fits);
+      surface.toggleAttribute("data-sm-fits", fits);
+    };
+    if (content && typeof ResizeObserver === "function") {
+      const observer = new ResizeObserver(syncFits);
+      observer.observe(content);
+      for (const child of content.children) observer.observe(child);
+      signal.addEventListener("abort", () => observer.disconnect());
+    }
+
+    const showModal = () => {
+      dialog.showModal();
+      focusDialogStart(dialog);
+      syncFits();
+    };
+
     const openDialog = (trigger) => {
       this._returnFocus = trigger instanceof HTMLElement ? trigger : null;
       if (dialog.hasAttribute("open")) return;
       if (typeof dialog.showModal === "function") {
-        dialog.showModal();
+        showModal();
       } else {
         dialog.setAttribute("open", "");
       }
@@ -945,7 +1007,7 @@ export class SurfaceDialogElement extends SurfaceElement {
       !dialog.matches(":modal")
     ) {
       dialog.removeAttribute("open");
-      dialog.showModal();
+      showModal();
     }
 
     dialog.addEventListener(
@@ -2558,12 +2620,12 @@ export class SurfaceTooltipElement extends SurfaceElement {
       const rtl = isRtl(root);
       const spaceStart = rtl ? vw - trigRect.right : trigRect.left;
       const spaceEnd = rtl ? trigRect.left : vw - trigRect.right;
-      if (next === "top" && trigRect.top - popRect.height < VIEWPORT_SAFE_INSET) {
+      const clip = dialogClipRect(root);
+      const minTop = clip ? clip.top : VIEWPORT_SAFE_INSET;
+      const maxBottom = clip ? clip.bottom : vh - VIEWPORT_SAFE_INSET;
+      if (next === "top" && trigRect.top - popRect.height < minTop) {
         next = "bottom";
-      } else if (
-        next === "bottom" &&
-        trigRect.bottom + popRect.height > vh - VIEWPORT_SAFE_INSET
-      ) {
+      } else if (next === "bottom" && trigRect.bottom + popRect.height > maxBottom) {
         next = "top";
       } else if (next === "start" && spaceStart - popRect.width < VIEWPORT_SAFE_INSET) {
         next = "end";

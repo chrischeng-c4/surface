@@ -270,6 +270,12 @@ Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The
 | Long label | One line with an ellipsis, inside the face; the notch is never wider than the face less 24 | Canvas | Met |
 | Right-to-left | Icons, affixes, label and notch mirror | Canvas | Met; guard only |
 | Forced colors | Face edge 1, focus 3 in `CanvasText`, disabled `GrayText`; the notch stays open | Canvas | Met |
-| Hit area | The whole face places the caret, the empty padding included. 48 min on touch | [MD3 UX contract](../md3-ux-contract.md#hit-target-routing-targetmodeauto) | Met |
+| Hit area | The whole face places the caret, the empty padding included. 48 min on touch. A prefix or suffix glyph does so only with `<surface-text-field>`, see below | [MD3 UX contract](../md3-ux-contract.md#hit-target-routing-targetmodeauto) | Met |
+
+Without the script, a click on the prefix or suffix text does not place the
+caret. The text lets the pointer through to the face, and only the script
+moves a face click to the input: the input cannot lie under an affix of unknown
+width without a change of markup. The icons also let the pointer through. They
+are decorative SVG (`IconSource`), so no caller can put a control there.
 
 Markup does not change. The outline is drawn by `.sm-text-field__outline::before`, the notch and `::after`.

@@ -92,6 +92,8 @@ Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The
 | Container | `surface-container-high`, corner 28 (`dialog::CORNER_RADIUS`), width 280 to 560 (`MIN_WIDTH`, `MAX_WIDTH`), padding 24 (`PADDING`) | `DialogTokens`, Compose `AlertDialog` | Met |
 | Type and color | Headline: Headline Small, `on-surface`. Text: Body Medium, `on-surface-variant`. Icon 24, `secondary`. Actions: Label Large, `primary` | `DialogTokens` | Met |
 | Modal when the server renders it open | With `<surface-dialog>`, a dialog rendered with `open(true)` becomes modal (`showModal()`): backdrop, focus inside, Escape, inert page. It fires no `close` event while it does so | [Contract, pillar 5](../md3-ux-contract.md#modal-focus-trap--mandatory-focus-restoration); canvas | Met |
+| First focus | The element with `autofocus`, else the first control, also when the server renders the dialog open. It does not scroll the start of the text out of view. The scroll box takes it only when there is no control; Tab still reaches it, with a ring, when it holds no control | [Contract, pillar 5](../md3-ux-contract.md#modal-focus-trap--mandatory-focus-restoration) | Met |
+| Popups and rings | While the text fits, `<surface-dialog>` marks it `data-sm-fits` and nothing is clipped. A menu or tooltip of an action shows outside the dialog. In a text that scrolls, a popup flips to the side with room | Shared rule | Met |
 | Scrolling | Only the supporting text and body scroll. Headline, icon and actions stay in view | Compose `AlertDialog` | Met |
 | Long text | A word longer than the line breaks. No sideways scroll. Actions wrap to more rows | Shared rule | Met |
 | Right-to-left | Header, text and action order mirror | Canvas | Met; guard only |
@@ -113,4 +115,7 @@ changes. A dialog that must stay in place is not a dialog; use a card.
 
 ### Differences that stay
 
+- In a text that scrolls, a popup larger than the room on both sides is clipped by the scroll box; scrolling shows the rest.
+- A first control far down a long text takes the focus but stays below the fold, so that the start of the text stays in view.
+- A browser that does not make a scroll box keyboard-focusable reaches a text without controls only with a pointer.
 - No `alertdialog` role. The canvas has an option for it. A new option is not part of issue 505.

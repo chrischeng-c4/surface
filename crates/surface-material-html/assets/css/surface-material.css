@@ -2944,6 +2944,18 @@
     overflow-y: auto;
   }
 
+  /* `<surface-dialog>` marks a text that fits. Nothing scrolls then, so menus,
+     tooltips and focus rings may leave the box. */
+  .sm-dialog__surface[data-sm-fits],
+  .sm-dialog__content[data-sm-fits] {
+    overflow: visible;
+  }
+
+  /* An open popup of an action leaves the box also while the text scrolls. */
+  .sm-dialog__surface:has(> .sm-dialog__actions :is([role="menu"]:not([hidden]), .sm-tooltip--open)) {
+    overflow: visible;
+  }
+
   .sm-dialog__content:focus-visible {
     outline: var(--md-sys-state-focus-ring-width, 3px) solid var(--md-sys-color-secondary);
     outline-offset: -3px;
@@ -3119,7 +3131,8 @@
     inline-size: 100%;
     min-block-size: max(
       calc(var(--sm-menu-item-height, 48px) + var(--sm-density-step, 0px)),
-      var(--sm-menu-item-min-height, 32px)
+      var(--sm-menu-item-min-height, 32px),
+      var(--sm-hit-target-min, 0px)
     );
     padding-block: 4px;
     padding-inline: 12px;
@@ -3288,7 +3301,8 @@
     box-sizing: border-box;
     min-block-size: max(
       calc(var(--sm-tabs-height, 48px) + var(--sm-density-step, 0px)),
-      var(--sm-tabs-min-height, 36px)
+      var(--sm-tabs-min-height, 36px),
+      var(--sm-hit-target-min, 0px)
     );
     padding-block: 0;
     padding-inline: max(calc(16px + var(--sm-density-step, 0px) * 0.25), 12px);
@@ -6551,6 +6565,15 @@
     .sm-list__item--selected {
       background-color: Highlight;
       color: HighlightText;
+    }
+
+    /* Gray text, not only a fade. */
+    .sm-list__item--disabled {
+      opacity: 1;
+    }
+
+    .sm-list__item--disabled * {
+      color: GrayText;
     }
   }
 }

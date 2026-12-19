@@ -95,6 +95,18 @@
     overflow-y: auto;
   }
 
+  /* `<surface-dialog>` marks a text that fits. Nothing scrolls then, so menus,
+     tooltips and focus rings may leave the box. */
+  .sm-dialog__surface[data-sm-fits],
+  .sm-dialog__content[data-sm-fits] {
+    overflow: visible;
+  }
+
+  /* An open popup of an action leaves the box also while the text scrolls. */
+  .sm-dialog__surface:has(> .sm-dialog__actions :is([role="menu"]:not([hidden]), .sm-tooltip--open)) {
+    overflow: visible;
+  }
+
   .sm-dialog__content:focus-visible {
     outline: var(--md-sys-state-focus-ring-width, 3px) solid var(--md-sys-color-secondary);
     outline-offset: -3px;
