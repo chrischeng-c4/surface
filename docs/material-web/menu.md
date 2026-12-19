@@ -79,7 +79,7 @@ invalid `SubmitAction::form` ID, or invalid `data-*` attributes.
 
 - **Expressive motion**: Opening and closing animate with `--sm-motion-spatial-default` (default `MotionScheme::Expressive`; switches to Standard under `data-sm-motion="standard"` and settles instantaneously under `@media (prefers-reduced-motion: reduce)`).
 - **Density**: Inherits ancestor `data-sm-density` or applies its own `.density(Density)`, scaling item height from `48dp` (`0`) down to `32dp` (`-3`). Under `@media (pointer: coarse)`, hit targets remain `48dp`.
-- **Viewport collision flip**: On open (and viewport resize while open), `<surface-menu>` measures `.sm-menu__list` against the viewport (`8px` safe inset). If overflowing the bottom edge with more room above, it flips `bottom-*` ↔ `top-*`; if overflowing the trailing edge with more room on the leading side, it flips `*-start` ↔ `*-end`. The resolved placement is written to `data-sm-placement` (CSS-driven, zero inline `style` attributes), and tall lists scroll internally inside `.sm-menu__list`.
+- **Viewport collision flip**: On open, on upgrade of a menu that the server rendered open, and on a window resize while it is open, `<surface-menu>` measures `.sm-menu__list`. Vertically it flips `bottom-*` ↔ `top-*` when the list does not fit and the other side has more room. Sideways it uses the preferred edge of the trigger, else the other edge, else it moves the list inside the window (`8px` safe inset). The resolved placement is written to `data-sm-placement`; a move uses a constructable stylesheet (zero inline `style` attributes). Tall lists scroll inside `.sm-menu__list`.
 
 ## Usage
 
@@ -106,3 +106,31 @@ a link, a form submit button or a command.
 - Items use `role="menuitem"` (or `menuitemradio` / `menuitemcheckbox` for choice menus) and **roving `tabindex`**: the active focused item has `tabindex="0"` while sibling items hold `tabindex="-1"`.
 - Dividers use `<hr role="separator">`.
 - When upgraded by `<surface-menu>`, the trigger control receives `aria-haspopup="menu"`, `aria-controls="{id}-list"`, and synced `aria-expanded="true"|"false"`.
+
+## Material rules
+
+Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply too; they also explain the source names. "Met" rows hold today. The computed style check in [verification](../verification.md#html-computed-style-check) guards every row.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Container | `surface-container`, corner 4 (`menu::CORNER_RADIUS`), level 2, padding 8 top and bottom (`CONTAINER_PADDING_BLOCK`). `MenuTokens` and `StandardMenuTokens` disagree, and so do `menu_at` and the command menu on the canvas; HTML follows `MenuTokens` and the command menu | `MenuTokens` | Met |
+| Width | As wide as the longest item, from 112 to 280 (`MIN_WIDTH`, `MAX_WIDTH`), and never wider than the window less 16 | [Menu specs](https://m3.material.io/components/menus/specs) | Met |
+| Item | 48 high (`ITEM_HEIGHT`), side padding 12, gap 12, icon 24, Label Large `on-surface` | [Menu specs](https://m3.material.io/components/menus/specs) | Met. An item whose label wraps because the menu is too narrow is higher; see Width |
+| Trailing text | Label Medium (size, line height and tracking) `on-surface-variant` | [Menu specs](https://m3.material.io/components/menus/specs) | Met |
+| Long label | One line up to the maximum width. Only a longer label wraps; it is never cut and a short word is never split | Shared rule | Met |
+| State layers | `on-surface`: hover 8%, focus 10%, pressed 10% | Shared state layers | Met |
+| Focus with hover | Ring 3 inside the item, layer at the focus opacity | Shared rule | Met |
+| Disabled | `on-surface` 38%, no layer | `StandardMenuTokens` | Met |
+| Right-to-left | The list opens from the start edge; icons and trailing text mirror | Canvas | Met; guard only |
+| Window edge | With the script, the open list stays inside the window, 8 from each side. It uses the preferred edge of the trigger, else the other edge, else it moves inside. This also holds for a menu that the server rendered open, after a resize, and inside a dialog that scrolls. Right-to-left is the mirror image | Canvas `place_menu` | Met |
+| Forced colors | List edge `CanvasText`, disabled `GrayText`, focus ring visible | Canvas | Met; guard only |
+
+Markup does not change.
+
+### Differences that stay
+
+- Disabled items are skipped by the arrow keys. The canvas keeps them focusable. HTML uses the native `disabled` attribute, which also stops a submit without JavaScript.
+- No submenus and no check items in the builder. They would be new options.
+- Without JavaScript the items have `tabindex="-1"`, so Tab does not reach an item of a server-open menu. This is focus order without JavaScript, a later batch of [epic 504](https://github.com/chrischeng-c4/surface/issues/504).
+- The enter motion grows downward only. It stays as it is.
+- Without the script the list does not move. It opens from the start edge of the trigger, or from the end edge for the `bottom-end` and `top-end` variants. Near a window edge it can reach past the window, and the page then scrolls sideways. Choose the variant that fits the place of the trigger.

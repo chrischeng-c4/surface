@@ -4130,6 +4130,7 @@ dependencies = [
 name = "surface-material-html"
 version = "0.1.138"
 dependencies = [
+ "serde_json",
  "surface-material-tokens",
  "unicode-segmentation",
 ]

@@ -65,6 +65,8 @@
   }
 
   .sm-list__row {
+    position: relative;
+    border-radius: inherit;
     display: flex;
     align-items: center;
     gap: 16px;
@@ -96,8 +98,23 @@
   }
 
   .sm-list__action {
+    border-radius: inherit;
     cursor: pointer;
     appearance: none;
+  }
+
+  /* The whole row is the target of its action. Not in a `<summary>` row (a
+     click there opens the subtree) nor in a selectable list (it selects). */
+  .sm-list:not([role="listbox"]) .sm-list__item > .sm-list__row > .sm-list__action:not(:disabled):not([aria-disabled="true"])::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+
+  /* A slot that holds a control stays above the row action. */
+  .sm-list__row > :is(.sm-list__leading, .sm-list__trailing):has(:is(a[href], button, input, select, textarea, label, summary, [tabindex])) {
+    position: relative;
+    z-index: 1;
   }
 
   .sm-list__text {
@@ -137,6 +154,16 @@
     outline-offset: -3px;
   }
 
+  .sm-list:not([role="listbox"]) .sm-list__item > .sm-list__row > .sm-list__action:focus-visible {
+    outline: none;
+  }
+
+  .sm-list:not([role="listbox"]) .sm-list__item > .sm-list__row > .sm-list__action:focus-visible::after {
+    outline: var(--md-sys-state-focus-ring-width, 3px) solid var(--md-sys-color-secondary);
+    outline-offset: -3px;
+    border-radius: inherit;
+  }
+
   .sm-list__summary {
     list-style: none;
     cursor: pointer;
@@ -151,6 +178,15 @@
     .sm-list__item--selected {
       background-color: Highlight;
       color: HighlightText;
+    }
+
+    /* Gray text, not only a fade. */
+    .sm-list__item--disabled {
+      opacity: 1;
+    }
+
+    .sm-list__item--disabled * {
+      color: GrayText;
     }
   }
 }

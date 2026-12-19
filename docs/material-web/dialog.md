@@ -40,8 +40,10 @@ attributes.
       <div class="sm-dialog__header">
         <h2 id="confirm-delete-headline" class="sm-dialog__headline">Delete item?</h2>
       </div>
-      <p id="confirm-delete-supporting" class="sm-dialog__supporting">This cannot be undone.</p>
-      <div class="sm-dialog__body"><!-- optional body slot --></div>
+      <div class="sm-dialog__content">
+        <p id="confirm-delete-supporting" class="sm-dialog__supporting">This cannot be undone.</p>
+        <div class="sm-dialog__body"><!-- optional body slot --></div>
+      </div>
       <div class="sm-dialog__actions"><!-- optional action slots --></div>
     </div>
   </dialog>
@@ -62,7 +64,7 @@ attributes.
 | `sm-dialog` | Native `<dialog>` element |
 | `sm-dialog__surface` | Elevated Material container |
 | `sm-dialog__header`, `--centered` | Header wrapper (centered when `icon` is present) |
-| `sm-dialog__icon`, `__headline`, `__supporting`, `__body`, `__actions` | Dialog parts |
+| `sm-dialog__icon`, `__headline`, `__content`, `__supporting`, `__body`, `__actions` | Dialog parts |
 
 ## Usage
 
@@ -72,7 +74,7 @@ A dialog presents a modal decision or focused content. It uses the native HTML
 | Mode | Behavior |
 | --- | --- |
 | JavaScript off | A server-rendered `open(true)` dialog displays in place. Forms inside the dialog with `method="dialog"` or normal `action` submit natively. |
-| JavaScript on (`<surface-dialog>`) | Clicking `[data-sm-dialog-open="{id}"]` calls `dialog.showModal()` and records the trigger element. Clicking `[data-sm-dialog-close]`, clicking outside `.sm-dialog__surface` (unless `data-sm-close-on-backdrop="false"`), or pressing `Escape` calls `dialog.close(...)`. On the `close` event, focus returns to the opening trigger if still connected. |
+| JavaScript on (`<surface-dialog>`) | A server-rendered `open(true)` dialog becomes modal (`showModal()`), with no `close` event. Clicking `[data-sm-dialog-open="{id}"]` calls `dialog.showModal()` and records the trigger element. Clicking `[data-sm-dialog-close]`, clicking outside `.sm-dialog__surface` (unless `data-sm-close-on-backdrop="false"`), or pressing `Escape` calls `dialog.close(...)`. On the `close` event, focus returns to the opening trigger if still connected. |
 
 ## Accessibility
 
@@ -80,3 +82,40 @@ A dialog presents a modal decision or focused content. It uses the native HTML
 - When `supporting_text` is non-blank, adds `aria-describedby="{id}-supporting"`.
 - Modal top-layer and focus trapping come from native `dialog.showModal()`.
 - `Escape` closes the dialog, also with `close_on_backdrop(false)`.
+
+## Material rules
+
+Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply too; they also explain the source names. "Met" rows hold today. The computed style check in [verification](../verification.md#html-computed-style-check) guards every row.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Container | `surface-container-high`, corner 28 (`dialog::CORNER_RADIUS`), width 280 to 560 (`MIN_WIDTH`, `MAX_WIDTH`), padding 24 (`PADDING`) | `DialogTokens`, Compose `AlertDialog` | Met |
+| Type and color | Headline: Headline Small, `on-surface`. Text: Body Medium, `on-surface-variant`. Icon 24, `secondary`. Actions: Label Large, `primary` | `DialogTokens` | Met |
+| Modal when the server renders it open | With `<surface-dialog>`, a dialog rendered with `open(true)` becomes modal (`showModal()`): backdrop, focus inside, Escape, inert page. It fires no `close` event while it does so | [Contract, pillar 5](../md3-ux-contract.md#modal-focus-trap--mandatory-focus-restoration); canvas | Met |
+| First focus | The element with `autofocus`, else the first control, also when the server renders the dialog open. It does not scroll the start of the text out of view. The scroll box takes it only when there is no control; Tab still reaches it, with a ring, when it holds no control | [Contract, pillar 5](../md3-ux-contract.md#modal-focus-trap--mandatory-focus-restoration) | Met |
+| Popups and rings | While the text fits, `<surface-dialog>` marks it `data-sm-fits` and nothing is clipped. A menu or tooltip of an action shows outside the dialog. In a text that scrolls, a popup flips to the side with room | Shared rule | Met |
+| Scrolling | Only the supporting text and body scroll. Headline, icon and actions stay in view. A scroll bar has 16 to the end of the text, and the text does not move | Compose `AlertDialog` | Met |
+| Long text | A word longer than the line breaks. No sideways scroll. Actions wrap to more rows | Shared rule | Met |
+| Right-to-left | Header, text and action order mirror | Canvas | Met; guard only |
+| Forced colors | Edge 2 in `CanvasText`, no shadow | Canvas `basic_dialog.rs` | Met |
+| Exit motion | The surface and the backdrop fade out (effects fast). None under reduced motion. A browser without `transition-behavior: allow-discrete` closes at once | Canvas moving dialog | Met |
+| Narrow window | 16 from each side at 390 wide | Canvas | Met; guard only |
+
+### Markup change
+
+Since issue 505 the builder wraps the supporting text and the body in
+one `<div class="sm-dialog__content">`, which scrolls. No wrapper is written
+when both are empty. Builder and option names stay. The change can be seen by
+CSS or tests that select `.sm-dialog__surface > .sm-dialog__body` or
+`> .sm-dialog__supporting`, and by a renderer that compares the node tree.
+
+A page that uses `open(true)` and `<surface-dialog>` will see a modal dialog
+with a backdrop, where it saw an in-place box. Without JavaScript nothing
+changes. A dialog that must stay in place is not a dialog; use a card.
+
+### Differences that stay
+
+- In a text that scrolls, a popup larger than the room on both sides is clipped by the scroll box; scrolling shows the rest.
+- A first control far down a long text takes the focus but stays below the fold, so that the start of the text stays in view.
+- A browser that does not make a scroll box keyboard-focusable reaches a text without controls only with a pointer.
+- No `alertdialog` role. The canvas has an option for it. A new option is not part of issue 505.

@@ -109,6 +109,11 @@ pub mod tabs {
 
     pub const PRIMARY_INDICATOR_HEIGHT: f32 = 3.;
     pub const PRIMARY_INDICATOR_CORNER_RADIUS: f32 = 3.;
+    /// The primary indicator is the content width less this on each side.
+    /// Source: Compose `TabRow`, canvas `tab_bar/motion.rs`.
+    pub const PRIMARY_INDICATOR_INSET: f32 = 2.;
+    /// The primary indicator is never narrower than this.
+    pub const PRIMARY_INDICATOR_MIN_WIDTH: f32 = 24.;
     pub const SECONDARY_INDICATOR_HEIGHT: f32 = 2.;
 
     pub const LABEL_TYPE_ROLE: TypeRole = TypeRole::TitleSmall;

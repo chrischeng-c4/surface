@@ -1,0 +1,157 @@
+// A headless Chrome driven over the DevTools Protocol, with trusted key and
+// mouse input (no npm dependencies). Used by elements-js-probe.mjs and
+// material-style-probe.mjs.
+//
+// Set CHROME to the Chrome or Chromium binary (default: the macOS Google Chrome
+// app) and CHROME_NO_SANDBOX where the sandbox cannot start. Each launch uses a
+// new temporary profile and a free port (CDP_PORT fixes the port).
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Poll `probe` until it returns a truthy value. */
+export const until = async (what, probe, timeout = 10000) => {
+  const end = Date.now() + timeout;
+  for (;;) {
+    let value;
+    try {
+      value = await probe();
+    } catch {}
+    if (value) return value;
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await sleep(10);
+  }
+};
+
+export const KEYS = {
+  Tab: { code: "Tab", keyCode: 9 },
+  Enter: { code: "Enter", keyCode: 13, text: "\r" },
+  Space: { code: "Space", keyCode: 32, text: " ", key: " " },
+  Escape: { code: "Escape", keyCode: 27 },
+  ArrowLeft: { code: "ArrowLeft", keyCode: 37 },
+  ArrowUp: { code: "ArrowUp", keyCode: 38 },
+  ArrowRight: { code: "ArrowRight", keyCode: 39 },
+  ArrowDown: { code: "ArrowDown", keyCode: 40 },
+  PageUp: { code: "PageUp", keyCode: 33 },
+  PageDown: { code: "PageDown", keyCode: 34 },
+  d: { code: "KeyD", keyCode: 68, text: "d" },
+  e: { code: "KeyE", keyCode: 69, text: "e" },
+  7: { code: "Digit7", keyCode: 55, text: "7" },
+};
+
+/** Collects PASS and FAIL lines. */
+export const checker = () => {
+  const results = [];
+  const check = (name, ok, detail = "") => {
+    results.push(`${ok ? "PASS" : "FAIL"} ${name}${detail ? ` (${detail})` : ""}`);
+  };
+  return { results, check };
+};
+
+export const launch = async ({ name = "surface-cdp" } = {}) => {
+  const userDataDir = mkdtempSync(join(tmpdir(), `${name}-`));
+  const chrome = spawn(
+    process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    [
+      "--headless=new",
+      ...(process.env.CHROME_NO_SANDBOX ? ["--no-sandbox"] : []),
+      `--remote-debugging-port=${Number(process.env.CDP_PORT || 0)}`,
+      `--user-data-dir=${userDataDir}`,
+      // A desktop with a mouse on every machine. Headless Chrome on Linux
+      // reports none, and then `(hover: hover)` rules do not apply.
+      "--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4",
+      "--no-first-run",
+      "about:blank",
+    ],
+    { stdio: "ignore" }
+  );
+  let spawnError;
+  chrome.on("error", (e) => (spawnError = e));
+  const kill = () => chrome.kill();
+  process.on("exit", kill);
+  // Chrome writes the port it listens on into its profile.
+  const port = await until(
+    "Chrome to start",
+    () => {
+      if (spawnError) return "failed";
+      return readFileSync(join(userDataDir, "DevToolsActivePort"), "utf8").split("\n")[0];
+    },
+    30000
+  );
+  if (spawnError) throw spawnError;
+  const page = await until("a page target", async () =>
+    (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.type === "page")
+  );
+  const ws = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((r, reject) => {
+    ws.addEventListener("open", r);
+    ws.addEventListener("error", reject);
+  });
+  let nextId = 1;
+  const pending = new Map();
+  ws.addEventListener("message", (e) => {
+    const msg = JSON.parse(e.data);
+    if (msg.id && pending.has(msg.id)) {
+      pending.get(msg.id)(msg);
+      pending.delete(msg.id);
+    }
+  });
+  const send = (method, params = {}) =>
+    new Promise((resolve) => {
+      const id = nextId++;
+      pending.set(id, resolve);
+      ws.send(JSON.stringify({ id, method, params }));
+    });
+  await send("Page.bringToFront");
+  await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+  const evaluate = async (expression) => {
+    const r = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+    if (r.result.exceptionDetails) throw new Error(JSON.stringify(r.result.exceptionDetails));
+    return r.result.result.value;
+  };
+  /** Wait until the page has drawn the effect of what was done. */
+  const frame = () =>
+    evaluate("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))");
+  const press = async (key) => {
+    const k = KEYS[key];
+    const name = k.key || key;
+    await send("Input.dispatchKeyEvent", {
+      type: k.text ? "keyDown" : "rawKeyDown",
+      key: name,
+      code: k.code,
+      windowsVirtualKeyCode: k.keyCode,
+      text: k.text,
+    });
+    await send("Input.dispatchKeyEvent", { type: "keyUp", key: name, code: k.code, windowsVirtualKeyCode: k.keyCode });
+    await frame();
+  };
+  const mouse = (type, x, y, extra = {}) => send("Input.dispatchMouseEvent", { type, x, y, ...extra });
+  const clickAt = async (x, y) => {
+    for (const type of ["mousePressed", "mouseReleased"]) await mouse(type, x, y, { button: "left", clickCount: 1 });
+    await frame();
+  };
+  /** The center of the first element that matches, or null. */
+  const center = (selector) =>
+    evaluate(
+      `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`
+    );
+  const clickOn = async (selector) => {
+    const at = await center(selector);
+    if (!at) throw new Error(`nothing matches ${selector}`);
+    await clickAt(...at);
+  };
+  const close = async () => {
+    ws.close();
+    const closed = new Promise((r) => chrome.once("exit", r));
+    chrome.kill();
+    await Promise.race([closed, sleep(1000)]);
+    process.off("exit", kill);
+    try {
+      rmSync(userDataDir, { recursive: true, force: true });
+    } catch {}
+  };
+  return { send, evaluate, frame, press, mouse, center, clickAt, clickOn, close };
+};
