@@ -332,7 +332,8 @@ impl<'syntax_system, 'buffer> ViEditor<'syntax_system, 'buffer> {
                                 let mut before = 0;
                                 let mut total = 0;
 
-                                let cluster = &run.text[glyph.start..glyph.end];
+                                let cluster =
+                                    run.text.get(glyph.start..glyph.end).unwrap_or_default();
                                 for (i, _) in cluster.grapheme_indices(true) {
                                     if glyph.start + i < cursor.index {
                                         before += 1;
@@ -365,7 +366,7 @@ impl<'syntax_system, 'buffer> ViEditor<'syntax_system, 'buffer> {
                         let mut range_opt = None;
                         for glyph in run.glyphs.iter() {
                             // Guess x offset based on characters
-                            let cluster = &run.text[glyph.start..glyph.end];
+                            let cluster = run.text.get(glyph.start..glyph.end).unwrap_or_default();
                             let total = cluster.grapheme_indices(true).count();
                             let mut c_x = glyph.x;
                             let c_w = glyph.w / total as f32;

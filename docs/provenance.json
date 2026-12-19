@@ -102,6 +102,15 @@
     "local_path": "third-party/accesskit-winit",
     "note": "The library source is unchanged. Its normalized manifest points to the local accesskit-macos copy. LICENSE-APACHE is from the upstream commit."
   },
+  "rustybuzz": {
+    "repository": "https://github.com/RazrFalcon/rustybuzz",
+    "commit": "65f4edc294c722d21b87293b9ddf08be8656c1bb",
+    "release": "0.14.1",
+    "archive_sha256": "cfb9cf8877777222e4a3bc7eb247e398b56baba500c38c1c46842431adc8b55c",
+    "license": "MIT",
+    "local_path": "third-party/rustybuzz",
+    "note": "The src/hb/buffer.rs patch makes reverse_groups reverse the last group and the whole buffer once, after its loop. Only the sources, manifest, readme and license are copied; the manifest omits upstream example, bench and test targets."
+  },
   "material_symbols": {
     "repository": "https://github.com/google/material-design-icons",
     "source_path": "symbols/web/<name>/materialsymbolsoutlined",

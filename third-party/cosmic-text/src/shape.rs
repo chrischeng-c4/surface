@@ -192,7 +192,7 @@ fn shape_fallback(
             let prev = &mut glyphs[i];
             if prev.start == next_start {
                 prev.end = next_end;
-            } else {
+            } else if prev.start < next_start {
                 prev.end = next_start;
             }
         }
@@ -203,7 +203,7 @@ fn shape_fallback(
             let prev = &mut glyphs[i - 1];
             if prev.start == next_start {
                 prev.end = next_end;
-            } else {
+            } else if prev.start < next_start {
                 prev.end = next_start;
             }
         }
@@ -223,8 +223,10 @@ fn shape_fallback(
         || tables.svg.is_some();
     if !is_color_font {
         for glyph in &glyphs[glyph_start..] {
-            if line[glyph.start..glyph.end].contains('\u{FE0F}') && !missing.contains(&glyph.start)
-            {
+            let has_vs16 = line
+                .get(glyph.start..glyph.end)
+                .is_some_and(|cluster| cluster.contains('\u{FE0F}'));
+            if has_vs16 && !missing.contains(&glyph.start) {
                 missing.push(glyph.start);
             }
         }

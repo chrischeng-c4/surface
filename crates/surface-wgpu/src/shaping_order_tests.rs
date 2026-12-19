@@ -94,7 +94,11 @@ fn selection_and_hit_testing_return_character_boundaries() {
             assert!(text.is_char_boundary(byte), "hit {byte}: {}", esc(&text));
             let cursor: Option<Cursor> = buffer.hit(x, height / 2.);
             let index = cursor.map_or(0, |cursor| cursor.index);
-            assert!(text.is_char_boundary(index), "cursor {index}: {}", esc(&text));
+            assert!(
+                text.is_char_boundary(index),
+                "cursor {index}: {}",
+                esc(&text)
+            );
             x += 3.;
         }
         for (start, c) in text.char_indices() {

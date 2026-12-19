@@ -37,7 +37,7 @@ fn cursor_glyph_opt(cursor: &Cursor, run: &LayoutRun) -> Option<(usize, f32)> {
                 let mut before = 0;
                 let mut total = 0;
 
-                let cluster = &run.text[glyph.start..glyph.end];
+                let cluster = run.text.get(glyph.start..glyph.end).unwrap_or_default();
                 for (i, _) in cluster.grapheme_indices(true) {
                     if glyph.start + i < cursor.index {
                         before += 1;
@@ -135,7 +135,7 @@ impl<'buffer> Editor<'buffer> {
                         let mut range_opt = None;
                         for glyph in run.glyphs.iter() {
                             // Guess x offset based on characters
-                            let cluster = &run.text[glyph.start..glyph.end];
+                            let cluster = run.text.get(glyph.start..glyph.end).unwrap_or_default();
                             let total = cluster.grapheme_indices(true).count();
                             let mut c_x = glyph.x;
                             let c_w = glyph.w / total as f32;
@@ -874,7 +874,7 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
             /*TODO
             if let Some(glyph) = run.glyphs.get(new_cursor_glyph) {
                 let font_opt = self.buffer.font_system().get_font(glyph.cache_key.font_id);
-                let text_glyph = &run.text[glyph.start..glyph.end];
+                let text_glyph = run.text.get(glyph.start..glyph.end).unwrap_or_default();
                 log::debug!(
                     "{}, {}: '{}' ('{}'): '{}' ({:?})",
                     self.cursor.line,

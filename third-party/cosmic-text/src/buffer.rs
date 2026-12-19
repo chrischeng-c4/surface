@@ -861,7 +861,7 @@ impl Buffer {
                     if x >= glyph.x && x <= glyph.x + glyph.w {
                         new_cursor_glyph = glyph_i;
 
-                        let cluster = &run.text[glyph.start..glyph.end];
+                        let cluster = run.text.get(glyph.start..glyph.end).unwrap_or_default();
                         let total = cluster.grapheme_indices(true).count();
                         let mut egc_x = glyph.x;
                         let egc_w = glyph.w / (total as f32);
