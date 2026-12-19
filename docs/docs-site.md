@@ -154,12 +154,13 @@ Status: **planned, not built**. Tracked in
 [issue 489](https://github.com/chrischeng-c4/surface/issues/489). Today the
 Button page is written by hand for Button. A **story** lets one template make
 the page of any family. The first families are Button, Checkbox, Text field,
-Switch, Dialog, Menu and Tabs. Each choice marked **Proposed** waits for the
-owner.
+Switch, Dialog, Menu and Tabs. The owner decided the story format, the doc
+text, the limits and the overlay behavior. `surface:console` accepted the other
+rules as implementation details.
 
 ### Story format
 
-**Proposed:** a story is a folder of Rust files,
+**Decision** (owner, 2026-12-19): a story is a folder of Rust files,
 `examples/docs-site/stories/<family id>/`.
 
 | File | Content | Compiled by |
@@ -472,10 +473,10 @@ pub fn terms_checkbox<M>(
 | Name, group | [`families.rs`](../examples/docs-site/src/families.rs) | Compiled table | A test fails |
 | Status, specification link | [`material-coverage.json`](material-coverage.json) | Read by the generator | The build fails |
 | Lede, controls | `story.rs` | Build script and package | No story: the page says that the demo is not built, as now |
-| HTML and canvas previews, code | `html.rs`, `canvas.rs`, `preview.rs` | Compiled copies; the page shows their text | A story with one of the two forms shows that form only and says why. **Proposed** |
+| HTML and canvas previews, code | `html.rs`, `canvas.rs`, `preview.rs` | Compiled copies; the page shows their text | A story with one of the two forms shows that form only and says why. **Decision** |
 | States | HTML builder, and site CSS for forced looks | Calls of the story function | See below |
 | Sizes | Token modules of [`surface-material-tokens`](../crates/surface-material-tokens/src/components) | `preview.rs` builds the table from the constants | No size part |
-| Usage, accessibility | The `Usage` and `Accessibility` headings of the family in [`docs/material-web/`](material-web) | **Proposed:** the generator renders the Markdown of those headings | No such part |
+| Usage, accessibility | The `Usage` and `Accessibility` headings of the family in [`docs/material-web/`](material-web) | **Decision** (owner, 2026-12-19): the generator renders the Markdown of those headings | No such part |
 | Options | The Rust source of both crates; notes from `docs/material-web/` | The build reads the named types. See [Option table](#option-table) | The types in `story.rs` must exist, or the build fails |
 | Sources in the footer | The files above | Derived | - |
 
@@ -520,7 +521,7 @@ Checked in the code on 2026-12-19 for the seven first families. All seven have
 an HTML builder, canvas builders, a coverage record (HTML: `partial`), a token
 module and a docs page.
 
-| Gap | Where | Rule (**Proposed**) | Alternative |
+| Gap | Where | Rule (**Decision**) | Alternative |
 | --- | --- | --- | --- |
 | The two forms have different option types and fields. Canvas checkbox has `error: bool` and a description; HTML has `error: Option<&str>`, `supporting_text` and `required`. The value types differ too (`CheckValue`, `CheckboxState`; `ChoiceState`, `checked`) | Compared for Button and Checkbox; Switch, Text field and Dialog differ too | A control value holds one line for each form. A control for one form only is labelled "HTML only" or "Canvas only" | Show only the options that both forms have. Simpler, but it hides real options |
 | More than one builder. Canvas: baseline button; filled, multiline, adornment and counter text fields; basic and full-screen dialog; command, context, vertical and submenu menus; tab bar with badges; older `checkbox`, `switch`, `tabs`, `dialog`, `menu_item` helpers. HTML: `baseline_button` | All seven | One story shows one builder for each form: `button_with_options`, `checkbox_with_options`, `outlined_text_field`, `switch_with_options`, `basic_dialog`, `command_menu`, `tab_bar`. The page lists the other builders. See [Other builders](#other-builders) | One demo block for each builder. Complete, but long, and each needs its own limit |
@@ -536,7 +537,7 @@ module and a docs page.
 
 ### Other builders
 
-**Proposed:** the build finds them in the source. It lists each public function
+**Decision:** the build finds them in the source. It lists each public function
 that takes one of the types in `types`, other than the one that the page
 shows, with its name, form, first line of its doc comment and a link to the
 file. This finds `baseline_button` and variants such as
@@ -558,7 +559,7 @@ Measured from the Button page on 2026-12-19 (generator output; gzip level 9).
 | Code combinations (also density and theme) | 800 | `button-code.json` 826 kB, about 1 kB each; 10.9 kB gzip |
 | Compiled sample functions | 400 HTML, 800 canvas | Size in the wasm module: not measured |
 
-**Proposed limit for one story:** 100 HTML previews and 800 code combinations,
+**Decision** (owner, 2026-12-19): the limit for one story is 100 HTML previews and 800 code combinations,
 as for Button. The build fails above it, and the author removes a control or a
 value. The checkbox example has 6 previews; with Disabled it has 12, and 96
 canvas combinations. Reason: the gzip sizes are small, but each combination is
@@ -569,15 +570,15 @@ block cannot show two changes together.
 Build time and wasm size for seven stories are not measured. Measure them with
 the second story, before the others.
 
-**A component that opens an overlay** (Dialog, Menu). **Proposed:** both
-previews show a trigger button and open on press. The story declares no `open`
+**A component that opens an overlay** (Dialog, Menu). **Decision** (owner, 2026-12-19):
+both previews show a trigger button and open on press. The story declares no `open`
 control. With JavaScript off, the HTML preview renders `open(true)` in place,
 because the trigger cannot open it. The canvas overlay stays inside the canvas:
 the dialog gets the canvas size as `window_size`, and `preview.rs` reserves the
 height. Alternative: always render the overlay open. No press is needed, but
 the reader does not see how it opens and closes.
 
-**A component that holds text** (Text field). **Proposed:** the story fixes the
+**A component that holds text** (Text field). **Decision:** the story fixes the
 label and the first value; there is no free text control. A control change
 keeps what the reader typed, in both forms. Alternative: reset on each change.
 It needs no code to copy the value, but the reader loses the text.
