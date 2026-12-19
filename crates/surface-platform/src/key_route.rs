@@ -37,6 +37,15 @@ pub(crate) fn route_key<A: Application>(
     }
 }
 
+/// Send the window's modifier state to the runtime (issue #497).
+pub(crate) fn modifiers_changed<A: Application>(
+    runtime: &mut Runtime<A>,
+    modifiers: Modifiers,
+) -> Result<bool, AppError> {
+    let _ = (runtime, modifiers);
+    Ok(false)
+}
+
 /// Map winit modifiers. Command is `meta`, Option is `alt`.
 pub(crate) fn from_winit_mods(state: ModifiersState) -> Modifiers {
     Modifiers {
@@ -362,6 +371,35 @@ mod tests {
     use surface_app::{ImeEvent, TextAction, TextOptions, View};
     use winit::event::Ime;
     use winit::keyboard::NativeKey;
+
+    #[test]
+    fn a_window_modifier_change_reaches_the_node_under_the_pointer() {
+        struct App(Vec<Modifiers>);
+        impl Application for App {
+            type Message = Modifiers;
+            fn update(&mut self, message: Modifiers) {
+                self.0.push(message);
+            }
+            fn view(&self) -> View<Modifiers> {
+                View::new(Node::new(Role::Group, "Terminal").id("term"))
+                    .on_modifiers_change(|input| Some(input.modifiers))
+            }
+        }
+        struct Metrics;
+        impl surface::TextMeasurer for Metrics {
+            fn measure(&mut self, _: &str, size: f32, _: Option<f32>) -> (f32, f32) {
+                (size, size)
+            }
+        }
+        let mut runtime = Runtime::new(App(Vec::new())).unwrap();
+        runtime.render(200., 100., &mut Metrics).unwrap();
+        runtime
+            .dispatch(Event::PointerMove { x: 5., y: 5. })
+            .unwrap();
+        let held = from_winit_mods(ModifiersState::SUPER);
+        assert!(modifiers_changed(&mut runtime, held).unwrap());
+        assert_eq!(runtime.app().0, [held]);
+    }
 
     #[derive(Clone)]
     enum Msg {
