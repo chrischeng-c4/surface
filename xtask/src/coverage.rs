@@ -180,7 +180,7 @@ mod tests {
     }
 
     fn pinned() -> String {
-        format!("https://github.com/faberline/surface/tree/{SHA}/docs/evidence/md3/x")
+        format!("https://github.com/chrischeng-c4/surface/tree/{SHA}/docs/evidence/md3/x")
     }
 
     fn track(status: &str, evidence: Vec<String>) -> Value {
@@ -267,8 +267,36 @@ mod tests {
     fn unpinned_link_fails() {
         let mut v = good();
         v["families"][0]["tracks"]["canvas_web"]["evidence"] =
-            json!(["https://github.com/faberline/surface/tree/main/docs"]);
+            json!(["https://github.com/chrischeng-c4/surface/tree/main/docs"]);
         assert!(has(&check(&v), "pinned"));
+    }
+
+    #[test]
+    fn new_repository_address_with_a_pinned_commit_is_accepted() {
+        let mut v = good();
+        v["families"][0]["tracks"]["canvas_web"]["evidence"] =
+            json!(["crates/a/tests/t.rs", pinned()]);
+        assert_eq!(check(&v), Vec::<String>::new());
+    }
+
+    #[test]
+    fn old_repository_address_is_rejected() {
+        let mut v = good();
+        let old = format!("https://github.com/faberline/surface/tree/{SHA}/docs/evidence/md3/x");
+        v["families"][0]["tracks"]["canvas_native"]["evidence"] =
+            json!(["crates/a/tests/t.rs", old]);
+        assert!(has(&check(&v), "not pinned"));
+    }
+
+    #[test]
+    fn archived_repository_pinned_commit_is_accepted() {
+        let mut v = good();
+        let archive = format!(
+            "https://github.com/chrischeng-c4/surface-old/tree/{SHA}/docs/evidence/md3/x"
+        );
+        v["families"][0]["tracks"]["canvas_native"]["evidence"] =
+            json!(["crates/a/tests/t.rs", archive]);
+        assert_eq!(check(&v), Vec::<String>::new());
     }
 
     #[test]
