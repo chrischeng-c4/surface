@@ -22,6 +22,22 @@ pub fn set_controls(controls: Controls) {
 #[derive(Default)]
 pub struct PreviewApp {
     pub controls: Controls,
+    /// The two fixed buttons are one above the other.
+    pub stacked: bool,
+}
+
+/// How the canvas preview lays out in a canvas of one width.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Layout {
+    pub height: f32,
+    pub stacked: bool,
+}
+
+pub fn layout(_controls: Controls, _width: f32) -> Layout {
+    Layout {
+        height: 0.,
+        stacked: false,
+    }
 }
 
 #[derive(Clone)]

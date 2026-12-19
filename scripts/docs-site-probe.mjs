@@ -214,6 +214,71 @@ async function main() {
   await click("#copy-html");
   check("button: copy says Copied", await until(`document.querySelector('#copy-html').textContent.includes('Copied')`, 2000));
 
+  // States: five HTML pictures that follow the controls.
+  await size(1280);
+  await open("components/buttons.html");
+  await until(`document.querySelector('[data-gpu]').dataset.gpu === 'ready'`);
+  const cards = () => js(`[...document.querySelectorAll('.stc button')].map((b) => { const s = getComputedStyle(b); return [b.className, s.backgroundColor, s.height, s.borderRadius, s.outlineStyle, getComputedStyle(b, '::before').opacity, b.disabled].join(); })`);
+  const atRest = await cards();
+  check("states: five cards", atRest.length === 5, `${atRest.length}`);
+  const layer = () => js(`[...document.querySelectorAll('.stc button')].map((b) => getComputedStyle(b, '::before').opacity).join()`);
+  check("states: the state layers are 0, 8, 10, 10 and 0%", (await layer()) === "0,0.08,0.1,0.1,0", await layer());
+  check("states: the Focus card has its ring", (await js(`(() => { const b = document.querySelector('.stc[data-state="focus"] button'); return !!b && getComputedStyle(b).outlineStyle === 'solid'; })()`)));
+  for (const [control, value] of [["variant", "tonal"], ["size", "large"], ["shape", "square"], ["density", "-3"], ["theme", "dark"]]) {
+    const before = await cards();
+    const stage = await js(`getComputedStyle(document.querySelector('.statesrow') || document.body).backgroundColor`);
+    await click(`[data-control="${control}"][data-value="${value}"]`);
+    await sleep(400);
+    const after = await cards();
+    const moved = control === "theme" ? stage !== (await js(`getComputedStyle(document.querySelector('.statesrow') || document.body).backgroundColor`)) : true;
+    check(`states: the cards follow ${control}`, moved && after.length === 5 && after.every((card, i) => card !== before[i]), after.join(" | "));
+  }
+  const before = await cards();
+  await click(`[data-control="disabled"][data-value="toggle"]`);
+  await sleep(400);
+  check("states: the cards ignore Disabled", (await cards()).join() === before.join());
+
+  // The canvas: keyboard reaches the live button, and Tab can leave it.
+  await open("components/buttons.html");
+  await until(`document.querySelector('[data-gpu]').dataset.gpu === 'ready'`);
+  await sleep(500);
+  const resting = await shot("#gpu-canvas");
+  await js(`document.querySelector('[data-control="disabled"]').focus(); true`);
+  let inCanvas = false;
+  for (let i = 0; i < 5 && !inCanvas; i += 1) {
+    await press("Tab", "Tab", 9);
+    inCanvas = await js(`document.querySelector('#gpu-pane').contains(document.activeElement)`);
+  }
+  await sleep(500);
+  check("keyboard: Tab reaches the canvas button", inCanvas && (await shot("#gpu-canvas")) !== resting);
+  let left = false;
+  const seen = [];
+  for (let i = 0; i < 6 && !left; i += 1) {
+    await press("Tab", "Tab", 9);
+    const where = await js(`(() => { const a = document.activeElement; return { id: a.id || a.tagName, out: !document.querySelector('#gpu-pane').contains(a), card: !!a.closest('.stc') }; })()`);
+    seen.push(where.id);
+    left = where.out;
+    if (where.card) break;
+  }
+  check("keyboard: Tab leaves the canvas and skips the state cards", left && seen.at(-1) === "copy-html", seen.join(" > "));
+
+  // Extra large at 390: the canvas grows and nothing scrolls sideways.
+  await size(390);
+  await open("components/buttons.html");
+  await until(`document.querySelector('[data-gpu]').dataset.gpu === 'ready'`);
+  const tall = () => js(`document.querySelector('#gpu-canvas').getBoundingClientRect().height`);
+  const small = await tall();
+  await click(`[data-control="size"][data-value="extra-large"]`);
+  await sleep(700);
+  check("390, Extra large: no horizontal scroll", await noScroll(), `${await js(`document.documentElement.scrollWidth`)}`);
+  check("390, Extra large: the canvas grows", (await tall()) > small + 200, `${small} to ${await tall()}`);
+  check("390, Extra large: the canvas is drawn at its size", await until(`(() => { const c = document.querySelector('#gpu-canvas'); return Math.abs(c.height - c.getBoundingClientRect().height * devicePixelRatio) <= 1; })()`, 3000));
+  if (process.env.SHOTS) {
+    mkdirSync(process.env.SHOTS, { recursive: true });
+    writeFileSync(join(process.env.SHOTS, "button-390-extra-large.png"), Buffer.from(await shot(".card.pg"), "base64"));
+    writeFileSync(join(process.env.SHOTS, "states-390-extra-large.png"), Buffer.from(await shot(".statesrow"), "base64"));
+  }
+
   // Keyboard: reach a control with Tab and use it with Space.
   await open("components/buttons.html");
   await until(`document.querySelector('[data-gpu]').dataset.gpu === 'ready'`);

@@ -4,13 +4,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use surface::{ExtendedDisplayList, TextMeasurer};
+use surface_app::Event;
 use surface_app::Runtime;
 use surface_docs_site::{
     controls::{Controls, DENSITIES},
     coverage::{Coverage, JSON},
     families::{FAMILIES, GROUPS},
     pages::{self, Build},
-    preview::PreviewApp,
+    preview::{self, PreviewApp},
     samples,
 };
 use surface_material_html::render_node;
@@ -311,7 +312,11 @@ impl TextMeasurer for Fonts {
 }
 
 fn paint(controls: Controls) -> ExtendedDisplayList {
-    let mut runtime = Runtime::new(PreviewApp { controls }).unwrap();
+    let mut runtime = Runtime::new(PreviewApp {
+        controls,
+        ..Default::default()
+    })
+    .unwrap();
     runtime.set_reduced_motion(true);
     runtime.render_extended(360., 220., &mut Fonts).unwrap()
 }
@@ -465,4 +470,213 @@ fn every_sample_is_formatted() {
     let diff = String::from_utf8_lossy(&output.stdout);
     let first: String = diff.lines().take(30).collect::<Vec<_>>().join("\n");
     assert!(output.status.success(), "{first}");
+}
+
+/// The live part of the Button page between two headings, without templates.
+fn section<'a>(html: &'a str, id: &str) -> &'a str {
+    let start = html
+        .find(&format!("aria-labelledby=\"{id}\""))
+        .unwrap_or_else(|| panic!("no section {id}"));
+    let part = &html[start..];
+    &part[..part.find("</section>").expect("a closed section")]
+}
+
+/// The States section holds pictures of five states, in HTML only.
+#[test]
+fn the_states_section_shows_five_html_cards_out_of_the_tab_order() {
+    let site = site();
+    let button = page(&site, "components/buttons.html");
+    let states = section(button, "states");
+    let cards: Vec<&str> = states.split("class=\"stc\"").skip(1).collect();
+    let expected = [
+        ("enabled", "Enabled", "", "Resting look."),
+        (
+            "hover",
+            "Hover",
+            "is-hover",
+            "State layer 8%. Elevated and Tonal add a shadow level.",
+        ),
+        (
+            "focus",
+            "Focus",
+            "is-focus",
+            "State layer 10% and a 3 px ring with a 2 px gap.",
+        ),
+        (
+            "pressed",
+            "Pressed",
+            "sm-button--pressing",
+            "State layer 10%. The corner shrinks to the pressed corner.",
+        ),
+        (
+            "disabled",
+            "Disabled",
+            "",
+            "Container On Surface at 10%. Label at 38%. No shadow.",
+        ),
+    ];
+    assert_eq!(cards.len(), expected.len());
+    for (card, (state, name, class, note)) in cards.iter().zip(expected) {
+        assert!(card.contains(&format!("data-state=\"{state}\"")), "{card}");
+        assert!(card.contains(&format!(">{name}</span>")), "{card}");
+        assert!(card.contains(note), "{card}");
+        assert_eq!(card.matches("<button").count(), 1, "{card}");
+        assert!(card.contains("tabindex=\"-1\""), "{card}");
+        assert!(card.contains("sm-button--filled"), "{card}");
+        assert!(card.contains(class), "{card}");
+        let tag = &card[card.find("<button").unwrap()..];
+        let tag = &tag[..tag.find('>').unwrap()];
+        assert_eq!(tag.contains(" disabled"), state == "disabled", "{tag}");
+    }
+    assert!(!states.contains("<canvas"));
+    assert!(states.contains(
+        "The HTML version, with the variant, size, shape, density and theme chosen above. \
+         To see these states on WebGPU, use the button in the WebGPU preview."
+    ));
+    assert!(button.find("id=\"try\"") < button.find("id=\"states\""));
+    assert!(button.find("id=\"states\"") < button.find("id=\"code\""));
+}
+
+#[test]
+fn the_button_page_has_one_canvas_and_unique_ids() {
+    let site = site();
+    let button = page(&site, "components/buttons.html");
+    assert_eq!(button.matches("<canvas").count(), 1);
+    assert!(button
+        .contains("Hover the top button, move to it with Tab, or press it to see its states."));
+    let live = button.split("<template").next().unwrap();
+    let mut ids = BTreeSet::new();
+    for part in live.split(" id=\"").skip(1) {
+        let id = part.split('"').next().unwrap();
+        assert!(ids.insert(id), "two elements have the id {id}");
+    }
+}
+
+const FIXED: [&str; 2] = ["state-enabled", "state-disabled"];
+
+fn run(controls: Controls, width: f32) -> (Runtime<PreviewApp>, preview::Layout) {
+    let layout = preview::layout(controls, width);
+    let mut runtime = Runtime::new(PreviewApp {
+        controls,
+        stacked: layout.stacked,
+    })
+    .unwrap();
+    runtime.set_reduced_motion(true);
+    runtime
+        .render_extended(width, layout.height, &mut Fonts)
+        .unwrap();
+    (runtime, layout)
+}
+
+/// Style, size and disabled state of a node of the canvas.
+fn look(runtime: &Runtime<PreviewApp>, id: &str) -> String {
+    let dom = runtime.dom();
+    let node = dom.by_id(id).unwrap_or_else(|| panic!("no node {id}"));
+    let bounds = runtime.computed().unwrap().nodes[node.index()].bounds;
+    let node = dom.get(node).unwrap();
+    format!(
+        "{:?} {} {} {}",
+        node.style(),
+        node.is_disabled(),
+        bounds.width,
+        bounds.height
+    )
+}
+
+#[test]
+fn the_fixed_canvas_buttons_follow_every_control_but_disabled() {
+    let base = Controls::default();
+    let (runtime, _) = run(base, 460.);
+    let before = FIXED.map(|id| look(&runtime, id));
+    assert_ne!(before[0], before[1]);
+    for controls in [
+        Controls { variant: 3, ..base },
+        Controls { size: 3, ..base },
+        Controls { shape: 1, ..base },
+        Controls { density: 2, ..base },
+        Controls { dark: true, ..base },
+    ] {
+        let (runtime, _) = run(controls, 460.);
+        assert_ne!(look(&runtime, FIXED[0]), before[0], "{}", controls.key());
+        // A disabled button of another variant can look the same.
+        if controls.variant == base.variant {
+            assert_ne!(look(&runtime, FIXED[1]), before[1], "{}", controls.key());
+        }
+    }
+    let (runtime, _) = run(
+        Controls {
+            disabled: true,
+            ..base
+        },
+        460.,
+    );
+    assert_eq!(FIXED.map(|id| look(&runtime, id)), before);
+}
+
+/// Hover, focus and pressed come only from input on the live button.
+#[test]
+fn only_the_live_canvas_button_takes_input() {
+    let (mut runtime, layout) = run(Controls::default(), 460.);
+    for _ in 0..4 {
+        runtime
+            .dispatch(Event::FocusNext { reverse: false })
+            .unwrap();
+        assert_eq!(runtime.focused(), Some("save"));
+    }
+    let center = |runtime: &Runtime<PreviewApp>, id: &str| {
+        let node = runtime.dom().by_id(id).unwrap();
+        let b = runtime.computed().unwrap().nodes[node.index()].bounds;
+        (b.x + b.width / 2., b.y + b.height / 2.)
+    };
+    let (mut runtime, _) = run(Controls::default(), 460.);
+    for id in FIXED {
+        let (x, y) = center(&runtime, id);
+        let before = format!(
+            "{:?}",
+            runtime
+                .render_extended(460., layout.height, &mut Fonts)
+                .unwrap()
+                .ops()
+        );
+        runtime.dispatch(Event::PointerMove { x, y }).unwrap();
+        runtime.dispatch(Event::PointerDown { x, y }).unwrap();
+        let after = format!(
+            "{:?}",
+            runtime
+                .render_extended(460., layout.height, &mut Fonts)
+                .unwrap()
+                .ops()
+        );
+        assert_eq!(after, before, "{id}");
+        runtime.dispatch(Event::PointerUp { x, y }).unwrap();
+        assert_eq!(runtime.focused(), None, "{id}");
+    }
+}
+
+#[test]
+fn the_canvas_buttons_fit_their_canvas() {
+    for controls in Controls::all().filter(|c| !c.dark && !c.disabled) {
+        for width in [300., 460., 640.] {
+            let (runtime, layout) = run(controls, width);
+            for id in ["save", FIXED[0], FIXED[1]] {
+                let node = runtime.dom().by_id(id).unwrap_or_else(|| panic!("no {id}"));
+                let b = runtime.computed().unwrap().nodes[node.index()].bounds;
+                assert!(
+                    b.x >= 0.
+                        && b.y >= 0.
+                        && b.x + b.width <= width
+                        && b.y + b.height <= layout.height,
+                    "{} {id} at {width}: {b:?} in {}",
+                    controls.key(),
+                    layout.height
+                );
+            }
+        }
+    }
+    let large = Controls {
+        size: 4,
+        ..Controls::default()
+    };
+    assert!(preview::layout(large, 300.).stacked);
+    assert!(!preview::layout(Controls::default(), 460.).stacked);
 }
