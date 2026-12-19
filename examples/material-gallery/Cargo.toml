@@ -6,9 +6,6 @@ license.workspace = true
 publish = false
 
 [features]
-# The wasm module of the gallery page starts the whole gallery by itself.
-default = ["web-start"]
-web-start = []
 devtools = ["surface-platform/devtools"]
 
 [lib]

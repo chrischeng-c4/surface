@@ -31,7 +31,7 @@ A component page has these parts.
 | Part | Source |
 | --- | --- |
 | HTML version | Builders in [`surface-material-html`](../crates/surface-material-html/src/lib.rs), run when the site is built. CSS and `surface-elements.js` from the same crate |
-| WebGPU version | Components in [`surface-material`](../crates/surface-material/src/lib.rs), with the demo from [`examples/material-gallery`](../examples/material-gallery/src/lib.rs) |
+| WebGPU version | Components in [`surface-material`](../crates/surface-material/src/lib.rs), drawn by the preview app of [`examples/docs-site`](../examples/docs-site/src/preview.rs) |
 | States and variants | HTML: the sample of the current controls. Canvas: the live button, and an Enabled and a Disabled button |
 | Rust code | Sample files that CI compiles |
 | Usage and accessibility notes | Text for the site, checked against the family's spec in [`material-web/`](material-web.md) and the code |
@@ -49,24 +49,15 @@ puts site text in an evidence record.
 
 ## Where the site code lives
 
-Today the gallery is one app. It has one state for all demos, its demo modules
-are private, and its wasm library starts itself
-([`lib.rs`](../examples/material-gallery/src/lib.rs)). Its
-[page](../examples/material-gallery/web/index.html) is one full-window canvas.
-
 **Decision:** a new package, `examples/docs-site`. It holds the page
-generator, the sample files and the wasm entry for the previews. It uses the
-gallery as a library. The gallery needs two small changes for that:
+generator, the sample files and the wasm entry for the previews. It does not use
+[`examples/material-gallery`](../examples/material-gallery/src/lib.rs).
 
-- a public way to run one component demo alone;
-- its `#[wasm_bindgen(start)]` behind a feature, so that the site's wasm module
-  does not start the whole gallery.
-
-The Button page does not use the gallery: its board shows one live button, which
-the site's own preview draws from the samples.
-
-Reason: the gallery and its browser tests stay as they are, and the site can
-build many HTML pages.
+Reason: the approved Button board shows the button that the code block builds,
+and its fixed Enabled and Disabled forms. The preview app draws these from the
+compiled samples and the canvas builder. The gallery's button demo is a
+different screen, with its own controls and state, so the site has no use for
+it. The gallery and its browser tests stay as they are.
 Alternative: add a docs mode to the gallery. It needs no new package, but one
 app then serves two purposes, and the gallery would also depend on
 `surface-material-html`.
