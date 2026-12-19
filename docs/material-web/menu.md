@@ -115,7 +115,8 @@ Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The
 | --- | --- | --- | --- |
 | Container | `surface-container`, corner 4 (`menu::CORNER_RADIUS`), level 2, padding 8 top and bottom (`CONTAINER_PADDING_BLOCK`). `MenuTokens` and `StandardMenuTokens` disagree, and so do `menu_at` and the command menu on the canvas; HTML follows `MenuTokens` and the command menu | `MenuTokens` | Met |
 | Width | As wide as the longest item, from 112 to 280 (`MIN_WIDTH`, `MAX_WIDTH`), and never wider than the window less 16 | [Menu specs](https://m3.material.io/components/menus/specs) | planned, issue 505 |
-| Item | 48 high (`ITEM_HEIGHT`), side padding 12, gap 12, icon 24, Label Large `on-surface`; trailing text Label Medium `on-surface-variant` | [Menu specs](https://m3.material.io/components/menus/specs) | Met |
+| Item | 48 high (`ITEM_HEIGHT`), side padding 12, gap 12, icon 24, Label Large `on-surface` | [Menu specs](https://m3.material.io/components/menus/specs) | Met. An item whose label wraps because the menu is too narrow is higher; see Width |
+| Trailing text | Label Medium (size, line height and tracking) `on-surface-variant` | [Menu specs](https://m3.material.io/components/menus/specs) | planned, issue 505 (only the size is set today) |
 | Long label | One line up to the maximum width. Only a longer label wraps; it is never cut and a short word is never split | Shared rule | planned, issue 505 |
 | State layers | `on-surface`: hover 8%, focus 10%, pressed 10% | Shared state layers | Met |
 | Focus with hover | Ring 3 inside the item, layer at the focus opacity | Shared rule | planned, issue 505 |

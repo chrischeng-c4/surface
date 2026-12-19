@@ -104,7 +104,8 @@ Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
-| Height | 48 (`tabs::HEIGHT`), 64 with icon and label (`ICON_LABEL_HEIGHT`) | `PrimaryNavigationTabTokens` | Met |
+| Height | 48 (`tabs::HEIGHT`) | `PrimaryNavigationTabTokens` | Met |
+| Height with icon and label | 64 (`ICON_LABEL_HEIGHT`), 52 at density -3 | `PrimaryNavigationTabTokens` | planned, issue 505 (68 and 56 today) |
 | Primary indicator | As wide as the content (icon, label and badge) less 2 on each side, at least 24; 3 high, top corners 3 (`PRIMARY_INDICATOR_*`) | Canvas `tab_bar/motion.rs`, Compose `TabRow` | planned, issue 505 |
 | Secondary indicator | The full tab width, 2 high | `SecondaryNavigationTabTokens` | Met |
 | Divider | 1 in `outline-variant`. `PrimaryNavigationTabTokens` uses `surface-variant`; HTML follows the canvas | Canvas `tab_bar.rs` | planned, issue 505 |

@@ -142,6 +142,15 @@ Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The
 
 Markup does not change. The action gets a pseudo element that covers `.sm-list__row`.
 
+Two kinds of row keep the smaller hit area, because a click beside the action
+already does something there:
+
+- A row with an expandable subtree. Its row is the `<summary>`, and a click
+  beside the action opens or closes the subtree. Without JavaScript this is the
+  only way to do it with a pointer.
+- A row of a selectable list (`ListSelection::Single` or `Multiple`). A click
+  beside the action selects the row.
+
 ---
 
 ## Tooltip (`<surface-tooltip>`)
