@@ -208,7 +208,8 @@ a rebuild alone.
 **Web canvas host.** The browser reports keys only while the page has focus
 on Surface (canvas, text field or accessibility tree). The web canvas host
 sends no raw pointer input and does not apply `View::cursor` today, so the
-first-move rule and the cursor refresh are native only.
+first-move rule and the cursor refresh are native only. See issue
+#500.
 
 **Headless.** Send a pointer move, then the keys, on a rendered runtime
 (`Driver::runtime_mut` gives the same one):
