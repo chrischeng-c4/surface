@@ -21,6 +21,23 @@ revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
   Host web frameworks (such as `faberline/weave`) that embed a Surface canvas
   must pin the same exact `wasm-bindgen` version.
 
+## Upgrading to v0.1.139
+
+No code change is required.
+
+Hosts now report modifier key changes even when the pointer does not move.
+A node that wants them uses `View::on_modifiers_change`. It receives a
+`PointerModifiers` value with the pointer position, the node bounds and the
+modifier keys. The host calls `Runtime::dispatch_modifiers` on each change.
+The built-in native and web hosts already do this.
+
+Text with mixed directions now has the right glyph order and source ranges.
+
+The vendored `rustybuzz` crate is reached through path dependencies:
+`surface-wgpu` uses `glyphon`, which uses `cosmic-text`, which uses
+`rustybuzz`. A Git pin of this repository includes it, so nothing extra is
+needed.
+
 ## Upgrading to v0.1.138
 
 Custom hosts should forward both key presses and key releases. Call
