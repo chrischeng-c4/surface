@@ -1,3 +1,4 @@
+use crate::view::binding::Binding;
 use crate::{AppError, Application, Event, Modifiers, Runtime};
 use std::rc::Rc;
 use surface::{Node, NodeId, Rect, Role};
@@ -104,14 +105,20 @@ impl<A: Application> Runtime<A> {
         if input.phase != PointerPhase::Cancel && (!x.is_finite() || !y.is_finite()) {
             return Ok(false);
         }
-        match input.phase {
+        let left = input.phase != PointerPhase::Cancel
+            && self.post_modifier_leave(Some((x, y)), input.phase != PointerPhase::Up);
+        let result = match input.phase {
             PointerPhase::Down => self.try_pointer_down(input),
             PointerPhase::Move => self.try_pointer_move(input),
             PointerPhase::Up => self.try_pointer_up(input),
             PointerPhase::Cancel => {
                 self.cancel_raw_pointer_capture(input.position, input.modifiers)
             }
+        };
+        if left {
+            self.flush()?;
         }
+        result
     }
 
     fn try_pointer_down(&mut self, input: PointerInput) -> Result<bool, AppError> {
@@ -311,7 +318,51 @@ impl<A: Application> Runtime<A> {
         Ok(false)
     }
 
+    /// The node that gets modifier calls: the node of the raw capture when
+    /// `captured` is set, else the topmost handler node under `position`.
+    pub(crate) fn modifier_target(
+        &self,
+        position: Option<(f32, f32)>,
+        captured: bool,
+    ) -> Option<(NodeId, Rect)> {
+        if let Some(key) = self
+            .raw_pointer_capture
+            .as_ref()
+            .filter(|_| captured)
+            .and_then(|capture| capture.id.as_deref())
+        {
+            // A child counts as over its handler node, as with the pointer.
+            // A capture elsewhere gives no node: it owns the pointer.
+            let mut id = self.dom.by_id(key)?;
+            while self
+                .bindings
+                .get(&id)
+                .is_none_or(|binding| binding.modifier_input.is_none())
+            {
+                id = self.dom.get(id).ok()?.parent()?;
+            }
+            let bounds = self.computed.as_ref()?.nodes.get(id.index())?.bounds;
+            return Some((id, bounds));
+        }
+        let (x, y) = position?;
+        self.handler_candidates(self.raw_hit(x, y), x, y, |binding| {
+            binding.modifier_input.is_some()
+        })
+        .first()
+        .copied()
+    }
+
     fn pointer_input_candidates(&self, hit: Option<NodeId>, x: f32, y: f32) -> Vec<(NodeId, Rect)> {
+        self.handler_candidates(hit, x, y, |binding| binding.pointer_input.is_some())
+    }
+
+    fn handler_candidates(
+        &self,
+        hit: Option<NodeId>,
+        x: f32,
+        y: f32,
+        handles: impl Fn(&Binding<A::Message>) -> bool,
+    ) -> Vec<(NodeId, Rect)> {
         if !self.pointer_geometry_current || !x.is_finite() || !y.is_finite() {
             return Vec::new();
         }
@@ -320,10 +371,7 @@ impl<A: Application> Runtime<A> {
         };
         let mut out = Vec::new();
         let check = |id: NodeId| -> Option<Rect> {
-            self.bindings
-                .get(&id)
-                .is_some_and(|binding| binding.pointer_input.is_some())
-                .then_some(())?;
+            self.bindings.get(&id).is_some_and(&handles).then_some(())?;
             (self.in_scope(id) && self.dom.get(id).is_ok_and(|node| !node.is_disabled()))
                 .then_some(())?;
             let geometry = layout.nodes.get(id.index())?;

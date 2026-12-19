@@ -30,8 +30,8 @@ use crate::trace;
 use crate::view::binding::PreparedView;
 use crate::window_focus;
 use crate::{
-    AccessibilityPress, AppError, Appearance, Application, Binding, CloseDecision, DisplayContrast,
-    HostPreferences, Modifiers, Queue, TextEditor,
+    modifier_input, AccessibilityPress, AppError, Appearance, Application, Binding, CloseDecision,
+    DisplayContrast, HostPreferences, Modifiers, Queue, TextEditor,
 };
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -92,6 +92,7 @@ pub struct Runtime<A: Application> {
     pub(crate) range_drag: Option<controls::RangeDrag>,
     pub(crate) captured_drag: Option<captured_drag::Tracking<A::Message>>,
     pub(crate) raw_pointer_capture: Option<pointer_input::RawPointerCapture<A::Message>>,
+    pub(crate) modifier_input: modifier_input::State,
     pub(crate) pointer_geometry_current: bool,
     pub(crate) modal_layers: Vec<(Option<NodeId>, NodeId)>,
     pub(crate) accessibility: Option<accessibility::Revision>,
@@ -176,6 +177,7 @@ impl<A: Application> Runtime<A> {
             range_drag: None,
             captured_drag: None,
             raw_pointer_capture: None,
+            modifier_input: Default::default(),
             pointer_geometry_current: false,
             modal_layers: Vec::new(),
             accessibility: None,
