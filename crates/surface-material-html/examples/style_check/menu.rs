@@ -29,6 +29,8 @@ const ORDER: Rule = Rule::met("Right-to-left: the list opens from the start edge
 const FORCED_RULE: Rule =
     Rule::met("Forced colors: list edge CanvasText, disabled GrayText, focus ring visible");
 
+const EDGE: Rule = Rule::met("Window edge: the open list stays inside the window");
+
 const LIST: &str = "#m-list";
 const FIRST: &str = "#m-list > .sm-menu__item:nth-of-type(1)";
 const SECOND: &str = "#m-list > .sm-menu__item:nth-of-type(2)";
@@ -103,7 +105,110 @@ pub fn family() -> Family {
     item_cases(&mut family);
     state_cases(&mut family);
     mode_cases(&mut family);
+    edge_cases(&mut family);
     family
+}
+
+fn long_menu(open: bool) -> Node<Plain> {
+    let mut options = MenuOptions::new("m", trigger()).open(open);
+    options = options.item(MenuItem::new(
+        "Move the selected items to the archive folder of this shared team workspace",
+        link(),
+    ));
+    menu(options).expect("a valid menu")
+}
+
+/// Menus whose start side has no room. The list is 280 wide.
+fn edge_cases(family: &mut Family) {
+    // The trigger ends at the end edge of the page (16 of body padding).
+    const AT_END: &str = "body { display: flex; flex-direction: column; align-items: flex-end; }";
+    family.page_with_css("menu-end-edge", AT_END, &[long_menu(true)]);
+    family.page_with_css("menu-end-edge-closed", AT_END, &[long_menu(false)]);
+    // At 390, neither side of this trigger has room for 280.
+    family.page_with_css(
+        "menu-middle",
+        ".sm-menu { margin-inline-start: 170px; }",
+        &[long_menu(true)],
+    );
+    // Fits at 800 and no longer at 560.
+    family.page_with_css(
+        "menu-resize",
+        ".sm-menu { margin-inline-start: 384px; }",
+        &[long_menu(true)],
+    );
+    let narrow_rtl = Mode {
+        rtl: true,
+        ..NARROW
+    };
+    let inside = |family: &mut Family,
+                  id: &str,
+                  page: &'static str,
+                  before: Option<Action>,
+                  modes: &[Mode]| {
+        for (part, selector, expect) in [
+            ("inside", LIST, Expect::Unclipped { margin: 8.0 }),
+            ("no-scroll", "html", Expect::NoSidewaysScroll),
+        ] {
+            let mut check =
+                Check::new(EDGE, format!("{id}-{part}"), page, selector, expect).modes(modes);
+            check = match before {
+                Some(Action::Click(selector)) => check.before(Action::Click(selector)),
+                Some(Action::Resize(width)) => check.before(Action::Resize(width)),
+                _ => check,
+            };
+            family.check(check);
+        }
+    };
+    let both = [LIGHT, RTL];
+    inside(family, "open-at-edge", "menu-end-edge", None, &both);
+    inside(
+        family,
+        "clicked-at-edge",
+        "menu-end-edge-closed",
+        Some(Action::Click("#trigger")),
+        &both,
+    );
+    inside(
+        family,
+        "no-side-fits",
+        "menu-middle",
+        None,
+        &[NARROW, narrow_rtl],
+    );
+    inside(
+        family,
+        "resized",
+        "menu-resize",
+        Some(Action::Resize(560)),
+        &both,
+    );
+    // Aligned to the other side of the trigger: the end edges meet.
+    for (id, page, before) in [
+        ("open-other-side", "menu-end-edge", None),
+        (
+            "clicked-other-side",
+            "menu-end-edge-closed",
+            Some("#trigger"),
+        ),
+    ] {
+        for (suffix, prop, px, mode) in [
+            ("", "rect.right", 800.0 - 16.0, LIGHT),
+            ("-rtl", "rect.left", 16.0, RTL),
+        ] {
+            let mut check = Check::new(
+                EDGE,
+                format!("{id}{suffix}"),
+                page,
+                LIST,
+                Expect::px(prop, px),
+            )
+            .modes(&[mode]);
+            if let Some(trigger) = before {
+                check = check.before(Action::Click(trigger));
+            }
+            family.check(check);
+        }
+    }
 }
 
 fn container_cases(family: &mut Family) {

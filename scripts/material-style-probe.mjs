@@ -395,7 +395,12 @@ const run = async (c) => {
   for (const action of c.before || []) {
     if (action.click) await clickOn(action.click).catch((e) => miss(e.message));
     else if (action.press) await press(action.press);
-    else if (action.seek !== undefined)
+    else if (action.resize) {
+      await send("Emulation.setDeviceMetricsOverride", { width: action.resize, height: 900, deviceScaleFactor: 1, mobile: false });
+      media = "";
+      await frame();
+      await frame();
+    } else if (action.seek !== undefined)
       await evaluate(`document.getAnimations().forEach((a) => { a.pause(); a.currentTime = ${action.seek}; }); true`);
     else miss(`no action ${q(action)}`);
     if (!c.mode.motion) await settle();

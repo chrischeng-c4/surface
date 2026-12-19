@@ -194,4 +194,5 @@ test("style, selector state and actions before the check", async () => {
   await passes({ kind: "matches", selector: "div" });
   await fails({ kind: "matches", selector: ":modal" }, {}, /FAIL/);
   await passes({ kind: "matches", selector: ":focus" }, { selector: "#next", before: [{ click: "#next" }] });
+  await passes({ kind: "length", prop: "rect.width", px: 616 }, { selector: "body", before: [{ resize: 616 }] });
 });

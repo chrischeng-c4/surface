@@ -36,6 +36,15 @@ impl Family {
         self.push_page(id, nodes, false);
     }
 
+    /// A page with extra CSS that puts the component in a place, for example
+    /// at the edge of the window.
+    pub fn page_with_css(&mut self, id: &'static str, css: &str, nodes: &[Node<Plain>]) {
+        self.push_page(id, nodes, true);
+        if let Some(page) = self.pages.last_mut() {
+            page.body.insert_str(0, &format!("<style>{css}</style>"));
+        }
+    }
+
     fn push_page(&mut self, id: &'static str, nodes: &[Node<Plain>], script: bool) {
         self.pages.push(Page {
             id,
@@ -219,6 +228,8 @@ pub enum Action {
     Press(&'static str),
     /// Pause every animation at this time in ms (motion mode).
     Seek(u32),
+    /// Change the window width, in px.
+    Resize(u32),
 }
 
 impl Action {
@@ -227,6 +238,7 @@ impl Action {
             Self::Click(selector) => json!({ "click": selector }),
             Self::Press(key) => json!({ "press": key }),
             Self::Seek(ms) => json!({ "seek": ms }),
+            Self::Resize(width) => json!({ "resize": width }),
         }
     }
 }

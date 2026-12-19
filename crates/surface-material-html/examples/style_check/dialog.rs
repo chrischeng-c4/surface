@@ -645,6 +645,38 @@ fn inside_cases(family: &mut Family) {
             .modes(&[LIGHT, NARROW]),
         );
     }
+    // A wide list at a trigger in the middle of a dialog that scrolls.
+    let mut wide = vec![menu(
+        MenuOptions::new("m", vec![outlined("menu-trigger", "More")]).item(MenuItem::new(
+            "Move the selected items to the archive folder of this shared team workspace",
+            MenuItemAction::Link(Href::new("#move").expect("a valid href")),
+        )),
+    )
+    .expect("a valid menu")];
+    wide.extend(lines(40));
+    family.page_with_css(
+        "dialog-wide-menu",
+        ".sm-dialog__content .sm-menu { margin-inline-start: 150px; }",
+        &[build(base().body(wide))],
+    );
+    family.check(
+        Check::new(
+            INSIDE,
+            "menu-wide-scrolling",
+            "dialog-wide-menu",
+            "#m-list",
+            Expect::Unclipped { margin: 0.0 },
+        )
+        .before(Action::Click("#menu-trigger"))
+        .modes(&[
+            LIGHT,
+            NARROW,
+            Mode {
+                rtl: true,
+                ..NARROW
+            },
+        ]),
+    );
     let page = "dialog-controls";
     family.check(Check::new(
         INSIDE,
