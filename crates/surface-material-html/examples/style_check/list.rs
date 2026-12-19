@@ -12,10 +12,10 @@ use crate::case::{
     role, Check, Expect, Family, Mode, Rule, State, DENSE, LIGHT, NARROW, RTL, SCHEMES,
 };
 
-const ROW: Rule = Rule::planned("Row hit area: a click anywhere on a row runs its action");
+const ROW: Rule = Rule::met("Row hit area: a click anywhere on a row runs its action");
 const SLOT: Rule = Rule::met("Row hit area: a slot control keeps its own click");
-const RING: Rule = Rule::planned("Focus ring: 3 around the whole row, also under the pointer");
-const NESTED: Rule = Rule::planned("Nested rows: the hit area ends at the row");
+const RING: Rule = Rule::met("Focus ring: 3 around the whole row, also under the pointer");
+const NESTED: Rule = Rule::met("Nested rows: the hit area ends at the row");
 const DISABLED: Rule = Rule::met("Disabled: no part of the row activates");
 
 fn link() -> ListItemAction<Plain> {

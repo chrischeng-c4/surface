@@ -936,6 +936,18 @@ export class SurfaceDialogElement extends SurfaceElement {
       { signal }
     );
 
+    // A dialog that the server renders open becomes modal. Removing the
+    // attribute first fires no `close` event.
+    if (
+      dialog.open &&
+      typeof dialog.showModal === "function" &&
+      dialog.isConnected &&
+      !dialog.matches(":modal")
+    ) {
+      dialog.removeAttribute("open");
+      dialog.showModal();
+    }
+
     dialog.addEventListener(
       "cancel",
       (event) => closeInnerOverlayOnCancel(dialog, event),

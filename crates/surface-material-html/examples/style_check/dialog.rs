@@ -16,13 +16,13 @@ use crate::case::{
 const CONTAINER: Rule =
     Rule::met("Container: surface-container-high, corner 28, width 280 to 560, padding 24");
 const TYPE: Rule = Rule::met("Type and color: headline, text, icon and actions");
-const MODAL: Rule = Rule::planned("Modal when the server renders it open");
+const MODAL: Rule = Rule::met("Modal when the server renders it open");
 const NO_SCRIPT: Rule = Rule::met("Without the script nothing changes");
-const SCROLL: Rule = Rule::planned("Scrolling: only the supporting text and body scroll");
-const LONG: Rule = Rule::planned("Long text: a long word breaks, no sideways scroll, actions wrap");
+const SCROLL: Rule = Rule::met("Scrolling: only the supporting text and body scroll");
+const LONG: Rule = Rule::met("Long text: a long word breaks, no sideways scroll, actions wrap");
 const ORDER: Rule = Rule::met("Right-to-left: header, text and action order mirror");
-const FORCED_RULE: Rule = Rule::planned("Forced colors: edge 2 in CanvasText, no shadow");
-const EXIT: Rule = Rule::planned("Exit motion: surface and backdrop fade out");
+const FORCED_RULE: Rule = Rule::met("Forced colors: edge 2 in CanvasText, no shadow");
+const EXIT: Rule = Rule::met("Exit motion: surface and backdrop fade out");
 const EXIT_REDUCED: Rule = Rule::met("Exit motion: none under reduced motion");
 const WINDOW: Rule = Rule::met("Narrow window: 16 from each side at 390 wide");
 

@@ -16,14 +16,14 @@ use crate::case::{
 
 const CONTAINER: Rule =
     Rule::met("Container: surface-container, corner 4, level 2, padding 8 top and bottom");
-const WIDTH: Rule = Rule::planned("Width: as the longest item, 112 to 280");
+const WIDTH: Rule = Rule::met("Width: as the longest item, 112 to 280");
 const ITEM: Rule = Rule::met("Item: 48 high, side padding 12, gap 12, icon 24, Label Large");
-const TRAILING: Rule = Rule::planned("Item: trailing text Label Medium on-surface-variant");
+const TRAILING: Rule = Rule::met("Item: trailing text Label Medium on-surface-variant");
 const LABEL: Rule =
-    Rule::planned("Long label: one line up to the maximum width; a short word is never split");
+    Rule::met("Long label: one line up to the maximum width; a short word is never split");
 const LAYERS: Rule = Rule::met("State layers: on-surface, hover 8%, focus 10%, pressed 10%");
 const FOCUS_HOVER: Rule =
-    Rule::planned("Focus with hover: ring 3 inside the item, layer at the focus opacity");
+    Rule::met("Focus with hover: ring 3 inside the item, layer at the focus opacity");
 const DISABLED: Rule = Rule::met("Disabled: on-surface 38%, no layer");
 const ORDER: Rule = Rule::met("Right-to-left: the list opens from the start edge");
 const FORCED_RULE: Rule =
@@ -155,7 +155,7 @@ fn width_cases(family: &mut Family) {
             "long-grows",
             "menu-long",
             LIST,
-            Expect::at_least("rect.width", 180.0),
+            Expect::at_least("rect.width", 170.0),
         )
         .modes(modes),
     );

@@ -312,7 +312,13 @@ check("505 focus returns to the trigger", (await evaluate(`document.activeElemen
 // The fade: sample frames until the dialog is gone.
 const fade = async (reduced) => {
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: reduced ? "reduce" : "no-preference" }] });
-  await evaluate(`document.getElementById("sd").showModal(); true`);
+  // Wait until the dialog is fully shown: a fade of the step before may still run.
+  await evaluate(`(async () => {
+    const d = document.getElementById("sd");
+    d.showModal();
+    await Promise.all(d.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {})));
+    return true;
+  })()`);
   return evaluate(`new Promise((resolve) => {
     const d = document.getElementById("sd");
     const seen = [];

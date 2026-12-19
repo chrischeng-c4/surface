@@ -23,8 +23,9 @@
     display: flex;
     flex-direction: column;
     box-sizing: border-box;
+    inline-size: max-content;
     min-inline-size: var(--sm-menu-min-width);
-    max-inline-size: var(--sm-menu-max-width);
+    max-inline-size: min(var(--sm-menu-max-width), calc(100vw - 16px));
     max-block-size: min(384px, calc(100vh - 16px));
     overflow-y: auto;
     padding-block: max(calc(8px + var(--sm-density-step, 0px) * 0.5), 4px);
@@ -117,7 +118,8 @@
     outline-offset: -3px;
   }
 
-  .sm-menu__item:focus-visible::before {
+  /* As specific as the hover rule, and after it: focus wins under the pointer. */
+  .sm-menu__item:not(:disabled):not([aria-disabled="true"]):focus-visible::before {
     opacity: var(--md-sys-state-focus-opacity, 0.1);
   }
 
@@ -150,13 +152,18 @@
   .sm-menu__item-label {
     flex: 1 1 auto;
     min-inline-size: 0;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
 
   .sm-menu__item-trailing-text {
     flex: none;
     color: var(--md-sys-color-on-surface-variant);
+    font-family: var(--md-sys-typescale-label-medium-font);
     font-size: var(--md-sys-typescale-label-medium-size);
+    line-height: var(--md-sys-typescale-label-medium-line-height);
+    letter-spacing: var(--md-sys-typescale-label-medium-tracking);
+    font-weight: var(--md-sys-typescale-label-medium-weight);
+    white-space: nowrap;
   }
 
   .sm-menu__divider {

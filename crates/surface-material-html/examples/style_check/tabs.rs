@@ -13,22 +13,22 @@ use crate::case::{
 };
 
 const HEIGHT: Rule = Rule::met("Height: 48");
-const HEIGHT_ICON: Rule = Rule::planned("Height: 64 with icon and label");
-const PRIMARY: Rule = Rule::planned(
+const HEIGHT_ICON: Rule = Rule::met("Height: 64 with icon and label");
+const PRIMARY: Rule = Rule::met(
     "Primary indicator: content width less 2 on each side, at least 24; 3 high, top corners 3",
 );
 const SECONDARY: Rule = Rule::met("Secondary indicator: the full tab width, 2 high");
-const DIVIDER: Rule = Rule::planned("Divider: 1 in outline-variant");
+const DIVIDER: Rule = Rule::met("Divider: 1 in outline-variant");
 const COLORS: Rule = Rule::met("Colors: active primary, inactive on-surface-variant at rest");
-const COLORS_STATE: Rule = Rule::planned("Colors: inactive on-surface under hover, focus or press");
-const LAYERS: Rule = Rule::planned("State layers: hover 8%, focus 10%, pressed 10%");
+const COLORS_STATE: Rule = Rule::met("Colors: inactive on-surface under hover, focus or press");
+const LAYERS: Rule = Rule::met("State layers: hover 8%, focus 10%, pressed 10%");
 const FOCUS_HOVER: Rule =
-    Rule::planned("Focus with hover: ring 3 inside the tab, layer at the focus opacity");
+    Rule::met("Focus with hover: ring 3 inside the tab, layer at the focus opacity");
 const DISABLED: Rule = Rule::met("Disabled: on-surface 38%, no layer");
 const LONG: Rule = Rule::met("Long labels: one line; the row scrolls, the page does not at 390");
 const ORDER: Rule = Rule::met("Right-to-left: order mirrors");
 const FORCED_RULE: Rule =
-    Rule::planned("Forced colors: indicator Highlight, divider CanvasText, disabled GrayText");
+    Rule::met("Forced colors: indicator Highlight, divider CanvasText, disabled GrayText");
 
 const ACTIVE: &str = "#t-tab-one";
 const INACTIVE: &str = "#t-tab-two";

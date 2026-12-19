@@ -2,7 +2,7 @@
 @layer surface-material {
   .sm-tabs {
     --sm-tabs-bg: var(--md-sys-color-surface);
-    --sm-tabs-divider: var(--md-sys-color-surface-container-highest);
+    --sm-tabs-divider: var(--md-sys-color-outline-variant);
     --sm-tabs-active-color: var(--md-sys-color-primary);
     --sm-tabs-inactive-color: var(--md-sys-color-on-surface-variant);
     --sm-tabs-indicator-color: var(--md-sys-color-primary);
@@ -30,15 +30,14 @@
     flex: 1 0 auto;
     display: inline-flex;
     flex-direction: row;
-    align-items: center;
+    align-items: stretch;
     justify-content: center;
-    gap: 8px;
     box-sizing: border-box;
     min-block-size: max(
       calc(var(--sm-tabs-height, 48px) + var(--sm-density-step, 0px)),
       var(--sm-tabs-min-height, 36px)
     );
-    padding-block: max(calc(12px + var(--sm-density-step, 0px) * 0.5), 6px);
+    padding-block: 0;
     padding-inline: max(calc(16px + var(--sm-density-step, 0px) * 0.25), 12px);
     margin: 0;
     border: 0;
@@ -56,10 +55,30 @@
   }
 
   .sm-tabs--primary .sm-tabs__tab--with-icon {
+    min-block-size: max(calc(64px + var(--sm-density-step, 0px)), 52px);
+  }
+
+  /* As wide as the icon, label and badge: the primary indicator follows it.
+     28 keeps the indicator at least 24 wide. */
+  .sm-tabs__content {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-inline-size: 28px;
+    padding-block: max(calc(12px + var(--sm-density-step, 0px) * 0.5), 6px);
+  }
+
+  .sm-tabs--primary .sm-tabs__tab--with-icon .sm-tabs__content {
     flex-direction: column;
     gap: 4px;
-    min-block-size: max(calc(64px + var(--sm-density-step, 0px)), 52px);
-    padding-block: max(calc(10px + var(--sm-density-step, 0px) * 0.5), 4px);
+    padding-block: max(calc(8px + var(--sm-density-step, 0px) * 0.5), 2px);
+  }
+
+  /* The secondary indicator takes the width of the tab. */
+  .sm-tabs--secondary .sm-tabs__content {
+    position: static;
   }
 
   .sm-tabs__tab::before {
@@ -83,8 +102,23 @@
     outline-offset: -3px;
   }
 
-  .sm-tabs__tab:focus-visible::before {
+  /* As specific as the hover rule, and after it: focus wins under the pointer. */
+  .sm-tabs__tab:not(:disabled):focus-visible::before {
     opacity: var(--md-sys-state-focus-opacity, 0.1);
+  }
+
+  .sm-tabs__tab:not(:disabled):active::before {
+    opacity: var(--md-sys-state-pressed-opacity, 0.1);
+  }
+
+  .sm-tabs__tab[aria-selected="false"]:not(:disabled):is(:focus-visible, :active) {
+    color: var(--md-sys-color-on-surface);
+  }
+
+  @media (hover: hover) {
+    .sm-tabs__tab[aria-selected="false"]:not(:disabled):hover {
+      color: var(--md-sys-color-on-surface);
+    }
   }
 
   .sm-tabs__tab[aria-selected="true"],
@@ -133,7 +167,7 @@
   }
 
   .sm-tabs--primary .sm-tabs__indicator {
-    inset-inline: 16px;
+    inset-inline: 2px;
     block-size: 3px;
     border-start-start-radius: 3px;
     border-start-end-radius: 3px;
@@ -160,6 +194,10 @@
   @media (forced-colors: active) {
     .sm-tabs__list {
       border-block-end-color: CanvasText;
+    }
+
+    .sm-tabs__tab:disabled {
+      color: GrayText;
     }
 
     .sm-tabs__tab[aria-selected="true"] .sm-tabs__indicator,

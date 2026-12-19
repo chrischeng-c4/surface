@@ -159,8 +159,10 @@ pub fn dialog<H: Host>(options: DialogOptions<'_, H>) -> Option<Node<H>> {
     );
     surface.push_child(header.into_node());
 
+    // Only this wrapper scrolls; the header and the actions stay in view.
+    let mut content = Vec::new();
     if let (Some(text), Some(sid)) = (supporting, supporting_id) {
-        surface.push_child(
+        content.push(
             Element::new("p")
                 .attr("id", sid)
                 .attr("class", "sm-dialog__supporting")
@@ -170,12 +172,20 @@ pub fn dialog<H: Host>(options: DialogOptions<'_, H>) -> Option<Node<H>> {
     }
 
     if let Some(body) = options.body {
-        surface.push_child(
+        content.push(
             Element::new("div")
                 .attr("class", "sm-dialog__body")
                 .child(Node::Slot(body))
                 .into_node(),
         );
+    }
+
+    if !content.is_empty() {
+        let mut wrapper = Element::new("div").attr("class", "sm-dialog__content");
+        for node in content {
+            wrapper.push_child(node);
+        }
+        surface.push_child(wrapper.into_node());
     }
 
     if !options.actions.is_empty() {

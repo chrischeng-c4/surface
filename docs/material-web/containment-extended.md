@@ -134,10 +134,10 @@ Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
-| Row hit area | A click anywhere on a row with an action runs that action: padding, leading and trailing content included. A control in the trailing or leading slot keeps its own click | Compose `ListItem` | planned, issue 505 |
-| Tab stops | The larger hit area adds no element and no Tab stop. Each row action is one control; `<surface-list>` keeps one roving stop for the list | Contract, pillar 4 | planned, issue 505 |
-| Focus ring | 3 around the whole row, also under the pointer | Canvas | planned, issue 505 |
-| Nested rows | The hit area ends at the row; an expanded subtree keeps its own rows | Canvas | planned, issue 505 |
+| Row hit area | A click anywhere on a row with an action runs that action: padding, leading and trailing content included. A control in the trailing or leading slot keeps its own click | Compose `ListItem` | Met |
+| Tab stops | The larger hit area adds no element and no Tab stop. Each row action is one control; `<surface-list>` keeps one roving stop for the list | Contract, pillar 4 | Met |
+| Focus ring | 3 around the whole row, also under the pointer | Canvas | Met |
+| Nested rows | The hit area ends at the row; an expanded subtree keeps its own rows | Canvas | Met |
 | Disabled | No part of the row activates | Canvas | Met; guard only |
 
 Markup does not change. The action gets a pseudo element that covers `.sm-list__row`.
