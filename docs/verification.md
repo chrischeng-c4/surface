@@ -619,9 +619,9 @@ medium and large extended FAB.
   pages of a failed run.
 - Local: `scripts/check.sh`, when Chrome is found.
 - Time limit: the runner fails if it takes more than 3 minutes. On 2026-12-19
-  the first 97 cases (the snackbar) took 14 s on a macOS arm64 machine, about
-  0.15 s for each case, so the limit holds about 1200 cases. The runner tests
-  took 45 s. The time on the CI runner is not measured yet.
+  the first 97 cases (the snackbar) took 14 to 17 s on a macOS arm64 machine,
+  about 0.17 s for each case, so the limit holds about 1000 cases. The runner
+  tests took 45 to 66 s. The time on the CI runner is not measured yet.
 
 It reads headless Chrome only. It says nothing about Safari, Firefox or a
 screen reader.
