@@ -241,12 +241,6 @@ pub fn list<H: Host>(options: ListOptions<'_, H>) -> Option<Node<H>> {
     }
 
     let is_selectable = options.selection != ListSelection::None;
-    let roving_index = options
-        .items
-        .iter()
-        .position(|i| i.selected && !i.disabled)
-        .or_else(|| options.items.iter().position(|i| !i.disabled));
-
     let mut list_classes = vec!["sm-list", options.style.class_name()];
     if options.dividers {
         list_classes.push("sm-list--dividers");
@@ -265,7 +259,7 @@ pub fn list<H: Host>(options: ListOptions<'_, H>) -> Option<Node<H>> {
     ul.push_density(options.density);
     ul.push_data_attrs(options.data_attrs)?;
 
-    for (idx, item) in options.items.into_iter().enumerate() {
+    for item in options.items {
         let overline = item.overline.filter(|s| !s.trim().is_empty());
         let supporting = item.supporting_text.filter(|s| !s.trim().is_empty());
         let line_class = match (overline.is_some(), supporting.is_some()) {
@@ -296,10 +290,8 @@ pub fn list<H: Host>(options: ListOptions<'_, H>) -> Option<Node<H>> {
                 li.push_flag("aria-disabled", true);
             }
             if !has_action {
-                li.push_attr(
-                    "tabindex",
-                    if roving_index == Some(idx) { "0" } else { "-1" },
-                );
+                // Without the script, Tab reaches each enabled row.
+                li.push_attr("tabindex", if item.disabled { "-1" } else { "0" });
             }
         }
         li.push_data_attrs(item.data_attrs)?;
@@ -348,10 +340,7 @@ pub fn list<H: Host>(options: ListOptions<'_, H>) -> Option<Node<H>> {
                 );
             }
             ListItemAction::Link(href) => {
-                let mut a = Element::new("a").attr("class", "sm-list__action").attr(
-                    "tabindex",
-                    if roving_index == Some(idx) { "0" } else { "-1" },
-                );
+                let mut a = Element::new("a").attr("class", "sm-list__action");
                 if item.disabled {
                     a.push_attr("role", "link");
                     a.push_flag("aria-disabled", true);
@@ -364,11 +353,7 @@ pub fn list<H: Host>(options: ListOptions<'_, H>) -> Option<Node<H>> {
             ListItemAction::Submit(submit) => {
                 let mut btn = Element::new("button")
                     .attr("type", "submit")
-                    .attr("class", "sm-list__action")
-                    .attr(
-                        "tabindex",
-                        if roving_index == Some(idx) { "0" } else { "-1" },
-                    );
+                    .attr("class", "sm-list__action");
                 apply_submit_attrs(&mut btn, submit)?;
                 if item.disabled {
                     btn.push_flag("disabled", true);
@@ -380,10 +365,6 @@ pub fn list<H: Host>(options: ListOptions<'_, H>) -> Option<Node<H>> {
                 let mut btn = Element::new("button")
                     .attr("type", "button")
                     .attr("class", "sm-list__action")
-                    .attr(
-                        "tabindex",
-                        if roving_index == Some(idx) { "0" } else { "-1" },
-                    )
                     .event(Event::Click, handler);
                 if item.disabled {
                     btn.push_flag("disabled", true);
