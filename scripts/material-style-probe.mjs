@@ -3,7 +3,8 @@
 // headless Chrome, and runs each case of cases.json.
 //
 // Usage: node scripts/material-style-probe.mjs <dir> [surface-material.css]
-//        [surface-elements.js] [--family <name>]... [--no-reuse] [--values]
+//        [surface-elements.js] [--family <name>]... [--skip-family <name>]...
+//        [--no-reuse] [--values]
 //
 // Cases that only read, on the same page in the same mode at rest, share one
 // load. --no-reuse loads the page for each case. --values prints what a passing
@@ -21,9 +22,11 @@ const started = Date.now();
 
 const positional = [];
 const only = new Set();
+const skipped = new Set();
 const flags = new Set();
 for (let i = 2; i < process.argv.length; i += 1) {
   if (process.argv[i] === "--family") only.add(process.argv[(i += 1)]);
+  else if (process.argv[i] === "--skip-family") skipped.add(process.argv[(i += 1)]);
   else if (["--no-reuse", "--values"].includes(process.argv[i])) flags.add(process.argv[i]);
   else positional.push(process.argv[i]);
 }
@@ -34,17 +37,17 @@ const [
   jsPath = new URL("js/surface-elements.js", root),
 ] = positional;
 if (!dir) {
-  console.error("usage: node scripts/material-style-probe.mjs <dir> [css] [js] [--family <name>]");
+  console.error("usage: node scripts/material-style-probe.mjs <dir> [css] [js] [--family <name>] [--skip-family <name>]");
   process.exit(2);
 }
 
 const { pages, families: all } = JSON.parse(readFileSync(join(dir, "cases.json"), "utf8"));
-const unknown = [...only].filter((name) => !all.some((f) => f.name === name));
+const unknown = [...only, ...skipped].filter((name) => !all.some((f) => f.name === name));
 if (unknown.length) {
   console.error(`no such family: ${unknown.join(", ")}`);
   process.exit(2);
 }
-const families = only.size ? all.filter((f) => only.has(f.name)) : all;
+const families = all.filter((f) => (!only.size || only.has(f.name)) && !skipped.has(f.name));
 if (families.every((f) => f.cases.length === 0)) {
   for (const f of families) console.log(`${f.name}: no cases yet`);
   console.log("FAIL no case ran");
@@ -227,6 +230,7 @@ const measure = (c) => {
     const before = a.right <= b.left + 1;
     const behind = a.left >= b.right - 1;
     const tests = {
+      "past-center": () => a.left >= (b.left + b.right) / 2 + 5,
       inside: () => a.left >= b.left - 1 && a.right <= b.right + 1 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1,
       start: () => (rtl ? behind : before),
       end: () => (rtl ? before : behind),
@@ -259,12 +263,35 @@ const measure = (c) => {
       click: points[4],
     };
   }
+  if (e.kind === "glyphs") {
+    const [fill, ink] = [resolve(e.fill), resolve(e.ink)];
+    if (fill === null || ink === null) return miss(`${e.fill} or ${e.ink} is not a color here`);
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let text = walker.nextNode();
+    while (text && !text.textContent.trim()) text = walker.nextNode();
+    // An icon has no text: its own box is read.
+    if (!text && !(el instanceof SVGElement)) return miss("no text");
+    el.scrollIntoView({ block: "nearest" });
+    const range = document.createRange();
+    if (text) range.selectNodeContents(text);
+    const r = (text ? range : el).getBoundingClientRect();
+    if (!r.width || !r.height) return miss("an empty rectangle");
+    const base = resolve("Canvas");
+    return {
+      clip: { x: r.x + window.scrollX, y: r.y + window.scrollY, width: r.width, height: r.height },
+      want: [paint(base, fill), paint(base, ink)],
+    };
+  }
   if (e.kind === "pixels") {
     const want = resolve(e.value);
     if (want === null) return miss(`${e.value} is not a color here`);
+    el.scrollIntoView({ block: "nearest" });
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height) return miss("an empty rectangle");
-    return { clip: { x: r.x, y: r.y, width: r.width, height: r.height }, want: paint(resolve("Canvas"), want) };
+    return {
+      clip: { x: r.x + window.scrollX, y: r.y + window.scrollY, width: r.width, height: r.height },
+      want: paint(resolve("Canvas"), want),
+    };
   }
   return miss(`no check kind "${e.kind}"`);
 };
@@ -279,10 +306,30 @@ const samplePixels = async (e, clip, want) => {
     canvas.width = image.width; canvas.height = image.height;
     const ctx = canvas.getContext("2d");
     ctx.drawImage(image, 0, 0);
+    if (${q(e.kind)} === "glyphs") {
+      const data = ctx.getImageData(0, 0, image.width, image.height).data;
+      const share = (want, tolerance) => {
+        let n = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          if (want.every((v, k) => Math.abs(data[i + k] - v) <= tolerance)) n += 1;
+        }
+        return n / (data.length / 4);
+      };
+      const want = ${q(want)};
+      return { fill: share(want[0], 2), ink: share(want[1], 60) };
+    }
     return ${q(e.points)}.map(([fx, fy]) => [...ctx.getImageData(
       Math.min(image.width - 1, Math.floor(fx * image.width)),
       Math.min(image.height - 1, Math.floor(fy * image.height)), 1, 1).data].slice(0, 3));
   })()`);
+  if (e.kind === "glyphs") {
+    const percent = (v) => `${Math.round(v * 100)}%`;
+    return {
+      ok: got.fill >= 0.4 && got.ink >= 0.04,
+      got: `fill ${percent(got.fill)}, ink ${percent(got.ink)}`,
+      want: `fill rgb(${want[0]}) at least 40%, ink rgb(${want[1]}) at least 4%`,
+    };
+  }
   const near = (rgb) => rgb.every((v, i) => Math.abs(v - want[i]) <= 2);
   const ok = got.length > 0 && got.every((rgb) => near(rgb) !== Boolean(e.differs));
   return { ok, got: got.map((c) => `rgb(${c})`).join(" "), want: `${e.differs ? "not " : ""}rgb(${want})` };

@@ -98,8 +98,8 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | --- | --- | --- | --- |
 | Right-to-left, track | The active part starts at the right and ends at the handle; the stop colors follow it | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Planned |
 | Right-to-left, input | Handle, end icons and native arrow keys mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
-| Active part, forced colors | `Highlight`; the inactive part keeps a `CanvasText` edge | Platform | Planned |
-| Disabled, forced colors | Handle, edge and active part differ from enabled, in `GrayText` | Platform | Planned |
+| Active part, forced colors | `Highlight`; the inactive part keeps a `CanvasText` edge | Platform | Met |
+| Disabled, forced colors | Handle, edge and active part differ from enabled, in `GrayText` | Platform | Met |
 
 A media player keeps its time and volume controls left-to-right ([Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl)). The page does that with `dir="ltr"` around the slider.
 
@@ -143,17 +143,17 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
 | Right-to-left | Step buttons, unit and text mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
-| Selected number, forced colors | Active wheel option: computed `forced-color-adjust: none`, `color: HighlightText`, `background-color: Highlight`; pixels: the glyph pixels differ from the fill | Platform | Planned |
-| Disabled, label | `color` `on-surface` 38 % | Contract, pillar 3 | Planned |
-| Disabled, field body | `background-color` `on-surface` 12 % | Contract, pillar 3 | Planned |
-| Disabled, field edge | `border-color` `on-surface` 38 % | Contract, pillar 3 | Planned |
-| Disabled, value (input or select) | `color` `on-surface` 38 % | Contract, pillar 3 | Planned |
-| Disabled, unit and support text | `color` `on-surface` 38 % | Contract, pillar 3 | Planned |
-| Disabled, step buttons | Icon `color` `on-surface` 38 %; no hover layer | Contract, pillar 3 | Planned |
-| Disabled, wheel | `background-color` `on-surface` 12 %, `border-color` `on-surface` 38 % | Contract, pillar 3 | Planned |
-| Disabled, wheel option | `color` `on-surface` 38 % | Contract, pillar 3 | Planned |
-| Disabled, active wheel option | `background-color` `on-surface` 12 %, `color` `on-surface` 38 % | Contract, pillar 3 | Planned |
-| Disabled, forced colors | Label, edges, value, unit, step icons and option text `GrayText`; the active option has a `GrayText` edge | Platform | Planned |
+| Selected number, forced colors | Active wheel option: computed `forced-color-adjust: none`, `color: HighlightText`, `background-color: Highlight`; pixels: the glyph pixels differ from the fill | Platform | Met |
+| Disabled, label | `color` `on-surface` 38 % | Contract, pillar 3 | Met |
+| Disabled, field body | `background-color` `on-surface` 12 % | Contract, pillar 3 | Met |
+| Disabled, field edge | `border-color` `on-surface` 38 % | Contract, pillar 3 | Met |
+| Disabled, value (input or select) | `color` `on-surface` 38 % | Contract, pillar 3 | Met |
+| Disabled, unit and support text | `color` `on-surface` 38 % | Contract, pillar 3 | Met |
+| Disabled, step buttons | Icon `color` `on-surface` 38 %; no hover layer | Contract, pillar 3 | Met |
+| Disabled, wheel | `background-color` `on-surface` 12 %, `border-color` `on-surface` 38 % | Contract, pillar 3 | Met |
+| Disabled, wheel option | `color` `on-surface` 38 % | Contract, pillar 3 | Met |
+| Disabled, active wheel option | `background-color` `on-surface` 12 %, `color` `on-surface` 38 % | Contract, pillar 3 | Met |
+| Disabled, forced colors | Label, edges, value, unit, step icons and option text `GrayText`; the active option has a `GrayText` edge | Platform | Met |
 | Error, forced colors | The error text carries the state | Platform | Stays: the system palette has no error color |
 
 ---
@@ -217,12 +217,12 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
 | Right-to-left | Leading icon, text, clear button and suggestions mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
-| Active suggestion, forced colors | Active option and its content: computed `forced-color-adjust: none`, `color: HighlightText`, `background-color: Highlight`, icons `color: HighlightText`; pixels: the glyph pixels differ from the fill | Platform | Planned |
-| Disabled, bar | `background-color` `on-surface` 12 %; no hover layer | Contract, pillar 3 | Planned |
-| Disabled, leading icon | `color` `on-surface` 38 % | Contract, pillar 3 | Planned |
-| Disabled, text and placeholder | `color` `on-surface` 38 % | Contract, pillar 3 | Planned |
-| Disabled, clear button | Icon `color` `on-surface` 38 %; no hover layer | Contract, pillar 3 | Planned |
-| Disabled, forced colors | Leading icon, text, placeholder, clear icon and bar edge `GrayText` | Platform | Planned |
+| Active suggestion, forced colors | Active option and its content: computed `forced-color-adjust: none`, `color: HighlightText`, `background-color: Highlight`, icons `color: HighlightText`; pixels: the glyph pixels differ from the fill | Platform | Met |
+| Disabled, bar | `background-color` `on-surface` 12 %; no hover layer | Contract, pillar 3 | Met |
+| Disabled, leading icon | `color` `on-surface` 38 % | Contract, pillar 3 | Met |
+| Disabled, text and placeholder | `color` `on-surface` 38 % | Contract, pillar 3 | Met |
+| Disabled, clear button | Icon `color` `on-surface` 38 %; no hover layer | Contract, pillar 3 | Met |
+| Disabled, forced colors | Leading icon, text, placeholder, clear icon and bar edge `GrayText` | Platform | Met |
 
 ## CSS & CSP
 

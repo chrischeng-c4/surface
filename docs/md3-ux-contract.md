@@ -436,7 +436,7 @@ follows the canvas, and the rule says so.
 | State order | One state layer at a time. Pressed, then focus, then hover. Disabled has no layer | Met for the families of issue 505 |
 | Focus with hover | A keyboard-focused control shows its focus color and ring under the pointer too. A hover rule must not override a focus rule | Met for the families of issue 505 |
 | Contrast | Each label and action is at least 4.5:1 against what is behind it, in light and dark. Disabled parts are left out | Met for the families of issue 505 |
-| Forced colors | Text and edges use system colors. Selected uses `Highlight`, disabled uses `GrayText`, focus stays visible. A state is never shown by a fill alone | Met for the families of issue 505, except where the list, extended FAB and progress tables say planned; planned for the others in [issue 508](#right-to-left-and-forced-colors-issue-508) |
+| Forced colors | Text and edges use system colors. Selected uses `Highlight`, disabled uses `GrayText`, focus stays visible. A state is never shown by a fill alone | Met for the families of issues 505 and 508; the tables on the component pages say what stays |
 | Right-to-left | Layout, motion and fills mirror under `dir="rtl"`. Clocks, circular progress and media controls do not ([Material 3](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl)) | Met for the families of issue 505, except the list keys; see each family table for issue 508 |
 | Long text | Text wraps or ends in an ellipsis inside its component. It never leaves its box, and the page has no sideways scroll at 390 wide. Each family table says which | Met for the families of issue 505 |
 | Hit area | What looks like one target is one target. On a coarse pointer or `data-sm-target="touch"` it is at least 48 × 48 | Met for the families of issue 505 |
@@ -447,15 +447,25 @@ Each component page has a table for
 [issue 508](https://github.com/chrischeng-c4/surface/issues/508). The shared
 rules above apply.
 
-- **States.** "Met" rows were seen in headless Chrome on 2026-12-20. The style
-  check does not guard them yet. "Planned" rows are not met by the code yet.
+- **States.** "Met" forced colors and disabled rows are met by the code, and the
+  [computed style check](verification.md#html-computed-style-check) has cases
+  for them. "Met" right-to-left rows were seen in headless Chrome on
+  2026-12-20; no case guards them yet. "Planned" rows are not met by the code
+  yet.
 - **Platform** as a source means the forced colors palette: selected is a
   `Highlight` fill with `HighlightText`, or a `Highlight` edge; disabled is
   `GrayText`; links are `LinkText`; edges are `CanvasText` or `ButtonText`.
 - **Highlight fill.** Chrome paints a backplate behind text in forced colors.
   Computed style does not show it. An element with a `Highlight` fill sets
-  `forced-color-adjust: none`. Icons inside it then need `HighlightText` too.
-  A test checks the computed values and the pixels.
+  `forced-color-adjust: none`. Icons inside it then need `HighlightText` too,
+  and its focus ring names a system color. One rule in `base.css` does this for
+  every family. A test checks the computed values and the pixels.
+- **Selected and disabled.** No `Highlight` fill: text and icons are
+  `GrayText`, and `forced-color-adjust` stays `auto`. A check mark or a shape
+  tells the selected one apart where the family has one. Other parts have a
+  1 px `GrayText` edge. One rule in `base.css` does this for every family.
+- **Slots of a selected row.** Buttons, fields, labels and links keep the
+  system colors, with all that they hold. Other content is `HighlightText`.
 - **Errors.** The palette has no error color, so the error text carries the
   state.
 - **Disabled in normal colors** follows the table of

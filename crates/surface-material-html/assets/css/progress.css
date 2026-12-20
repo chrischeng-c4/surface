@@ -233,8 +233,14 @@
       stroke: Highlight;
     }
 
+    /* A track ring would hide the value. */
     .sm-progress__track-circle {
-      stroke: GrayText;
+      stroke: none;
+    }
+
+    .sm-loading--contained {
+      box-sizing: border-box;
+      border: 1px solid CanvasText;
     }
   }
 }

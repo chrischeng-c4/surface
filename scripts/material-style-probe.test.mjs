@@ -22,6 +22,7 @@ const CSS = `
 body { margin: 0; padding: 16px; background: #fff; color: #000; }
 #box { width: 100px; height: 40px; background: #65558f; color: #fff;
   font-size: 14px; line-height: 20px; letter-spacing: 0.1px; font-weight: 500; }
+#icon { display: block; background: #65558f; }
 #box:hover { width: 120px; }
 #pale { color: #eee; }
 #next { width: 40px; height: 40px; }
@@ -35,11 +36,12 @@ body { margin: 0; padding: 16px; background: #fff; color: #000; }
 `;
 const PAGE = `<!doctype html><html><head></head><body>
 <div id="box">Text</div><p id="pale">Pale</p><button id="next">b</button><input id="filled">
+<svg id="icon" viewBox="0 0 2 2" width="24" height="24"><path d="M0 0h1v2H0z" fill="#ffffff"/></svg>
 <div id="clip"><div id="cut">cut</div></div>
 <div id="cover"><button id="covered">c</button><div></div></div></body></html>`;
 
 /** Run the runner on hand-written cases; these are runner tests, not components. */
-const run = (cases, families = [{ name: "fixture", cases }]) => {
+const run = (cases, families = [{ name: "fixture", cases }], args = []) => {
   const dir = mkdtempSync(join(tmpdir(), "surface-style-test-"));
   dirs.push(dir);
   writeFileSync(join(dir, "page.html"), PAGE);
@@ -47,7 +49,7 @@ const run = (cases, families = [{ name: "fixture", cases }]) => {
   writeFileSync(join(dir, "test.js"), "function defineSurfaceElements() {}");
   writeFileSync(join(dir, "cases.json"), JSON.stringify({ pages: { page: { script: true } }, families }));
   return new Promise((resolve) => {
-    execFile(process.execPath, [runner, dir, join(dir, "test.css"), join(dir, "test.js")], (error, stdout, stderr) =>
+    execFile(process.execPath, [runner, dir, join(dir, "test.css"), join(dir, "test.js"), ...args], (error, stdout, stderr) =>
       resolve({ code: error ? error.code : 0, out: stdout + stderr })
     );
   });
@@ -86,6 +88,22 @@ test("families without cases are reported, and a run of only them fails", async 
   assert.equal(r.code, 1, r.out);
   assert.match(r.out, /stub: no cases yet/);
   assert.match(r.out, /no case ran/);
+});
+
+test("--family and --skip-family split a run, and no case falls out", async () => {
+  const families = ["a", "b", "c"].map((name) => ({ name, cases: [one(width(100))] }));
+  const ran = async (...args) => {
+    const r = await run([], families, args);
+    return { ...r, names: [...r.out.matchAll(/^PASS (\w+)\//gm)].map((m) => m[1]).join("") };
+  };
+  assert.equal((await ran("--family", "b")).names, "b");
+  assert.equal((await ran("--skip-family", "b")).names, "ac");
+  const unknown = await ran("--skip-family", "d");
+  assert.equal(unknown.code, 2, unknown.out);
+  assert.match(unknown.out, /no such family: d/);
+  const none = await ran("--family", "a", "--skip-family", "a");
+  assert.equal(none.code, 1, none.out);
+  assert.match(none.out, /no case ran/);
 });
 
 test("a selector that finds nothing is a failure", async () => {
@@ -153,6 +171,7 @@ test("position", async () => {
   await passes({ kind: "position", relation: "no-sideways-scroll" }, { selector: "html" });
   await fails({ kind: "position", relation: "inside", other: "#next" }, {}, /FAIL/);
   await fails({ kind: "position", relation: "start", other: "#pale" }, {}, /FAIL/);
+  await fails({ kind: "position", relation: "past-center", other: "#box" }, {}, /FAIL/);
 });
 
 test("not clipped", async () => {
@@ -191,6 +210,16 @@ test("painted pixels", async () => {
   await passes({ kind: "pixels", points: at, value: "#65558f" });
   await passes({ kind: "pixels", points: at, value: "#ffffff", differs: true });
   await fails({ kind: "pixels", points: at, value: "#ffffff" }, {}, /FAIL/);
+});
+
+test("glyphs: the text must be painted on its fill", async () => {
+  const glyphs = (fill, ink) => ({ kind: "glyphs", fill, ink });
+  await passes(glyphs("#65558f", "#ffffff"));
+  // A block behind the text, as the backplate of forced colors paints it.
+  await fails(glyphs("#ffffff", "#65558f"), {}, /FAIL/);
+  await fails(glyphs("#65558f", "#00ff00"), {}, /FAIL/);
+  await fails(glyphs("#65558f", "#ffffff"), { selector: "#filled" }, /not measured: no text/);
+  await passes(glyphs("#65558f", "#ffffff"), { selector: "#icon" });
 });
 
 test("style, selector state and actions before the check", async () => {

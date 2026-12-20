@@ -161,7 +161,7 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | --- | --- | --- | --- |
 | Right-to-left | Order, icon side and corners mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Caller icon | A [mirrored symbol](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) mirrors, also when the caller passes it. A custom SVG is the app's job | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Planned |
-| Checked, forced colors | Button: computed `forced-color-adjust: none`, `color: HighlightText`, `background-color: Highlight`, icons `color: HighlightText`; pixels: the glyph pixels differ from the fill | Platform | Planned |
+| Checked, forced colors | Button: computed `forced-color-adjust: none`, `color: HighlightText`, `background-color: Highlight`, icons `color: HighlightText`; pixels: the glyph pixels differ from the fill | Platform | Met |
 | Disabled, forced colors | `GrayText` label and edge | Platform | Met |
 | Text button, forced colors | Chrome draws its transparent edge, so it has an edge too | Platform | Stays: the browser does this, and it makes the button easier to find |
 

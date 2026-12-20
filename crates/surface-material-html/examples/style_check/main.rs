@@ -8,6 +8,7 @@
 mod case;
 mod dialog;
 mod extended_fab;
+mod forced_colors;
 mod list;
 mod menu;
 mod progress;
@@ -38,6 +39,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         list::family(),
         tooltip::family(),
         extended_fab::family(),
+        forced_colors::family(),
         // Uses the pages above.
         shared::family(),
     ];

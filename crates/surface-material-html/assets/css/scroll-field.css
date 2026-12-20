@@ -120,6 +120,35 @@
     color: var(--md-sys-color-error);
   }
 
+  /* Disabled (contract, pillar 3). */
+  .sm-scroll-field--disabled
+    :is(
+      .sm-scroll-field__label,
+      .sm-scroll-field__input,
+      .sm-scroll-field__select,
+      .sm-scroll-field__step,
+      .sm-scroll-field__unit,
+      .sm-scroll-field__option,
+      .sm-scroll-field__support
+    ) {
+    color: color-mix(in srgb, var(--md-sys-color-on-surface) 38%, transparent);
+    cursor: default;
+  }
+
+  /* The browser fades a disabled select; the color already says it. */
+  .sm-scroll-field--disabled .sm-scroll-field__select {
+    opacity: 1;
+  }
+
+  .sm-scroll-field--disabled :is(.sm-scroll-field__body, .sm-scroll-field__wheel) {
+    border-color: color-mix(in srgb, var(--md-sys-color-on-surface) 38%, transparent);
+    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 12%, transparent);
+  }
+
+  .sm-scroll-field--disabled .sm-scroll-field__option--active {
+    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 12%, transparent);
+  }
+
   @media (forced-colors: active) {
     .sm-scroll-field__body,
     .sm-scroll-field__wheel {
@@ -129,6 +158,11 @@
     .sm-scroll-field__option--active {
       background-color: Highlight;
       color: HighlightText;
+    }
+
+    .sm-scroll-field--disabled .sm-scroll-field__option--active {
+      border: 1px solid GrayText;
+      background-color: Canvas;
     }
   }
 }

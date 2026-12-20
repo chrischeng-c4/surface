@@ -162,6 +162,16 @@
     font-size: var(--md-sys-typescale-body-medium-size);
   }
 
+  .sm-search--disabled .sm-search__bar {
+    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 12%, transparent);
+  }
+
+  .sm-search--disabled :is(.sm-search__leading, .sm-search__input, .sm-search__clear),
+  .sm-search--disabled .sm-search__input::placeholder {
+    color: color-mix(in srgb, var(--md-sys-color-on-surface) 38%, transparent);
+    cursor: default;
+  }
+
   @media (forced-colors: active) {
     .sm-search__bar,
     .sm-search__list {
@@ -172,6 +182,10 @@
     .sm-search__option--active {
       background-color: Highlight;
       color: HighlightText;
+    }
+
+    .sm-search--disabled .sm-search__input::placeholder {
+      color: GrayText;
     }
   }
 }
