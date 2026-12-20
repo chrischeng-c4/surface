@@ -63,6 +63,8 @@ pub fn density(selection: &Selection) -> Density {
 pub trait Scene: Default + 'static {
     type Message: Clone + 'static;
     const STORY: &'static Story;
+    /// The captions of the pair: the first fixed component, then the second.
+    const CAPTIONS: [&'static str; 2] = ["Enabled", "Disabled"];
 
     /// New controls. Reset state that a control sets.
     fn select(&mut self, _selection: &Selection) {}
@@ -128,8 +130,7 @@ impl<S: Scene> Default for StoryApp<S> {
 }
 
 /// An enabled or disabled component below its caption.
-fn captioned<M>(theme: &Theme, disabled: bool, component: View<M>) -> View<M> {
-    let caption = if disabled { "Disabled" } else { "Enabled" };
+fn captioned<M>(theme: &Theme, caption: &str, component: View<M>) -> View<M> {
     let caption = Node::new(Role::Text, caption)
         .text(caption)
         .styled(Style::column().foreground(theme.colors.on_surface_variant));
@@ -210,7 +211,7 @@ impl<S: Scene> Application for StoryApp<S> {
                 let component = self.scene.fixed(&self.selection, id, disabled)?;
                 Some(captioned(
                     &theme,
-                    disabled,
+                    S::CAPTIONS[usize::from(disabled)],
                     component.without_interaction(None),
                 ))
             })

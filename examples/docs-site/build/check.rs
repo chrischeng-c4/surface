@@ -157,7 +157,7 @@ pub fn lines(story: &Story, canvas: &[Field], html: &[Field]) -> Result<(), Stri
 /// binding or the builder call, which only one control may replace.
 pub fn changes(story: &Story, form: Form, base: &str) -> Result<(), String> {
     let name = story.family;
-    let bindings = code::bindings(base);
+    let bindings = code::bindings(code::body(base));
     let mut callers = 0;
     for control in story.controls {
         let mut calls = false;
@@ -190,6 +190,27 @@ pub fn changes(story: &Story, form: Form, base: &str) -> Result<(), String> {
         return fail(name, "only one control may replace the builder call");
     }
     Ok(())
+}
+
+/// The sample function of a base file: the `pub fn` that holds the marker.
+/// A helper may stand above or below it.
+pub fn sample(story: &str, file: &str, text: &str) -> Result<syn::ItemFn, String> {
+    let parsed = syn::parse_file(text).or_else(|error| fail(story, format!("{file}: {error}")))?;
+    let body = code::body(text);
+    let name = body
+        .strip_prefix("pub fn ")
+        .and_then(|rest| rest.split(['(', '<']).next());
+    let found = parsed.items.into_iter().find_map(|item| match item {
+        syn::Item::Fn(item) if name.is_some_and(|name| item.sig.ident == name) => Some(item),
+        _ => None,
+    });
+    match found {
+        Some(item) => Ok(item),
+        None => fail(
+            story,
+            format!("{file} needs a `pub fn` that holds the `{MARKER}` line"),
+        ),
+    }
 }
 
 /// A base file has one place for the lines of the chosen values.

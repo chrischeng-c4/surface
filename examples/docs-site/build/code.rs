@@ -15,7 +15,7 @@ fn import(path: &str, names: &[String]) -> String {
     let mut out = format!("use {path}::{{\n");
     let mut row = String::new();
     for name in names {
-        if !row.is_empty() && row.len() + name.len() + 2 > 96 {
+        if !row.is_empty() && row.len() + name.len() + 2 > 95 {
             writeln!(out, "    {row}").unwrap();
             row.clear();
         }
@@ -78,6 +78,18 @@ pub fn bindings(base: &str) -> Vec<&str> {
         .collect()
 }
 
+/// The sample function of a base file and what follows it: from the last
+/// `pub fn` above the marker. The whole text when there is none.
+pub fn body(base: &str) -> &str {
+    let marker = base.find(check::MARKER).unwrap_or(0);
+    let start = base[..marker]
+        .match_indices("pub fn ")
+        .filter(|(at, _)| *at == 0 || base[..*at].ends_with('\n'))
+        .last()
+        .map_or(0, |(at, _)| at);
+    &base[start..]
+}
+
 /// Whether `code` changes the binding `name`, so that it needs `mut`.
 fn changes(code: &str, name: &str) -> bool {
     uses(code, name).any(|(before, mut after)| {
@@ -129,17 +141,20 @@ pub fn copy(base: &str, path: &str, lines: &[&Line], extra: &[&str]) -> String {
             None => out.replace_range(at..at + marker.len(), ""),
         }
     }
-    let changed: Vec<String> = bindings(base)
+    // Only the bindings of the sample function, not those of a helper.
+    let body = body(base);
+    let changed: Vec<&str> = bindings(body)
         .into_iter()
         .filter(|name| lines.iter().any(|line| changes(line.code, name)))
-        .map(str::to_owned)
         .collect();
+    let mut sample = out.split_off(base.len() - body.len());
     for name in changed {
         for after in [" =", ":"] {
             let from = format!("let {name}{after}");
-            out = out.replacen(&from, &format!("let mut {name}{after}"), 1);
+            sample = sample.replacen(&from, &format!("let mut {name}{after}"), 1);
         }
     }
+    out += &sample;
     add_uses(&out, path, &names)
 }
 

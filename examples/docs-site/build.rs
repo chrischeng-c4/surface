@@ -82,19 +82,6 @@ impl Samples {
     }
 }
 
-/// Name of the one public function of a base file.
-fn function(story: &str, text: &str) -> syn::ItemFn {
-    syn::parse_file(text)
-        .unwrap_or_else(|error| panic!("story `{story}`: {error}"))
-        .items
-        .into_iter()
-        .find_map(|item| match item {
-            syn::Item::Fn(item) => Some(item),
-            _ => None,
-        })
-        .unwrap_or_else(|| panic!("story `{story}`: a base file has no function"))
-}
-
 /// Whether `text` calls `name`.
 fn calls(text: &str, name: &str) -> bool {
     text.match_indices(name).any(|(at, _)| {
@@ -301,24 +288,16 @@ fn story_code(
     }
 
     let mut all = String::new();
-    html_samples.write(
-        out,
-        folder,
-        "html",
-        "#[cfg(not(target_arch = \"wasm32\"))]\n",
-        &mut all,
-    );
+    // Without a `cfg`, so that a `preview.rs` names them without one.
+    html_samples.write(out, folder, "html", "", &mut all);
     if !open_samples.of.is_empty() {
-        open_samples.write(
-            out,
-            folder,
-            "open",
-            "#[cfg(not(target_arch = \"wasm32\"))]\n",
-            &mut all,
-        );
+        open_samples.write(out, folder, "open", "", &mut all);
     }
     if let Some(base) = &html {
-        let name = function(folder, base).sig.ident.to_string();
+        let name = check::sample(folder, "html.rs", base)?
+            .sig
+            .ident
+            .to_string();
         for (function, kind, samples) in [
             ("node", "html", &html_samples),
             ("open_node", "open", &open_samples),
@@ -328,7 +307,7 @@ fn story_code(
             }
             writeln!(
                 all,
-                "#[allow(dead_code)]\n#[cfg(not(target_arch = \"wasm32\"))]\npub fn {function}(index: usize) -> surface_material_html::Node<surface_material_html::Plain> {{\n    const ALL: [fn() -> surface_material_html::Node<surface_material_html::Plain>; {}] = [",
+                "#[allow(dead_code)]\npub fn {function}(index: usize) -> surface_material_html::Node<surface_material_html::Plain> {{\n    const ALL: [fn() -> surface_material_html::Node<surface_material_html::Plain>; {}] = [",
                 samples.of.len()
             )
             .unwrap();
@@ -341,7 +320,7 @@ fn story_code(
     canvas_samples.write(out, folder, "canvas", "", &mut all);
     if let Some(base) = &canvas {
         // `canvas(index, ..)` with the parameters of the base function.
-        let item = function(folder, base);
+        let item = check::sample(folder, "canvas.rs", base)?;
         let name = item.sig.ident.to_string();
         let params: Vec<String> = item
             .sig

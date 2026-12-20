@@ -57,10 +57,13 @@ if ($("#q")) {
 
 // Mounts a canvas app in `pane`, or shows why there is none.
 async function canvas(pane, mount, ...args) {
-  const unavailable = () => (pane.dataset.gpu = "unavailable") && false;
-  const show = () => {
-    unavailable();
-    pane.querySelector(".nogpu").hidden = false;
+  // The message is for a browser without WebGPU only. With an adapter, the
+  // start failed for another reason, which is in the console.
+  const show = async (error) => {
+    const adapter = await navigator.gpu?.requestAdapter().catch(() => null);
+    if (error) console[adapter ? "error" : "warn"](error);
+    pane.dataset.gpu = adapter ? "failed" : "unavailable";
+    pane.querySelector(".nogpu").hidden = Boolean(adapter);
     return false;
   };
   if (!navigator.gpu) return show();
@@ -70,8 +73,7 @@ async function canvas(pane, mount, ...args) {
     return await new Promise((done) => {
       module[mount](...args, pane.querySelector("canvas"), (error) => {
         if (error) {
-          console.warn(error);
-          done(show());
+          done(show(error));
         } else {
           pane.dataset.gpu = "ready";
           done(module);
@@ -79,8 +81,7 @@ async function canvas(pane, mount, ...args) {
       });
     });
   } catch (error) {
-    console.warn(error);
-    return show();
+    return show(error);
   }
 }
 
@@ -137,6 +138,8 @@ if (demo) {
       $("#gpu-canvas").clientWidth,
     );
     $("#gpu-pane").style.setProperty("--h", `${height}px`);
+    // The panes of an overlay are as high as the scene asks.
+    if (height) $(".pbody.ov")?.closest(".panes")?.style.setProperty("--ov", `${height}px`);
   };
   addEventListener("resize", send);
 
@@ -182,12 +185,28 @@ if (demo) {
   // shows its first value takes the value of the new preview.
   const fields = "input:not([type=checkbox], [type=radio], [type=hidden], [type=button], [type=submit], [type=reset], [type=file]), textarea";
   const typed = new Map();
+  // It also keeps an item that the reader selected, such as a tab, when the
+  // new preview has it and it is not off.
+  const selectedIds = () => [...preview.querySelectorAll('[aria-selected="true"][id]')].map((item) => item.id);
+  const chosen = new Set();
+  let rendered = preview ? selectedIds() : [];
   const replace = () => {
+    for (const item of preview.querySelectorAll("[aria-selected][id]")) {
+      const on = item.getAttribute("aria-selected") === "true";
+      if (on === rendered.includes(item.id)) chosen.delete(item.id);
+      else if (on) chosen.add(item.id);
+    }
     for (const field of preview.querySelectorAll(fields)) {
       if (field.value === field.defaultValue) typed.delete(field.id);
       else typed.set(field.id, field.value);
     }
     preview.replaceChildren(sample(values()));
+    rendered = selectedIds();
+    for (const id of chosen) {
+      const item = preview.querySelector(`#${CSS.escape(id)}`);
+      // The component selects it itself, as for a click of the reader.
+      if (item?.getAttribute("aria-selected") === "false" && !item.matches(':disabled, [aria-disabled="true"]')) item.click();
+    }
     for (const field of preview.querySelectorAll(fields)) {
       if (!typed.has(field.id)) continue;
       field.value = typed.get(field.id);

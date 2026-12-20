@@ -124,16 +124,18 @@ body [hidden]{display:none!important}
 /* The host writes an inline size on its canvas, so these need !important. */
 .gpu canvas{display:block;width:100%!important;height:var(--h,190px)!important;border:0}
 .gpu[data-gpu="loading"] canvas{visibility:hidden}
-.gpu[data-gpu="unavailable"] canvas{display:none}
+.gpu[data-gpu="unavailable"] canvas,.gpu[data-gpu="failed"] canvas{display:none}
 .home-gpu canvas{height:96px!important}
 /* A component that opens over the page. */
-.pbody.ov{position:relative;min-height:420px;padding:0}
+.pbody.ov{position:relative;min-height:var(--ov,420px);padding:0}
 .ovtrig{display:flex;align-items:center;justify-content:center}
 .ovjs{display:contents}
 /* The canvas fallbacks keep their distance to the edges. */
 .pbody.ov .noscript,.pbody.ov .nogpu{margin:14px}
 /* Without a script an open dialog stands in the pane. */
-.pbody.ov dialog[open]:not(:modal){position:static;margin:0;max-inline-size:calc(100% - 32px);min-inline-size:min(280px,calc(100% - 32px));max-block-size:388px}
+/* Else the open form shrinks to its longest word. */
+.pbody.ov>noscript{display:block;width:100%}
+.pbody.ov dialog[open]:not(:modal){position:static;margin:0;max-inline-size:calc(100% - 32px);min-inline-size:min(280px,calc(100% - 32px));max-block-size:calc(var(--ov,420px) - 32px)}
 /* The state cards are pictures. */
 .statesrow{display:flex;flex-wrap:wrap;gap:16px;padding:16px;background:var(--md-sys-color-surface);color:var(--md-sys-color-on-surface)}
 .stc{flex:1 1 var(--cw,200px);min-width:min(100%,var(--cw,200px));display:flex;flex-direction:column;gap:10px;align-items:flex-start;padding:4px 6px}

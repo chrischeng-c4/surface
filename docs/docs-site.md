@@ -211,6 +211,27 @@ of its own above the last expression of the function, and the value's code
 starts with `//@ call` and holds the other expression. At most one control of a
 combination replaces the call.
 
+Rules for a story author:
+
+- The sample function is the `pub fn` that holds `//@ options`. A helper may
+  stand above or below it.
+- There is one `//@ options` line. The lines of the chosen values go there in
+  the order of the controls, before the builder call.
+- A line is as rustfmt writes it. A test runs `rustfmt --check` on each copy.
+- A sample must pass Clippy in each combination. `X::default()` followed by a
+  field assignment fails `field_reassign_with_default`: write the struct with
+  its fields in the base file, or take the value from a constructor. A
+  `Vec::new()` followed by `push` fails `vec_init_then_push`: start from
+  `vec![..]`, or add to a list that another call returns.
+- A helper that only some values call is dead code in the other copies. It
+  needs `#[allow(dead_code)]`, which the reader of the code block sees.
+- A compile error in a control line points at a generated file in `OUT_DIR`.
+  The file name gives the story and the form, and the text of the file shows
+  the line.
+- `Scene::fixed` derives every ID inside its component from its `id` argument.
+  The same component is on the canvas three times, and a duplicate ID stops the
+  app.
+
 Reason: the two base files are normal Rust that an editor and the compiler
 check. The only code in strings is one line for each control value.
 Alternative: keep one hand-written generator for each family in the build
@@ -740,12 +761,14 @@ closes.
 
 A story asks for this in `preview.rs`:
 
-- `PageText.overlay`, for builds outside wasm. `open` is `code::open_node`,
-  which the build makes when the HTML option types have `open`. `trigger` is
+- `PageText.overlay`, with no `cfg` gate. `open` is `code::open_node`, which
+  the build makes when the HTML option types have `open`. `trigger` is
   the button in front of the component, or `None` when the component holds its
   own, as a menu does.
 - `Scene::resize` gets the size of the canvas, which a dialog passes as
-  `window_size`. `layout` gives the height that the canvas keeps.
+  `window_size`. `layout` gives the height that the canvas keeps, and both
+  panes are that high. A dialog asks for 420. The open form that shows without
+  a script is 32 less high than the pane at most.
 - `Scene::fixed` returns `None` for both, and the canvas has no divider and no
   pair row.
 
@@ -753,12 +776,23 @@ With a script, the page holds the closed form. The open form is inside
 `<noscript>`, because `surface-elements.js` makes a dialog that the server
 renders open modal as soon as it starts.
 
+**The pair** below the live component has the captions "Enabled" and
+"Disabled". `Scene::CAPTIONS` sets other ones, such as "With a disabled tab".
+
 **A component that holds text** (Text field). **Decision:** the story fixes the
 label and the first value; there is no free text control. A control change
 keeps what the reader typed, in both forms. Alternative: reset on each change.
 It needs no code to copy the value, but the reader loses the text. In the HTML
 version the page script copies the text into the new preview. In the canvas
 version the scene keeps it.
+
+A control change writes the HTML preview again. It keeps the item that the
+reader selected (`aria-selected`), such as a tab: the script clicks it in the
+new preview, unless it is gone or disabled. It closes an open HTML menu.
+
+The canvas pane says "WebGPU is not available" only when the browser gives no
+adapter. Any other start error, such as a duplicate ID, leaves the pane empty
+and goes to the console.
 
 A scene that needs the runtime queue, as tab motion does, gets it from
 `Scene::attach_queue`.

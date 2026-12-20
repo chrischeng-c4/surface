@@ -5,7 +5,8 @@
 use std::fmt::Write as _;
 
 #[cfg(not(target_arch = "wasm32"))]
-use surface_material_html::{escape_html, render_node, Node, Plain};
+use surface_material_html::{escape_html, render_node};
+use surface_material_html::{Node, Plain};
 
 #[cfg(not(target_arch = "wasm32"))]
 use crate::meta::{Builder, Meta, Shown};
@@ -213,7 +214,6 @@ pub struct Facts {
 
 /// A component that opens over the page. The canvas has no divider and no
 /// pair row when its scene has no fixed component.
-#[cfg(not(target_arch = "wasm32"))]
 pub struct Overlay {
     /// The open form of each HTML combination, shown without a script.
     pub open: fn(usize) -> Node<Plain>,
@@ -239,7 +239,6 @@ pub struct PageText {
     pub css: &'static str,
     pub sizes: Option<fn() -> Sizes>,
     pub facts: Option<fn(&Selection) -> Facts>,
-    #[cfg(not(target_arch = "wasm32"))]
     pub overlay: Option<Overlay>,
 }
 
@@ -258,7 +257,6 @@ impl PageText {
             css: "",
             sizes: None,
             facts: None,
-            #[cfg(not(target_arch = "wasm32"))]
             overlay: None,
         }
     }
@@ -488,8 +486,18 @@ mod page {
         } else {
             " one"
         };
+        // The height that the scene of an overlay asks for. The page script
+        // sets it again for the controls and the width.
+        let height = demo
+            .text
+            .overlay
+            .as_ref()
+            .and_then(|_| crate::demos::layout(story.family, &default, 360.))
+            .map_or_else(String::new, |layout| {
+                format!(" style=\"--ov:{}px\"", layout.height)
+            });
         format!(
-            "<section class=\"sec\" aria-labelledby=\"try\">\n<div class=\"sec-head\"><h2 id=\"try\">Try it</h2><p>{intro}</p></div>\n<div class=\"card pg{many}\" data-family=\"{}\" data-code=\"../assets/{}-code.json\">\n<div class=\"ctl\">{}</div>\n<div class=\"pv\">\n<div class=\"panes{one}\">\n{panes}\n</div>\n{facts}\n</div>\n</div>\n</section>\n",
+            "<section class=\"sec\" aria-labelledby=\"try\">\n<div class=\"sec-head\"><h2 id=\"try\">Try it</h2><p>{intro}</p></div>\n<div class=\"card pg{many}\" data-family=\"{}\" data-code=\"../assets/{}-code.json\">\n<div class=\"ctl\">{}</div>\n<div class=\"pv\">\n<div class=\"panes{one}\"{height}>\n{panes}\n</div>\n{facts}\n</div>\n</div>\n</section>\n",
             story.family,
             story.family,
             controls(demo),
