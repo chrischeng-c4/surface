@@ -2,18 +2,21 @@
 //! `docs/md3-ux-contract.md`. Rules that say "guard" were met before.
 
 use surface_material_html::{
-    badge, banner, button, carousel, date_picker, icon_button, icon_node, list, nav_bar,
-    nav_drawer, nav_rail, segmented_button, side_sheet, slider, time_picker, top_app_bar,
-    BadgeOptions, BannerOptions, ButtonAction, ButtonOptions, CalendarDate, CarouselItem,
-    CarouselOptions, DatePickerOptions, Element, Href, IconButtonOptions, IconSource, ListItem,
-    ListOptions, NavBarOptions, NavDestination, NavDrawerOptions, NavDrawerSection, NavRailOptions,
-    Node, Plain, SegmentAction, SegmentItem, SegmentedButtonOptions, SideSheetEdge,
-    SideSheetOptions, SliderOptions, SubmitAction, TimeClockFormat, TimePickerMode,
+    badge, banner, button, carousel, date_picker, icon_button, icon_node, linear_progress, list,
+    nav_bar, nav_drawer, nav_rail, segmented_button, side_sheet, slider, snackbar, switch,
+    time_picker, top_app_bar, BadgeOptions, BannerOptions, ButtonAction, ButtonOptions,
+    CalendarDate, CarouselItem, CarouselOptions, DatePickerOptions, Element, Href,
+    IconButtonOptions, IconSource, ListItem, ListOptions, NavBarOptions, NavDestination,
+    NavDrawerOptions, NavDrawerSection, NavRailOptions, Node, Plain, ProgressIndicatorOptions,
+    SegmentAction, SegmentItem, SegmentedButtonOptions, SideSheetEdge, SideSheetOptions,
+    SliderOptions, SnackbarOptions, SubmitAction, SwitchOptions, TimeClockFormat, TimePickerMode,
     TimePickerOptions, TopAppBarOptions,
 };
 use surface_material_tokens::MaterialSymbol;
 
-use crate::case::{role, Check, Expect, Family, Mode, Relation, Rule, FORCED_LIGHT, LIGHT, RTL};
+use crate::case::{
+    role, Check, Expect, Family, Mode, Relation, Rule, State, FORCED_DARK, FORCED_LIGHT, LIGHT, RTL,
+};
 
 const SYMBOL: Rule = Rule::met("Right-to-left: a directional symbol mirrors");
 const STILL: Rule = Rule::met("Right-to-left, guard: other symbols do not mirror");
@@ -22,6 +25,7 @@ const SHEET: Rule = Rule::met("Right-to-left: an end sheet sits left, a start sh
 const TIME: Rule = Rule::met("Right-to-left: hour, minute and number grid stay left-to-right");
 const TRACK: Rule = Rule::met("Right-to-left: the active part starts at the right");
 const COUNT: Rule = Rule::met("Right-to-left: a count such as 999+ keeps its order");
+const OWN: Rule = Rule::met("Right-to-left: a part follows its own direction, also dir=auto");
 const GUARD: Rule = Rule::met("Right-to-left, guard: order and sides mirror");
 
 /// The symbols of the list, and whether they mirror.
@@ -489,6 +493,16 @@ fn sliders(f: &mut Family) {
         ),
         ("track-forced", "rtl-slider", "#rs", forced, true),
         ("track-forced-ltr", "rtl-slider", "#rs", FORCED_LIGHT, false),
+        (
+            "track-forced-dark",
+            "rtl-slider",
+            "#rs",
+            Mode {
+                rtl: true,
+                ..FORCED_DARK
+            },
+            true,
+        ),
     ] {
         let (active, rest) = if mirrored {
             (RIGHT, LEFT)
@@ -641,6 +655,129 @@ fn sides(f: &mut Family) {
     );
 }
 
+/// Switch, snackbar dismiss and linear progress: the nearest `dir` decides, not
+/// an ancestor further out.
+fn own_direction(f: &mut Family) {
+    // Checked, with icons, pressed. Handle positions as in the switch family:
+    // body padding 16, page 800 wide.
+    const PARTS: [(bool, bool, bool); 5] = [
+        (false, false, false),
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+        (true, false, true),
+    ];
+    for (page, dir, label, mode, ids, x) in [
+        (
+            "rtl-own-switch",
+            "ltr",
+            "Wi-Fi",
+            RTL,
+            [
+                "swl-off",
+                "swl-on",
+                "swl-icons",
+                "swl-press",
+                "swl-press-on",
+            ],
+            [24.0, 40.0, 20.0, 18.0, 38.0],
+        ),
+        (
+            "rtl-auto-switch",
+            "auto",
+            "\u{5e8}\u{5e9}\u{5ea}",
+            LIGHT,
+            [
+                "swa-off",
+                "swa-on",
+                "swa-icons",
+                "swa-press",
+                "swa-press-on",
+            ],
+            [760.0, 736.0, 756.0, 754.0, 734.0],
+        ),
+    ] {
+        let toggles = PARTS
+            .into_iter()
+            .zip(ids)
+            .map(|((on, icons, _), id)| {
+                let options = SwitchOptions::new(id, id, label).checked(on).icons(icons);
+                // One block each, so that the switches do not share a line.
+                Element::new("div")
+                    .child(switch::<Plain>(options).expect("a valid switch"))
+                    .into_node()
+            })
+            .collect();
+        f.page(page, &[boxed("own", Some(dir), toggles)]);
+        for ((_, _, pressed), (id, x)) in PARTS.into_iter().zip(ids.into_iter().zip(x)) {
+            let thumb = format!("#{id} + .sm-switch__track > .sm-switch__thumb");
+            let mut case =
+                Check::new(OWN, id, page, thumb, Expect::px("rect.left", x)).modes(&[mode]);
+            if pressed {
+                case = case.state(State::Pressed).target(format!("#{id}"));
+            }
+            f.check(case);
+        }
+    }
+
+    let notice = snackbar::<Plain>(SnackbarOptions::new("sbl", "Saved").dismissible(true))
+        .expect("a valid snackbar");
+    f.page(
+        "rtl-own-snackbar",
+        &[boxed("own", Some("ltr"), vec![notice])],
+    );
+    f.check(
+        Check::new(
+            OWN,
+            "dismiss-own-ltr",
+            "rtl-own-snackbar",
+            ".sm-snackbar__dismiss",
+            Expect::Style {
+                prop: "translate",
+                equals: "-50% -50%",
+            },
+        )
+        .pseudo("::after")
+        .modes(&[RTL]),
+    );
+
+    let busy = linear_progress::<Plain>(ProgressIndicatorOptions::linear("pgl", "Loading"))
+        .expect("a valid progress");
+    f.page("rtl-own-progress", &[boxed("own", Some("ltr"), vec![busy])]);
+    let busy = linear_progress::<Plain>(ProgressIndicatorOptions::linear("pgr", "Loading"))
+        .expect("a valid progress");
+    f.page("rtl-progress-still", &[busy]);
+    check(
+        f,
+        GUARD,
+        "progress-still",
+        "rtl-progress-still",
+        ".sm-progress__bar",
+        RTL,
+        Expect::Style {
+            prop: "animation-name",
+            equals: "none",
+        },
+    );
+    for (id, motion, name) in [
+        ("progress-own-ltr", true, "sm-linear-indeterminate"),
+        ("progress-own-ltr-still", false, "none"),
+    ] {
+        check(
+            f,
+            OWN,
+            id,
+            "rtl-own-progress",
+            ".sm-progress__bar",
+            Mode { motion, ..RTL },
+            Expect::Style {
+                prop: "animation-name",
+                equals: name,
+            },
+        );
+    }
+}
+
 pub fn family() -> Family {
     let mut f = Family::new("rtl");
     symbols(&mut f);
@@ -650,5 +787,6 @@ pub fn family() -> Family {
     sliders(&mut f);
     badges(&mut f);
     sides(&mut f);
+    own_direction(&mut f);
     f
 }

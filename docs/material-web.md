@@ -379,7 +379,13 @@ Target: features that MDN lists as Baseline "widely available".
 | [`color-mix()`](https://developer.mozilla.org/en-US/docs/Web/CSS/color_value/color-mix) | May 2023 | Required |
 | [`:has()`](https://developer.mozilla.org/en-US/docs/Web/CSS/:has) | December 2023 | Allowed, not needed yet |
 | [`light-dark()`](https://developer.mozilla.org/en-US/docs/Web/CSS/color_value/light-dark) | May 2024 | Required |
+| [`scale`](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/scale) | Chrome 104, Firefox 72, Safari 14.1 | Required. Without it a directional symbol does not mirror |
+| [`unicode-bidi: plaintext`](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/unicode-bidi) | Chrome 48, Edge 79, Firefox 50, Safari 11 | Required. Without it a right-to-left badge shows "+999" |
+| [`:dir()`](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Selectors/:dir) | Chrome 120, Firefox 49, Safari 16.4 | Required. Without it symbols, the slider track, the time picker, the switch handle, the snackbar dismiss hit area and the linear progress keep their left-to-right look in a right-to-left page |
 | [`field-sizing`](https://developer.mozilla.org/en-US/docs/Web/CSS/field-sizing) | June 2026, new | Only as an extra |
+
+The versions of `scale`, `unicode-bidi: plaintext` and `:dir()` are those of
+[MDN browser-compat-data](https://github.com/mdn/browser-compat-data) 8.1.14.
 
 A browser from before May 2024 loses the theme colors. Some edges and fills
 are then missing. Forms and links still work.

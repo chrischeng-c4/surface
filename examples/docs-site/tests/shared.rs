@@ -254,6 +254,7 @@ static OVERLAY: PageText = PageText {
     overlay: Some(Overlay {
         open,
         trigger: Some(trigger),
+        trigger_note: "",
     }),
     ..PageText::new("Demo")
 };
@@ -261,6 +262,7 @@ static OWN_TRIGGER: PageText = PageText {
     overlay: Some(Overlay {
         open,
         trigger: None,
+        trigger_note: "",
     }),
     ..PageText::new("Demo")
 };

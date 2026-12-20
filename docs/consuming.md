@@ -97,6 +97,13 @@ last tag and still differ from it.
   empty `<surface-menu>` draws nothing.
 - Each `id` must be unique on the page. Attributes such as `for`,
   `aria-controls` and `data-sm-dialog-open` refer to it.
+- A symbol with a direction mirrors in right-to-left only when its `<svg>` has
+  the class `sm-icon--mirror`. Add it to the
+  [mirrored symbols](md3-ux-contract.md#right-to-left-and-forced-colors-issue-508),
+  and to no other icon. The builders add it by themselves, but not to an
+  `IconSource::custom_path`, also when the path is that of a listed symbol.
+- Set the direction with the `dir` attribute. The CSS property `direction` does
+  not mirror symbols, sliders, switches or the other parts that follow `:dir()`.
 - The stylesheet does not set the font of the page body. Set your own.
 - Buttons and menu entries of the builders can have `type="submit"`. In a form
   they send it. Use `type="button"` where you do not want that.
