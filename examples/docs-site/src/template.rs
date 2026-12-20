@@ -219,6 +219,8 @@ pub struct Overlay {
     pub open: fn(usize) -> Node<Plain>,
     /// What opens the component, when it holds no trigger of its own.
     pub trigger: Option<fn(&Selection) -> Node<Plain>>,
+    /// What the HTML output view says about that trigger.
+    pub trigger_note: &'static str,
 }
 
 /// The words of one page that only the site needs.
@@ -309,6 +311,55 @@ mod page {
             };
             let trigger = render_node(&trigger(selection));
             Some(format!("<div class=\"ovtrig\">{trigger}</div>{component}"))
+        }
+
+        /// The text of the HTML output view: what a server writes for these
+        /// values, over lines. Without the parts of the preview that are only
+        /// for the site, so the trigger of an overlay takes the density that
+        /// the site's wrapper has on the preview.
+        pub(crate) fn html_view(&self, selection: &Selection) -> Option<String> {
+            let component = self.markup(selection)?;
+            let trigger = self.text.overlay.as_ref().and_then(|o| o.trigger);
+            let mut view = String::new();
+            if let Some(trigger) = trigger {
+                view = render_node(&trigger(selection));
+                if selection.density != 0 && self.density_target().is_some() {
+                    let at = view.find('>').expect("a start tag");
+                    let level = DENSITIES[selection.density].0;
+                    view.insert_str(at, &format!(" data-sm-density=\"{level}\""));
+                }
+            }
+            view.push_str(&component);
+            Some(crate::markup::format(&view))
+        }
+
+        /// The view and its note, below the Rust code of the HTML version.
+        fn markup_view(&self, default: &Selection) -> String {
+            let Some(text) = self.html_view(default) else {
+                return String::new();
+            };
+            let submits = Selection::all(self.story)
+                .iter()
+                .filter(|s| s.density == 0 && !s.dark)
+                .filter_map(|s| self.preview(s))
+                .any(|markup| markup.contains(" type=\"submit\""));
+            let submit = if submits {
+                " Buttons and menu entries have <span class=\"mono\">type=\"submit\"</span>: in a form they send it, so use <span class=\"mono\">type=\"button\"</span> where you do not want that."
+            } else {
+                ""
+            };
+            let trigger = self
+                .text
+                .overlay
+                .as_ref()
+                .filter(|overlay| overlay.trigger.is_some())
+                .map_or_else(String::new, |overlay| format!(" {}", overlay.trigger_note));
+            format!(
+                "<details class=\"htmlout\"><summary>HTML output</summary>\n<p class=\"cap first\">This is the HTML that the builder writes for the values above. Your page also needs <span class=\"mono\">surface-material.css</span> and <span class=\"mono\">surface-elements.js</span>. The IDs, names and texts are examples; each ID must be unique on your page.{submit} Light or dark follows <span class=\"mono\">color-scheme</span>. The markup can change between versions before 1.0.{trigger} <a href=\"{}/blob/main/docs/consuming.md#use-the-html-without-rust\">Use without Rust</a></p>\n<div class=\"codehead end\">{}</div>\n<pre class=\"code\" tabindex=\"0\"><code id=\"code-markup\">{}</code></pre></details>\n",
+                crate::pages::REPO,
+                button("copy-markup", "code-markup", "Copy HTML"),
+                escape_html(&text),
+            )
         }
 
         /// The preview as the page holds it. A script cannot open an overlay
@@ -655,7 +706,11 @@ mod page {
     }
 
     pub fn copy_button(id: &str, target: &str) -> String {
-        format!("<button class=\"copy\" type=\"button\" id=\"{id}\" data-copy=\"#{target}\" disabled><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"9\" y=\"9\" width=\"12\" height=\"12\" rx=\"2\"/><path d=\"M5 15V5a2 2 0 0 1 2-2h10\"/></svg><span>Copy</span></button>")
+        button(id, target, "Copy")
+    }
+
+    fn button(id: &str, target: &str, label: &str) -> String {
+        format!("<button class=\"copy\" type=\"button\" id=\"{id}\" data-copy=\"#{target}\" disabled><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"9\" y=\"9\" width=\"12\" height=\"12\" rx=\"2\"/><path d=\"M5 15V5a2 2 0 0 1 2-2h10\"/></svg><span>{label}</span></button>")
     }
 
     fn code(demo: &Demo) -> String {
@@ -690,8 +745,12 @@ mod page {
                     escape_html(first.returns)
                 )
             });
+            let view = match form {
+                Form::Html => demo.markup_view(&default),
+                Form::Canvas => String::new(),
+            };
             format!(
-                "<article class=\"card\"><div class=\"codehead\"><h3>{title}</h3>{}</div>\n<pre class=\"code\" tabindex=\"0\"><code id=\"code-{id}\">{}</code></pre>\n<p class=\"cap\">The build compiles this function, {preview}.{builder}</p></article>\n",
+                "<article class=\"card\"><div class=\"codehead\"><h3>{title}</h3>{}</div>\n<pre class=\"code\" tabindex=\"0\"><code id=\"code-{id}\">{}</code></pre>\n<p class=\"cap\">The build compiles this function, {preview}.{builder}</p>{view}</article>\n",
                 copy_button(&format!("copy-{id}"), &format!("code-{id}")),
                 escape_html(text),
             )

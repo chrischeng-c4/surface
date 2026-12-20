@@ -7,8 +7,9 @@ pub mod source;
 pub mod table;
 
 /// Files of the shared page template. They must not name a component.
-pub const PAGE_CODE: [&str; 6] = [
+pub const PAGE_CODE: [&str; 7] = [
     "src/template.rs",
+    "src/markup.rs",
     "src/scene.rs",
     "src/web.rs",
     "src/story.rs",
