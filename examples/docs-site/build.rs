@@ -19,7 +19,7 @@ mod families;
 
 use surface_docs_stories::stories;
 
-use checks::{check, docs, source, table};
+use checks::{check, code, code::copy, docs, source, table};
 use story::{Form, Line, Story};
 
 /// Values of the two controls that the template adds: density and theme.
@@ -28,66 +28,6 @@ const THEME_VALUES: usize = 2;
 const DENSITIES: [&str; DENSITY_VALUES] = ["Standard", "Comfortable", "Compact", "Dense"];
 const HTML_CRATE: &str = "surface_material_html";
 const CANVAS_CRATE: &str = "surface_material";
-
-/// `use path::{..};` as rustfmt writes it.
-fn import(path: &str, names: &[String]) -> String {
-    let line = format!("use {path}::{{{}}};", names.join(", "));
-    if line.len() < 99 {
-        return line;
-    }
-    let mut out = format!("use {path}::{{\n");
-    let mut row = String::new();
-    for name in names {
-        if !row.is_empty() && row.len() + name.len() + 2 > 96 {
-            writeln!(out, "    {row}").unwrap();
-            row.clear();
-        }
-        if !row.is_empty() {
-            row.push(' ');
-        }
-        row.push_str(name);
-        row.push(',');
-    }
-    write!(out, "    {row}\n}};").unwrap();
-    out
-}
-
-/// Adds `names` to the `use` line of `path`, in the order of rustfmt.
-fn add_uses(text: &str, path: &str, names: &[&str]) -> String {
-    let start = text
-        .find(&format!("use {path}::{{"))
-        .unwrap_or_else(|| panic!("no `use {path}::{{..}}` in\n{text}"));
-    let end = start + text[start..].find("};").expect("a closed import") + 2;
-    let open = start + text[start..].find('{').unwrap() + 1;
-    let mut all: Vec<String> = text[open..end - 2]
-        .split(',')
-        .map(|name| name.trim().to_owned())
-        .filter(|name| !name.is_empty())
-        .chain(names.iter().map(|name| name.to_string()))
-        .collect();
-    all.sort_by_key(|name| (name.starts_with(char::is_uppercase), name.clone()));
-    all.dedup();
-    format!("{}{}{}", &text[..start], import(path, &all), &text[end..])
-}
-
-/// The base file with the lines of the chosen values in place of the marker.
-fn copy(base: &str, path: &str, lines: &[&Line], extra: &[&str]) -> String {
-    let mut chosen = String::new();
-    let mut names: Vec<&str> = extra.to_vec();
-    for line in lines {
-        writeln!(chosen, "    {}", line.code).unwrap();
-        names.extend(line.uses);
-    }
-    let marker = format!("    {}\n", check::MARKER);
-    let mut out = base.replace(&marker, &chosen);
-    if lines
-        .iter()
-        .any(|line| line.code.starts_with("options.") && line.code.contains(" = "))
-    {
-        out = out.replacen("let options =", "let mut options =", 1);
-    }
-    add_uses(&out, path, &names)
-}
 
 /// Mixed radix digits, the last one fastest.
 fn digits(mut n: usize, radix: &[usize]) -> Vec<usize> {
@@ -140,19 +80,6 @@ impl Samples {
         }
         all.push_str("];\n");
     }
-}
-
-/// Name of the one public function of a base file.
-fn function(story: &str, text: &str) -> syn::ItemFn {
-    syn::parse_file(text)
-        .unwrap_or_else(|error| panic!("story `{story}`: {error}"))
-        .items
-        .into_iter()
-        .find_map(|item| match item {
-            syn::Item::Fn(item) => Some(item),
-            _ => None,
-        })
-        .unwrap_or_else(|| panic!("story `{story}`: a base file has no function"))
 }
 
 /// Whether `text` calls `name`.
@@ -211,6 +138,11 @@ fn story_code(
     let canvas_fields = fields(types.canvas, canvas_crate)?;
     let html_fields = fields(types.html, html_crate)?;
     check::lines(story, &canvas_fields, &html_fields)?;
+    for (form, base) in [(Form::Canvas, &canvas), (Form::Html, &html)] {
+        if let Some(base) = base {
+            check::changes(story, form, base)?;
+        }
+    }
 
     // Docs.
     let sections = match story.doc {
@@ -243,11 +175,7 @@ fn story_code(
             if !any && calls(base, &builder.name) {
                 any = true;
                 if krate.form == Form::Html {
-                    let stem = Path::new(&builder.file).file_stem().expect("a file");
-                    let css = format!(
-                        "crates/surface-material-html/assets/css/{}.css",
-                        stem.to_string_lossy()
-                    );
+                    let css = code::style(&builder.file);
                     if root.join(&css).is_file() {
                         styles.push(css);
                     }
@@ -310,6 +238,26 @@ fn story_code(
             html_samples.add(copy(base, HTML_CRATE, &lines, &[]));
         }
     }
+    // The open form of an overlay, which a page shows without a script.
+    let has_open = html_fields.iter().any(|field| field.name == "open");
+    let mut open_samples = Samples::default();
+    if let Some(base) = html.as_ref().filter(|_| has_open) {
+        for n in 0..radix.iter().product() {
+            let at = digits(n, &radix);
+            let open = Line {
+                code: "let options = options.open(true);",
+                uses: &[],
+            };
+            let lines: Vec<&Line> = story
+                .controls
+                .iter()
+                .zip(&at)
+                .filter_map(|(control, value)| control.values[*value].html.as_ref())
+                .chain([&open])
+                .collect();
+            open_samples.add(copy(base, HTML_CRATE, &lines, &[]));
+        }
+    }
     radix.push(THEME_VALUES);
     let mut canvas_samples = Samples::default();
     if let Some(base) = &canvas {
@@ -340,30 +288,39 @@ fn story_code(
     }
 
     let mut all = String::new();
-    html_samples.write(
-        out,
-        folder,
-        "html",
-        "#[cfg(not(target_arch = \"wasm32\"))]\n",
-        &mut all,
-    );
+    // Without a `cfg`, so that a `preview.rs` names them without one.
+    html_samples.write(out, folder, "html", "", &mut all);
+    if !open_samples.of.is_empty() {
+        open_samples.write(out, folder, "open", "", &mut all);
+    }
     if let Some(base) = &html {
-        let name = function(folder, base).sig.ident.to_string();
-        writeln!(
-            all,
-            "#[cfg(not(target_arch = \"wasm32\"))]\npub fn node(index: usize) -> surface_material_html::Node<surface_material_html::Plain> {{\n    const ALL: [fn() -> surface_material_html::Node<surface_material_html::Plain>; {}] = [",
-            html_samples.of.len()
-        )
-        .unwrap();
-        for n in &html_samples.of {
-            writeln!(all, "        html_{n}::{name},").unwrap();
+        let name = check::sample(folder, "html.rs", base)?
+            .sig
+            .ident
+            .to_string();
+        for (function, kind, samples) in [
+            ("node", "html", &html_samples),
+            ("open_node", "open", &open_samples),
+        ] {
+            if samples.of.is_empty() {
+                continue;
+            }
+            writeln!(
+                all,
+                "#[allow(dead_code)]\npub fn {function}(index: usize) -> surface_material_html::Node<surface_material_html::Plain> {{\n    const ALL: [fn() -> surface_material_html::Node<surface_material_html::Plain>; {}] = [",
+                samples.of.len()
+            )
+            .unwrap();
+            for n in &samples.of {
+                writeln!(all, "        {kind}_{n}::{name},").unwrap();
+            }
+            all.push_str("    ];\n    ALL[index]()\n}\n");
         }
-        all.push_str("    ];\n    ALL[index]()\n}\n");
     }
     canvas_samples.write(out, folder, "canvas", "", &mut all);
     if let Some(base) = &canvas {
         // `canvas(index, ..)` with the parameters of the base function.
-        let item = function(folder, base);
+        let item = check::sample(folder, "canvas.rs", base)?;
         let name = item.sig.ident.to_string();
         let params: Vec<String> = item
             .sig

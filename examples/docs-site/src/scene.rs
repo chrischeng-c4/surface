@@ -1,13 +1,13 @@
 //! The canvas app of a component page. On top is the live component, which
-//! follows every control. Below it are an enabled and a disabled one. A story
-//! gives the parts as a [`Scene`].
+//! follows every control. Below it are an enabled and a disabled one, unless
+//! the story has neither. A story gives the parts as a [`Scene`].
 
 use std::cell::RefCell;
 
 use surface::{Align, Length, Node, Role, Style};
 use surface_app::{
     AnimationFrame, AnimationUpdate, Application, FrameInput, FramePress, InputAnimationUpdate,
-    View,
+    Queue, View,
 };
 use surface_material::{Density, Theme};
 
@@ -63,10 +63,19 @@ pub fn density(selection: &Selection) -> Density {
 pub trait Scene: Default + 'static {
     type Message: Clone + 'static;
     const STORY: &'static Story;
+    /// The captions of the pair: the first fixed component, then the second.
+    const CAPTIONS: [&'static str; 2] = ["Enabled", "Disabled"];
 
     /// New controls. Reset state that a control sets.
     fn select(&mut self, _selection: &Selection) {}
     fn update(&mut self, _message: Self::Message) {}
+    /// The runtime queue, for motion that posts messages of its own.
+    fn attach_queue(&mut self, _queue: Queue<Self::Message>) {}
+    /// The size of the canvas, such as for an overlay inside it. Return true
+    /// when the view must be built again.
+    fn resize(&mut self, _width: f32, _height: f32) -> bool {
+        false
+    }
     /// The live component, made by the compiled sample.
     fn live(&self, selection: &Selection) -> View<Self::Message>;
     /// The same component with another `id`, enabled or disabled. The
@@ -121,8 +130,7 @@ impl<S: Scene> Default for StoryApp<S> {
 }
 
 /// An enabled or disabled component below its caption.
-fn captioned<M>(theme: &Theme, disabled: bool, component: View<M>) -> View<M> {
-    let caption = if disabled { "Disabled" } else { "Enabled" };
+fn captioned<M>(theme: &Theme, caption: &str, component: View<M>) -> View<M> {
     let caption = Node::new(Role::Text, caption)
         .text(caption)
         .styled(Style::column().foreground(theme.colors.on_surface_variant));
@@ -159,6 +167,14 @@ impl<S: Scene> Application for StoryApp<S> {
         self.scene.update(message);
     }
 
+    fn attach_queue(&mut self, queue: Queue<S::Message>) {
+        self.scene.attach_queue(queue);
+    }
+
+    fn viewport_changed(&mut self, width: f32, height: f32) -> bool {
+        self.scene.resize(width, height)
+    }
+
     fn wake(&mut self) {
         if let Some((selection, stacked)) = NEXT.with(|next| next.borrow_mut().take()) {
             self.scene.select(&selection);
@@ -188,38 +204,36 @@ impl<S: Scene> Application for StoryApp<S> {
 
     fn view(&self) -> View<S::Message> {
         let theme = theme(&self.selection);
-        let line = Node::new(Role::Group, "Divider").styled(
-            Style::row()
-                .width(Length::Percent(0.9))
-                .height(Length::Px(1.))
-                .shrink(0.)
-                .background(theme.colors.outline_variant),
-        );
-        let row = if self.stacked {
-            Style::column()
-        } else {
-            Style::row()
-        };
-        let row = Node::new(Role::Group, "Fixed states")
-            .styled(row.align(Align::Center).gap(GAP).shrink(0.));
-        let fixed = [false, true].into_iter().filter_map(|disabled| {
-            let id = ["state-enabled", "state-disabled"][usize::from(disabled)];
-            let component = self.scene.fixed(&self.selection, id, disabled)?;
-            Some(captioned(
-                &theme,
-                disabled,
-                component.without_interaction(None),
-            ))
-        });
-        stage(
-            &theme,
-            "Component preview",
-            false,
-            vec![
-                self.scene.live(&self.selection),
-                View::new(line),
-                View::new(row).children(fixed),
-            ],
-        )
+        let fixed: Vec<_> = [false, true]
+            .into_iter()
+            .filter_map(|disabled| {
+                let id = ["state-enabled", "state-disabled"][usize::from(disabled)];
+                let component = self.scene.fixed(&self.selection, id, disabled)?;
+                Some(captioned(
+                    &theme,
+                    S::CAPTIONS[usize::from(disabled)],
+                    component.without_interaction(None),
+                ))
+            })
+            .collect();
+        let mut parts = vec![self.scene.live(&self.selection)];
+        if !fixed.is_empty() {
+            let line = Node::new(Role::Group, "Divider").styled(
+                Style::row()
+                    .width(Length::Percent(0.9))
+                    .height(Length::Px(1.))
+                    .shrink(0.)
+                    .background(theme.colors.outline_variant),
+            );
+            let row = if self.stacked {
+                Style::column()
+            } else {
+                Style::row()
+            };
+            let row = Node::new(Role::Group, "Fixed states")
+                .styled(row.align(Align::Center).gap(GAP).shrink(0.));
+            parts.extend([View::new(line), View::new(row).children(fixed)]);
+        }
+        stage(&theme, "Component preview", false, parts)
     }
 }

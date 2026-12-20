@@ -21,6 +21,43 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", "
 // The site is served below /surface/, as on GitHub Pages. A request outside
 // that path is a 404, so a link to the site root would fail here too.
 const PREFIX = "/surface/";
+// A page that no story makes: the parts of the page script for components
+// that hold text or open an overlay. It uses the site's own script and styles.
+const opt = (control, value, index, on, more = "") => `<button type="button" data-control="${control}" data-value="${value}" data-index="${index}" aria-pressed="${on}"${more} disabled>${value}</button>`;
+const parts = (disabled) => `<div class="sm-x"><input id="name" type="text" value="first"${disabled ? " disabled" : ""}><input id="agree" type="checkbox"${disabled ? " disabled" : ""}><button type="button" id="tab" aria-controls="panel">Tab</button><div id="panel" aria-labelledby="tab" aria-describedby="hint count" tabindex="0">Panel</div></div>`;
+const overlay = (disabled) => `<div class="ovtrig"><button type="button" id="trigger" data-sm-dialog-open="dlg">Open</button></div><surface-dialog class="sm-dialog-host" data-sm-dialog-id="dlg"><dialog id="dlg" class="sm-dialog"><div class="sm-dialog__surface"><h2>Title</h2><button type="button" data-sm-dialog-close>Close</button></div></dialog></surface-dialog>${parts(disabled)}`;
+// State cards are copies of the whole preview, so their page has no overlay.
+const fixture = (body, cards) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="../assets/surface-material.css"><link rel="stylesheet" href="../assets/site.css"><script type="module" src="../assets/site.js"></script></head><body>
+<div class="card pg" data-family="fixture" data-code="code.json">${opt("disabled", "on", 1, false, " data-toggle")}${["0", "-1", "-2", "-3"].map((d, i) => opt("density", d, i, i === 0, ` data-hint="${d}"`)).join("")}<p id="density-hint">0</p>${opt("theme", "light", 0, true)}${opt("theme", "dark", 1, false)}
+<div class="m3 pbody ov" id="html-preview" data-density=".sm-x">${body(false)}</div></div>${cards ? `
+<div class="m3 card statesrow"><div class="stc" data-state="focus" data-class="" data-set=""><div class="stp">${body(false)}</div></div></div>` : ""}
+<template data-preview="0">${body(false)}</template><template data-preview="1">${body(true)}</template></body></html>`;
+// Tabs as the HTML crate writes them. With the control on, the second tab is off.
+const tab = (id, on, off) => `<button type="button" role="tab" id="t-${id}" aria-controls="p-${id}" aria-selected="${on}" tabindex="${on ? 0 : -1}"${off ? " disabled" : ""}>${id}</button>`;
+const tabs = (off) => `<surface-tabs class="sm-tabs-host"><div class="sm-tabs"><div class="sm-tabs__list" role="tablist" aria-label="Tabs">${tab("one", true, false)}${tab("two", false, off)}</div><div id="p-one" role="tabpanel">1</div><div id="p-two" role="tabpanel" hidden>2</div></div></surface-tabs>`;
+// An open dialog in the pane, as a page with JavaScript off shows it.
+const openDialog = `<div class="ovjs"></div><noscript><style>.ovjs{display:none}</style><surface-dialog class="sm-dialog-host"><dialog class="sm-dialog" open><div class="sm-dialog__surface"><h2 class="sm-dialog__headline">Delete item?</h2><p class="sm-dialog__supporting">It goes away.</p><div class="sm-dialog__actions"><button type="button" class="sm-button sm-button--text">Cancel</button><button type="button" class="sm-button sm-button--text">Delete</button></div></div></dialog></surface-dialog></noscript>`;
+const page2 = (body) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="../assets/surface-material.css"><link rel="stylesheet" href="../assets/site.css"><script type="module" src="../assets/site.js"></script></head><body><div class="card pg" data-family="fixture" data-code="code.json"><div class="pv"><div class="panes">${body}</div></div></div></body></html>`;
+const pane = (body) => `<figure class="pane"><div class="m3 pbody ov">${body}</div></figure>`;
+const FIXTURES = {
+  "fixture/overlay.html": fixture(overlay, false),
+  "fixture/cards.html": fixture((d) => `<div>${parts(d)}</div>`, true),
+  "fixture/tabs.html": fixture(tabs, false),
+  "fixture/dialog.html": page2(pane(openDialog) + pane("")),
+  "fixture/canvas.html": page2(pane("") + pane(`<div class="gpu" id="gpu-pane" data-gpu="loading" data-wasm="mount.js"><canvas id="gpu-canvas"></canvas><div class="nogpu" hidden>WebGPU is not available</div></div>`)),
+  // Stands for the wasm module: a scene that asks for 300 px, or that fails.
+  "fixture/mount.js": `const mode = () => new URL(location.href).searchParams.get("mode");
+export default async function () {}
+export function mount_story(family, canvas, onStart) {
+  if (mode() === "throw") throw new Error("duplicate stable ID: x");
+  setTimeout(() => onStart(mode() === "error" ? "Surface host: duplicate stable ID: x" : null));
+}
+export const set_story = () => 300;
+`,
+};
+const CODE = {};
+for (const v of [0, 1]) for (const d of [0, 1, 2, 3]) for (const t of [0, 1]) CODE[`${v}|${d}|${t}`] = {};
+
 const server = createServer((request, response) => {
   const pathname = decodeURIComponent(new URL(request.url, "http://x").pathname);
   if (!pathname.startsWith(PREFIX)) {
@@ -28,6 +65,12 @@ const server = createServer((request, response) => {
     return;
   }
   let path = normalize(pathname.slice(PREFIX.length)).replace(/^\/+/, "");
+  if (path in FIXTURES || path === "fixture/code.json") {
+    const json = path.endsWith(".json");
+    response.writeHead(200, { "content-type": TYPES[extname(path)] });
+    response.end(json ? JSON.stringify(CODE) : FIXTURES[path]);
+    return;
+  }
   if (path === "" || path.endsWith("/")) path += "index.html";
   try {
     const body = readFileSync(join(root, path));
@@ -365,7 +408,84 @@ async function main() {
   check("checkbox: the error text of the preview is the error color", own === wanted, `${own} ${wanted}`);
   check("checkbox: no script error", errors.length === 0, errors.join("; "));
 
+  // The fixture page: typed text, the trigger of an overlay, state cards.
+  for (const width of [1280, 390]) {
+    await size(width);
+    await open("fixture/overlay.html");
+    errors.length = 0;
+    await click("#html-preview #name");
+    await send("Input.insertText", { text: " typed" });
+    await click("#html-preview #agree");
+    const typed = await js(`document.querySelector('#html-preview #name').value`);
+    await click('[data-control="disabled"]');
+    await sleep(200);
+    check(`fixture at ${width}: a control change keeps the typed text`, (await js(`(() => { const i = document.querySelector('#html-preview #name'); return i.disabled ? i.value : 'not changed'; })()`)) === typed, typed);
+    check(`fixture at ${width}: a control still sets a checkbox`, !(await js(`document.querySelector('#html-preview #agree').checked`)));
+    await click('[data-control="disabled"]');
+    await click('[data-control="theme"][data-value="dark"]');
+    await sleep(200);
+    check(`fixture at ${width}: the text stays after more changes`, (await js(`document.querySelector('#html-preview #name').value`)) === typed);
+    await click('[data-control="density"][data-value="-3"]');
+    await sleep(200);
+    check(`fixture at ${width}: the trigger takes the density`, (await js(`document.querySelector('#html-preview .ovtrig').dataset.smDensity`)) === "-3");
+    await click("#html-preview #trigger");
+    check(`fixture at ${width}: the trigger opens the dialog over the page`, await js(`document.querySelector('#html-preview dialog').matches(':modal')`));
+    await press("Escape", "Escape", 27);
+    check(`fixture at ${width}: Escape closes it`, await until(`!document.querySelector('#html-preview dialog').open`, 2000), await js(`document.activeElement.outerHTML.slice(0, 120)`));
+    check(`fixture at ${width}: no script error on the overlay`, errors.length === 0, errors.join("; "));
+    await open("fixture/cards.html");
+    errors.length = 0;
+    await click('[data-control="theme"][data-value="dark"]');
+    await sleep(200);
+    const card = await js(`(() => { const c = document.querySelector('.stp'); const q = (s) => c.querySelector(s); return [q('[aria-controls]').getAttribute('aria-controls'), q('[aria-labelledby]').getAttribute('aria-labelledby'), q('[aria-describedby]').getAttribute('aria-describedby'), q('[aria-labelledby]').tabIndex].join(); })()`);
+    check(`fixture at ${width}: a state card renames every reference`, card === "panel-focus,tab-focus,hint-focus count-focus,-1", card);
+    check(`fixture at ${width}: no script error`, errors.length === 0, errors.join("; "));
+  }
+
+  // A control change keeps the tab that the reader selected.
+  await size(1280);
+  await open("fixture/tabs.html");
+  errors.length = 0;
+  const selected = () => js(`[...document.querySelectorAll('#html-preview [role="tab"][aria-selected="true"]')].map((t) => t.id).join()`);
+  await click("#html-preview #t-two");
+  await click('[data-control="theme"][data-value="dark"]');
+  await sleep(200);
+  check("tabs: a control change keeps the selected tab", (await selected()) === "t-two", await selected());
+  check("tabs: its panel is the one shown", await js(`!document.querySelector('#html-preview #p-two').hidden && document.querySelector('#html-preview #p-one').hidden`));
+  await click('[data-control="disabled"]');
+  await sleep(200);
+  check("tabs: the first one, when the selected one is off", (await selected()) === "t-one", await selected());
+  check("tabs: no script error", errors.length === 0, errors.join("; "));
+
+  // The pane of an overlay is as high as the scene asks.
+  for (const width of [1280, 390]) {
+    await size(width);
+    await open("fixture/canvas.html");
+    errors.length = 0;
+    await until(`document.querySelector('[data-gpu]').dataset.gpu === 'ready'`, 5000);
+    const heights = await js(`[...document.querySelectorAll('.pbody.ov')].map((p) => p.getBoundingClientRect().height).join()`);
+    check(`canvas fixture at ${width}: the panes follow the scene`, heights === "300,300", heights);
+  }
+  // A scene that fails is not a missing WebGPU.
+  const gpuState = () => js(`[document.querySelector('[data-gpu]').dataset.gpu, document.querySelector('.nogpu').hidden].join()`);
+  for (const mode of ["throw", "error"]) {
+    errors.length = 0;
+    await open(`fixture/canvas.html?mode=${mode}`);
+    await until(`document.querySelector('[data-gpu]').dataset.gpu !== 'loading'`, 5000);
+    await sleep(200);
+    check(`start ${mode}: no WebGPU message`, (await gpuState()) === "failed,true", await gpuState());
+    check(`start ${mode}: the console has the error`, errors.some((e) => e.includes("duplicate stable ID: x")), errors.join("; "));
+  }
+  const none = await send("Page.addScriptToEvaluateOnNewDocument", { source: `if (navigator.gpu) navigator.gpu.requestAdapter = async () => null;` });
+  await open("fixture/canvas.html?mode=throw");
+  await until(`document.querySelector('[data-gpu]').dataset.gpu !== 'loading'`, 5000);
+  check("start without an adapter: the WebGPU message", (await gpuState()) === "unavailable,false", await gpuState());
+  await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: none.result.identifier });
+
   // The demos menu.
+  await size(1280);
+  await open("components/checkbox.html");
+  errors.length = 0;
   await click(".demos summary");
   check("menu: it opens", await js(`document.querySelector('.demos').open && !!document.querySelector('.menu a[href$="buttons.html"]').offsetParent`));
   for (const width of [390, 1280]) {
@@ -377,19 +497,25 @@ async function main() {
 
   // JavaScript off.
   await send("Emulation.setScriptExecutionDisabled", { value: true });
-  await open("components/buttons.html");
-  const offDom = await send("DOM.getDocument", { depth: -1 });
-  const query = async (selector) => (await send("DOM.querySelectorAll", { nodeId: offDom.result.root.nodeId, selector })).result.nodeIds.length;
-  check("no JavaScript: the HTML button is there", (await query("#html-preview surface-button button")) === 1);
-  check("no JavaScript: the controls are off", (await query("[data-control]:not([disabled])")) === 0 && (await query("[data-control]")) > 0);
-  check("no JavaScript: the page says why", (await query("noscript")) > 0);
-  const tree = await send("Accessibility.getFullAXTree");
-  const texts = tree.result.nodes.map((n) => n.name?.value || "").join(" ");
-  check("no JavaScript: the message is shown", texts.includes("JavaScript is off"), texts.slice(0, 200));
-  await open("components/checkbox.html");
-  const checkboxDom = await send("DOM.getDocument", { depth: -1 });
-  const found = (await send("DOM.querySelectorAll", { nodeId: checkboxDom.result.root.nodeId, selector: "#html-preview surface-checkbox input" })).result.nodeIds.length;
-  check("no JavaScript: the HTML checkbox is there", found === 1);
+  for (const width of [1280, 390]) {
+    await size(width);
+    await open("components/buttons.html");
+    const offDom = await send("DOM.getDocument", { depth: -1 });
+    const query = async (selector) => (await send("DOM.querySelectorAll", { nodeId: offDom.result.root.nodeId, selector })).result.nodeIds.length;
+    check(`no JavaScript at ${width}: the HTML button is there`, (await query("#html-preview surface-button button")) === 1);
+    check(`no JavaScript at ${width}: the controls are off`, (await query("[data-control]:not([disabled])")) === 0 && (await query("[data-control]")) > 0);
+    check(`no JavaScript at ${width}: the page says why`, (await query("noscript")) > 0);
+    const tree = await send("Accessibility.getFullAXTree");
+    const texts = tree.result.nodes.map((n) => n.name?.value || "").join(" ");
+    check(`no JavaScript at ${width}: the message is shown`, texts.includes("JavaScript is off"), texts.slice(0, 200));
+    await open("components/checkbox.html");
+    const checkboxDom = await send("DOM.getDocument", { depth: -1 });
+    const found = (await send("DOM.querySelectorAll", { nodeId: checkboxDom.result.root.nodeId, selector: "#html-preview surface-checkbox input" })).result.nodeIds.length;
+    check(`no JavaScript at ${width}: the HTML checkbox is there`, found === 1);
+    await open("fixture/dialog.html");
+    const dialog = await js(`(() => { const d = document.querySelector('dialog'); const [a, b] = d.querySelectorAll('button'); return [Math.round(d.getBoundingClientRect().width), a.getBoundingClientRect().top === b.getBoundingClientRect().top].join(); })()`);
+    check(`no JavaScript at ${width}: an open dialog is 280 wide with its actions in a row`, Number(dialog.split(",")[0]) >= 280 && dialog.endsWith("true"), dialog);
+  }
   await send("Emulation.setScriptExecutionDisabled", { value: false });
 
   // No WebGPU.
