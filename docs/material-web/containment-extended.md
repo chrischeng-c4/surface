@@ -70,20 +70,21 @@ the flow of the page.
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
 | Page behind a modal sheet | It does not scroll | [Page lock](../md3-ux-contract.md#page-lock-behind-a-modal) | Planned |
-| Handle | On a modal bottom sheet with `show_drag_handle` and `close_on_backdrop`, the handle strip is a `<button>`. Click, Enter and Space close the sheet | [Material 3 bottom sheet accessibility](https://m3.material.io/components/bottom-sheets/accessibility); Compose `BottomSheet`: the handle of an expanded sheet dismisses | Planned |
-| Drag | Dragging the handle down moves the surface with the pointer. A release more than 56 px down closes it, else it goes back. A drag up does nothing. `touch-action: none` is on the handle only | Compose `SheetDefaults.PositionalThreshold` 56 dp | Planned |
+| Server-open modal sheet | Becomes modal when the element upgrades. Today it does not | [APG modal dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/) | Planned |
+| Handle | On a modal bottom sheet with `show_drag_handle` and `close_on_backdrop`, the handle strip is a `<button class="sm-sheet__handle-wrap">` around the same `span.sm-sheet__handle`. Click, Enter and Space close the sheet. The sheet has one height, so there is nothing to cycle | [Material 3 bottom sheet accessibility](https://m3.material.io/components/bottom-sheets/accessibility): the handle is a focusable button; Compose `BottomSheet`: the handle of an expanded sheet dismisses | Planned |
+| Drag | Dragging the handle down moves the surface with the pointer. A release more than 56 px down closes it, else it goes back. A drag up does nothing. `touch-action: none` is on the handle only. It applies to every sheet that closes by its scrim, with no option | Compose `SheetDefaults.PositionalThreshold` 56 dp; owner, 2026-12-20 | Planned |
 | Name | `aria-label` from the new option `BottomSheetOptions::handle_label(&str)`, default `"Dismiss sheet"` | Canvas `handle_label` | Planned |
 | Events | `returnValue` is `dismiss` for the button and `drag` for a drag. One `close` event | Platform | Planned |
-| Focus | First focus stays on `autofocus`, else the close button. The handle is reachable with Shift+Tab, with a ring. Closing returns focus to the trigger | Material 3, contract pillar 5 | Planned |
-| No handle | A standard sheet, and a modal sheet with `close_on_backdrop(false)`, draw no handle: there is nothing for it to do | [Material 3 bottom sheets](https://m3.material.io/components/bottom-sheets/accessibility) | Planned |
+| Focus | First focus stays on `autofocus`, else the close button. The handle is in the Tab order with a ring. Closing returns focus to the trigger | Material 3 bottom sheet accessibility; contract pillar 5 | Planned |
+| No handle | A standard sheet, and a modal sheet with `close_on_backdrop(false)`, draw no handle: there is nothing for it to do | Surface rule | Planned |
 | Without JavaScript | The handle is not shown | Shared rule | Planned |
 | Forced colors | The handle keeps its `CanvasText` fill and gets a system color focus ring | Platform | Planned |
-| Right-to-left | The handle is centered; nothing mirrors | Material 3 bidirectionality | Met |
+| Right-to-left | The handle is centered; nothing mirrors | Surface rule | Met |
 
 The script moves the surface with a constructable stylesheet, not an inline
 style. Fling speed does not count. Under reduced motion the surface goes back at
-once. The markup of the strip changes from a hidden `div` to a `button` with the
-same class.
+once. The markup of the strip changes from an `aria-hidden` `div` to a `button` with
+the same class.
 
 ---
 
@@ -289,15 +290,17 @@ Markup does not change. Moving a wide tooltip away from the side edge of the win
 #### Behavior and keyboard (issue 509)
 
 Today a popup is centered on its trigger also at the side edge of the window. A
-303 px popup on a trigger at an edge starts at -134 px, or ends 134 px past the
-window, and then the page scrolls sideways. This holds at 1280 and 390, left to
-right and right to left.
+303 px popup leaves the window at either edge, at 1280 and 390, left to right
+and right to left: for example -134 to 169, or 1115 to 1418 in a 1280 window.
+Past the end edge of the text direction (right, or left in right-to-left), the
+page also scrolls sideways, to 1418 at 1280 and 528 at 390. A `position: fixed`
+trigger adds no scroll, and the popup is cut off.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
-| Window edge, `Top` and `Bottom` | The open popup moves sideways until it is 8 px inside the window. Plain and rich, on hover, focus and server-open, after a resize, inside a scrolling dialog. No sideways scroll of the page | Contract, pillar 5; canvas tooltip placement | Planned |
-| Window edge, `Start` and `End` | It flips as today. When neither side fits, it goes above, else below, and then follows the rule above | Contract, pillar 5 | Planned |
-| Right-to-left | The mirror image | Contract, pillar 5 | Planned |
+| Window edge, `Top` and `Bottom` | The open popup moves sideways until it is 8 px inside the window. Plain and rich, on hover, focus and server-open, after a resize, inside a scrolling dialog. No sideways scroll of the page | Canvas tooltip placement; the 8 px is a Surface rule | Planned |
+| Window edge, `Start` and `End` | It flips as today. When neither side fits, it goes above, else below, and then follows the rule above | Surface rule | Planned |
+| Right-to-left | The mirror image | Surface rule | Planned |
 
 The move uses the constructable stylesheet that menus use. Without JavaScript a
 popup stays centered and can reach past the window.

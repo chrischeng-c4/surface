@@ -536,12 +536,36 @@ Source names: **APG** is the
 | Topic | Rule | Source | State |
 | --- | --- | --- | --- |
 | Tab order without the script | Tab reaches each enabled link and button that does something. The server writes no `tabindex="-1"` on it | Pillar 6 | Planned |
-| One Tab stop with the script | Each list, menu, segmented button and button group has one. The script sets it when the element upgrades and keeps it after the application adds, removes or re-renders items | Pillar 4, APG | Planned (the first half is met) |
-| Parts that need the script | A part that does nothing without the script is not shown then: `@media (scripting: none)` | Pillar 6 | Planned |
+| Before the script runs | Tab stops are the native ones. When the element upgrades, a focused row or item keeps its focus and becomes the one stop | Surface rule | Planned |
+| One Tab stop with the script | Each list, menu, segmented button and button group has one. The script sets it when the element upgrades | Pillar 4; [APG listbox](https://www.w3.org/WAI/ARIA/apg/patterns/listbox/), [APG menu](https://www.w3.org/WAI/ARIA/apg/patterns/menubar/). For a button group without selection it is a Surface rule | Met |
+| Items added later | Each of those elements watches its own subtree with a `MutationObserver` (children, `disabled`, `hidden`, `aria-disabled`, `aria-selected`) and sets `tabindex` again. The current stop stays if it is still there and enabled | Surface rule | Planned |
+| Parts that need the script | A part that does nothing without the script has `display: none` until its custom element is defined (`:not(:defined)`). See [parts that need the script](#parts-that-need-the-script) | Surface rule | Planned |
+| Server-open modals | A modal sheet, drawer or date picker that the server rendered open becomes modal when its element upgrades, as a dialog does. Today only the dialog does (`:modal` is false for the sheets and the date picker) | [APG modal dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/) | Planned |
 | Server changes | An element that the application re-renders in place follows the new open state and value | Pillar 6 | Planned |
 | Events | A value that the user commits fires `input` where the native control does, then one `change`. A draft that is cancelled fires none | Platform | Planned for the new paths |
-| Page behind a modal | It does not scroll. See below | [ARIA modal dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/): content outside is inert | Planned |
+| Page behind a modal | It does not scroll. See below | [APG modal dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/): content outside is inert | Planned |
 | `aria-haspopup` | A menu trigger has `menu`, and the date picker toggle has `dialog`, as today. The script adds nothing to a trigger that the application owns, also not one that opens a dialog, sheet or drawer. The application may write `aria-haspopup="dialog"`, and the script keeps it | ARIA `aria-haspopup`: it fits a trigger that shows it opens a popup, and authors are advised to avoid it otherwise | Met |
+
+### Parts that need the script
+
+`@media (scripting: none)` is not enough: it misses a script that is blocked,
+late or failed. The rule uses `:not(:defined)` on the host, for example
+`surface-time-picker:not(:defined) .sm-time-picker__segments`.
+
+Measured in Chrome 159 with the time picker, a module script from a local
+server:
+
+| Rule | Script | Result |
+| --- | --- | --- |
+| `display: none` | On time, 10 loads | No paint before the element was defined, no layout shift |
+| `display: none` | 600 ms late | The parts appear later; layout shift 0.026 |
+| `display: none` | Not loaded | The native input only, no shift |
+| `visibility: hidden` | On time, 10 loads | A shift in 1 load (0.103) |
+| `visibility: hidden` | 600 ms late | Layout shift 0.103 |
+
+So the choice is `display: none`. A late script still moves the layout once.
+The time picker is the only part that was measured; each code change measures
+its own part.
 
 ### Page lock behind a modal
 
@@ -552,30 +576,53 @@ and bottom sheets, the modal drawer and the modal date picker.
 
 The target:
 
-- One rule in `base.css` sets `overflow: hidden` on `:root` while it
-  `:has()` a Surface modal that matches `:modal`. It needs no script and no
-  inline style, so a strict `style-src` policy allows it.
+- The lock acts on the element that gives the viewport its overflow: `<html>`,
+  or `<body>` when the computed overflow of `<html>` is `visible` and that of
+  `<body>` is not. Locking the wrong one can move the page: with
+  `html, body { height: 100% }` and `body { overflow: auto }`, a rule on
+  `:root` moved the page from 500 to 0.
+- CSS cannot read which element it is. When the element upgrades, and before
+  `showModal()` while no modal is open, it reads both and sets
+  `data-sm-scroll-lock="body"` on `<html>`, or removes it.
+- Two rules in `base.css` set `overflow: hidden !important` on that element
+  while `:root` `:has()` a Surface modal that matches `:modal`. An `!important`
+  declaration in a cascade layer wins over every application rule outside a
+  layer. No inline style is used, so a strict `style-src` policy allows it.
 - The lock ends by itself when the last modal closes or leaves the document.
-  Nested modals keep it.
-- The scroll position does not change.
-- A long modal still scrolls its own content.
+  Nested modals keep it, also when the outer one closes first.
+- The scroll position does not change. A long modal still scrolls its own
+  content.
 - A scrollbar that takes width must not make the page jump. Before
-  `showModal()`, when no modal is open yet, the element sets
-  `data-sm-scrollbar` on `<html>` if `innerWidth` is larger than the client
-  width, and removes it if not. The rule then adds `scrollbar-gutter: stable`.
-  Without the attribute a page that has no scrollbar gets no gutter.
+  `showModal()`, the element also sets `data-sm-scrollbar` on `<html>` if
+  `innerWidth` is larger than the client width, and removes it if not. The rule
+  then adds `scrollbar-gutter: stable !important` on `<html>`.
 
-Measured with the rules in a test page: wheel, keys and touch left the page in
-place, closing an inner modal kept the lock, removing an open modal from the
-document ended it, and with the gutter a 15 px scrollbar caused no jump.
+Measured with these rules in a test page: Chrome 159, classic 15 px scrollbar,
+wheel over the scrim and over the surface, Page Down, Arrow Down, End, and a
+touch drag on the scrim.
+
+| Page | Without the lock | With the lock |
+| --- | --- | --- |
+| Plain; `html { overflow-y: scroll }`; `html { overflow: auto !important }` | The page moves | Stays at 500 |
+| `height: 100%`, `body { overflow: auto }`, `<html>` visible | The page moves | Stays at 500; the lock is on `<body>` |
+| The same with `html { overflow-y: auto }`: `<body>` scrolls itself | Does not move | Does not move, no jump |
+| The application's own scroll container, modal inside or outside it | Does not move | Does not move |
+| Nested modals, outer closed first; open modal removed from the document | - | Locked while one is open, then free |
+
+Without the gutter the content width went from 985 to 1000; with it, it stayed
+985, also when the lock was on `<body>`.
 
 What stays:
 
+- A scroll container that is not the viewport is not locked: a `<body>` that
+  scrolls itself, or a panel of the application. Input from the modal did not
+  move it in the test; a script can.
+- An inline `!important` overflow on `<html>` or `<body>` wins.
 - A page that styles its scrollbar with `::-webkit-scrollbar` shifts by the
   scrollbar width. Chrome ignores `scrollbar-gutter` there.
 - A browser without `:has()` does not lock.
 - A modal that the application opens with its own `showModal()` call is locked,
-  but the element does not measure the scrollbar for it.
+  but the scrollbar is not measured for it.
 - Safari, Firefox and touch hardware were not measured.
 
 The canvas track has its own rule: see

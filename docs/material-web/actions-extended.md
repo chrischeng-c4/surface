@@ -179,7 +179,7 @@ apply.
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
 | Without the script | The server writes no `tabindex="-1"`: each enabled item is a Tab stop | Pillar 6 | Planned |
-| With the script | One roving stop, also after the application changes the items | Pillar 4, APG | Planned (the first half is met) |
+| With the script | One roving stop, also after the application changes the items. A group without selection keeps one stop too: a Surface choice | Pillar 4 | Planned (the first half is met) |
 
 ---
 
@@ -308,7 +308,7 @@ and color: 56 px, corner 16.
 | Without the script | The server writes no `tabindex="-1"` on entries. A server-open menu shows the close button shape; it cannot close | Pillar 6 | Planned |
 | With the script | One roving stop; Escape closes and returns focus to the toggle | APG menu button | Met |
 | Forced colors | The circle has an edge; the icon says open or closed | Platform | Planned |
-| Right-to-left | The toggle keeps its side rule; the icon does not mirror | Material 3 bidirectionality | Met |
+| Right-to-left | The toggle keeps its side rule; the close icon is symmetric | Surface rule | Met |
 
 No builder option changes. The `close_icon` and `close_label` options stay.
 

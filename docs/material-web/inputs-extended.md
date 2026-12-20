@@ -109,8 +109,8 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
-| Bubble place | Centered over the handle at each value, held inside the control at both ends. No sideways scroll | Compose `Slider` value indicator | Planned |
-| Value format | New option `SliderOptions::value_format(&str)`, default none, writes `data-sm-value-format`. `{value}` in it is the number. The script writes the result to the bubble and `aria-valuetext` | Contract: CSP, no script callback | Planned |
+| Bubble place | Centered over the handle at each value, held inside the control at both ends. No sideways scroll | Surface rule | Planned |
+| Value format | New option `SliderOptions::value_format(&str)`, default none, writes `data-sm-value-format`. `{value}` in it is the number. The script writes the result to the bubble and `aria-valuetext` | Surface rule; the contract allows no script callback | Planned |
 | `value_text` without a format | It stays while the value is the server's value. At another value the bubble shows the number and `aria-valuetext` is removed; back at the server's value both return. Text that the application writes during `input` is kept | ARIA `aria-valuetext`: it must match the value | Planned |
 | Events | `input` and `change` stay those of the native range | Platform | Met |
 | Without the script | The bubble is not shown | Shared rule | Planned |
@@ -149,7 +149,8 @@ A media player keeps its time and volume controls left-to-right ([Material 3 bid
 Today the column does not show the selected value: it starts at its first row.
 Scrolling it selects nothing. Page Up, Page Down, Home and End in the field
 scroll the page or do nothing. The column lists at most 61 values, so a range
-such as 0 to 100 ends at 60.
+such as 0 to 100 ends at 60. The column is also a Tab stop, though it is
+`aria-hidden`. At its ends the wheel moves the page.
 
 For `Numeric`, the Light-DOM fallback is a native `<input type="number" role="spinbutton">` paired with step buttons (`.sm-scroll-field__step--dec` / `--inc`) and a snap-scroll wheel list (`.sm-scroll-field__wheel`). For `Choices`, the fallback is a native `<select>` synced with the visible scroll wheel list.
 
@@ -186,17 +187,24 @@ column is a pointer aid, hidden from assistive technology.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
-| Selected row | The column shows the selected value in its middle row: on upgrade and after each change from any source | Compose `ScrollField`; canvas `scroll_field` | Planned |
-| Column scroll | Wheel, touch and trackpad move the column and it snaps. The row that settles in the middle becomes the value, with one `change`. The page does not scroll, also at the ends | Compose `ScrollField`; canvas | Planned |
+| Selected row | The column shows the selected value in its middle row: on upgrade and after each change from any source | Canvas `scroll_field` | Planned |
+| Column scroll | Wheel, touch and trackpad move the column and it snaps. The row that settles in the middle becomes the value, with one `change` | Canvas `scroll_field` | Planned |
+| Ends of the column | `overscroll-behavior: contain`: the page does not move. Measured with the wheel: without it the page moved by 200 px at the bottom and 40 px at the top, with it by nothing | Surface rule | Planned |
+| Tab order | The column has `tabindex="-1"`; the input or select is the stop | Surface rule | Planned |
 | Loop | The column stops at its ends. `looping` applies to the step buttons and the arrow keys, as today | Canvas | Planned |
-| All values | The column has each value of the range. A range of more than 201 values draws no column | Shared rule: no truncated list | Planned |
-| Home, End | First and last value or choice. The page does not move | [APG spinbutton](https://www.w3.org/WAI/ARIA/apg/patterns/spinbutton/); canvas | Planned |
-| PageUp, PageDown, number | Up and down by 10 steps, stopping at the ends | APG spinbutton | Planned |
-| PageUp, PageDown, choice | 10 choices toward the first and toward the last, stopping at the ends | APG listbox | Planned |
-| Arrow keys | As the native control does them | Platform | Met |
-| Without the script | Native input or select only. The column and the step buttons are not shown | Shared rule | Planned |
+| All values | The column has each value of the range. A range of more than 201 values draws no column | Surface rule | Planned |
+| Home, End, number | They keep moving the caret, as in any editable field (measured). APG lists them as value keys and also asks that the editing keys of a text field work; the field keeps the caret | [APG spinbutton](https://www.w3.org/WAI/ARIA/apg/patterns/spinbutton/), Surface rule | Met |
+| Home, End, choice | First and last choice. The page does not move. Today they change nothing on a closed select in Chrome on macOS | [APG listbox](https://www.w3.org/WAI/ARIA/apg/patterns/listbox/) | Planned |
+| PageUp, PageDown, number | PageUp increases and PageDown decreases by 10 steps, stopping at the ends | APG spinbutton (optional keys); 10 is a Surface rule | Planned |
+| PageUp, PageDown, choice | PageUp goes 10 choices toward the first, PageDown toward the last, stopping at the ends | Surface rule | Planned |
+| Arrow keys | As the native control does them: ArrowUp increases a number, and goes toward the first choice in a select | Platform | Met |
+| Without the script | Native input or select only. The column and the step buttons are not shown | [Shared rule](../md3-ux-contract.md#parts-that-need-the-script) | Planned |
 | Disabled | No scroll selection and no keys | Contract, pillar 3 | Planned |
 | Right-to-left, forced colors | As the rows above; the middle row is the selected row | Platform | Met |
+
+The column lists the lowest number or the first choice at the top, so ArrowUp
+brings the row below to the middle in the number form and the row above in the
+select form.
 
 Public options and class names stay. A range of 62 to 201 values gets more
 rows.

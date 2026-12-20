@@ -127,13 +127,13 @@ adds keys for row selection only, and the grid is an option.
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
 | Row selection keys | With focus on a row's selection checkbox, ArrowUp and ArrowDown go to the previous and next row, Home and End to the first and last. Tab order does not change | Contract, pillar 4 | Planned |
-| Grid option | New `TableOptions::grid(bool)`, default `false`, writes `role="grid"` and `data-sm-grid` | [APG grid](https://www.w3.org/WAI/ARIA/apg/patterns/grid/) | Planned |
-| Grid Tab stop | One for the table, the first enabled header or cell control, else the first cell. The wrapper loses its own stop | APG grid | Planned |
+| Grid option | New `TableOptions::grid(bool)`, default `false`, writes `data-sm-grid` on `.sm-table`. The element sets `role="grid"` on the `<table>` when it upgrades, so the server HTML stays a native table | [APG grid](https://www.w3.org/WAI/ARIA/apg/patterns/grid/) | Planned |
+| Grid Tab stop | One for the table: the first enabled header or cell control, else the first cell. The element removes the wrapper's `tabindex` | APG grid | Planned |
+| Scroll by key | The wrapper no longer scrolls from its own stop: a cell that gets focus is scrolled into view, and cells without a control take focus, so each column can be reached | APG grid; Surface rule | Planned |
 | Grid keys | Arrows move between cells; Home and End in the row; Ctrl+Home and Ctrl+End in the table. Enter goes into a cell with more than one control, Escape comes back. Space toggles row selection | APG grid; contract | Planned |
 | Events | Selection fires `change` as today | Platform | Met |
-| Without the script | A native table: each control is a Tab stop and the region scrolls with keys. No `role="grid"` effect is promised | Shared rule | Planned |
-| Right-to-left | ArrowLeft and ArrowRight follow the visual order | Material 3 bidirectionality | Planned |
+| Without the script | A native table without `role="grid"`: each control is a Tab stop and the region keeps its stop and scrolls with keys | [Shared rule](../md3-ux-contract.md#parts-that-need-the-script) | Planned |
+| Right-to-left | ArrowLeft and ArrowRight follow the visual order | Surface rule, as in issue 508 | Planned |
 | Forced colors | The focused cell has a system color ring | Platform | Planned |
 
-The server writes `role="grid"` only with the option, so an application that
-does not ask for it sees no change in Tab order.
+Without the option an application sees no change in Tab order.
