@@ -7440,9 +7440,13 @@
   @media (prefers-reduced-motion: reduce) {
     .sm-progress--linear.sm-progress--wavy,
     .sm-progress__bar,
-    .sm-progress__bar:dir(rtl),
     .sm-progress--circular.sm-progress--indeterminate .sm-progress__svg,
     .sm-loading__svg {
+      animation: none;
+    }
+
+    /* On its own: a browser without `:dir()` drops the whole selector list. */
+    .sm-progress__bar:dir(rtl) {
       animation: none;
     }
 

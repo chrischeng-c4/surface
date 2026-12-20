@@ -744,6 +744,21 @@ fn own_direction(f: &mut Family) {
     let busy = linear_progress::<Plain>(ProgressIndicatorOptions::linear("pgl", "Loading"))
         .expect("a valid progress");
     f.page("rtl-own-progress", &[boxed("own", Some("ltr"), vec![busy])]);
+    let busy = linear_progress::<Plain>(ProgressIndicatorOptions::linear("pgr", "Loading"))
+        .expect("a valid progress");
+    f.page("rtl-progress-still", &[busy]);
+    check(
+        f,
+        GUARD,
+        "progress-still",
+        "rtl-progress-still",
+        ".sm-progress__bar",
+        RTL,
+        Expect::Style {
+            prop: "animation-name",
+            equals: "none",
+        },
+    );
     for (id, motion, name) in [
         ("progress-own-ltr", true, "sm-linear-indeterminate"),
         ("progress-own-ltr-still", false, "none"),

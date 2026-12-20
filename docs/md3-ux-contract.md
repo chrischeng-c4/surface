@@ -453,8 +453,11 @@ rules above apply.
   issue 508 changed. The list keys are checked in
   `scripts/elements-js-probe.mjs`. Some right-to-left rows that needed no
   change were only seen in headless Chrome on 2026-12-20 and have no case.
-- **Direction** is that of the nearest `dir`, read with `:dir()`. A part with its
-  own `dir` in a page of the other direction follows its own.
+- **Direction** comes from the nearest `dir` attribute, read with `:dir()`, also
+  `dir="auto"`. It does not come from the CSS property `direction`. A part with
+  its own `dir` in a page of the other direction follows its own. The arrow keys
+  of `surface-elements.js` read the computed direction, so set `dir` and do not
+  set `direction` alone.
 - **Platform** as a source means the forced colors palette: selected is a
   `Highlight` fill with `HighlightText`, or a `Highlight` edge; disabled is
   `GrayText`; links are `LinkText`; edges are `CanvasText` or `ButtonText`.
