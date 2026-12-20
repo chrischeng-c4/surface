@@ -45,7 +45,7 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | --- | --- | --- | --- |
 | Right-to-left | Order and icon sides mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Selected, forced colors | `Highlight` edge and check mark | Platform | Met |
-| Disabled, forced colors | `GrayText` label and edge, selected or not | Platform | Planned |
+| Disabled, forced colors | `GrayText` label and edge, selected or not | Platform | Met |
 
 ---
 
@@ -64,7 +64,7 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | --- | --- | --- | --- |
 | Right-to-left, position | The badge sits at the top left of its icon | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Right-to-left, label | A count such as "999+" keeps its order | Unicode bidirectional algorithm; the label sets its own direction | Planned |
-| Forced colors | A badge has an edge, also on a navigation icon, and does not cut the icon | Platform | Met for `badge`; planned for the navigation badges |
+| Forced colors | A badge has an edge, also on a navigation icon, and does not cut the icon | Platform | Met |
 
 ---
 

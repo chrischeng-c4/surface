@@ -548,9 +548,11 @@ record runs of the earlier scripts, which these suites replace (#62).
 
 ## HTML computed style check
 
-Status: in place, issue 505. All families of that issue have cases: text field,
+Status: in place, issues 505 and 508. All families of issue 505 have cases: text field,
 switch, dialog, menu, tabs, snackbar, progress, list, tooltip and extended FAB,
-and `shared.rs` for the shared rules that need one check in many families. All
+and `shared.rs` for the shared rules that need one check in many families.
+`forced_colors.rs` has the forced colors rows of issue 508 for the other
+families, and the disabled look of FAB menu, search and scroll field. All
 pass. It guards the "Material rules" tables in
 [`material-web/`](material-web.md). It extends the two checks that exist:
 `tests/html_parity_446.rs` (CSS text) and `scripts/elements-js-probe.mjs`
@@ -591,8 +593,9 @@ A case names a selector, a state, a mode, an optional pseudo element
 | Type role | Font size, line height, weight and tracking, compared with a probe element that uses `var(--md-sys-typescale-…)` | exact |
 | Color role | The computed color and `var(--md-sys-color-…)` (with its opacity), both painted on a 1 px canvas | 1 of 255 per channel |
 | Contrast | Text color over the composited background of its ancestors | at least 4.5:1 |
-| Position | Rectangles compared with each other: inside the box, start or end side, no overlap, not clipped by an ancestor or the window, no sideways scroll | 1 px |
+| Position | Rectangles compared with each other: inside the box, start or end side, past the center of the other, no overlap, not clipped by an ancestor or the window, no sideways scroll | 1 px |
 | Hit area | `elementFromPoint` at the corners and center of the row or the 48 px box returns the control; one trusted click runs it once | none |
+| Painted text | The share of fill and text color pixels in the box of the text. It shows the backplate that Chrome paints behind text in forced colors, which computed styles do not | fill 2 of 255 and at least 40 %; text color 60 of 255 and at least 4 % |
 | Exact value | A computed value as a string (opacity, display), or `element.matches` (`:modal`) | none |
 | Painted pixels | A clipped `Page.captureScreenshot`, decoded on a canvas in the page. Used where Chrome gives no computed style (`::-webkit-progress-value`) and for a line behind a label | 2 of 255 |
 
@@ -625,7 +628,8 @@ medium and large extended FAB.
   pages of a failed run.
 - Local: `scripts/check.sh`, when Chrome is found.
 - Time limit: the runner fails if it takes more than 3 minutes. On 2026-12-20,
-  698 cases took 80 s inside `scripts/check.sh` on a macOS arm64 machine. On the
+  698 cases took 80 s inside `scripts/check.sh` on a macOS arm64 machine; with
+  the cases of issue 508, 1138 cases took 115 s there on a busy machine. On the
   Linux CI runner 663 cases took 70 s. When 663 cases were compared, a
   busy machine (load average 80 to 210) took 89 s with shared loads and 115 s
   with `--no-reuse`, with the same result and the same measured value for each

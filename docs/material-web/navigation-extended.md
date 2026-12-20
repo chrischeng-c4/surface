@@ -74,7 +74,7 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | Right-to-left | Destinations mirror; the badge sits at the top left of its icon | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Active and disabled, forced colors | `Highlight` indicator, `GrayText` when disabled | Platform | Met |
 | Link items, forced colors | Icon and label use `LinkText`. This is the platform rule for links and stays | Platform | Met |
-| Label badge, forced colors | Has an edge and does not cut the icon | Platform | Planned |
+| Label badge, forced colors | Has an edge and does not cut the icon | Platform | Met |
 
 ---
 

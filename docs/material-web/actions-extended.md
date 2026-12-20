@@ -122,7 +122,7 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
 | Right-to-left | Order mirrors; the arrow keys follow the visual order | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
-| Selected, forced colors | Selected button: computed `forced-color-adjust: none`, `color: HighlightText`, `background-color: Highlight`, icons `color: HighlightText`; pixels: the glyph pixels differ from the fill | Platform | Planned |
+| Selected, forced colors | Selected button: computed `forced-color-adjust: none`, `color: HighlightText`, `background-color: Highlight`, icons `color: HighlightText`; pixels: the glyph pixels differ from the fill | Platform | Met |
 | Disabled, forced colors | `GrayText` label and edge | Platform | Met |
 
 ---
@@ -158,8 +158,8 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
 | Right-to-left | Order mirrors; the arrow keys follow the visual order | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
-| Selected, forced colors | Selected button: computed `forced-color-adjust: none`, `color: HighlightText`, `background-color: Highlight`, icons `color: HighlightText`; pixels: the glyph pixels differ from the fill | Platform | Planned |
-| Disabled, forced colors | `GrayText` label and edge | Platform | Planned |
+| Selected, forced colors | Selected button: computed `forced-color-adjust: none`, `color: HighlightText`, `background-color: Highlight`, icons `color: HighlightText`; pixels: the glyph pixels differ from the fill | Platform | Met |
+| Disabled, forced colors | `GrayText` label and edge | Platform | Met |
 
 ---
 
@@ -197,7 +197,7 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
 | Right-to-left | Both buttons, their corners and the menu side mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
-| Disabled, forced colors | `GrayText` label and edge | Platform | Planned |
+| Disabled, forced colors | `GrayText` label and edge | Platform | Met |
 
 ---
 
@@ -267,11 +267,11 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
 | Right-to-left | FAB, extended FAB and FAB menu mirror their side and order | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
-| Disabled FAB and extended FAB, forced colors | `GrayText` icon, label and edge | Platform | Planned |
-| Disabled menu entry, container | `background-color` `on-surface` 12 %; `box-shadow: none`; no hover or pressed layer | Contract, pillar 3 | Planned |
-| Disabled menu entry, label | `color` `on-surface` 38 % | Contract, pillar 3 | Planned |
-| Disabled menu entry, icon | `color` `on-surface` 38 % | Contract, pillar 3 | Planned |
-| Disabled menu entry, forced colors | Label, icon and edge `GrayText` | Platform | Planned |
+| Disabled FAB and extended FAB, forced colors | `GrayText` icon, label and edge | Platform | Met |
+| Disabled menu entry, container | `background-color` `on-surface` 12 %; `box-shadow: none`; no hover or pressed layer | Contract, pillar 3 | Met |
+| Disabled menu entry, label | `color` `on-surface` 38 % | Contract, pillar 3 | Met |
+| Disabled menu entry, icon | `color` `on-surface` 38 % | Contract, pillar 3 | Met |
+| Disabled menu entry, forced colors | Label, icon and edge `GrayText` | Platform | Met |
 | Focus, forced colors | The focus ring of a menu entry is visible | Platform | Met |
 
 ## CSS & CSP

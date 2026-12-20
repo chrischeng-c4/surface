@@ -98,7 +98,7 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | --- | --- | --- | --- |
 | Circular, right-to-left | Turns clockwise, as in left-to-right | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Linear, right-to-left | Mirrors. Material: "Linear progress indicators should move from right to left for most RTL languages, except Hebrew where it should remain LTR." | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met. Hebrew stays mirrored: HTML knows only the direction |
-| Circular, forced colors | The value uses `Highlight` and no track ring is drawn | Platform | Planned |
+| Circular, forced colors | The value uses `Highlight` and no track ring is drawn | Platform | Met |
 
 ---
 
@@ -137,8 +137,9 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
   immediately and fall back to a calm low-frequency opacity pulse (or static
   shape with `aria-busy="true"`), complying with Pillar 1 of the
   [MD3 UX Contract](../md3-ux-contract.md).
-- Under `@media (forced-colors: active)`, tracks use `CanvasText` / `GrayText`
-  and active indicators use `Highlight`.
+- Under `@media (forced-colors: active)`, the linear track has a `CanvasText`
+  edge and active indicators use `Highlight`. The circular indicator draws no
+  track ring, and the contained loading indicator has a `CanvasText` edge.
 
 ### Material rules
 
@@ -147,7 +148,7 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
 | Right-to-left | The rotation does not mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
-| Contained, forced colors | The container has a `CanvasText` edge | Platform | Planned |
+| Contained, forced colors | The container has a `CanvasText` edge | Platform | Met |
 
 ## CSS & CSP
 

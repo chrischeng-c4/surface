@@ -58,7 +58,7 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | Content, right-to-left | Headline, close button, body and actions mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Bottom sheet, right-to-left | Content mirrors | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Edges, forced colors | Each sheet has a `CanvasText` edge | Platform | Met |
-| Drag handle, forced colors | `CanvasText` fill | Platform | Planned |
+| Drag handle, forced colors | `CanvasText` fill | Platform | Met |
 
 ---
 
@@ -190,7 +190,7 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | --- | --- | --- | --- |
 | Right-to-left, layout | Leading and trailing content mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Right-to-left, keys | ArrowLeft expands a row and ArrowRight collapses it | WAI-ARIA tree pattern | Planned |
-| Selected, forced colors | Selected row, in every list style: computed `forced-color-adjust: none`, `color: HighlightText`, `background-color: Highlight`, icons `color: HighlightText`; pixels: the glyph pixels differ from the fill | Platform | Planned |
+| Selected, forced colors | Selected row, in every list style: computed `forced-color-adjust: none`, `color: HighlightText`, `background-color: Highlight`, icons `color: HighlightText`; pixels: the glyph pixels differ from the fill | Platform | Met |
 | Disabled, forced colors | `GrayText` | Platform | Met |
 
 ---

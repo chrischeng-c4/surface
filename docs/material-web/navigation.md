@@ -68,8 +68,8 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | Right-to-left | The rail is on the right | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Active, forced colors | `Highlight` edge on the indicator | Platform | Met |
 | Link items, forced colors | Icon and label use `LinkText`. This is the platform rule for links and stays | Platform | Met |
-| Disabled, forced colors | `GrayText` icon and label | Platform | Planned |
-| Badge, forced colors | Has an edge and does not cut the icon | Platform | Planned |
+| Disabled, forced colors | `GrayText` icon and label | Platform | Met |
+| Badge, forced colors | Has an edge and does not cut the icon | Platform | Met |
 
 ---
 
@@ -102,8 +102,8 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | Right-to-left | Standard and modal drawers open from the right | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Active, forced colors | `Highlight` edge | Platform | Met |
 | Link items, forced colors | Icon and label use `LinkText`. This is the platform rule for links and stays | Platform | Met |
-| Disabled, forced colors | `GrayText` icon and label | Platform | Planned |
-| Modal panel, forced colors | The panel has a 1 px `CanvasText` edge | Platform | Planned |
+| Disabled, forced colors | `GrayText` icon and label | Platform | Met |
+| Modal panel, forced colors | The panel has a 1 px `CanvasText` edge | Platform | Met |
 
 ---
 

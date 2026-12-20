@@ -123,7 +123,7 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | --- | --- | --- | --- |
 | Right-to-left | Circle before the label, from the right; the arrow keys follow the visual order (native) | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Selected, forced colors | `Highlight` circle and dot | Platform | Met |
-| Disabled, forced colors | `GrayText` circle, dot and label, selected or not | Platform | Planned |
+| Disabled, forced colors | `GrayText` circle, dot and label, selected or not | Platform | Met |
 | Error, forced colors | The error text carries the state | Platform | Stays: the system palette has no error color |
 
 ---
@@ -166,7 +166,7 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
 | Right-to-left | Label, value, icons and arrow mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
-| Disabled, forced colors | Edge, label, value, icon and arrow use `GrayText` | Platform | Planned |
+| Disabled, forced colors | Edge, label, value, icon and arrow use `GrayText` | Platform | Met |
 | Error, forced colors | The error text carries the state | Platform | Stays: the system palette has no error color |
 
 ## Behavior (all three controls)
