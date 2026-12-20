@@ -59,6 +59,15 @@ state layers, `:focus-visible` 3px rings, and `TargetMode::Auto` hit targets.
 | JavaScript off | Native `<button>` / `<a>` submit and navigation; `aria-pressed` reflects SSR toggle state. |
 | JavaScript on (`<surface-icon-button>`) | Toggles `.sm-icon-button--pressing` on pointer press and `Enter`/`Space` for Expressive corner morph; for client-managed toggles (`data-sm-toggle="client"`), flips `aria-pressed`, swaps selected/unselected icon visibility, and dispatches `change`. |
 
+### Material rules
+
+See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Right-to-left | Order, icon side and corners mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
+| Selected and disabled, forced colors | `Highlight` when selected, `GrayText` when disabled | Platform | Met |
+
 ---
 
 ## Segmented Button (`<surface-segmented-button>`)
@@ -106,6 +115,16 @@ state layers, `:focus-visible` 3px rings, and `TargetMode::Auto` hit targets.
 | JavaScript off | Submit segments post their `name`/`value` directly; visual selection reflects SSR attributes. |
 | JavaScript on (`<surface-segmented-button>`) | Enforces **roving `tabindex`** (active segment `tabindex="0"`, siblings `"-1"`). `ArrowLeft`/`ArrowRight` (RTL-aware), `Home`, and `End` move focus across enabled segments. `Enter`/`Space` or click updates `aria-checked`/`aria-pressed`, `.sm-segmented__item--selected`, checkmark visibility, and dispatches bubbling `change`. |
 
+### Material rules
+
+See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Right-to-left | Order mirrors; the arrow keys follow the visual order | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
+| Selected, forced colors | Selected button: computed `forced-color-adjust: none`, `color: HighlightText`, `background-color: Highlight`, icons `color: HighlightText`; pixels: the glyph pixels differ from the fill | Platform | Planned |
+| Disabled, forced colors | `GrayText` label and edge | Platform | Met |
+
 ---
 
 ## Button Group (`<surface-button-group>`)
@@ -131,6 +150,16 @@ state layers, `:focus-visible` 3px rings, and `TargetMode::Auto` hit targets.
 | --- | --- |
 | JavaScript off | Native buttons/links work directly with full visual grouping. |
 | JavaScript on (`<surface-button-group>`) | Enforces roving `tabindex` (`ArrowLeft`/`ArrowRight` RTL-aware, `Home`/`End`, skipping disabled buttons), applies `.sm-button-group__item--pressing` for Expressive connected width/corner morph, and updates `aria-pressed` when `selection` is `Single` or `Multiple`. |
+
+### Material rules
+
+See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Right-to-left | Order mirrors; the arrow keys follow the visual order | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
+| Selected, forced colors | Selected button: computed `forced-color-adjust: none`, `color: HighlightText`, `background-color: Highlight`, icons `color: HighlightText`; pixels: the glyph pixels differ from the fill | Platform | Planned |
+| Disabled, forced colors | `GrayText` label and edge | Platform | Planned |
 
 ---
 
@@ -160,6 +189,15 @@ state layers, `:focus-visible` 3px rings, and `TargetMode::Auto` hit targets.
 | --- | --- |
 | JavaScript off | Primary button submits/navigates normally; `open(true)` menu exposes links/submit items directly. |
 | JavaScript on (`<surface-split-button>`) | Trailing button toggles `[role="menu"]` (`aria-expanded`, `aria-controls`), flips chevron rotation (respecting `prefers-reduced-motion`), applies full [Menu](menu.md) UX (roving `tabindex`, `ArrowDown`/`ArrowUp`/`Home`/`End`, 500ms typeahead, viewport collision flip), and restores focus to the trailing button on `Escape` or item activation. |
+
+### Material rules
+
+See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Right-to-left | Both buttons, their corners and the menu side mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
+| Disabled, forced colors | `GrayText` label and edge | Platform | Planned |
 
 ---
 
@@ -221,6 +259,20 @@ Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The
 | Long label | Wraps inside the face and the face grows | [Canvas board record](../stitch-md3/extended-fab.md) | Met |
 
 The standard size does not change. Markup does not change.
+
+### Right-to-left and forced colors
+
+See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Right-to-left | FAB, extended FAB and FAB menu mirror their side and order | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
+| Disabled FAB and extended FAB, forced colors | `GrayText` icon, label and edge | Platform | Planned |
+| Disabled menu entry, container | `background-color` `on-surface` 12 %; `box-shadow: none`; no hover or pressed layer | Contract, pillar 3 | Planned |
+| Disabled menu entry, label | `color` `on-surface` 38 % | Contract, pillar 3 | Planned |
+| Disabled menu entry, icon | `color` `on-surface` 38 % | Contract, pillar 3 | Planned |
+| Disabled menu entry, forced colors | Label, icon and edge `GrayText` | Platform | Planned |
+| Focus, forced colors | The focus ring of a menu entry is visible | Platform | Met |
 
 ## CSS & CSP
 

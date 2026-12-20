@@ -361,7 +361,8 @@ compares them. Issue #447.
   scheme, the same as `from_seed_high_contrast`.
 - **Forced colors.** Browsers replace colors and remove shadows in this
   mode. Each component spec names its system colors. Every container gets
-  a visible edge, except Text buttons.
+  a visible edge. A Text button has no edge in our CSS, but Chrome draws its
+  transparent border.
 - **Reduced motion.** `prefers-reduced-motion: reduce` turns off all
   transitions. The canvas does the same.
 

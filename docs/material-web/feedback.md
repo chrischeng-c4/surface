@@ -37,6 +37,16 @@ This family covers four status and feedback components in
 - Required: valid `id`, non-blank `label`. Optional: `chips` (`Vec<H::Slot>`), `data_attrs`.
 - Emits `<div id class="sm-chip-group" role="group" aria-label="{label}">`.
 
+### Material rules
+
+See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Right-to-left | Order and icon sides mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
+| Selected, forced colors | `Highlight` edge and check mark | Platform | Met |
+| Disabled, forced colors | `GrayText` label and edge, selected or not | Platform | Planned |
+
 ---
 
 ## Badge
@@ -45,6 +55,16 @@ This family covers four status and feedback components in
 - `BadgeKind<'a>`: `Dot` (`.sm-badge--dot`) or `Label(&'a str)` (`.sm-badge--label`; returns `None` if blank)
 - `BadgeOptions<'a>`: `BadgeOptions::dot()` or `BadgeOptions::label(text)`, optional `.accessible_name(name)`, `data_attrs`.
 - Emits `<span class="sm-badge ...">`. A dot badge without `accessible_name` sets `aria-hidden="true"`; when `accessible_name` is non-blank, both dot and label badges emit `aria-label`.
+
+### Material rules
+
+See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Right-to-left, position | The badge sits at the top left of its icon | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
+| Right-to-left, label | A count such as "999+" keeps its order | Unicode bidirectional algorithm; the label sets its own direction | Planned |
+| Forced colors | A badge has an edge, also on a navigation icon, and does not cut the icon | Platform | Met for `badge`; planned for the navigation badges |
 
 ---
 
@@ -100,6 +120,16 @@ Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The
 | `icon`, `show_icon` | `None`, `true` | Custom icon or disable icon with `.show_icon(false)` |
 | `actions` | `[]` | Optional slots in `.sm-banner__actions` |
 | `data_attrs` | `[]` | Validated `data-*` on `.sm-banner` |
+
+### Material rules
+
+See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Right-to-left | Icon, text, actions and the accent bar mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
+| Forced colors | `CanvasText` edge; the icon shows the severity | Platform | Met |
+| No icon, forced colors | The severity color is gone; the title and message carry it | Platform | Stays: the system palette has no severity colors |
 
 ## Behavior
 

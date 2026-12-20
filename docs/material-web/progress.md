@@ -90,6 +90,16 @@ Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The
 
 The 4 gap and the stop dot of Material stay a difference of a later batch. Markup does not change.
 
+#### Right-to-left and forced colors
+
+See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Circular, right-to-left | Turns clockwise, as in left-to-right | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
+| Linear, right-to-left | Mirrors. Material: "Linear progress indicators should move from right to left for most RTL languages, except Hebrew where it should remain LTR." | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met. Hebrew stays mirrored: HTML knows only the direction |
+| Circular, forced colors | The value uses `Highlight` and no track ring is drawn | Platform | Planned |
+
 ---
 
 ## Expressive Loading Indicator (`loading_indicator`)
@@ -129,6 +139,15 @@ The 4 gap and the stop dot of Material stay a difference of a later batch. Marku
   [MD3 UX Contract](../md3-ux-contract.md).
 - Under `@media (forced-colors: active)`, tracks use `CanvasText` / `GrayText`
   and active indicators use `Highlight`.
+
+### Material rules
+
+See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Right-to-left | The rotation does not mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
+| Contained, forced colors | The container has a `CanvasText` edge | Platform | Planned |
 
 ## CSS & CSP
 

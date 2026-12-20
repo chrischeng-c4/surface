@@ -41,6 +41,16 @@ This family provides four layout and navigation components in
 Emits `<header id class="sm-app-bar ...">` with optional `.sm-app-bar__leading`,
 `<hN class="sm-app-bar__title">`, and optional `.sm-app-bar__actions`.
 
+### Material rules
+
+See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Right-to-left | Leading, title and actions mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
+| Back arrow, right-to-left | `ArrowBack` is a [mirrored symbol](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508), so it points right, also when the caller passes it | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Planned |
+| Forced colors | `CanvasText` bottom edge | Platform | Met |
+
 ---
 
 ## Navigation Rail
@@ -48,6 +58,18 @@ Emits `<header id class="sm-app-bar ...">` with optional `.sm-app-bar__leading`,
 - Builder: `nav_rail<H: Host>(options: NavRailOptions<'_, H>) -> Option<Node<H>>`
 - Options: `id`, `label` (`aria-label`), `header` (optional slot), `destinations` (must be non-empty), `footer` (optional slot), `data_attrs`.
 - Emits `<nav id class="sm-nav-rail" aria-label>` containing optional `.sm-nav-rail__header`, `<ul class="sm-nav-rail__list">` -> `<li class="sm-nav-rail__item">` -> `<a class="sm-nav-rail__link">` (with `.sm-nav-rail__indicator`, `.sm-nav-rail__icon`, optional `.sm-nav-rail__badge--dot` or `--label`, and `.sm-nav-rail__label`), and optional `.sm-nav-rail__footer`.
+
+### Material rules
+
+See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Right-to-left | The rail is on the right | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
+| Active, forced colors | `Highlight` edge on the indicator | Platform | Met |
+| Link items, forced colors | Icon and label use `LinkText`. This is the platform rule for links and stays | Platform | Met |
+| Disabled, forced colors | `GrayText` icon and label | Platform | Planned |
+| Badge, forced colors | Has an edge and does not cut the icon | Platform | Planned |
 
 ---
 
@@ -70,6 +92,18 @@ Emits `<header id class="sm-app-bar ...">` with optional `.sm-app-bar__leading`,
 - Modal drawers render `<div class="sm-drawer__scrim" data-sm-drawer-close aria-hidden="true">` and set `aria-modal="true"` on `<nav class="sm-drawer__panel">`.
 - External toggle buttons use `data-sm-drawer-toggle="{id}"`; close controls inside the drawer use `data-sm-drawer-close`.
 - Drawer links use `.sm-drawer__link` (`--active`, `--disabled`), `.sm-drawer__icon`, `.sm-drawer__label`, and optional non-empty `.sm-drawer__badge`.
+
+### Material rules
+
+See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Right-to-left | Standard and modal drawers open from the right | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
+| Active, forced colors | `Highlight` edge | Platform | Met |
+| Link items, forced colors | Icon and label use `LinkText`. This is the platform rule for links and stays | Platform | Met |
+| Disabled, forced colors | `GrayText` icon and label | Platform | Planned |
+| Modal panel, forced colors | The panel has a 1 px `CanvasText` edge | Platform | Planned |
 
 ---
 

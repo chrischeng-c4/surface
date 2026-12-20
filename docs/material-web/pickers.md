@@ -78,6 +78,19 @@ Host wrapper: `<surface-date-picker class="sm-date-picker-host">`
 | JavaScript off | Native `<input type="date">` (or two date inputs for range) provides browser date entry, min/max validation, and form submission without JS. |
 | JavaScript on (`<surface-date-picker>`) | Implements **2D calendar grid roving `tabindex`** per Pillar 4 of [MD3 UX Contract](../md3-ux-contract.md): `ArrowLeft`/`ArrowRight` (`±1 day`, RTL-aware), `ArrowUp`/`ArrowDown` (`±7 days`), `Home`/`End` (week start/end), `PageUp`/`PageDown` (`±1 month`), `Shift+PageUp`/`Shift+PageDown` (`±1 year`), `Enter`/`Space` selects day (or start then end date in range mode) and syncs `<input>` value + dispatches `change`. Docked panels flip automatically at viewport boundaries (`data-sm-placement`); modal pickers trap focus via `<dialog>.showModal()`. Pressing `Escape` closes the panel/dialog (respecting Escape layer isolation) and **restores focus to the invoking toggle button**. |
 
+### Material rules
+
+See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Right-to-left, grid | The calendar grid mirrors and the arrow keys follow it | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
+| Right-to-left, chevrons | Previous and next month chevrons mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Planned |
+| Selected day, forced colors | Selected day: computed `forced-color-adjust: none`, `color: HighlightText`, `background-color: Highlight`; pixels: the glyph pixels differ from the fill | Platform | Planned |
+| Range, forced colors | Each day in the range has a 1 px `Highlight` line above and below on its cell. The first and last day are filled like a selected day (the pair above) | Platform | Planned |
+| Disabled days and field, forced colors | `GrayText` | Platform | Met |
+| Error, forced colors | The error text carries the state | Platform | Stays: the system palette has no error color |
+
 ---
 
 ## Time Picker (`<surface-time-picker>`)
@@ -121,6 +134,18 @@ matching `time_input.rs` in Canvas (`FIELD_HEIGHT` 72 dp, `DISPLAY_MEDIUM`).
 The token is `components::time_picker::FIELD_HEIGHT` and the CSS custom
 property is `--sm-time-field-height`. The native fallback input is also 72 dp
 high. The older 56 dp `INPUT_HEIGHT` token stays for existing callers.
+
+### Material rules
+
+See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Right-to-left, time | Hour, colon, minute and the number grid stay left-to-right | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Planned |
+| Right-to-left, period | AM and PM sit to the left of the time | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
+| Selected period and number, forced colors | Selected AM or PM and selected dial number: computed `forced-color-adjust: none`, `color: HighlightText`, `background-color: Highlight`; pixels: the glyph pixels differ from the fill | Platform | Planned |
+| Disabled, forced colors | `GrayText` values | Platform | Met |
+| Error, forced colors | The error text carries the state | Platform | Stays: the system palette has no error color |
 
 ## CSS & CSP
 
