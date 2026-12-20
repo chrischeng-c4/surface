@@ -56,6 +56,10 @@ sets the CSS custom property `--sm-slider-fill` (a percentage) with
 it. With JavaScript off the fill stays at 0% and the native thumb position
 still shows the value.
 
+The track does not mirror yet. In right-to-left the handle mirrors, but the fill
+still starts at the left, so it is on the wrong side of the handle. The rule is
+in the table below.
+
 ### Out of scope: range, vertical and centered modes
 
 The HTML slider has only the standard single-value horizontal mode. Range,
@@ -83,8 +87,21 @@ size, wavy and time parity only. These three modes are a separate follow-up.
 
 | Mode | Behavior |
 | --- | --- |
-| JavaScript off | Native `<input type="range">` handles pointer drag, keyboard `ArrowLeft`/`ArrowRight`/`ArrowUp`/`ArrowDown`/`Home`/`End`/`PageUp`/`PageDown`, RTL mirroring, and form submission. |
+| JavaScript off | Native `<input type="range">` handles pointer drag, keyboard `ArrowLeft`/`ArrowRight`/`ArrowUp`/`ArrowDown`/`Home`/`End`/`PageUp`/`PageDown`, right-to-left mirroring of the native input, and form submission. |
 | JavaScript on (`<surface-slider>`) | Keeps `.sm-slider__bubble` text in sync on `input`, toggles `.sm-slider--active` while dragging or keyboard-focused, and updates discrete active stop markers using CSS classes/data attributes (no inline styles; active fill ratio uses CSS range styling or discrete stop attributes). |
+
+### Material rules
+
+Right-to-left and forced colors, the target of [issue 508](https://github.com/chrischeng-c4/surface/issues/508). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply; they also explain the source names. "Met" rows hold in headless Chrome on 2026-12-20; the style check does not guard them yet. "Planned" rows are not met by the code yet.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Right-to-left, track | The active part starts at the right and ends at the handle; the stop colors follow it | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Planned |
+| Right-to-left, input | Handle, end icons and native arrow keys mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
+| Active part, forced colors | `Highlight`; the inactive part keeps a `CanvasText` edge | Platform | Planned |
+| Disabled, forced colors | Handle, edge and active part differ from enabled, in `GrayText` | Platform | Planned |
+
+A media player keeps its time and volume controls left-to-right ([Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl)). The page does that with `dir="ltr"` around the slider.
 
 ---
 
@@ -117,7 +134,18 @@ For `Numeric`, the Light-DOM fallback is a native `<input type="number" role="sp
 | Mode | Behavior |
 | --- | --- |
 | JavaScript off | Native `<input type="number">` or `<select>` accepts direct keyboard entry, arrow stepping, validation, and form submission. |
-| JavaScript on (`<surface-scroll-field>`) | Enables wheel scroll-snap selection (`.sm-scroll-field__option--active`), step button increment/decrement with `looping` support, `ArrowUp`/`ArrowDown`/`PageUp`/`PageDown`/`Home`/`End`, direct typing completion, and bidirectional sync with the native form input. |
+| JavaScript on (`<surface-scroll-field>`) | A click on a step button (with `looping` support) or on a wheel option selects a value (`.sm-scroll-field__option--active`), and the wheel stays in sync with the native form input. Scrolling the wheel selects nothing, and the script adds no `PageUp`, `PageDown`, `Home` or `End` keys ([issue 509](https://github.com/chrischeng-c4/surface/issues/509)); arrow keys work as the native control does them. |
+
+### Material rules
+
+Right-to-left and forced colors, the target of [issue 508](https://github.com/chrischeng-c4/surface/issues/508). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply; they also explain the source names. "Met" rows hold in headless Chrome on 2026-12-20; the style check does not guard them yet. "Planned" rows are not met by the code yet.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Right-to-left | Step buttons, unit and text mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
+| Selected number, forced colors | `Highlight` fill and a number that stays visible | Platform | Planned |
+| Disabled | Field and wheel look disabled; `GrayText` in forced colors | Platform | Planned |
+| Error, forced colors | The error text carries the state | Platform | Stays: the system palette has no error color |
 
 ---
 
@@ -172,6 +200,16 @@ For `Numeric`, the Light-DOM fallback is a native `<input type="number" role="sp
 | --- | --- |
 | JavaScript off | Native `<input type="search">` inside a `<form>` submits queries normally; `open(true)` suggestion links navigate natively. |
 | JavaScript on (`<surface-search>`) | Implements WAI-ARIA combobox: typing filters client suggestions (matching `data-sm-search-value` / label) and shows the clear button; `ArrowDown`/`ArrowUp` move `aria-activedescendant` and `.sm-search__option--active` across visible options; `Enter` activates the highlighted link/submit or fills the input; `Escape` closes the open suggestion list first (Escape layer isolation) and only clears/blurs on a subsequent `Escape` while keeping focus on the input. Clicking clear resets value and refocuses the input. |
+
+### Material rules
+
+Right-to-left and forced colors, the target of [issue 508](https://github.com/chrischeng-c4/surface/issues/508). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply; they also explain the source names. "Met" rows hold in headless Chrome on 2026-12-20; the style check does not guard them yet. "Planned" rows are not met by the code yet.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Right-to-left | Leading icon, text, clear button and suggestions mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
+| Active suggestion, forced colors | `Highlight` fill and `HighlightText` text with no block behind it | Platform | Planned |
+| Disabled | Looks disabled; `GrayText` icon, text and edge in forced colors | Platform | Planned |
 
 ## CSS & CSP
 

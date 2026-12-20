@@ -189,6 +189,15 @@ the edge of the card. The caller sets the image size and its `alt` text.
 - Text can be selected in a passive card. In a link card, the stretched
   area covers the text, so it cannot.
 
+## Material rules
+
+Right-to-left and forced colors, the target of [issue 508](https://github.com/chrischeng-c4/surface/issues/508). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply; they also explain the source names. "Met" rows hold in headless Chrome on 2026-12-20; the style check does not guard them yet. "Planned" rows are not met by the code yet.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Right-to-left | Content, actions and the selection mark mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
+| Forced colors | Every card has an edge; the selection mark uses `Highlight`; a disabled card uses `GrayText` | Platform | Met |
+
 ## Acceptance
 
 1. Each kind and each use writes the expected HTML. Empty parts are absent.

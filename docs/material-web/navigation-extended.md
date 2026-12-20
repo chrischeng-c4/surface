@@ -65,6 +65,16 @@ destinations, any invalid `NavDestination`, or invalid `data-*` attributes.
 Navigation Bar relies purely on native `<nav>` and `<a>` semantics with
 `aria-current="page"` and requires no JavaScript.
 
+### Material rules
+
+Right-to-left and forced colors, the target of [issue 508](https://github.com/chrischeng-c4/surface/issues/508). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply; they also explain the source names. "Met" rows hold in headless Chrome on 2026-12-20; the style check does not guard them yet. "Planned" rows are not met by the code yet.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Right-to-left | Destinations mirror; the badge sits at the top left of its icon | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
+| Active and disabled, forced colors | `Highlight` indicator, `GrayText` when disabled | Platform | Met |
+| Label badge, forced colors | Has an edge and does not cut the icon | Platform | Planned |
+
 ---
 
 ## Toolbar (`<surface-toolbar>`)
@@ -108,6 +118,15 @@ Navigation Bar relies purely on native `<nav>` and `<a>` semantics with
 | --- | --- |
 | JavaScript off | All buttons, links, toggles, and submit controls inside the toolbar work natively with standard `Tab` navigation. |
 | JavaScript on (`<surface-toolbar>`) | Implements WAI-ARIA APG **Toolbar** roving `tabindex`: exposes one `Tab` stop for the toolbar, moves focus across enabled direct controls with `ArrowLeft`/`ArrowRight` (horizontal, RTL-aware) or `ArrowUp`/`ArrowDown` (vertical), plus `Home`/`End`. Embedded `<surface-menu>` or `<surface-split-button>` popups retain their own vertical navigation and Escape isolation. |
+
+### Material rules
+
+Right-to-left and forced colors, the target of [issue 508](https://github.com/chrischeng-c4/surface/issues/508). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply; they also explain the source names. "Met" rows hold in headless Chrome on 2026-12-20; the style check does not guard them yet. "Planned" rows are not met by the code yet.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Right-to-left | The order of the tools mirrors, the FAB is on the left, the arrow keys follow | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
+| Forced colors | Toolbar and tools have edges; selected uses `Highlight`, disabled `GrayText` | Platform | Met |
 
 ## CSS & CSP
 

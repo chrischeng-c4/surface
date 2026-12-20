@@ -32,7 +32,7 @@ for `surface-material-html`:
 | `kind` | `Modal` | Modal uses `<dialog class="sm-sheet ...">` with scrim & focus trap; Standard uses `<aside class="sm-sheet ...">` |
 | `open` | `false` (`Modal`), `true` (`Standard`) | Renders `open` / `.sm-sheet--open` |
 | `show_drag_handle` | `true` (`BottomSheet`) | Decorative drag pill (`.sm-sheet__handle`); 48dp strip on coarse pointer, 32dp on fine pointer |
-| `edge` | `End` (`SideSheet`) | `.sm-sheet--edge-end` or `.sm-sheet--edge-start` (RTL-mirrored via logical properties) |
+| `edge` | `End` (`SideSheet`) | `.sm-sheet--edge-end` or `.sm-sheet--edge-start`. The corners and content mirror in right-to-left; the side does not yet (see the table below) |
 | `body` | `None` | Optional `H::Slot` in `.sm-sheet__body` |
 | `actions` | `[]` | Optional action slots in `.sm-sheet__actions` |
 | `close_label` | `"Close"` | `aria-label` on close icon button (`data-sm-sheet-close`) |
@@ -47,6 +47,18 @@ for `surface-material-html`:
 | --- | --- |
 | JavaScript off | Server-rendered `open(true)` modal `<dialog>` or standard `<aside>` displays in place; forms inside submit natively. |
 | JavaScript on (`<surface-sheet>`) | External `[data-sm-sheet-open="{id}"]` triggers open modal sheets via `showModal()` (or toggle `.sm-sheet--open` on standard sheets). Modal sheets trap focus, close on `[data-sm-sheet-close]`, backdrop click (unless disabled), or `Escape` (respecting **Escape layer isolation** when an inner menu/tooltip/select is open), and **restore focus to the invoking trigger** on close. |
+
+### Material rules
+
+Right-to-left and forced colors, the target of [issue 508](https://github.com/chrischeng-c4/surface/issues/508). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply; they also explain the source names. "Met" rows hold in headless Chrome on 2026-12-20; the style check does not guard them yet. "Planned" rows are not met by the code yet.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Side sheet, right-to-left | An end sheet sits on the left and a start sheet on the right | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Planned |
+| Content, right-to-left | Headline, close button, body and actions mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
+| Bottom sheet, right-to-left | Content mirrors | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
+| Edges, forced colors | Each sheet has a `CanvasText` edge | Platform | Met |
+| Drag handle, forced colors | `CanvasText` fill | Platform | Planned |
 
 ---
 
@@ -74,6 +86,16 @@ for `surface-material-html`:
 | JavaScript off | Native CSS scroll-snap (`scroll-snap-type: x mandatory`) supports touch swipe, trackpad scroll, and horizontal keyboard scroll inside `.sm-carousel__track`. |
 | JavaScript on (`<surface-carousel>`) | Enforces roving `tabindex` across slide items; `ArrowLeft`/`ArrowRight` (RTL-aware), `Home`, `End`, `PageUp`, `PageDown`, and prev/next buttons smoothly scroll and align items (`behavior: "auto"` under `prefers-reduced-motion: reduce`), updating prev/next `disabled` states at track boundaries. |
 
+### Material rules
+
+Right-to-left and forced colors, the target of [issue 508](https://github.com/chrischeng-c4/surface/issues/508). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply; they also explain the source names. "Met" rows hold in headless Chrome on 2026-12-20; the style check does not guard them yet. "Planned" rows are not met by the code yet.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Right-to-left, order | Slides start at the right; scroll and arrow keys follow | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
+| Right-to-left, chevrons | Previous and next chevrons mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Planned |
+| Forced colors | Slides and buttons have an edge; a disabled button differs | Platform | Met |
+
 ---
 
 ## Divider
@@ -88,6 +110,15 @@ Emits `<hr class="sm-divider ...">` for horizontal dividers or
 for vertical dividers. Decorative dividers set `aria-hidden="true"` when
 `decorative(true)` is set. Thickness is density-invariant (`1dp` or `8dp`).
 Requires no JavaScript.
+
+### Material rules
+
+Right-to-left and forced colors, the target of [issue 508](https://github.com/chrischeng-c4/surface/issues/508). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply; they also explain the source names. "Met" rows hold in headless Chrome on 2026-12-20; the style check does not guard them yet. "Planned" rows are not met by the code yet.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Right-to-left | A leading inset is on the right | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
+| Forced colors | `CanvasText` line | Platform | Met |
 
 ---
 
@@ -126,7 +157,7 @@ Requires no JavaScript.
 | Mode | Behavior |
 | --- | --- |
 | JavaScript off | Native links, submit rows, embedded checkboxes/switches, and `<details>` expandable rows work without JS. |
-| JavaScript on (`<surface-list>`) | Roving `tabindex` for selectable/interactive lists (`ArrowDown`/`ArrowUp`/`Home`/`End`, skipping disabled rows); `Enter`/`Space` activates or toggles selection; `ArrowRight`/`ArrowLeft` expand/collapse disclosure rows; Expressive selected rows morph corners per Pillar 1. |
+| JavaScript on (`<surface-list>`) | Roving `tabindex` for selectable/interactive lists (`ArrowDown`/`ArrowUp`/`Home`/`End`, skipping disabled rows); `Enter`/`Space` activates or toggles selection; `ArrowRight`/`ArrowLeft` expand/collapse disclosure rows (not mirrored in right-to-left yet); Expressive selected rows morph corners per Pillar 1. |
 
 ### Material rules
 
@@ -150,6 +181,17 @@ already does something there:
   only way to do it with a pointer.
 - A row of a selectable list (`ListSelection::Single` or `Multiple`). A click
   beside the action selects the row.
+
+#### Right-to-left and forced colors
+
+Right-to-left and forced colors, the target of [issue 508](https://github.com/chrischeng-c4/surface/issues/508). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply; they also explain the source names. "Met" rows hold in headless Chrome on 2026-12-20; the style check does not guard them yet. "Planned" rows are not met by the code yet.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Right-to-left, layout | Leading and trailing content mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
+| Right-to-left, keys | ArrowLeft expands a row and ArrowRight collapses it | WAI-ARIA tree pattern | Planned |
+| Selected, forced colors | `Highlight` fill and visible `HighlightText`, in every list style | Platform | Planned |
+| Disabled, forced colors | `GrayText` | Platform | Met |
 
 ---
 
@@ -200,6 +242,15 @@ Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The
 | Box | `inverse-surface`, `inverse-on-surface`, corner 4, padding 8 and 4, 24 min | `PlainTooltipTokens` | Met |
 
 Markup does not change. Moving a wide tooltip away from the side edge of the window is not part of issue 505.
+
+#### Right-to-left and forced colors
+
+Right-to-left and forced colors, the target of [issue 508](https://github.com/chrischeng-c4/surface/issues/508). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply; they also explain the source names. "Met" rows hold in headless Chrome on 2026-12-20; the style check does not guard them yet. "Planned" rows are not met by the code yet.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Right-to-left | `Start` and `End` placements swap sides | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
+| Forced colors | The tooltip has an edge | Platform | Met |
 
 ## CSS & CSP
 

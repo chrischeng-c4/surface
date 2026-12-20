@@ -90,6 +90,16 @@ Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The
 
 The 4 gap and the stop dot of Material stay a difference of a later batch. Markup does not change.
 
+#### Right-to-left and forced colors
+
+Right-to-left and forced colors, the target of [issue 508](https://github.com/chrischeng-c4/surface/issues/508). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply; they also explain the source names. "Met" rows hold in headless Chrome on 2026-12-20; the style check does not guard them yet. "Planned" rows are not met by the code yet.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Circular, right-to-left | Turns clockwise, as in left-to-right | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
+| Linear, right-to-left | Mirrors for every right-to-left language | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Stays: Material keeps it left-to-right for Hebrew; HTML knows only the direction |
+| Circular, forced colors | The value uses `Highlight` and no track ring is drawn | Platform | Planned |
+
 ---
 
 ## Expressive Loading Indicator (`loading_indicator`)
@@ -129,6 +139,15 @@ The 4 gap and the stop dot of Material stay a difference of a later batch. Marku
   [MD3 UX Contract](../md3-ux-contract.md).
 - Under `@media (forced-colors: active)`, tracks use `CanvasText` / `GrayText`
   and active indicators use `Highlight`.
+
+### Material rules
+
+Right-to-left and forced colors, the target of [issue 508](https://github.com/chrischeng-c4/surface/issues/508). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply; they also explain the source names. "Met" rows hold in headless Chrome on 2026-12-20; the style check does not guard them yet. "Planned" rows are not met by the code yet.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Right-to-left | The rotation does not mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
+| Contained, forced colors | The container has a `CanvasText` edge | Platform | Planned |
 
 ## CSS & CSP
 

@@ -436,10 +436,23 @@ follows the canvas, and the rule says so.
 | State order | One state layer at a time. Pressed, then focus, then hover. Disabled has no layer | Met for the families of issue 505 |
 | Focus with hover | A keyboard-focused control shows its focus color and ring under the pointer too. A hover rule must not override a focus rule | Met for the families of issue 505 |
 | Contrast | Each label and action is at least 4.5:1 against what is behind it, in light and dark. Disabled parts are left out | Met for the families of issue 505 |
-| Forced colors | Text and edges use system colors. Selected uses `Highlight`, disabled uses `GrayText`, focus stays visible. A state is never shown by a fill alone | Met for the families of issue 505 |
-| Right-to-left | Layout, motion and fills mirror under `dir="rtl"` | Met for the families of issue 505 |
+| Forced colors | Text and edges use system colors. Selected uses `Highlight`, disabled uses `GrayText`, focus stays visible. A state is never shown by a fill alone | Met for the families of issue 505, except where the list, extended FAB and progress tables say planned; planned for the others in issue 508 |
+| Right-to-left | Layout, motion and fills mirror under `dir="rtl"`. Clocks, circular progress and media controls do not ([Material 3](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl)) | Met for the families of issue 505, except the list keys; see each family table for issue 508 |
 | Long text | Text wraps or ends in an ellipsis inside its component. It never leaves its box, and the page has no sideways scroll at 390 wide. Each family table says which | Met for the families of issue 505 |
 | Hit area | What looks like one target is one target. On a coarse pointer or `data-sm-target="touch"` it is at least 48 × 48 | Met for the families of issue 505 |
+
+**Platform** in a source column means the rule of the forced colors palette:
+selected is a `Highlight` fill with `HighlightText`, or a `Highlight` edge;
+disabled is `GrayText`; edges are `CanvasText` or `ButtonText`. Chrome paints a
+block behind text in forced colors, so an element with a `Highlight` fill sets
+`forced-color-adjust: none`. Without it the text cannot be seen, and computed
+styles do not show the fault: a check needs pixels. The palette has no error
+color, so an error is carried by its text.
+
+Directional symbols (back, forward, chevrons, send) mirror in right-to-left.
+This is planned for the icons that components draw themselves. For a symbol
+that the caller passes, it is planned only if the owner agrees. A custom SVG is
+the caller's job.
 
 The HTML style sheets write their sizes as CSS values. They do not read the
 token crate. The [computed style check](verification.md#html-computed-style-check)

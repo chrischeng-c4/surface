@@ -108,3 +108,12 @@ invalid `data-*` attributes.
 | --- | --- |
 | JavaScript off | Native table semantics, keyboard scrolling, sort links/submit headers, and row checkbox form submission all work without JS. |
 | JavaScript on (`<surface-table>`) | Toggling `[data-sm-select-all]` checks or unchecks all enabled `tbody [data-sm-row-select] input[type="checkbox"]` inputs, syncs `.sm-table__row--selected` and `aria-selected`, and dispatches bubbling `change` events. Toggling individual row checkboxes updates row visuals and sets `selectAll.checked` / `selectAll.indeterminate`. |
+
+## Material rules
+
+Right-to-left and forced colors, the target of [issue 508](https://github.com/chrischeng-c4/surface/issues/508). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply; they also explain the source names. "Met" rows hold in headless Chrome on 2026-12-20; the style check does not guard them yet. "Planned" rows are not met by the code yet.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Right-to-left | Column order, alignment and the selection column mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
+| Forced colors | `CanvasText` lines; a selected row has a `Highlight` edge | Platform | Met |
