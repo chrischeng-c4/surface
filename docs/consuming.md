@@ -55,6 +55,34 @@ the custom element script from the same revision. The stylesheet includes
 the package version, so its content hash changes on upgrade. Use the asset
 URLs reported by the new build.
 
+## Use the HTML without Rust
+
+A server in any language can write the markup of the HTML components. It needs
+no Surface crate. Take these two files from the same tag or revision:
+
+| File in this repository | What it is |
+| --- | --- |
+| [`surface-material.css`](../crates/surface-material-html/assets/css/surface-material.css) | Tokens and component styles |
+| [`surface-elements.js`](../crates/surface-material-html/assets/js/surface-elements.js) | The custom elements. An ES module with no imports, which registers them itself |
+
+```html
+<link rel="stylesheet" href="surface-material.css">
+<script type="module" src="surface-elements.js"></script>
+```
+
+- Write the same elements, classes and attributes as the builders of
+  [`surface-material-html`](../crates/surface-material-html/src/lib.rs). An
+  empty `<surface-menu>` draws nothing.
+- Each `id` must be unique on the page. Attributes such as `for`,
+  `aria-controls` and `data-sm-dialog-open` refer to it.
+- The stylesheet does not set the font of the page body. Set your own.
+- Light or dark follows the CSS `color-scheme`. `data-sm-density="-1"` to
+  `"-3"` on an element makes it and its content denser.
+- Without the script, native inputs and labels still work. A closed menu or
+  dialog does not open, and tabs do not switch.
+- The markup can change between versions before 1.0. Update the markup and the
+  two files together.
+
 ## Which crates to add
 
 Pick the set that matches your target (see
