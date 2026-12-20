@@ -586,9 +586,64 @@ await evaluate(`document.getElementById("dd").open = false; true`);
 await sleep(20);
 check("509 closing a disclosure moves the stop out of it", (await rowStops()) === "d-a", await rowStops());
 
-// A dialog that the server renders open focuses the stop of its first group.
-await loadScripted(`<surface-dialog data-sm-dialog-id="od"><dialog class="sm-dialog" id="od" open><div class="sm-dialog__surface">${family["segmented-single"]}</div></dialog></surface-dialog>`);
-check("509 a server-open dialog focuses the selected segment", (await focused()) === "sg-2", await focused());
+// Closed menus: without the script nothing inside gets a stop.
+for (const [name, order] of [
+  ["menu-closed", "mn-trigger"],
+  ["split-button-closed", "sp-leading sp-trailing"],
+  ["fab-menu-closed", "toggle"],
+]) {
+  await loadPlain(family[name]);
+  await same(`509 ${name}: nothing inside is a Tab stop without the script`, order);
+}
+
+// A menu starts on its first enabled item, also when a later one is checked.
+await loadPlain(family["menu"]);
+await evaluate(`{ const e = document.querySelector('[data-key="mn-3"]'); e.setAttribute("role", "menuitemcheckbox"); e.setAttribute("aria-checked", "true"); } true`);
+await upgrade();
+await same("509 a menu with a later checked item starts on the first", "mn-trigger mn-1");
+
+// ArrowDown does not move into a closed disclosure.
+await loadScripted(listOf(`<li class="sm-list__item" id="c"><details class="sm-list__disclosure" id="cd"><summary class="sm-list__summary"><div class="sm-list__row"><button type="button" class="sm-list__action" id="c-a">c</button></div></summary><div class="sm-list__children">${listOf(rowOf("h1"))}</div></details></li>${rowOf("f")}`));
+await evaluate(`document.getElementById("c-a").focus(); true`);
+await press("ArrowDown");
+check("509 ArrowDown skips the rows of a closed disclosure", (await focused()) === "f-a", await focused());
+await same("509 the stop follows it", "c f-a");
+
+// Search: the input is the one stop of the combobox with the script.
+await loadPlain(family["search"]);
+await same("509 search: Tab reaches each suggestion without the script", "se-input se-1 se-2");
+await loadScripted(family["search"]);
+await same("509 search: one stop with the script", "se-input");
+await loadPlain(family["search"]);
+await evaluate(`document.querySelector(".sm-search__option-link").focus(); true`);
+await upgrade();
+check("509 search: a late script keeps the focus", (await focused()) === "se-1", await focused());
+await same("509 search: one stop after a late script", "se-input");
+await evaluate(`{ const list = document.querySelector(".sm-search__list"); list.replaceChildren(...[...list.children].map((li) => { const next = li.cloneNode(true); next.querySelector("a, button").removeAttribute("tabindex"); return next; })); } true`);
+await same("509 search: one stop after the suggestions are replaced", "se-input");
+
+// A server-open dialog focuses the stop of its group: on the first load, and
+// when the application inserts it later.
+const openDialog = (name) => `<surface-dialog data-sm-dialog-id="od"><dialog class="sm-dialog" id="od" open><div class="sm-dialog__surface">${family[name]}</div></dialog></surface-dialog>`;
+const insert = (name, then = "") =>
+  evaluate(`document.getElementById("before").after(document.createRange().createContextualFragment(${JSON.stringify(openDialog(name))})); ${then} true`);
+for (const [name, stop] of [["segmented-single", "sg-2"], ["list-options", "ls-2"], ["button-group", "bg-2"]]) {
+  await loadScripted(openDialog(name));
+  check(`509 dialog on load: ${name} focuses the stop`, (await focused()) === stop, await focused());
+  await loadScripted("");
+  await insert(name);
+  check(`509 inserted dialog: ${name} focuses the stop`, (await focused()) === stop, await focused());
+  check(`509 inserted dialog: ${name} is modal`, await evaluate(`document.getElementById("od").matches(":modal")`));
+}
+await loadScripted("");
+await insert("segmented-single", `document.getElementById("sg-4").focus();`);
+check("509 inserted dialog keeps the focus that the application set", (await focused()) === "sg-4" && (await evaluate(`document.getElementById("od").matches(":modal")`)), await focused());
+await loadScripted("");
+await insert("segmented-single", `document.getElementById("od").removeAttribute("open");`);
+check("509 a dialog closed before it became modal stays closed", !(await evaluate(`document.getElementById("od").open`)));
+await loadScripted("");
+await insert("segmented-single", `window.gone = document.getElementById("od"); gone.closest("surface-dialog").remove();`);
+check("509 a dialog removed before it became modal is left alone", await evaluate(`!gone.matches(":modal")`));
 
 console.log(results.join("\n"));
 await close();

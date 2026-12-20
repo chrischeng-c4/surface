@@ -1,5 +1,5 @@
 //! Issue 509: the Tab order that the server writes for lists, menus, split
-//! buttons, FAB menus, segmented buttons and button groups.
+//! buttons, FAB menus, segmented buttons, button groups and search suggestions.
 //!
 //! `tests/fixtures/tab_order_509.html` is this output.
 //! `scripts/elements-js-probe.mjs` presses Tab on it, with and without the
@@ -75,29 +75,29 @@ fn trigger(id: &'static str) -> Vec<Node<Plain>> {
         .into_node()]
 }
 
-fn open_menu() -> Node<Plain> {
-    let mut options = MenuOptions::new("mn", trigger("mn-trigger")).open(true);
+fn menu_of(open: bool) -> Node<Plain> {
+    let mut options = MenuOptions::new("mn", trigger("mn-trigger")).open(open);
     for item in menu_items("mn") {
         options = options.item(item);
     }
     menu(options).expect("a menu")
 }
 
-fn open_split_button() -> Node<Plain> {
-    let mut options = SplitButtonOptions::new("sp", "Save", submit()).open(true);
+fn split_button_of(open: bool) -> Node<Plain> {
+    let mut options = SplitButtonOptions::new("sp", "Save", submit()).open(open);
     for item in menu_items("sp") {
         options = options.item(item);
     }
     split_button(options).expect("a split button")
 }
 
-fn open_fab_menu() -> Node<Plain> {
+fn fab_menu_of(open: bool) -> Node<Plain> {
     let entry = |label: &'static str, key: &'static str, action| {
         FabMenuItem::new(label, MaterialSymbol::Add, action).data("data-key", key)
     };
     fab_menu(
         FabMenuOptions::new("fm", "Create", MaterialSymbol::Add)
-            .open(true)
+            .open(open)
             .entry(entry("Document", "fm-1", submit()))
             .entry(entry("Folder", "fm-off", submit()).disabled(true))
             .entry(entry("Link", "fm-2", ButtonAction::Link(href("#x"))))
@@ -143,14 +143,44 @@ fn group() -> Node<Plain> {
     .expect("a button group")
 }
 
+struct Commands;
+
+impl Host for Commands {
+    type Slot = ();
+    type Handler = &'static str;
+}
+
+fn search_of<H: Host>(disabled: bool) -> Node<H> {
+    search(
+        SearchOptions::new("se", "q", "Search")
+            .kind(SearchKind::View)
+            .open(true)
+            .disabled(disabled)
+            .suggestion(SearchSuggestion::new(
+                "se-1",
+                "Link",
+                SearchSuggestionAction::Link(href("#x")),
+            ))
+            .suggestion(SearchSuggestion::new(
+                "se-2",
+                "Submit",
+                SearchSuggestionAction::Submit(SubmitAction::new()),
+            )),
+    )
+    .expect("a search")
+}
+
 /// Name and markup of each family.
 fn families() -> Vec<(&'static str, Node<Plain>)> {
     vec![
         ("list-actions", actions_list()),
         ("list-options", options_list()),
-        ("menu", open_menu()),
-        ("split-button", open_split_button()),
-        ("fab-menu", open_fab_menu()),
+        ("menu", menu_of(true)),
+        ("menu-closed", menu_of(false)),
+        ("split-button", split_button_of(true)),
+        ("split-button-closed", split_button_of(false)),
+        ("fab-menu", fab_menu_of(true)),
+        ("fab-menu-closed", fab_menu_of(false)),
         (
             "segmented-single",
             segmented("sg", SegmentedSelection::Single),
@@ -160,6 +190,7 @@ fn families() -> Vec<(&'static str, Node<Plain>)> {
             segmented("sm", SegmentedSelection::Multiple),
         ),
         ("button-group", group()),
+        ("search", search_of(false)),
     ]
 }
 
@@ -204,13 +235,13 @@ fn enabled_options_without_an_action_are_tab_stops() {
 
 #[test]
 fn menu_items_have_no_tabindex() {
-    assert_no_tabindex(&open_menu(), "sm-menu__item", 5);
-    assert_no_tabindex(&open_split_button(), "sm-menu__item", 5);
+    assert_no_tabindex(&menu_of(true), "sm-menu__item", 5);
+    assert_no_tabindex(&split_button_of(true), "sm-menu__item", 5);
 }
 
 #[test]
 fn fab_menu_entries_have_no_tabindex() {
-    assert_no_tabindex(&open_fab_menu(), "sm-fab-menu__action", 4);
+    assert_no_tabindex(&fab_menu_of(true), "sm-fab-menu__action", 4);
 }
 
 #[test]
@@ -226,6 +257,35 @@ fn segments_and_group_items_have_no_tabindex() {
         4,
     );
     assert_no_tabindex(&group(), "sm-button-group__item", 5);
+}
+
+#[test]
+fn search_suggestions_have_no_tabindex() {
+    let html = render_node(&search_of::<Plain>(false));
+    for class in ["sm-search__option-link", "sm-search__option-action"] {
+        let found = tags(&html, class);
+        assert_eq!(found.len(), 1, "{html}");
+        assert!(!found[0].contains("tabindex"), "<{}>", found[0]);
+    }
+    let command = search(
+        SearchOptions::<Commands>::new("sc", "q", "Search")
+            .open(true)
+            .suggestion(SearchSuggestion::new(
+                "sc-1",
+                "Run",
+                SearchSuggestionAction::Command("run"),
+            )),
+    )
+    .expect("a search");
+    assert!(!format!("{command:?}").contains("tabindex"));
+}
+
+#[test]
+fn suggestions_of_a_disabled_search_take_no_tab_stop() {
+    let html = render_node(&search_of::<Plain>(true));
+    for class in ["sm-search__option-link", "sm-search__option-action"] {
+        assert!(tags(&html, class)[0].contains("tabindex=\"-1\""), "{html}");
+    }
 }
 
 #[test]
