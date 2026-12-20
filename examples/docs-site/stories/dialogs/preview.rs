@@ -183,6 +183,7 @@ pub static TEXT: PageText = PageText {
     overlay: Some(Overlay {
         open: code::open_node,
         trigger: Some(trigger),
+        trigger_note: "The first button opens the dialog. The Rust code above does not make it.",
     }),
     ..PageText::new("Dialogs")
 };

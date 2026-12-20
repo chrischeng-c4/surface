@@ -53,6 +53,17 @@ body a:focus-visible,body button:focus-visible,body input:focus-visible{outline:
 .copy:hover{background:var(--stage)}
 .codehead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;margin:0 0 8px}
 .codehead h3{margin:0}
+/* The HTML output view, below the Rust code of the HTML card. */
+.sec[aria-labelledby="code"] .grid2{align-items:start}
+.htmlout{margin:14px 0 0;border-top:1px solid var(--line);padding-top:6px}
+.htmlout summary{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 4px;font-size:15px;font-weight:620;color:var(--accent);cursor:pointer;list-style:none;border-radius:6px}
+.htmlout summary::-webkit-details-marker{display:none}
+.htmlout summary::before{content:"";width:7px;height:7px;margin:0 2px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg)}
+.htmlout[open] summary::before{transform:rotate(45deg)}
+.htmlout summary:hover{background:var(--stage)}
+.htmlout summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.card .cap.first{margin:4px 1px 0}
+.codehead.end{justify-content:flex-end;margin-top:10px}
 .go{display:flex;flex-direction:column;gap:2px;text-decoration:none;color:var(--ink)!important}
 .go:hover{background:#fcfbfd;border-color:var(--rule)}
 .go .more{margin-top:10px;color:var(--accent);font-size:14px;font-weight:620;text-decoration:underline;text-underline-offset:3px}
