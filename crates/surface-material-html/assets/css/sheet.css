@@ -150,6 +150,12 @@
       border: 1px solid CanvasText;
       box-shadow: none;
     }
+
+    .sm-sheet__handle {
+      forced-color-adjust: none;
+      background-color: CanvasText;
+      opacity: 1;
+    }
   }
 
   /* M3 Expressive spatial enter motion (Spatial Slow). `translate` is

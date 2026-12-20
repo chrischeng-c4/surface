@@ -479,5 +479,10 @@
     .sm-drawer__link--active {
       outline: 2px solid Highlight;
     }
+
+    /* The modal drawer drops its edge above; here it needs one. */
+    .sm-drawer--modal .sm-drawer__panel {
+      border-inline-end: 1px solid CanvasText;
+    }
   }
 }
