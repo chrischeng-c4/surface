@@ -266,6 +266,14 @@
     outline-offset: var(--md-sys-state-focus-ring-gap, 2px);
   }
 
+  .sm-fab-menu__action:disabled,
+  .sm-fab-menu__action[aria-disabled="true"] {
+    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 12%, transparent);
+    color: color-mix(in srgb, var(--md-sys-color-on-surface) 38%, transparent);
+    box-shadow: none;
+    cursor: default;
+  }
+
   .sm-fab-menu__action-icon {
     inline-size: 24px;
     block-size: 24px;
