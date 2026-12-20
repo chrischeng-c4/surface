@@ -105,6 +105,35 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | Disabled, forced colors | `GrayText` icon and label | Platform | Met |
 | Modal panel, forced colors | The panel has a 1 px `CanvasText` edge | Platform | Met |
 
+### Behavior and keyboard (issue 509)
+
+The board is `project/html-behavior.dc.html` on the canvas
+[Surface Design](https://claude.ai/artifact/9KWLe6EAppxzNHexgVgeTZ). The owner
+confirmed it on 2026-12-21.
+
+The [shared rules](../md3-ux-contract.md#behavior-and-keyboard-issue-509)
+apply. Today the modal drawer is a `div` with a scrim. The script traps Tab, but
+the page behind stays reachable for assistive technology and for a focus call,
+and it scrolls. Without the script a server-open modal drawer covers the page,
+and its scrim does not close.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Modal dialog | The element with `id`, `.sm-drawer` and `.sm-drawer--modal` is a `<dialog>` named by `label`, opened with `showModal()`. Scrim and panel stay inside it | Contract, pillar 5; [APG modal dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/) | Planned |
+| Server-open | A modal drawer that the server rendered open becomes modal when the element upgrades | APG modal dialog | Planned |
+| Open state | A toggle, a close control, the scrim, Escape, and a change of `.sm-drawer--open` or `data-sm-open` by the application all go through `showModal()` and `close()`. The class and attribute stay true to it | Shared rule | Planned |
+| First focus | `autofocus`, else the current destination, else the first control. Also when the server renders it open | Contract, pillar 5 | Planned |
+| Return focus | To the toggle that opened it | Contract, pillar 5 | Met |
+| Escape | An inner overlay closes first | Contract, Escape layers | Met |
+| Page behind | Inert, and it does not scroll | [Page lock](../md3-ux-contract.md#page-lock-behind-a-modal) | Planned |
+| Without the script | A server-open modal drawer sits in the page flow without a scrim, as a server-open dialog does; a closed one stays hidden. An open `<dialog>` is `absolute` by default, so this state (`surface-drawer:not(:defined)`) sets `position: static`, no margin, border or own size, and a `relative` panel. Measured: the drawer is 300 wide and the next element follows it | [Dialog](dialog.md) | Planned |
+| Right-to-left | Opens from the right | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
+| Forced colors | The panel keeps its `CanvasText` edge | Platform | Met |
+
+Markup changes: the outer `div` of a modal drawer becomes `dialog`, and the
+panel loses `aria-modal`. Builder, option and class names stay. The standard
+drawer does not change.
+
 ---
 
 ## App Scaffold

@@ -90,6 +90,10 @@ size, wavy and time parity only. These three modes are a separate follow-up.
 | JavaScript off | Native `<input type="range">` handles pointer drag, keyboard `ArrowLeft`/`ArrowRight`/`ArrowUp`/`ArrowDown`/`Home`/`End`/`PageUp`/`PageDown`, right-to-left mirroring of the native input, and form submission. |
 | JavaScript on (`<surface-slider>`) | Keeps `.sm-slider__bubble` text in sync on `input`, toggles `.sm-slider--active` while dragging or keyboard-focused, and updates discrete active stop markers using CSS classes/data attributes (no inline styles; active fill ratio uses CSS range styling or discrete stop attributes). |
 
+Today the bubble stays at the end of the track at each value. The script writes
+the bare number into it, and `aria-valuetext` keeps the server's text: with
+`value_text` "20 percent", the value 100 is still read as "20 percent".
+
 ### Material rules
 
 See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
@@ -100,6 +104,23 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | Right-to-left, input | Handle, end icons and native arrow keys mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Active part, forced colors | `Highlight`; the inactive part keeps a `CanvasText` edge | Platform | Met |
 | Disabled, forced colors | Handle, edge and active part differ from enabled, in `GrayText` | Platform | Met |
+
+#### Behavior and keyboard (issue 509)
+
+The board is `project/html-behavior.dc.html` on the canvas
+[Surface Design](https://claude.ai/artifact/9KWLe6EAppxzNHexgVgeTZ). The owner
+confirmed it on 2026-12-21.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Bubble place | Centered over the handle at each value, held inside the control at both ends. No sideways scroll | Surface rule | Planned |
+| Value format | New option `SliderOptions::value_format(&str)`, default none, writes `data-sm-value-format`. `{value}` in it is the number. The script writes the result to the bubble and `aria-valuetext` | Surface rule; the contract allows no script callback | Planned |
+| `value_text` without a format | It stays while the value is the server's value. At another value the bubble shows the number and `aria-valuetext` is removed; back at the server's value both return. Text that the application writes during `input` is kept | ARIA `aria-valuetext`: it must match the value | Planned |
+| Events | `input` and `change` stay those of the native range | Platform | Met |
+| Without the script | The bubble is not shown | Shared rule | Planned |
+| `value_text` without the script | The server's `aria-valuetext` stays after the value changes. HTML has no way to update it | Platform | Stays |
+| Right-to-left | The bubble follows the mirrored handle | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Planned |
+| Forced colors | The bubble has a `CanvasText` edge | Platform | Met |
 
 A media player keeps its time and volume controls left-to-right ([Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl)). The page does that with `dir="ltr"` around the slider.
 
@@ -129,6 +150,12 @@ A media player keeps its time and volume controls left-to-right ([Material 3 bid
 
 ### HTML, classes, and behavior
 
+Today the column does not show the selected value: it starts at its first row.
+Scrolling it selects nothing. Page Up, Page Down, Home and End in the field
+scroll the page or do nothing. The column lists at most 61 values, so a range
+such as 0 to 100 ends at 60. The column is also a Tab stop, though it is
+`aria-hidden`. At its ends the wheel moves the page.
+
 For `Numeric`, the Light-DOM fallback is a native `<input type="number" role="spinbutton">` paired with step buttons (`.sm-scroll-field__step--dec` / `--inc`) and a snap-scroll wheel list (`.sm-scroll-field__wheel`). For `Choices`, the fallback is a native `<select>` synced with the visible scroll wheel list.
 
 | Mode | Behavior |
@@ -155,6 +182,40 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | Disabled, active wheel option | `background-color` `on-surface` 12 %, `color` `on-surface` 38 % | Contract, pillar 3 | Met |
 | Disabled, forced colors | Label, edges, value, unit, step icons and option text `GrayText`; the active option has a `GrayText` edge | Platform | Met |
 | Error, forced colors | The error text carries the state | Platform | Stays: the system palette has no error color |
+
+### Behavior and keyboard (issue 509)
+
+The board is `project/html-behavior.dc.html` on the canvas
+[Surface Design](https://claude.ai/artifact/9KWLe6EAppxzNHexgVgeTZ). The owner
+confirmed it on 2026-12-21.
+
+The [shared rules](../md3-ux-contract.md#behavior-and-keyboard-issue-509)
+apply. The native input or select stays the one control and the form value. The
+column is a pointer aid, hidden from assistive technology.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Selected row | The column shows the selected value in its middle row: on upgrade and after each change from any source | Canvas `scroll_field` | Planned |
+| Column scroll | Wheel, touch and trackpad move the column and it snaps. The row that settles in the middle becomes the value, with one `change` | Canvas `scroll_field` | Planned |
+| Ends of the column | `overscroll-behavior: contain`: the page does not move. Measured with the wheel: without it the page moved by 200 px at the bottom and 40 px at the top, with it by nothing | Surface rule | Planned |
+| Tab order | The column has `tabindex="-1"`; the input or select is the stop | Surface rule | Planned |
+| Loop | The column stops at its ends. `looping` applies to the step buttons and the arrow keys, as today | Canvas | Planned |
+| All values | The column has each value of the range. A range of more than 201 values draws no column | Surface rule | Planned |
+| Home, End, number | They keep moving the caret, as in any editable field (measured). APG lists them as value keys and also asks that the editing keys of a text field work; the field keeps the caret | [APG spinbutton](https://www.w3.org/WAI/ARIA/apg/patterns/spinbutton/), Surface rule | Met |
+| Home, End, choice | First and last choice. The page does not move. Today they change nothing on a closed select in Chrome on macOS | [APG listbox](https://www.w3.org/WAI/ARIA/apg/patterns/listbox/) | Planned |
+| PageUp, PageDown, number | PageUp increases and PageDown decreases by 10 steps, stopping at the ends | APG spinbutton (optional keys); 10 is a Surface rule | Planned |
+| PageUp, PageDown, choice | PageUp goes 10 choices toward the first, PageDown toward the last, stopping at the ends | Surface rule | Planned |
+| Arrow keys | As the native control does them: ArrowUp increases a number, and goes toward the first choice in a select | Platform | Met |
+| Without the script | Native input or select only. The column and the step buttons are not shown | [Shared rule](../md3-ux-contract.md#parts-that-need-the-script) | Planned |
+| Disabled | No scroll selection and no keys | Contract, pillar 3 | Planned |
+| Right-to-left, forced colors | As the rows above; the middle row is the selected row | Platform | Met |
+
+The column lists the lowest number or the first choice at the top, so ArrowUp
+brings the row below to the middle in the number form and the row above in the
+select form.
+
+Public options and class names stay. A range of 62 to 201 values gets more
+rows.
 
 ---
 

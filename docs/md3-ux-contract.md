@@ -261,6 +261,12 @@ step. Directional keys move within the group, skip disabled items (except where
 WAI-ARIA APG specifies discoverable disabled menu items), and mirror horizontal
 arrows under `dir="rtl"`.
 
+One `Tab` stop holds while the script runs. Without JavaScript there is no arrow
+key handling, so each control is a `Tab` stop of its own
+([behavior and keyboard](#behavior-and-keyboard-issue-509)). The table states
+the target. Where the HTML track does not meet a row, its component page says
+so.
+
 | Widget | ARIA Role Structure | `Tab` Entry Target | Directional Keys | `Home` / `End` | Activation & Selection | Special Keys |
 | --- | --- | --- | --- | --- | --- | --- |
 | **Tabs** | `tablist` > `tab` + `tabpanel` | Active selected tab (`aria-selected="true"`) | `ArrowLeft` / `ArrowRight` (wrap, RTL-aware) | First / last enabled tab | Click or `Enter`/`Space` activates (manual or auto) | `Tab` moves from active tab into `tabpanel` |
@@ -391,13 +397,19 @@ enhancement and Content Security Policy rules:
    - Every control emits standard semantic Light-DOM elements (`<button>`, `<a>`,
      `<input>`, `<select>`, `<dialog>`, `<details>`, `<nav>`, `<table>`,
      `<progress>`, `<hr>`).
-   - Not met today: menu items, and list and tab rows with a roving
-     `tabindex`, have `tabindex="-1"` from the server, so Tab does not reach
-     every one (a later batch of epic 504).
+   - Not met today: menu and FAB menu items, list row actions after the first,
+     segmented buttons and button group items have `tabindex="-1"` from the
+     server, so Tab does not reach them. A scroll field column and the time
+     picker's fields and dial are drawn but do nothing. See
+     [behavior and keyboard](#behavior-and-keyboard-issue-509).
    - Without JavaScript, links navigate, submit buttons and forms validate and
      submit, radios/checkboxes/switches/selects/ranges work natively, and
-     server-rendered `open(true)` dialogs, drawers, sheets, menus, and tabs
-     display and remain usable.
+     server-rendered `open(true)` dialogs, standard drawers, sheets, menus, and
+     tabs display. Their links and submit buttons work. Their other controls do
+     nothing: a close button, a tab button, a calendar day. A closed menu,
+     modal drawer or modal sheet cannot be opened. A server-open modal drawer
+     covers the page with a scrim that does not close (planned: see
+     [navigation](material-web/navigation.md)).
    - Custom element wrappers (`<surface-*>`) live in the Light DOM with **zero
      Shadow DOM** so native `<label for>`, form participation, and
      `@layer surface-material` CSS always work.
@@ -511,6 +523,118 @@ is what keeps them equal to it.
 
 ---
 
+
+## Behavior and keyboard (issue 509)
+
+Each component page has a "Material rules" table for
+[issue 509](https://github.com/chrischeng-c4/surface/issues/509). These rules
+are shared. "Planned" rows are not met by the code yet. What the code did was
+measured in headless Chrome on 2026-12-20 with mouse, wheel, key and touch
+input, with and without the script.
+
+Source names: **APG** is the
+[WAI-ARIA Authoring Practices](https://www.w3.org/WAI/ARIA/apg/). **ARIA** is
+[WAI-ARIA 1.2](https://www.w3.org/TR/wai-aria-1.2/).
+
+| Topic | Rule | Source | State |
+| --- | --- | --- | --- |
+| Tab order without the script | Tab reaches each enabled link and button that does something. The server writes no `tabindex="-1"` on it. One exception: the calendar of a date picker with `open(true)` keeps its buttons as Tab stops though they do nothing, because hiding them would hide the calendar that the application asked to show | Pillar 6 | Planned |
+| Before the script runs | Tab stops are the native ones. When the element upgrades, a focused row or item keeps its focus and becomes the one stop | Surface rule | Planned |
+| One Tab stop with the script | Each list, menu, segmented button and button group has one. The script sets it when the element upgrades | Pillar 4; [APG listbox](https://www.w3.org/WAI/ARIA/apg/patterns/listbox/), [APG menu](https://www.w3.org/WAI/ARIA/apg/patterns/menubar/). For a button group without selection it is a Surface rule | Met |
+| Items added later | Each of those elements watches its own subtree with a `MutationObserver` (children, `disabled`, `hidden`, `aria-disabled`, `aria-selected`) and sets `tabindex` again. The current stop stays if it is still there and enabled | Surface rule | Planned |
+| Parts that need the script | A part that does nothing without the script has `display: none` until its custom element is defined (`:not(:defined)`). See [parts that need the script](#parts-that-need-the-script) | Surface rule | Planned |
+| Server-open modals | A modal sheet, drawer or date picker that the server rendered open becomes modal when its element upgrades, as a dialog does. Today only the dialog does (`:modal` is false for the sheets and the date picker) | [APG modal dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/) | Planned |
+| Server changes | An element that the application re-renders in place follows the new open state and value | Pillar 6 | Planned |
+| Events | A value that the user commits fires `input` where the native control does, then one `change`. A draft that is cancelled fires none | Platform | Planned for the new paths |
+| Page behind a modal | It does not scroll. See below | [APG modal dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/): content outside is inert | Planned |
+| `aria-haspopup` | A menu trigger has `menu`, and the date picker toggle has `dialog`, as today. The script adds nothing to a trigger that the application owns, also not one that opens a dialog, sheet or drawer. The application may write `aria-haspopup="dialog"`, and the script keeps it | ARIA `aria-haspopup`: it fits a trigger that shows it opens a popup, and authors are advised to avoid it otherwise | Met |
+
+### Parts that need the script
+
+`@media (scripting: none)` is not enough: it misses a script that is blocked,
+late or failed. The rule uses `:not(:defined)` on the host, for example
+`surface-time-picker:not(:defined) .sm-time-picker__segments`.
+
+Measured in Chrome 159 with the time picker, a module script from a local
+server:
+
+| Rule | Script | Result |
+| --- | --- | --- |
+| `display: none` | On time, 10 loads | No paint before the element was defined, no layout shift |
+| `display: none` | 600 ms late | The parts appear later; layout shift 0.026 |
+| `display: none` | Not loaded | The native input only, no shift |
+| `visibility: hidden` | On time, 10 loads | A shift in 1 load (0.103) |
+| `visibility: hidden` | 600 ms late | Layout shift 0.103 |
+
+So the choice is `display: none`. A late script still moves the layout once.
+The time picker is the only part that was measured; each code change measures
+its own part.
+
+### Page lock behind a modal
+
+Today the page behind each modal of the HTML track scrolls: with the wheel over
+the scrim or the surface, with Page Down, Space, the arrow keys and End, and
+with a touch drag on the scrim. This was measured for the dialog, the modal side
+and bottom sheets, the modal drawer and the modal date picker.
+
+The target:
+
+- The lock acts on the element that gives the viewport its overflow: `<html>`,
+  or `<body>` when the computed overflow of `<html>` is `visible` and that of
+  `<body>` is not. Locking the wrong one can move the page: with
+  `html, body { height: 100% }` and `body { overflow: auto }`, a rule on
+  `:root` moved the page from 500 to 0.
+- CSS cannot read which element it is. When the element upgrades, and before
+  `showModal()` while no modal is open, it reads both and sets
+  `data-sm-scroll-lock="body"` on `<html>`, or removes it.
+- Two rules in `base.css` set `overflow: hidden !important` on that element
+  while `:root` `:has()` a Surface modal that matches `:modal`. An `!important`
+  declaration in a cascade layer wins over every application rule outside a
+  layer. No inline style is used, so a strict `style-src` policy allows it.
+- The lock ends by itself when the last modal closes or leaves the document.
+  Nested modals keep it, also when the outer one closes first.
+- The scroll position does not change. A long modal still scrolls its own
+  content.
+- A scrollbar that takes width must not make the page jump. Before
+  `showModal()`, the element also sets `data-sm-scrollbar` on `<html>` if
+  `innerWidth` is larger than the client width, and removes it if not. The rule
+  then adds `scrollbar-gutter: stable !important` on `<html>`.
+
+Measured with these rules in a test page: Chrome 159, classic 15 px scrollbar,
+wheel over the scrim and over the surface, Page Down, Arrow Down, End, and a
+touch drag on the scrim.
+
+| Page | Without the lock | With the lock |
+| --- | --- | --- |
+| Plain; `html { overflow-y: scroll }`; `html { overflow: auto !important }` | The page moves | Stays at 500 |
+| `height: 100%`, `body { overflow: auto }`, `<html>` visible | The page moves | Stays at 500; the lock is on `<body>` |
+| The same with `html { overflow-y: auto }`: `<body>` scrolls itself | Does not move | Does not move, no jump |
+| The application's own scroll container, modal inside or outside it | Does not move | Does not move |
+| Nested modals, outer closed first; open modal removed from the document | - | Locked while one is open, then free |
+
+Without the gutter the content width went from 985 to 1000; with it, it stayed
+985, also when the lock was on `<body>`. A test measures the width with
+`document.body.getBoundingClientRect()`: the `clientWidth` of the root changes
+with `scrollbar-gutter`.
+
+What stays:
+
+- A scroll container that is not the viewport is not locked: a `<body>` that
+  scrolls itself, or a panel of the application. Input from the modal did not
+  move it in the test; a script can.
+- An inline `!important` overflow on `<html>` or `<body>` wins.
+- A page that styles its scrollbar with `::-webkit-scrollbar` shifts by the
+  scrollbar width. Chrome ignores `scrollbar-gutter` there.
+- A browser without `:has()` does not lock.
+- The target element and the scrollbar are read when the element upgrades and
+  before each `showModal()` of the element, not before the application's own
+  `showModal()` call. Such a modal is locked with what was read last.
+- Safari, Firefox and touch hardware were not measured.
+
+The canvas track has its own rule: see
+[input in a host page](web-embed.md#input-in-a-host-page).
+
+---
 
 ## Cross-references
 

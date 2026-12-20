@@ -136,6 +136,21 @@ surface-material = { git = "https://github.com/chrischeng-c4/surface", rev = "<c
 surface-platform = { git = "https://github.com/chrischeng-c4/surface", rev = "<commit>" }
 ```
 
+## Page scroll behind a modal (planned)
+
+A Surface modal of the HTML track will lock the scroll of the viewport
+([issue 509](https://github.com/chrischeng-c4/surface/issues/509)). Today it
+does not. The element will set `data-sm-scroll-lock` and `data-sm-scrollbar` on
+`<html>`, and the style sheet sets `overflow` with `!important`. Not locked:
+
+- A scroll container of your application, and a `<body>` that scrolls itself.
+- A page whose `<html>` or `<body>` has an inline `!important` overflow.
+- A browser without `:has()`.
+
+A page with a `::-webkit-scrollbar` style shifts by the scrollbar width, and so
+can a modal that you open with your own `showModal()` call. See the
+[page lock](md3-ux-contract.md#page-lock-behind-a-modal).
+
 ## API stability
 
 Surface is pre-1.0. No semver stability guarantee applies until step
