@@ -10,7 +10,7 @@ use surface_docs_site::{
     pages::{self, Build},
     scene::{self, StoryApp},
     stories,
-    template::Selection,
+    template::{with_value, Selection},
 };
 
 const PAGE: &str = "components/text-fields.html";
@@ -270,6 +270,46 @@ fn the_state_cards_hold_text_and_show_their_state() {
     assert_eq!(states.matches(" disabled").count(), 1);
     assert_eq!(states.matches("aria-invalid").count(), 1);
     assert!(states.contains(ERROR));
+}
+
+#[test]
+fn each_card_input_has_one_value() {
+    let site = site();
+    let states = section(page(&site, PAGE), "states");
+    let inputs: Vec<&str> = states
+        .split("<input ")
+        .skip(1)
+        .map(|part| part.split('>').next().unwrap())
+        .collect();
+    assert_eq!(inputs.len(), 4);
+    for input in inputs {
+        let input = format!(" {input}");
+        assert_eq!(attributes(&input, "value"), ["jo@example.com"], "{input}");
+    }
+}
+
+#[test]
+fn a_card_value_is_escaped_and_goes_to_text_inputs_only() {
+    let text = "a \"b\" <c> 😀";
+    let escaped = "a &quot;b&quot; &lt;c&gt; 😀";
+    for (markup, wanted) in [
+        (
+            "<input id=\"a\" type=\"email\" value=\"\" placeholder=\" \">",
+            format!("<input id=\"a\" type=\"email\" value=\"{escaped}\" placeholder=\" \">"),
+        ),
+        (
+            "<input type=\"text\"><input type=\"text\" value=\"old\">",
+            format!("<input value=\"{escaped}\" type=\"text\"><input type=\"text\" value=\"{escaped}\">"),
+        ),
+    ] {
+        assert_eq!(with_value(markup, text), wanted);
+    }
+    for kind in [
+        "checkbox", "radio", "hidden", "button", "submit", "reset", "file",
+    ] {
+        let markup = format!("<input type=\"{kind}\" value=\"on\">");
+        assert_eq!(with_value(&markup, text), markup);
+    }
 }
 
 struct Fonts;

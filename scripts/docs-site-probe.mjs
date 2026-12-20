@@ -30,7 +30,7 @@ const overlay = (disabled) => `<div class="ovtrig"><button type="button" id="tri
 const fixture = (body, cards) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="../assets/surface-material.css"><link rel="stylesheet" href="../assets/site.css"><script type="module" src="../assets/site.js"></script></head><body>
 <div class="card pg" data-family="fixture" data-code="code.json">${opt("disabled", "on", 1, false, " data-toggle")}${["0", "-1", "-2", "-3"].map((d, i) => opt("density", d, i, i === 0, ` data-hint="${d}"`)).join("")}<p id="density-hint">0</p>${opt("theme", "light", 0, true)}${opt("theme", "dark", 1, false)}
 <div class="m3 pbody ov" id="html-preview" data-density=".sm-x">${body(false)}</div></div>${cards ? `
-<div class="m3 card statesrow"><div class="stc" data-state="focus" data-class="" data-set=""><div class="stp">${body(false)}</div></div></div>` : ""}
+<div class="m3 card statesrow"><div class="stc" data-state="focus" data-class="" data-set="" data-value="a &quot;b&quot; &lt;c&gt; 😀"><div class="stp">${body(false)}</div></div></div>` : ""}
 <template data-preview="0">${body(false)}</template><template data-preview="1">${body(true)}</template></body></html>`;
 // Tabs as the HTML crate writes them. With the control on, the second tab is off.
 const tab = (id, on, off) => `<button type="button" role="tab" id="t-${id}" aria-controls="p-${id}" aria-selected="${on}" tabindex="${on ? 0 : -1}"${off ? " disabled" : ""}>${id}</button>`;
@@ -682,6 +682,8 @@ async function main() {
     await click('[data-control="theme"][data-value="dark"]');
     await sleep(200);
     const card = await js(`(() => { const c = document.querySelector('.stp'); const q = (s) => c.querySelector(s); return [q('[aria-controls]').getAttribute('aria-controls'), q('[aria-labelledby]').getAttribute('aria-labelledby'), q('[aria-describedby]').getAttribute('aria-describedby'), q('[aria-labelledby]').tabIndex].join(); })()`);
+    const held = await js(`[...document.querySelectorAll('.stp input')].map((i) => i.getAttribute('value') ?? '-').join('|')`);
+    check(`fixture at ${width}: the card value goes to text inputs only`, held === 'a "b" <c> 😀|-', held);
     check(`fixture at ${width}: a state card renames every reference`, card === "panel-focus,tab-focus,hint-focus count-focus,-1", card);
     check(`fixture at ${width}: no script error`, errors.length === 0, errors.join("; "));
   }
