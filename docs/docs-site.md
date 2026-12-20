@@ -588,7 +588,7 @@ The typed text stays when a control changes, in both forms.
 | --- | --- |
 | Example | A "Wi-Fi" switch |
 | Builders | `switch`, `switch_with_options` |
-| Controls | Value: Off, On. Icons: off, on. Supporting text (HTML only): off, on. Disabled: off, on |
+| Controls | Selected: off, on. Icons: off, on. Supporting text (HTML only): off, on. Disabled: off, on |
 | HTML previews | 2 × 2 × 2 × 2 = 16 |
 | States | Off, On, Disabled off, Disabled on. The cards follow Icons |
 | Sizes | Fixed. Both forms: track 52 × 32. Thumb, canvas: 16 off, 24 on or with an icon, 28 pressed. Thumb, HTML: 16 off, 24 on or with icons, 28 pressed. Row: 40 in both forms, where no touch target applies. Touch target 48: HTML on a coarse pointer, with no pointer or with `data-sm-target="touch"`; canvas by the target mode of the theme (by default on a coarse pointer, or at standard density when the host does not say) |

@@ -13,7 +13,7 @@ pub const STORY: Story = Story {
     controls: &[
         Control {
             id: "value",
-            label: "Value",
+            label: "Selected",
             form: None,
             default: 0,
             values: &[

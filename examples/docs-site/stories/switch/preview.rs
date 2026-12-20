@@ -51,7 +51,7 @@ fn options<'a>(
     }
 }
 
-/// The live switch is controlled: the scene keeps its value. The Value control
+/// The live switch is controlled: the scene keeps its value. The Selected control
 /// sets it, and input changes it until that control does.
 #[derive(Default)]
 pub struct SwitchScene {

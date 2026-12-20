@@ -58,7 +58,7 @@ fn the_page_comes_from_its_story() {
     assert!(!page.contains("The demo for this family is not built yet."));
     let try_it = section(page, "try");
     for label in [
-        "Value",
+        "Selected",
         "Icons",
         "Supporting text",
         "Disabled",
@@ -122,7 +122,7 @@ fn there_is_a_preview_and_code_for_each_combination() {
     let all: BTreeMap<String, serde_json::Value> =
         serde_json::from_str(site.get("assets/switch-code.json").unwrap()).unwrap();
     assert_eq!(all.len(), 16 * 4 * 2);
-    // Value, Icons, Supporting text, Disabled, density, theme.
+    // Selected, Icons, Supporting text, Disabled, density, theme.
     let code = |key: &str, form: &str| all[key][form].as_str().unwrap();
     let base = "0|0|0|0|0|0";
     assert!(code(base, "html").contains("switch::<Plain>(options)"));
@@ -225,6 +225,22 @@ fn the_three_canvas_switches_fit_their_canvas() {
                     b.x >= 0. && b.y >= 0. && b.x + b.width <= width && b.y + b.height <= height,
                     "{density} {id} at {width}: {b:?} in {height}"
                 );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_fixed_canvas_switches_follow_selected_and_icons() {
+    for selected in [0, 1] {
+        for icons in [0, 1] {
+            let (runtime, _) = run(selection([selected, icons, 0, 0], 0, false), 460.);
+            let dom = runtime.dom();
+            for id in ["state-enabled", "state-disabled"] {
+                let node = dom.get(dom.by_id(id).unwrap()).unwrap();
+                assert_eq!(node.is_checked(), Some(selected == 1), "{id}");
+                let icon = dom.by_id(&format!("{id}-icon"));
+                assert_eq!(icon.is_some(), icons == 1, "{id}");
             }
         }
     }
