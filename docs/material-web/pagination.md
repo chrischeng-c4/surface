@@ -36,6 +36,9 @@ For an empty result and for one page, the app passes no actions. On the first
 page it passes no `previous`, on the last page no `next`. Surface does no page
 arithmetic and writes no language of its own.
 
+The owner confirmed the boards on 2026-12-20 and decided: no page numbers in
+this version.
+
 | `PageSize` | Default | Notes |
 | --- | --- | --- |
 | `label` | Required | Visible label of the select |

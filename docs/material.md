@@ -3345,12 +3345,13 @@ values of the HTML specifications, which also hold the sizes per density.
 
 The boards are on the canvas
 [Surface Design](https://claude.ai/artifact/9KWLe6EAppxzNHexgVgeTZ), page "New
-components". The design waits for the confirmation of the owner.
+components". The owner confirmed the boards on 2026-12-20.
 
 Each builder is a `Theme` method. It is controlled by the app and returns
 `None` for the same invalid input as HTML. It also returns `None` for a blank
-`id`, and `skeleton` and `description_list` for a width or height that is not
-finite or not above 0. Options take
+`id`, `skeleton` for a `width` or `height` that is not finite or not above 0,
+and `description_list` for an `available_width` that is not finite or not above
+0. Options take
 `direction: LayoutDirection`, and `density: Option<Density>` where HTML has a
 density table. Public names are only added. Controls have the state layers and
 the ripple of the other canvas controls.

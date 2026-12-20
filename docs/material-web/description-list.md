@@ -11,7 +11,7 @@ resource.
 ## Types and builder
 
 - `description_list<H: Host>(options: DescriptionListOptions<'_, H>) -> Option<Node<H>>`
-- No custom element.
+- No custom element; a plain `div` host.
 - `DescriptionLayout`: `Stacked` (default, term above value), `Inline` (term
   beside value)
 - `DescriptionColumns`: `One` (default), `Two`, `Three`

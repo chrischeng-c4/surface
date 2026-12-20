@@ -31,6 +31,9 @@ confirm**; the token files of this repository have none). There is no primary
 tone: in the light scheme it looks almost the same as the neutral one, and it
 has no use.
 
+The owner confirmed the boards on 2026-12-20 and decided: no success or warning
+tone in this version.
+
 ## HTML structure
 
 ```html
@@ -101,6 +104,8 @@ See [material.md](../material.md#planned-batch-a-of-523).
 - HTML strings for each tone, with and without an icon; every `None` case.
 - Computed style: each tone in light and dark, the selected and disabled row,
   forced colors, ellipsis at 390, right-to-left.
-- Contrast of each tone is at least 4.5:1.
+- Contrast of each tone is at least 4.5:1. For the `Tertiary` and `Error` tones
+  this is checked for their text, and their fill can be told apart from the fill
+  of a selected row.
 - A parity test in the canvas crate (`surface-material`): `Theme::tag` in the
   neutral tone and `ListTrailing::Tag` use the token values.
