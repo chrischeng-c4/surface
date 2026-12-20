@@ -106,8 +106,8 @@ fn the_page_comes_from_its_story() {
         "Follows the controls above. The application keeps the value of a canvas field."
     ));
     assert!(code.contains(
-        "<span class=\"mono\">Theme::outlined_text_field</span> and \
-         <span class=\"mono\">Theme::filled_text_field</span> return"
+        "<span class=\"mono\">outlined_text_field</span> and \
+         <span class=\"mono\">filled_text_field</span> return"
     ));
     let sizes = section(page, "sizes");
     assert!(sizes.contains("Fixed sizes. A text field has no size option."));
@@ -265,7 +265,7 @@ fn ids_and_references_are_unique_and_resolve() {
 fn the_state_cards_hold_text_and_show_their_state() {
     let site = site();
     let states = section(page(&site, PAGE), "states");
-    assert_eq!(states.matches("value=\"jo@example.com\"").count(), 4);
+    assert_eq!(states.matches(" value=\"jo@example.com\"").count(), 4);
     assert_eq!(states.matches(" readonly").count(), 1);
     assert_eq!(states.matches(" disabled").count(), 1);
     assert_eq!(states.matches("aria-invalid").count(), 1);
@@ -423,12 +423,13 @@ fn the_canvas_fields_fit_their_canvas() {
                 for id in BOXES {
                     let node = runtime.dom().by_id(id).unwrap_or_else(|| panic!("no {id}"));
                     let b = runtime.computed().unwrap().nodes[node.index()].bounds;
+                    // The padding of the canvas stays free above and below.
                     assert!(
                         b.x >= 0.
-                            && b.y >= 0.
+                            && b.y >= scene::GAP
                             && b.width <= 280.
                             && b.x + b.width <= width
-                            && b.y + b.height <= height,
+                            && b.y + b.height <= height - scene::GAP,
                         "{appearance} {density} {id} at {width}: {b:?} in {height}"
                     );
                 }

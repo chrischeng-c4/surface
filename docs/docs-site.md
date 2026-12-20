@@ -2,7 +2,7 @@
 
 Status: **built in part** (2026-12-19). Tracked in
 [issue 474](https://github.com/chrischeng-c4/surface/issues/474). Not built:
-demos of families other than Button, Checkbox, Switch and Tabs. The owner approved the choices
+demos of families other than Button, Checkbox, Switch, Tabs and Text fields. The owner approved the choices
 below on 2026-12-19.
 
 ## Goal and reader
@@ -19,7 +19,7 @@ The site shows what the code does now. It does not show planned behavior.
 | --- | --- | --- |
 | Home | What Surface is, the HTML and WebGPU forms of a component, how to add the crates | Text written for the site, checked against the [README](../README.md) and [consuming](consuming.md) |
 | Component overview | All families in groups, with the status of each track | [`material-coverage.json`](material-coverage.json) for the families and the status |
-| Component page | One for each family; Button, Checkbox, Switch and Tabs have demos | See below |
+| Component page | One for each family; Button, Checkbox, Switch, Tabs and Text fields have demos | See below |
 
 The status on a page comes from the three tracks in the JSON file:
 `canvas_native`, `canvas_web` and `html`. The page also shows what the status
@@ -209,7 +209,8 @@ option.
 A value can replace the builder call. The base file puts `//@ call` on a line
 of its own above the last expression of the function, and the value's code
 starts with `//@ call` and holds the other expression. At most one control of a
-combination replaces the call.
+combination replaces the call. The page names each builder that replaces it
+below the code, and does not list it under other builders.
 
 Rules for a story author:
 
@@ -553,7 +554,7 @@ pub fn terms_checkbox<M>(
 
 ### Batch 1 pages
 
-Status: **built** for Switch and Tabs; planned for the other three
+Status: **built** for Switch, Tabs and Text fields; planned for the other two
 ([issue 488](https://github.com/chrischeng-c4/surface/issues/488)). Each page also has the Density and Theme controls. A
 control with no mark changes both forms.
 
@@ -580,7 +581,10 @@ The note below a preview says what the form does not do, as listed below.
 | Canvas | The live field with its label and supporting or error text, then an enabled and a disabled field |
 | Missing | No Required on the canvas. The canvas has several lines and a counter only in other builders |
 
-The typed text stays when a control changes, in both forms.
+The typed text stays when a control changes, in both forms. The canvas fields
+keep 8 above the face for the floating label. The state cards hold a sample
+value (`PageText.card_value`). The line below the canvas code names both
+builders, because Filled replaces the builder call.
 
 #### Switch
 
