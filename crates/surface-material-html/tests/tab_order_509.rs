@@ -30,10 +30,7 @@ fn actions_list() -> Node<Plain> {
         ListOptions::new("la", "Actions")
             .item(link_row("la-1", "One").trailing(vec![more]))
             .item(link_row("la-off", "Off").disabled(true))
-            .item(
-                ListItem::new("la-2", "Two")
-                    .action(ListItemAction::Submit(SubmitAction::new())),
-            )
+            .item(ListItem::new("la-2", "Two").action(ListItemAction::Submit(SubmitAction::new())))
             .item(
                 ListItem::new("la-3", "Three")
                     .action(ListItemAction::Submit(SubmitAction::new()))
@@ -58,8 +55,7 @@ fn options_list() -> Node<Plain> {
 
 fn menu_items<'a>(prefix: &'static str) -> Vec<MenuItem<'a, Plain>> {
     let item = |label: &'a str, key: &'static str, action| {
-        MenuItem::new(label, action)
-            .data("data-key", format!("{prefix}-{key}"))
+        MenuItem::new(label, action).data("data-key", format!("{prefix}-{key}"))
     };
     let act = || MenuItemAction::Submit(SubmitAction::new());
     vec![
@@ -134,7 +130,11 @@ fn group() -> Node<Plain> {
             .item(ButtonGroupItem::new("bg-1", "Left", submit()))
             .item(ButtonGroupItem::new("bg-off", "Off", submit()).disabled(true))
             .item(ButtonGroupItem::new("bg-2", "Center", submit()).selected(true))
-            .item(ButtonGroupItem::new("bg-3", "Right", ButtonAction::Link(href("#x"))))
+            .item(ButtonGroupItem::new(
+                "bg-3",
+                "Right",
+                ButtonAction::Link(href("#x")),
+            ))
             .item(
                 ButtonGroupItem::new("bg-offlink", "No", ButtonAction::Link(href("#x")))
                     .disabled(true),
@@ -151,8 +151,14 @@ fn families() -> Vec<(&'static str, Node<Plain>)> {
         ("menu", open_menu()),
         ("split-button", open_split_button()),
         ("fab-menu", open_fab_menu()),
-        ("segmented-single", segmented("sg", SegmentedSelection::Single)),
-        ("segmented-multi", segmented("sm", SegmentedSelection::Multiple)),
+        (
+            "segmented-single",
+            segmented("sg", SegmentedSelection::Single),
+        ),
+        (
+            "segmented-multi",
+            segmented("sm", SegmentedSelection::Multiple),
+        ),
         ("button-group", group()),
     ]
 }
@@ -209,8 +215,16 @@ fn fab_menu_entries_have_no_tabindex() {
 
 #[test]
 fn segments_and_group_items_have_no_tabindex() {
-    assert_no_tabindex(&segmented("sg", SegmentedSelection::Single), "sm-segmented__item", 4);
-    assert_no_tabindex(&segmented("sm", SegmentedSelection::Multiple), "sm-segmented__item", 4);
+    assert_no_tabindex(
+        &segmented("sg", SegmentedSelection::Single),
+        "sm-segmented__item",
+        4,
+    );
+    assert_no_tabindex(
+        &segmented("sm", SegmentedSelection::Multiple),
+        "sm-segmented__item",
+        4,
+    );
     assert_no_tabindex(&group(), "sm-button-group__item", 5);
 }
 
@@ -224,7 +238,10 @@ fn the_probe_fixture_is_the_builder_output() {
             render_node(&node)
         ));
     }
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/tab_order_509.html");
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/tab_order_509.html"
+    );
     if std::env::var_os("UPDATE_FIXTURES").is_some() {
         std::fs::write(path, &html).expect("the fixture is written");
     }
