@@ -356,3 +356,30 @@ fn a_disabled_tab_is_never_the_selected_one() {
     assert_eq!(selected(&runtime, "team"), Some(false));
     assert_eq!(selected(&runtime, "general"), Some(true));
 }
+
+#[test]
+fn the_html_preview_has_the_note_of_the_board() {
+    let site = site();
+    let try_it = section(page(&site, PAGE), "try");
+    assert!(try_it.contains(
+        "<p class=\"pnote\"><span>Arrow keys move and select at once. With JavaScript off the \
+         chosen tab and its panel show; the other tabs do not switch. Use links for tabs that \
+         must switch then.</span></p>"
+    ));
+}
+
+/// A canvas label that wraps makes its bar higher than the number.
+#[test]
+fn the_fact_line_gives_secondary_icon_tabs_no_canvas_height() {
+    let site = site();
+    let all: BTreeMap<String, serde_json::Value> =
+        serde_json::from_str(site.get("assets/tabs-code.json").unwrap()).unwrap();
+    let facts = |key: &str| all[key]["facts"].as_str().unwrap();
+    assert_eq!(
+        facts("1|1|0|0|0|3|0"),
+        "Tabs 36 dp high at density -3 in the HTML version. \
+         On the canvas, a label that wraps makes the bar higher."
+    );
+    assert_eq!(facts("1|0|0|0|0|3|0"), "Tabs 36 dp high at density -3.");
+    assert_eq!(facts("0|1|0|0|0|3|0"), "Tabs 52 dp high at density -3.");
+}

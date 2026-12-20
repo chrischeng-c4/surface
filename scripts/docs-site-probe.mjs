@@ -506,7 +506,7 @@ async function main() {
       check(`tabs at ${width}: ${control} ${value} ${canvasChanges ? "changes" : "keeps"} the canvas`, ((await shot("#gpu-canvas")) !== c) === canvasChanges);
       check(`tabs at ${width}: ${control} ${value} changes the code`, await until(`[document.querySelector('#code-html').textContent, document.querySelector('#code-canvas').textContent].join('\\n') !== ${JSON.stringify(t)}`, 5000));
     }
-    check(`tabs at ${width}: the facts follow the controls`, (await js(`document.querySelector('#facts').textContent`)).includes("Tabs 36 dp high at density -3."), await js(`document.querySelector('#facts').textContent`));
+    check(`tabs at ${width}: the facts follow the controls`, (await js(`document.querySelector('#facts').textContent`)).includes("Tabs 36 dp high at density -3 in the HTML version."), await js(`document.querySelector('#facts').textContent`));
     check(`tabs at ${width}: no horizontal scroll with all controls on`, await noScroll());
 
     await open("components/tabs.html");

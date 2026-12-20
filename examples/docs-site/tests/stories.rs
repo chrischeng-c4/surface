@@ -289,6 +289,15 @@ pub fn other(o: u8) -> View<M> { todo!() }
         "See <code>Self::a</code> here."
     );
     assert_eq!(table::summary(""), "-");
+    // A sentence may run over several lines of the first paragraph.
+    assert_eq!(
+        table::summary("A thing that runs\nover two lines. The rest."),
+        "A thing that runs over two lines."
+    );
+    assert_eq!(
+        table::summary("No period\n\nSecond paragraph."),
+        "No period"
+    );
 }
 
 fn root() -> std::path::PathBuf {
