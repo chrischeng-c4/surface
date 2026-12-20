@@ -41,7 +41,7 @@ const PAGE = `<!doctype html><html><head></head><body>
 <div id="cover"><button id="covered">c</button><div></div></div></body></html>`;
 
 /** Run the runner on hand-written cases; these are runner tests, not components. */
-const run = (cases, families = [{ name: "fixture", cases }]) => {
+const run = (cases, families = [{ name: "fixture", cases }], args = []) => {
   const dir = mkdtempSync(join(tmpdir(), "surface-style-test-"));
   dirs.push(dir);
   writeFileSync(join(dir, "page.html"), PAGE);
@@ -49,7 +49,7 @@ const run = (cases, families = [{ name: "fixture", cases }]) => {
   writeFileSync(join(dir, "test.js"), "function defineSurfaceElements() {}");
   writeFileSync(join(dir, "cases.json"), JSON.stringify({ pages: { page: { script: true } }, families }));
   return new Promise((resolve) => {
-    execFile(process.execPath, [runner, dir, join(dir, "test.css"), join(dir, "test.js")], (error, stdout, stderr) =>
+    execFile(process.execPath, [runner, dir, join(dir, "test.css"), join(dir, "test.js"), ...args], (error, stdout, stderr) =>
       resolve({ code: error ? error.code : 0, out: stdout + stderr })
     );
   });
@@ -88,6 +88,22 @@ test("families without cases are reported, and a run of only them fails", async 
   assert.equal(r.code, 1, r.out);
   assert.match(r.out, /stub: no cases yet/);
   assert.match(r.out, /no case ran/);
+});
+
+test("--family and --skip-family split a run, and no case falls out", async () => {
+  const families = ["a", "b", "c"].map((name) => ({ name, cases: [one(width(100))] }));
+  const ran = async (...args) => {
+    const r = await run([], families, args);
+    return { ...r, names: [...r.out.matchAll(/^PASS (\w+)\//gm)].map((m) => m[1]).join("") };
+  };
+  assert.equal((await ran("--family", "b")).names, "b");
+  assert.equal((await ran("--skip-family", "b")).names, "ac");
+  const unknown = await ran("--skip-family", "d");
+  assert.equal(unknown.code, 2, unknown.out);
+  assert.match(unknown.out, /no such family: d/);
+  const none = await ran("--family", "a", "--skip-family", "a");
+  assert.equal(none.code, 1, none.out);
+  assert.match(none.out, /no case ran/);
 });
 
 test("a selector that finds nothing is a failure", async () => {

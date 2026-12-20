@@ -37,6 +37,7 @@ const MET_DISABLED: Rule = Rule::met("Disabled, forced colors: GrayText");
 const SLOT: Rule = Rule::met("Selected row: slot content stays readable");
 const RING: Rule = Rule::met("Selected row, forced colors: a HighlightText focus ring");
 const BOTH: Rule = Rule::met("Selected and disabled: no fill, GrayText, still told apart");
+const RING_OUTER: Rule = Rule::met("Selected, forced colors: a CanvasText focus ring");
 const ONCE: Rule = Rule::met("Disabled, forced colors: GrayText is not dimmed again");
 const EXTRA: Rule = Rule::met("Forced colors: ring, stops and edges in system colors");
 const MET_EDGE: Rule = Rule::met("Forced colors: an edge in a system color");
@@ -1331,6 +1332,40 @@ fn rings(f: &mut Family) {
     );
 }
 
+/// The ring of a selected part is drawn outside its fill, on the canvas. A
+/// scroll field option takes no focus, so it has no ring to check.
+fn outer_rings(f: &mut Family) {
+    for (id, page, selector) in [
+        ("button", "fc-button", "#b-on"),
+        ("segmented", "fc-segmented", "#s-on"),
+        ("date-day", "fc-date", "[data-sm-date=\"2026-12-16\"]"),
+        ("period", "fc-time", ".sm-time-picker__period-btn--active"),
+    ] {
+        for (part, expect) in [
+            ("color", Expect::color("outline-color", "CanvasText")),
+            (
+                "style",
+                Expect::Style {
+                    prop: "outline-style",
+                    equals: "solid",
+                },
+            ),
+        ] {
+            f.check(
+                Check::new(
+                    RING_OUTER,
+                    format!("{id}-outer-ring-{part}"),
+                    page,
+                    selector,
+                    expect,
+                )
+                .state(State::Focus)
+                .modes(FORCED),
+            );
+        }
+    }
+}
+
 /// The one edge that tells a selected, disabled part from the others.
 fn inner_edge(f: &mut Family, id: &str, page: &'static str, selector: &str) {
     for (part, expect) in [
@@ -1571,6 +1606,7 @@ pub fn family() -> Family {
     unchanged(&mut f);
     slots(&mut f);
     rings(&mut f);
+    outer_rings(&mut f);
     selected_and_disabled(&mut f);
     extras(&mut f);
     f
