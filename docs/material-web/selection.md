@@ -115,6 +115,17 @@ Markup does not change. The state layer is a pseudo element of `.sm-switch__thum
 - `radio_group` emits `<fieldset id class="sm-radio-group">` with `<legend class="sm-radio-group__legend">`, `<div class="sm-radio-group__items">`, and optional `<p id="{id}-support" class="sm-radio-group__support">`.
 - Active error adds `.sm-radio-group--error` and `aria-invalid="true"` on `<fieldset>`, with `aria-describedby="{id}-support"`.
 
+### Material rules
+
+See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Right-to-left | Circle before the label, from the right; the arrow keys follow the visual order (native) | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
+| Selected, forced colors | `Highlight` circle and dot | Platform | Met |
+| Disabled, forced colors | `GrayText` circle, dot and label, selected or not | Platform | Planned |
+| Error, forced colors | The error text carries the state | Platform | Stays: the system palette has no error color |
+
 ---
 
 ## Select
@@ -147,6 +158,16 @@ label, blank option label, or invalid `data-*` attributes.
 
 - Emits `<surface-select class="sm-select-host">` -> `.sm-select` (`.sm-select--outlined` / `--filled`, `--error`, `--disabled`) -> `.sm-select__face` containing optional `.sm-select__icon`, `<select id class="sm-select__control" name>`, `<label class="sm-select__label" for="{id}">`, `.sm-select__arrow` (`MaterialSymbol::ArrowDropDown`, `aria-hidden="true"`), and optional `.sm-select__outline` / `.sm-select__notch` (`aria-hidden="true"`).
 - Active error sets `aria-invalid="true"` on `<select>`; supporting or error text sets `aria-describedby="{id}-support"`.
+
+### Material rules
+
+See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Right-to-left | Label, value, icons and arrow mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
+| Disabled, forced colors | Edge, label, value, icon and arrow use `GrayText` | Platform | Planned |
+| Error, forced colors | The error text carries the state | Platform | Stays: the system palette has no error color |
 
 ## Behavior (all three controls)
 

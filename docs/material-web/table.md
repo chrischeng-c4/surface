@@ -108,3 +108,12 @@ invalid `data-*` attributes.
 | --- | --- |
 | JavaScript off | Native table semantics, keyboard scrolling, sort links/submit headers, and row checkbox form submission all work without JS. |
 | JavaScript on (`<surface-table>`) | Toggling `[data-sm-select-all]` checks or unchecks all enabled `tbody [data-sm-row-select] input[type="checkbox"]` inputs, syncs `.sm-table__row--selected` and `aria-selected`, and dispatches bubbling `change` events. Toggling individual row checkboxes updates row visuals and sets `selectAll.checked` / `selectAll.indeterminate`. |
+
+## Material rules
+
+See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Right-to-left | Column order, alignment and the selection column mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
+| Forced colors | `CanvasText` lines; a selected row has a `Highlight` edge | Platform | Met |
