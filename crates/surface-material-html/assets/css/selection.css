@@ -121,15 +121,15 @@
     transform: translateX(20px);
   }
 
-  [dir="rtl"] .sm-switch__thumb {
+  .sm-switch__thumb:dir(rtl) {
     transform: translateX(-4px);
   }
 
-  [dir="rtl"] .sm-switch--with-icons .sm-switch__thumb {
+  .sm-switch--with-icons .sm-switch__thumb:dir(rtl) {
     transform: translateX(0);
   }
 
-  [dir="rtl"] .sm-switch__input:checked + .sm-switch__track .sm-switch__thumb {
+  .sm-switch__input:checked + .sm-switch__track .sm-switch__thumb:dir(rtl) {
     transform: translateX(-20px);
   }
 
@@ -189,11 +189,11 @@
     transform: translateX(18px);
   }
 
-  [dir="rtl"] .sm-switch__input:not(:disabled):active + .sm-switch__track .sm-switch__thumb {
+  .sm-switch__input:not(:disabled):active + .sm-switch__track .sm-switch__thumb:dir(rtl) {
     transform: translateX(2px);
   }
 
-  [dir="rtl"] .sm-switch__input:checked:not(:disabled):active + .sm-switch__track .sm-switch__thumb {
+  .sm-switch__input:checked:not(:disabled):active + .sm-switch__track .sm-switch__thumb:dir(rtl) {
     transform: translateX(-18px);
   }
 
