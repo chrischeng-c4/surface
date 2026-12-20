@@ -58,26 +58,50 @@ URLs reported by the new build.
 ## Use the HTML without Rust
 
 A server in any language can write the markup of the HTML components. It needs
-no Surface crate. Take these two files from the same tag or revision:
+no Surface crate. The page needs two files:
 
-| File in this repository | What it is |
+| File | What it is |
 | --- | --- |
-| [`surface-material.css`](../crates/surface-material-html/assets/css/surface-material.css) | Tokens and component styles |
-| [`surface-elements.js`](../crates/surface-material-html/assets/js/surface-elements.js) | The custom elements. An ES module with no imports, which registers them itself |
+| `surface-material.css` | Tokens and component styles |
+| `surface-elements.js` | The custom elements. An ES module with no imports, which registers them itself |
+
+### Where to get them
+
+| Source | Version | Use it for |
+| --- | --- | --- |
+| By tag, for example [`surface-material.css`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.1.139/crates/surface-material-html/assets/css/surface-material.css) and [`surface-elements.js`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.1.139/crates/surface-material-html/assets/js/surface-elements.js) of `v0.1.139` | Fixed | Your application |
+| The files of the docs site: [`surface-material.css`](https://chrischeng-c4.github.io/surface/assets/surface-material.css) and [`surface-elements.js`](https://chrischeng-c4.github.io/surface/assets/surface-elements.js) | They follow `main` and change without notice | A trial, together with markup from the site |
+
+Use a tag: download the two files and serve them from your own host. Do not
+link the raw links in a page. GitHub sends them as `text/plain` with `nosniff`,
+so a browser does not apply them.
+
+The first line of the stylesheet names the version, such as
+`surface-material-html v0.1.139`. The script has no version line. The number
+changes only at a release, so a file from `main` can show the number of the
+last tag and still differ from it.
 
 ```html
 <link rel="stylesheet" href="surface-material.css">
 <script type="module" src="surface-elements.js"></script>
 ```
 
+- Serve the page over `http` or `https`. A browser does not run a
+  `type="module"` script of a page opened from a file.
+- Both files work under a strict content security policy,
+  `script-src 'self'; style-src 'self'`.
+- The stylesheet sets `color-scheme: light dark` on `:root`, so the components
+  follow the system. Set `color-scheme` yourself to fix light or dark.
 - Write the same elements, classes and attributes as the builders of
   [`surface-material-html`](../crates/surface-material-html/src/lib.rs). An
   empty `<surface-menu>` draws nothing.
 - Each `id` must be unique on the page. Attributes such as `for`,
   `aria-controls` and `data-sm-dialog-open` refer to it.
 - The stylesheet does not set the font of the page body. Set your own.
-- Light or dark follows the CSS `color-scheme`. `data-sm-density="-1"` to
-  `"-3"` on an element makes it and its content denser.
+- Buttons and menu entries of the builders can have `type="submit"`. In a form
+  they send it. Use `type="button"` where you do not want that.
+- `data-sm-density="-1"` to `"-3"` on an element makes it and its content
+  denser.
 - Without the script, native inputs and labels still work. A closed menu or
   dialog does not open, and tabs do not switch.
 - The markup can change between versions before 1.0. Update the markup and the
