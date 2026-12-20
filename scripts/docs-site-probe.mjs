@@ -194,13 +194,13 @@ async function main() {
   const noScroll = () => js(`document.documentElement.scrollWidth <= document.documentElement.clientWidth`);
 
   // Every page, both widths.
-  const paths = ["index.html", "components/index.html", "components/buttons.html", "components/checkbox.html", "components/menus.html", "components/switch.html", "components/tabs.html", "components/text-fields.html", "components/progress-indicators.html"];
+  const paths = ["index.html", "components/index.html", "components/buttons.html", "components/checkbox.html", "components/dialogs.html", "components/menus.html", "components/switch.html", "components/tabs.html", "components/text-fields.html", "components/progress-indicators.html"];
   for (const width of [1280, 390]) {
     for (const path of paths) {
       await size(width);
       errors.length = 0;
       await open(path);
-      if (path.endsWith("buttons.html") || path.endsWith("checkbox.html") || path.endsWith("switch.html") || path.endsWith("tabs.html") || path.endsWith("text-fields.html") || path.endsWith("menus.html") || path === "index.html") await until(`document.querySelector('[data-gpu]').dataset.gpu !== 'loading'`);
+      if (path.endsWith("buttons.html") || path.endsWith("checkbox.html") || path.endsWith("switch.html") || path.endsWith("tabs.html") || path.endsWith("text-fields.html") || path.endsWith("menus.html") || path.endsWith("dialogs.html") || path === "index.html") await until(`document.querySelector('[data-gpu]').dataset.gpu !== 'loading'`);
       check(`${path} at ${width}: no horizontal scroll`, await noScroll(), await js(`document.documentElement.scrollWidth + ' px: ' + [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > innerWidth + 1 && e.parentElement.getBoundingClientRect().right <= innerWidth + 1).slice(0, 6).map((e) => e.tagName + '.' + e.className + ' ' + Math.round(e.getBoundingClientRect().width)).join(', ')`));
       check(`${path} at ${width}: no script error`, errors.length === 0, errors.join("; "));
     }
@@ -751,6 +751,134 @@ async function main() {
     check(`text fields at ${width}: no script error`, errors.length === 0, errors.join("; "));
   }
 
+  // Dialogs page: real mouse and keys on both versions.
+  for (const width of [1280, 390]) {
+    await size(width);
+    await open("components/dialogs.html");
+    errors.length = 0;
+    const ready = () => until(`document.querySelector('[data-gpu]').dataset.gpu === 'ready'`);
+    check(`dialogs at ${width}: WebGPU preview starts`, await ready());
+    const shown = () => js(`document.querySelector('#html-preview dialog').open`);
+    const modal = () => js(`document.querySelector('#html-preview dialog').matches(':modal')`);
+    const focused = () => js(`document.activeElement?.id || document.activeElement?.tagName`);
+    // The page behind: its scroll position, the panes and the trigger.
+    const behind = () => js(`[scrollY, ...[...document.querySelectorAll('.pbody.ov')].map((p) => { const r = p.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round).join(); }), (() => { const r = document.querySelector('#html-preview #delete-trigger').getBoundingClientRect(); return [r.x, r.y].map(Math.round).join(); })()].join(' ')`);
+    // The trigger stands in the middle of its pane.
+    const centered = () => js(`(() => { const p = document.querySelector('#html-preview').getBoundingClientRect(); const t = document.querySelector('#html-preview #delete-trigger').getBoundingClientRect(); return [t.x + t.width / 2 - p.x - p.width / 2, t.y + t.height / 2 - p.y - p.height / 2].map(Math.round); })()`);
+    const isCentered = async () => (await centered()).every((d) => Math.abs(d) <= 1);
+    const trigger = () => click("#html-preview #delete-trigger");
+    const closed = async () => (await until(`!document.querySelector('#html-preview dialog').open`, 2000)) && (await until(`document.activeElement?.id === 'delete-trigger'`, 2000));
+    const press2 = async (x, y) => {
+      for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+      await sleep(300);
+    };
+    check(`dialogs at ${width}: nothing opens by itself`, !(await shown()) && (await js(`[...document.querySelectorAll('[role="dialog"]')].length`)) === 0);
+    check(`dialogs at ${width}: the trigger is in the middle of its pane`, await isCentered(), `${await centered()}`);
+    await js(`document.querySelector('#html-preview #delete-trigger').scrollIntoView({block:'center'}); true`);
+    const still = await behind();
+    await trigger();
+    await sleep(500);
+    check(`dialogs at ${width}: the trigger opens a modal dialog and focuses Cancel`, (await modal()) && (await focused()) === "delete-cancel", await focused());
+    check(`dialogs at ${width}: the page does not move when the dialog opens`, (await behind()) === still, `${still} / ${await behind()}`);
+    check(`dialogs at ${width}: the dialog is in the middle of the window and covers the page`, await js(`(() => { const d = document.querySelector('#html-preview dialog'); const r = d.getBoundingClientRect(); return Math.abs(r.x + r.width / 2 - document.documentElement.clientWidth / 2) <= 1 && Math.abs(r.y + r.height / 2 - innerHeight / 2) <= 1 && document.elementFromPoint(4, 4) === d && r.left >= 0 && r.right <= innerWidth; })()`));
+    const inside = () => js(`document.activeElement === document.body || !!document.activeElement.closest('#html-preview dialog')`);
+    const reached = new Set();
+    let kept = true;
+    for (let i = 0; i < 6; i += 1) {
+      await press("Tab", "Tab", 9);
+      kept &&= await inside();
+      reached.add(await focused());
+    }
+    check(`dialogs at ${width}: Tab stays in the modal dialog`, kept && reached.has("delete-cancel") && reached.has("delete-confirm"), [...reached].join());
+    await press("Escape", "Escape", 27);
+    check(`dialogs at ${width}: Escape closes it and focuses the trigger`, await closed(), await focused());
+    for (const id of ["delete-cancel", "delete-confirm"]) {
+      await trigger();
+      await click(`#html-preview #${id}`);
+      check(`dialogs at ${width}: ${id} closes it and focuses the trigger`, await closed(), await focused());
+    }
+    await press("Enter", "Enter", 13, "\r");
+    check(`dialogs at ${width}: Enter on the trigger opens it`, await modal());
+    await press2(4, 4);
+    check(`dialogs at ${width}: an outside press closes it and focuses the trigger`, await closed(), await focused());
+
+    await click('[data-control="backdrop"][data-value="on"]');
+    await trigger();
+    await press2(4, 4);
+    check(`dialogs at ${width}: with Backdrop closes off an outside press keeps it`, await modal());
+    await press("Escape", "Escape", 27);
+    check(`dialogs at ${width}: Escape still closes it`, await closed());
+
+    for (const [control, value] of [["icon", "on"], ["supporting", "on"], ["actions", "one"], ["density", "-3"], ["theme", "dark"]]) {
+      await click(`[data-control="${control}"][data-value="${value}"]`);
+      await sleep(400);
+      check(`dialogs at ${width}: the trigger stays in the middle after ${control}`, (await isCentered()) && !(await shown()), `${await centered()}`);
+    }
+    await trigger();
+    await sleep(500);
+    check(`dialogs at ${width}: the controls change the HTML dialog`, (await js(`(() => { const d = document.querySelector('#html-preview dialog'); return [d.querySelectorAll('.sm-dialog__icon').length, d.querySelectorAll('.sm-dialog__supporting').length, d.querySelectorAll('button').length, d.dataset.smDensity, getComputedStyle(d.querySelector('.sm-dialog__surface')).paddingLeft, d.getBoundingClientRect().width >= 280].join(); })()`)) === "1,0,1,-3,16px,true", await js(`document.querySelector('#html-preview dialog').outerHTML.slice(0, 200)`));
+    await press("Escape", "Escape", 27);
+    check(`dialogs at ${width}: the facts follow the density`, (await js(`document.querySelector('#facts').textContent`)).includes("padding 16 in HTML and 24 on the canvas"), await js(`document.querySelector('#facts').textContent`));
+    check(`dialogs at ${width}: no horizontal scroll with the controls changed`, await noScroll());
+
+    // The canvas: the trigger is in the middle of its pane.
+    await open("components/dialogs.html");
+    await ready();
+    await sleep(500);
+    const open2 = () => js(`document.querySelectorAll('[role="dialog"]').length`);
+    const at = (dx, dy) => js(`(() => { const c = document.querySelector('#gpu-canvas'); const r = c.getBoundingClientRect(); return [r.x + ${dx === null ? "r.width / 2" : dx}, r.y + ${dy === null ? "r.height / 2" : dy}]; })()`);
+    const tap = async (dx = null, dy = null) => {
+      await js(`document.querySelector('#gpu-canvas').scrollIntoView({block:'center'}); true`);
+      await press2(...(await at(dx, dy)));
+      await sleep(400);
+    };
+    check(`dialogs at ${width}: the canvas dialog is closed at first`, (await open2()) === 0);
+    const shut = await shot("#gpu-canvas");
+    const pageStill = await js(`[document.documentElement.scrollHeight, document.querySelector('#gpu-canvas').getBoundingClientRect().height].join()`);
+    await tap();
+    check(`dialogs at ${width}: a press opens the dialog in the canvas`, (await open2()) === 1 && (await shot("#gpu-canvas")) !== shut, `${await open2()}`);
+    check(`dialogs at ${width}: the page does not move when the canvas dialog opens`, (await js(`[document.documentElement.scrollHeight, document.querySelector('#gpu-canvas').getBoundingClientRect().height].join()`)) === pageStill);
+    const held = await shot("#gpu-canvas");
+    for (let i = 0; i < 6; i += 1) {
+      await press("Tab", "Tab", 9);
+      await sleep(100);
+    }
+    check(`dialogs at ${width}: Tab stays in the canvas dialog`, await js(`document.querySelector('#gpu-pane').contains(document.activeElement)`), await js(`document.activeElement.outerHTML.slice(0, 160)`));
+    await press("Escape", "Escape", 27);
+    await sleep(500);
+    check(`dialogs at ${width}: Escape closes the canvas dialog`, (await open2()) === 0);
+    await press("Enter", "Enter", 13, "\r");
+    await sleep(500);
+    check(`dialogs at ${width}: the focus is back on the canvas trigger`, (await open2()) === 1);
+    // The focus is on Cancel; the next one is Delete.
+    await press("Enter", "Enter", 13, "\r");
+    await sleep(500);
+    check(`dialogs at ${width}: Cancel closes the canvas dialog`, (await open2()) === 0);
+    await press("Enter", "Enter", 13, "\r");
+    await sleep(500);
+    await press("Tab", "Tab", 9);
+    await press("Enter", "Enter", 13, "\r");
+    await sleep(500);
+    check(`dialogs at ${width}: Delete closes the canvas dialog`, (await open2()) === 0);
+    await press("Enter", "Enter", 13, "\r");
+    await sleep(500);
+    check(`dialogs at ${width}: and gives the focus back`, (await open2()) === 1);
+    await tap(8, 8);
+    check(`dialogs at ${width}: an outside press closes the canvas dialog`, (await open2()) === 0);
+    await tap();
+    await click('[data-control="icon"][data-value="on"]');
+    await sleep(500);
+    check(`dialogs at ${width}: a change of a control closes the canvas dialog`, (await open2()) === 0);
+    await click('[data-control="backdrop"][data-value="on"]');
+    await sleep(500);
+    await tap();
+    await tap(8, 8);
+    check(`dialogs at ${width}: with Backdrop closes off the canvas dialog stays`, (await open2()) === 1);
+    await press("Escape", "Escape", 27);
+    await sleep(500);
+    check(`dialogs at ${width}: no script error`, errors.length === 0, errors.join("; "));
+  }
+
   // The fixture page: typed text, the trigger of an overlay, state cards.
   for (const width of [1280, 390]) {
     await size(width);
@@ -874,6 +1002,9 @@ async function main() {
     check(`no JavaScript at ${width}: the menu is open with its text, in its pane`, offMenu === "Edit Duplicate Delete|true", offMenu);
     const gaps = await js(`(() => { const p = document.querySelector('#html-preview').getBoundingClientRect(); const found = [...document.querySelectorAll('#html-preview button')].filter((b) => b.offsetParent); return [Math.round(Math.min(...found.map((b) => b.getBoundingClientRect().left)) - p.left), found.length].join(); })()`);
     check(`no JavaScript at ${width}: the trigger and the menu keep 16 px from the edge of the pane`, gaps === "16,4", gaps);
+    await open("components/dialogs.html");
+    const offDialog = await js(`(() => { const d = [...document.querySelectorAll('#html-preview dialog')].find((d) => d.open); if (!d) return 'no dialog'; const p = document.querySelector('#html-preview').getBoundingClientRect(); const r = d.getBoundingClientRect(); const t = document.querySelector('#html-preview #delete-trigger'); return [d.innerText.replace(/\\s+/g, ' ').trim(), r.left >= p.left && r.right <= p.right && r.top >= p.top && r.bottom <= p.bottom, d.matches(':modal'), !!t?.offsetParent].join('|'); })()`);
+    check(`no JavaScript at ${width}: the dialog is open with its text, in its pane, without a trigger`, offDialog === "Delete item? This cannot be undone. Cancel Delete|true|false|false", offDialog);
     await open("fixture/dialog.html");
     const dialog = await js(`(() => { const d = document.querySelector('dialog'); const [a, b] = d.querySelectorAll('button'); return [Math.round(d.getBoundingClientRect().width), a.getBoundingClientRect().top === b.getBoundingClientRect().top].join(); })()`);
     check(`no JavaScript at ${width}: an open dialog is 280 wide with its actions in a row`, Number(dialog.split(",")[0]) >= 280 && dialog.endsWith("true"), dialog);
@@ -902,7 +1033,7 @@ async function main() {
 
   if (process.env.SHOTS) {
     mkdirSync(process.env.SHOTS, { recursive: true });
-    const names = { "index.html": "home", "components/index.html": "components", "components/buttons.html": "button", "components/checkbox.html": "checkbox", "components/menus.html": "menus", "components/switch.html": "switch", "components/tabs.html": "tabs", "components/text-fields.html": "text-fields" };
+    const names = { "index.html": "home", "components/index.html": "components", "components/buttons.html": "button", "components/checkbox.html": "checkbox", "components/dialogs.html": "dialogs", "components/menus.html": "menus", "components/switch.html": "switch", "components/tabs.html": "tabs", "components/text-fields.html": "text-fields" };
     for (const width of [1280, 390]) {
       for (const theme of ["light", "dark"]) {
         for (const [path, name] of Object.entries(names)) {
@@ -910,7 +1041,7 @@ async function main() {
           await open(path);
           if (name !== "components") await until(`document.querySelector('[data-gpu]').dataset.gpu === 'ready'`);
           // "Dark" is the theme of the previews: the site chrome is light only.
-          if (["button", "checkbox", "menus", "switch", "tabs", "text-fields"].includes(name) && theme === "dark") await click(`[data-control="theme"][data-value="dark"]`);
+          if (["button", "checkbox", "dialogs", "menus", "switch", "tabs", "text-fields"].includes(name) && theme === "dark") await click(`[data-control="theme"][data-value="dark"]`);
           const height = await js(`document.documentElement.scrollHeight`);
           await size(width, height, theme);
           await js(`scrollTo(0, 0); document.activeElement?.blur(); true`);
@@ -924,8 +1055,27 @@ async function main() {
             await js(`document.activeElement?.blur(); true`);
             await sleep(900);
           }
+          // The canvas dialog opens in its pane, under the closed HTML one.
+          if (name === "dialogs") {
+            await js(`document.querySelector('#gpu-canvas').scrollIntoView({block:'center'}); true`);
+            const [x, y] = await js(`(() => { const r = document.querySelector('#gpu-canvas').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+            for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+            await sleep(900);
+            await js(`scrollTo(0, 0); true`);
+            await sleep(400);
+          }
           const data = (await send("Page.captureScreenshot", { format: "png" })).result.data;
           writeFileSync(join(process.env.SHOTS, `${name}-${width}-${theme}.png`), Buffer.from(data, "base64"));
+          // The HTML dialog covers the whole window.
+          if (name === "dialogs") {
+            await size(width, 800, theme);
+            await open(path);
+            if (theme === "dark") await click(`[data-control="theme"][data-value="dark"]`);
+            await click("#html-preview #delete-trigger");
+            await sleep(900);
+            const modal = (await send("Page.captureScreenshot", { format: "png" })).result.data;
+            writeFileSync(join(process.env.SHOTS, `${name}-modal-${width}-${theme}.png`), Buffer.from(modal, "base64"));
+          }
         }
       }
     }
