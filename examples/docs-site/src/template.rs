@@ -237,6 +237,8 @@ pub struct PageText {
     /// The controls that the state cards take from the page. The cards hold
     /// every other control at its default, or at the value that they set.
     pub follow: &'static [&'static str],
+    /// The text that the fields of the state cards hold, or nothing.
+    pub card_value: &'static str,
     /// Style rules for the state cards.
     pub css: &'static str,
     pub sizes: Option<fn() -> Sizes>,
@@ -257,6 +259,7 @@ impl PageText {
             states_intro: "",
             states: &[],
             follow: &[],
+            card_value: "",
             css: "",
             sizes: None,
             facts: None,
@@ -597,9 +600,14 @@ mod page {
                     .map(|(i, _)| format!("{i}:{}", selection.values[i]))
                     .collect();
                 let key = slug(state.name);
-                let markup = picture(&demo.markup(&selection)?, &key, state.class);
+                let mut markup = picture(&demo.markup(&selection)?, &key, state.class);
+                let mut value = String::new();
+                if !demo.text.card_value.is_empty() {
+                    markup = with_value(&markup, demo.text.card_value);
+                    value = format!(" data-value=\"{}\"", escape_html(demo.text.card_value));
+                }
                 Some(format!(
-                    "<div class=\"stc\" data-state=\"{key}\" data-class=\"{}\" data-set=\"{}\"><span class=\"stl\">{}</span><div class=\"stp\">{markup}</div><span class=\"sted\">{}</span></div>",
+                    "<div class=\"stc\" data-state=\"{key}\" data-class=\"{}\" data-set=\"{}\"{value}><span class=\"stl\">{}</span><div class=\"stp\">{markup}</div><span class=\"sted\">{}</span></div>",
                     state.class,
                     set.join(" "),
                     state.name,
@@ -611,6 +619,39 @@ mod page {
             "<section class=\"sec\" aria-labelledby=\"states\">\n<div class=\"sec-head\"><h2 id=\"states\">States</h2><p>{}</p></div>\n<div class=\"m3 card statesrow\">{cards}</div>\n</section>\n",
             demo.text.states_intro
         )
+    }
+
+    /// `markup` with `text` as the value of each text input. An input keeps
+    /// one `value` attribute: the one that it has is set.
+    pub fn with_value(markup: &str, text: &str) -> String {
+        // The types of an input that holds text. One with no type does too.
+        const TEXT: [&str; 7] = [
+            "text", "email", "password", "search", "tel", "url", "number",
+        ];
+        const VALUE: &str = " value=\"";
+        let value = escape_html(text);
+        let mut parts = markup.split("<input ");
+        let mut out = parts.next().unwrap_or_default().to_owned();
+        for part in parts {
+            let end = part.find('>').expect("a closed tag");
+            let mut tag = format!(" {}", &part[..end]);
+            let holds_text = !tag.contains(" type=\"")
+                || TEXT
+                    .iter()
+                    .any(|kind| tag.contains(&format!(" type=\"{kind}\"")));
+            if holds_text {
+                match tag.find(VALUE) {
+                    Some(at) => {
+                        let from = at + VALUE.len();
+                        let to = from + tag[from..].find('"').expect("a closing quote");
+                        tag.replace_range(from..to, &value);
+                    }
+                    None => tag.insert_str(0, &format!("{VALUE}{value}\"")),
+                }
+            }
+            write!(out, "<input{tag}{}", &part[end..]).unwrap();
+        }
+        out
     }
 
     pub fn copy_button(id: &str, target: &str) -> String {
@@ -630,18 +671,25 @@ mod page {
                 Form::Html => demo.html[default.html_index(demo.story)],
                 Form::Canvas => demo.canvas[default.canvas_index(demo.story)],
             };
-            let builder = demo
+            // More than one when a control value replaces the builder call.
+            let shown: Vec<&Shown> = demo
                 .meta
                 .shown
                 .iter()
-                .find(|shown: &&Shown| shown.form == form)
-                .map_or_else(String::new, |shown| {
-                    format!(
-                        " <span class=\"mono\">{}</span> returns <span class=\"mono\">{}</span>.",
-                        shown.name,
-                        escape_html(shown.returns)
-                    )
-                });
+                .filter(|shown| shown.form == form)
+                .collect();
+            let builder = shown.first().map_or_else(String::new, |first| {
+                let names: Vec<String> = shown
+                    .iter()
+                    .map(|shown| format!("<span class=\"mono\">{}</span>", shown.name))
+                    .collect();
+                format!(
+                    " {} {} <span class=\"mono\">{}</span>.",
+                    names.join(" and "),
+                    if shown.len() > 1 { "return" } else { "returns" },
+                    escape_html(first.returns)
+                )
+            });
             format!(
                 "<article class=\"card\"><div class=\"codehead\"><h3>{title}</h3>{}</div>\n<pre class=\"code\" tabindex=\"0\"><code id=\"code-{id}\">{}</code></pre>\n<p class=\"cap\">The build compiles this function, {preview}.{builder}</p></article>\n",
                 copy_button(&format!("copy-{id}"), &format!("code-{id}")),
@@ -742,7 +790,7 @@ mod page {
             })
             .collect();
         format!(
-            "<h3 class=\"subh\" id=\"others\">Other builders</h3><p class=\"cap\" style=\"margin:0 0 10px\">The previews and the code above use one builder for each form. These public functions take the same option types.</p>\n<div class=\"scrollbox\" tabindex=\"0\" role=\"region\" aria-labelledby=\"others\"><table class=\"tbl\" style=\"min-width:760px\"><thead><tr><th>Builder</th><th>Form</th><th>First line of its doc comment</th><th>File</th></tr></thead><tbody>{rows}</tbody></table></div>\n"
+            "<h3 class=\"subh\" id=\"others\">Other builders</h3><p class=\"cap\" style=\"margin:0 0 10px\">The previews and the code above use one builder for each form. These public functions take the same option types.</p>\n<div class=\"scrollbox\" tabindex=\"0\" role=\"region\" aria-labelledby=\"others\"><table class=\"tbl\" style=\"min-width:760px\"><thead><tr><th>Builder</th><th>Form</th><th>First sentence of its doc comment</th><th>File</th></tr></thead><tbody>{rows}</tbody></table></div>\n"
         )
     }
 
@@ -820,4 +868,4 @@ mod page {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use page::{component, copy_button, gpu_pane};
+pub use page::{component, copy_button, gpu_pane, with_value};

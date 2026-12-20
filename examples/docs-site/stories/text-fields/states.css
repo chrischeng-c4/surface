@@ -1,0 +1,2 @@
+/* The field is 280 wide and its host takes the pane: keep it in the middle. */
+#html-preview > .sm-text-field-host { display: flex; justify-content: center; width: 100%; }

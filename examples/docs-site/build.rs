@@ -170,6 +170,18 @@ fn story_code(
         let all: Vec<&str> = [own, types.other].concat();
         let found = source::builders(&all, &krate.sources);
         let mut any = false;
+        // A control value can put another builder call in place of the last
+        // expression. The page code then calls that builder too.
+        let replaced: Vec<&str> = story
+            .controls
+            .iter()
+            .flat_map(|control| control.values)
+            .filter_map(|value| match krate.form {
+                Form::Html => value.html.as_ref(),
+                Form::Canvas => value.canvas.as_ref(),
+            })
+            .filter_map(|line| line.code.strip_prefix(check::CALL))
+            .collect();
         for builder in found {
             let form = format!("Form::{:?}", krate.form);
             if !any && calls(base, &builder.name) {
@@ -180,6 +192,13 @@ fn story_code(
                         styles.push(css);
                     }
                 }
+                writeln!(
+                    shown,
+                    "Shown {{ form: {form}, name: {:?}, returns: {:?}, file: {:?} }},",
+                    builder.name, builder.returns, builder.file
+                )
+                .unwrap();
+            } else if replaced.iter().any(|call| calls(call, &builder.name)) {
                 writeln!(
                     shown,
                     "Shown {{ form: {form}, name: {:?}, returns: {:?}, file: {:?} }},",

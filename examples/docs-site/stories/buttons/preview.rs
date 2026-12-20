@@ -181,6 +181,7 @@ pub static TEXT: PageText = PageText {
     states_intro: "The HTML version, with the variant, size, shape, density and theme chosen above. To see these states on WebGPU, use the button in the WebGPU preview.",
     states: &STATES,
     follow: &["variant", "size", "shape"],
+    card_value: "",
     css: include_str!("states.css"),
     sizes: Some(sizes),
     facts: Some(facts),
