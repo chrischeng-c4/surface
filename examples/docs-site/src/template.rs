@@ -624,8 +624,9 @@ mod page {
     /// `markup` with `text` as the value of each text input. An input keeps
     /// one `value` attribute: the one that it has is set.
     pub fn with_value(markup: &str, text: &str) -> String {
-        const OTHER: [&str; 7] = [
-            "checkbox", "radio", "hidden", "button", "submit", "reset", "file",
+        // The types of an input that holds text. One with no type does too.
+        const TEXT: [&str; 7] = [
+            "text", "email", "password", "search", "tel", "url", "number",
         ];
         const VALUE: &str = " value=\"";
         let value = escape_html(text);
@@ -634,10 +635,11 @@ mod page {
         for part in parts {
             let end = part.find('>').expect("a closed tag");
             let mut tag = format!(" {}", &part[..end]);
-            let other = OTHER
-                .iter()
-                .any(|kind| tag.contains(&format!(" type=\"{kind}\"")));
-            if !other {
+            let holds_text = !tag.contains(" type=\"")
+                || TEXT
+                    .iter()
+                    .any(|kind| tag.contains(&format!(" type=\"{kind}\"")));
+            if holds_text {
                 match tag.find(VALUE) {
                     Some(at) => {
                         let from = at + VALUE.len();
