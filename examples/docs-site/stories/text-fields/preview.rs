@@ -182,6 +182,7 @@ pub static TEXT: PageText = PageText {
     states: &STATES,
     follow: &["appearance"],
     card_value: SAMPLE,
+    css: include_str!("states.css"),
     sizes: Some(sizes),
     facts: Some(facts),
     ..PageText::new("Text fields")
