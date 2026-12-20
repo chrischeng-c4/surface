@@ -194,13 +194,13 @@ async function main() {
   const noScroll = () => js(`document.documentElement.scrollWidth <= document.documentElement.clientWidth`);
 
   // Every page, both widths.
-  const paths = ["index.html", "components/index.html", "components/buttons.html", "components/checkbox.html", "components/switch.html", "components/progress-indicators.html"];
+  const paths = ["index.html", "components/index.html", "components/buttons.html", "components/checkbox.html", "components/switch.html", "components/tabs.html", "components/progress-indicators.html"];
   for (const width of [1280, 390]) {
     for (const path of paths) {
       await size(width);
       errors.length = 0;
       await open(path);
-      if (path.endsWith("buttons.html") || path.endsWith("checkbox.html") || path.endsWith("switch.html") || path === "index.html") await until(`document.querySelector('[data-gpu]').dataset.gpu !== 'loading'`);
+      if (path.endsWith("buttons.html") || path.endsWith("checkbox.html") || path.endsWith("switch.html") || path.endsWith("tabs.html") || path === "index.html") await until(`document.querySelector('[data-gpu]').dataset.gpu !== 'loading'`);
       check(`${path} at ${width}: no horizontal scroll`, await noScroll(), await js(`document.documentElement.scrollWidth + ' px: ' + [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > innerWidth + 1 && e.parentElement.getBoundingClientRect().right <= innerWidth + 1).slice(0, 6).map((e) => e.tagName + '.' + e.className + ' ' + Math.round(e.getBoundingClientRect().width)).join(', ')`));
       check(`${path} at ${width}: no script error`, errors.length === 0, errors.join("; "));
     }
@@ -481,6 +481,93 @@ async function main() {
     check(`switch at ${width}: no script error`, errors.length === 0, errors.join("; "));
   }
 
+  // Tabs page: real mouse and keys on both versions.
+  for (const width of [1280, 390]) {
+    await size(width);
+    await open("components/tabs.html");
+    errors.length = 0;
+    const ready = () => until(`document.querySelector('[data-gpu]').dataset.gpu === 'ready'`);
+    check(`tabs at ${width}: WebGPU preview starts`, await ready());
+    const view = () => js(`(() => { const host = document.querySelector('#html-preview'); const root = host.querySelector('.sm-tabs'); const q = (s) => getComputedStyle(host.querySelector(s)); return [root.outerHTML, q('.sm-tabs__indicator').height, q('[role="tab"]').height, q('[role="tab"]').color, getComputedStyle(host).backgroundColor].join(); })()`);
+    for (const [control, value, html, canvasChanges] of [
+      // Density first: a label that wraps keeps its bar high.
+      ["density", "-3", true, true],
+      ["appearance", "secondary", true, true],
+      ["icons", "on", true, true],
+      ["disabled", "on", true, true],
+      ["badge", "on", true, false],
+      ["activation", "automatic", false, false],
+      ["theme", "dark", true, true],
+    ]) {
+      const [a, c, t] = [await view(), await shot("#gpu-canvas"), await code()];
+      await click(`[data-control="${control}"][data-value="${value}"]`);
+      await sleep(600);
+      check(`tabs at ${width}: ${control} ${value} ${html ? "changes" : "keeps"} the HTML version`, ((await view()) !== a) === html);
+      check(`tabs at ${width}: ${control} ${value} ${canvasChanges ? "changes" : "keeps"} the canvas`, ((await shot("#gpu-canvas")) !== c) === canvasChanges);
+      check(`tabs at ${width}: ${control} ${value} changes the code`, await until(`[document.querySelector('#code-html').textContent, document.querySelector('#code-canvas').textContent].join('\\n') !== ${JSON.stringify(t)}`, 5000));
+    }
+    check(`tabs at ${width}: the facts follow the controls`, (await js(`document.querySelector('#facts').textContent`)).includes("Tabs 36 dp high at density -3 in the HTML version."), await js(`document.querySelector('#facts').textContent`));
+    check(`tabs at ${width}: no horizontal scroll with all controls on`, await noScroll());
+
+    await open("components/tabs.html");
+    await ready();
+    await sleep(500);
+    const selected = () => js(`[...document.querySelectorAll('#html-preview [role="tab"][aria-selected="true"]')].map((t) => t.id).join()`);
+    const panel = () => js(`[...document.querySelectorAll('#html-preview [role="tabpanel"]')].filter((p) => !p.hidden).map((p) => p.textContent).join()`);
+    await click("#html-preview #settings-tab-billing");
+    check(`tabs at ${width}: a click selects an HTML tab and shows its panel`, (await selected()) === "settings-tab-billing" && (await panel()) === "Invoices and payment method.", await panel());
+    await press("ArrowRight", "ArrowRight", 39);
+    check(`tabs at ${width}: an arrow key selects the next HTML tab`, (await selected()) === "settings-tab-team", await selected());
+    await click('[data-control="theme"][data-value="dark"]');
+    await sleep(200);
+    check(`tabs at ${width}: a control change keeps the selected tab`, (await selected()) === "settings-tab-team", await selected());
+    await click('[data-control="disabled"][data-value="on"]');
+    await sleep(200);
+    check(`tabs at ${width}: the first tab, when the selected one is off`, (await selected()) === "settings-tab-general", await selected());
+
+    await open("components/tabs.html");
+    await ready();
+    await sleep(600);
+    // The live tabs are first in the canvas, 16 px from its top, in three equal cells.
+    const tap = async (cell) => {
+      const at = await js(`(() => { const c = document.querySelector('#gpu-canvas'); c.scrollIntoView({block:'center'}); const r = c.getBoundingClientRect(); return [r.x + 16 + (r.width - 32) * ${2 * cell + 1} / 6, r.y + 40]; })()`);
+      for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: at[0], y: at[1], button: "left", clickCount: 1 });
+      await sleep(700);
+    };
+    const first = await shot("#gpu-canvas");
+    await tap(1);
+    const second = await shot("#gpu-canvas");
+    check(`tabs at ${width}: a click selects a canvas tab`, second !== first);
+    await tap(0);
+    await tap(1);
+    check(`tabs at ${width}: the canvas draws the same tab the same way`, (await shot("#gpu-canvas")) === second);
+    for (const automatic of [false, true]) {
+      await open("components/tabs.html");
+      await ready();
+      if (automatic) await click('[data-control="activation"][data-value="automatic"]');
+      await js(`document.querySelector('[data-control="theme"][data-value="dark"]').focus(); true`);
+      let onCanvas = false;
+      for (let i = 0; i < 5 && !onCanvas; i += 1) {
+        await press("Tab", "Tab", 9);
+        onCanvas = await js(`document.querySelector('#gpu-pane').contains(document.activeElement)`);
+      }
+      await sleep(700);
+      // The canvas tabs are in the accessibility elements of the web host.
+      const panelShot = () => js(`[...document.querySelectorAll('[role="tab"]')].filter((t) => !t.closest('#html-preview, .statesrow')).map((t) => t.getAttribute('aria-selected')).slice(0, 3).join()`);
+      await press("ArrowRight", "ArrowRight", 39);
+      await sleep(500);
+      check(`tabs at ${width}: ${automatic ? "Automatic" : "Manual"}: an arrow key ${automatic ? "selects" : "only moves"}`, onCanvas && (await panelShot()) === (automatic ? "false,true,false" : "true,false,false"), await panelShot());
+      await press("Enter", "Enter", 13, "\r");
+      await sleep(500);
+      check(`tabs at ${width}: ${automatic ? "Automatic" : "Manual"}: the tab is selected after Enter`, (await panelShot()) === "false,true,false", await panelShot());
+    }
+
+    check(`tabs at ${width}: two state cards`, (await js(`document.querySelectorAll('.stc').length`)) === 2);
+    check(`tabs at ${width}: the state cards are out of the Tab order`, await js(`[...document.querySelectorAll('.stc button, .stc [role="tabpanel"]')].every((i) => i.tabIndex === -1)`));
+    check(`tabs at ${width}: the cards have their own IDs`, await js(`(() => { const ids = [...document.querySelectorAll('[id]')].map((e) => e.id); return ids.length === new Set(ids).size; })()`));
+    check(`tabs at ${width}: no script error`, errors.length === 0, errors.join("; "));
+  }
+
   // The fixture page: typed text, the trigger of an overlay, state cards.
   for (const width of [1280, 390]) {
     await size(width);
@@ -596,6 +683,13 @@ async function main() {
     const dialog = await js(`(() => { const d = document.querySelector('dialog'); const [a, b] = d.querySelectorAll('button'); return [Math.round(d.getBoundingClientRect().width), a.getBoundingClientRect().top === b.getBoundingClientRect().top].join(); })()`);
     check(`no JavaScript at ${width}: an open dialog is 280 wide with its actions in a row`, Number(dialog.split(",")[0]) >= 280 && dialog.endsWith("true"), dialog);
   }
+  for (const width of [1280, 390]) {
+    await size(width);
+    await open("components/tabs.html");
+    const tabState = () => js(`[...document.querySelectorAll('#html-preview [role="tabpanel"]')].filter((p) => !p.hidden).map((p) => p.textContent).join()`);
+    await click("#html-preview #settings-tab-billing");
+    check(`no JavaScript at ${width}: the chosen HTML tab and its panel show`, (await tabState()) === "Name and time zone of the workspace.", await tabState());
+  }
   await send("Emulation.setScriptExecutionDisabled", { value: false });
 
   // No WebGPU.
@@ -613,7 +707,7 @@ async function main() {
 
   if (process.env.SHOTS) {
     mkdirSync(process.env.SHOTS, { recursive: true });
-    const names = { "index.html": "home", "components/index.html": "components", "components/buttons.html": "button", "components/checkbox.html": "checkbox", "components/switch.html": "switch" };
+    const names = { "index.html": "home", "components/index.html": "components", "components/buttons.html": "button", "components/checkbox.html": "checkbox", "components/switch.html": "switch", "components/tabs.html": "tabs" };
     for (const width of [1280, 390]) {
       for (const theme of ["light", "dark"]) {
         for (const [path, name] of Object.entries(names)) {
@@ -621,7 +715,7 @@ async function main() {
           await open(path);
           if (name !== "components") await until(`document.querySelector('[data-gpu]').dataset.gpu === 'ready'`);
           // "Dark" is the theme of the previews: the site chrome is light only.
-          if (["button", "checkbox", "switch"].includes(name) && theme === "dark") await click(`[data-control="theme"][data-value="dark"]`);
+          if (["button", "checkbox", "switch", "tabs"].includes(name) && theme === "dark") await click(`[data-control="theme"][data-value="dark"]`);
           const height = await js(`document.documentElement.scrollHeight`);
           await size(width, height, theme);
           await js(`scrollTo(0, 0); document.activeElement?.blur(); true`);

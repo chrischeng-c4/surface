@@ -2,7 +2,7 @@
 
 Status: **built in part** (2026-12-19). Tracked in
 [issue 474](https://github.com/chrischeng-c4/surface/issues/474). Not built:
-demos of families other than Button, Checkbox and Switch. The owner approved the choices
+demos of families other than Button, Checkbox, Switch and Tabs. The owner approved the choices
 below on 2026-12-19.
 
 ## Goal and reader
@@ -19,7 +19,7 @@ The site shows what the code does now. It does not show planned behavior.
 | --- | --- | --- |
 | Home | What Surface is, the HTML and WebGPU forms of a component, how to add the crates | Text written for the site, checked against the [README](../README.md) and [consuming](consuming.md) |
 | Component overview | All families in groups, with the status of each track | [`material-coverage.json`](material-coverage.json) for the families and the status |
-| Component page | One for each family; Button, Checkbox and Switch have demos | See below |
+| Component page | One for each family; Button, Checkbox, Switch and Tabs have demos | See below |
 
 The status on a page comes from the three tracks in the JSON file:
 `canvas_native`, `canvas_web` and `html`. The page also shows what the status
@@ -553,7 +553,7 @@ pub fn terms_checkbox<M>(
 
 ### Batch 1 pages
 
-Status: **built** for Switch; planned for the other four
+Status: **built** for Switch and Tabs; planned for the other three
 ([issue 488](https://github.com/chrischeng-c4/surface/issues/488)). Each page also has the Density and Theme controls. A
 control with no mark changes both forms.
 
@@ -635,7 +635,7 @@ Escape and the dialog buttons close it, and focus goes back to the trigger.
 | States | Default, Disabled tab |
 | Sizes | Fixed: height 48, indicator 3 and 2. With icon and label: 64 for Primary; Secondary stays 48 |
 | Canvas | The live tabs and panel, then an enabled tab bar and one with a disabled tab |
-| Missing | HTML arrow keys always select at once. The canvas draws badges only with `tab_bar_with_badges`. The Scrollable layout is canvas only and not shown |
+| Missing | HTML arrow keys always select at once. The canvas draws badges only with `tab_bar_with_badges`. The Scrollable layout is canvas only and not shown. A Fixed canvas tab bar wraps a label that does not fit its cell, such as "General" with Secondary and an icon at 390 |
 
 ### Source of each part
 
@@ -716,7 +716,7 @@ module and a docs page.
 **Decision:** the build finds them in the source. It lists each public function
 that takes one of the types in `types` and returns a `View` or a `Node`, other
 than the one that the base file calls. The table has its name, form, the first
-line of its doc comment (up to the end of the first sentence) and a link to
+sentence of its doc comment and a link to
 the file. This finds `baseline_button` and variants such as
 `button_with_target_density`.
 
@@ -774,6 +774,9 @@ A story asks for this in `preview.rs`:
 With a script, the page holds the closed form. The open form is inside
 `<noscript>`, because `surface-elements.js` makes a dialog that the server
 renders open modal as soon as it starts.
+
+**The note** below the HTML preview names the native element. A story whose
+component needs other words there sets `PageText.html_note`, as Tabs does.
 
 **The pair** below the live component has the captions "Enabled" and
 "Disabled". `Scene::CAPTIONS` sets other ones, such as "With a disabled tab".

@@ -174,6 +174,7 @@ const STATES: [State; 5] = [
 pub static TEXT: PageText = PageText {
     title: "Button",
     element: "<button>",
+    html_note: "",
     canvas_note: "One canvas, drawn by <span class=\"mono\">surface-material</span>. Hover the top button, move to it with Tab, or press it to see its states.",
     canvas_label: "A live Save button, with an enabled and a disabled Save button below it",
     code_intro: "Follows the variant, size, shape, density, theme and disabled switch above. The theme of the HTML version is CSS, so only the canvas code names it.",

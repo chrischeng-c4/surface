@@ -23,14 +23,16 @@ pub fn inline(text: &str) -> String {
         .to_owned()
 }
 
-/// The first line of a doc comment, up to the end of its first sentence.
+/// The first sentence of a doc comment, from its first paragraph.
 pub fn summary(doc: &str) -> String {
-    let Some(line) = doc.lines().next() else {
+    let lines: Vec<&str> = doc.lines().take_while(|line| !line.is_empty()).collect();
+    if lines.is_empty() {
         return "-".to_owned();
-    };
+    }
+    let line = lines.join(" ");
     match line.split_once(". ") {
         Some((first, _)) => inline(&format!("{first}.")),
-        None => inline(line),
+        None => inline(&line),
     }
 }
 

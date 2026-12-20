@@ -16,7 +16,7 @@ pub struct Row {
 pub struct Builder {
     pub name: &'static str,
     pub form: Form,
-    /// First line of the doc comment, as markup.
+    /// First sentence of the doc comment, as markup.
     pub doc: &'static str,
     /// Path of the file in the repository.
     pub file: &'static str,

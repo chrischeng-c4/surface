@@ -226,6 +226,8 @@ pub struct PageText {
     pub title: &'static str,
     /// The native element of the HTML version, such as `<button>`.
     pub element: &'static str,
+    /// Markup below the HTML preview, instead of the line about `element`.
+    pub html_note: &'static str,
     /// Markup below each preview.
     pub canvas_note: &'static str,
     pub canvas_label: &'static str,
@@ -248,6 +250,7 @@ impl PageText {
         Self {
             title,
             element: "",
+            html_note: "",
             canvas_note: "",
             canvas_label: "",
             code_intro: "Follows the controls above.",
@@ -455,7 +458,11 @@ mod page {
                 "{}<div class=\"m3 pbody{overlay}\" id=\"html-preview\"{target}>{}</div>\n<p class=\"pnote\"><span>{}{why}</span></p></figure>",
                 pane_head("HTML", "surface-material-html"),
                 demo.served(&default),
-                native(demo.text.element),
+                if demo.text.html_note.is_empty() {
+                    native(demo.text.element)
+                } else {
+                    demo.text.html_note.to_owned()
+                },
             )
             .unwrap();
         }
