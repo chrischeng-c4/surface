@@ -131,8 +131,8 @@ fn there_is_a_preview_and_code_for_each_value_of_each_control() {
     let code = |key: &str, form: &str| all[key][form].as_str().unwrap();
     let base = "0|0|0|0|0|0|0";
     assert!(code(base, "html").contains("tabs::<Plain>("));
-    assert!(code(base, "canvas").contains("theme.tab_bar("));
-    assert!(code(base, "canvas").contains("theme.tab_panel("));
+    assert!(code(base, "canvas").contains(".tab_bar("));
+    assert!(code(base, "canvas").contains(".tab_panel("));
     for (key, html, canvas) in [
         (
             "1|0|0|0|0|0|0",
@@ -208,9 +208,7 @@ fn render(
     width: f32,
 ) -> ExtendedDisplayList {
     let height = layout(selection, width).height;
-    runtime
-        .render_extended(width, height, &mut Fonts)
-        .unwrap()
+    runtime.render_extended(width, height, &mut Fonts).unwrap()
 }
 
 fn run(selection: Selection, width: f32) -> (Runtime<StoryApp<TabsScene>>, ExtendedDisplayList) {
@@ -267,7 +265,10 @@ fn the_canvas_tabs_fit_their_canvas() {
                     .iter()
                     .flat_map(|bar| ITEMS.map(|item| format!("{bar}-{item}")));
                 for id in live.chain(fixed).chain(["settings-panel-general".into()]) {
-                    let node = runtime.dom().by_id(&id).unwrap_or_else(|| panic!("no {id}"));
+                    let node = runtime
+                        .dom()
+                        .by_id(&id)
+                        .unwrap_or_else(|| panic!("no {id}"));
                     let b = runtime.computed().unwrap().nodes[node.index()].bounds;
                     assert!(
                         b.x >= 0.

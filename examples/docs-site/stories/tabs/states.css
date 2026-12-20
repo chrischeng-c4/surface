@@ -1,0 +1,4 @@
+/* The tabs take the width of their pane, and a state card shows the tab bar only. */
+#html-preview:has(surface-tabs){flex-direction:column;align-items:stretch}
+.stp surface-tabs{display:block;min-inline-size:min(280px,100%)}
+.stp .sm-tabs__panels{display:none}

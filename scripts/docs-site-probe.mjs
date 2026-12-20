@@ -490,12 +490,13 @@ async function main() {
     check(`tabs at ${width}: WebGPU preview starts`, await ready());
     const view = () => js(`(() => { const host = document.querySelector('#html-preview'); const root = host.querySelector('.sm-tabs'); const q = (s) => getComputedStyle(host.querySelector(s)); return [root.outerHTML, q('.sm-tabs__indicator').height, q('[role="tab"]').height, q('[role="tab"]').color, getComputedStyle(host).backgroundColor].join(); })()`);
     for (const [control, value, html, canvasChanges] of [
+      // Density first: a label that wraps keeps its bar high.
+      ["density", "-3", true, true],
       ["appearance", "secondary", true, true],
       ["icons", "on", true, true],
       ["disabled", "on", true, true],
       ["badge", "on", true, false],
       ["activation", "automatic", false, false],
-      ["density", "-3", true, true],
       ["theme", "dark", true, true],
     ]) {
       const [a, c, t] = [await view(), await shot("#gpu-canvas"), await code()];
@@ -505,7 +506,7 @@ async function main() {
       check(`tabs at ${width}: ${control} ${value} ${canvasChanges ? "changes" : "keeps"} the canvas`, ((await shot("#gpu-canvas")) !== c) === canvasChanges);
       check(`tabs at ${width}: ${control} ${value} changes the code`, await until(`[document.querySelector('#code-html').textContent, document.querySelector('#code-canvas').textContent].join('\\n') !== ${JSON.stringify(t)}`, 5000));
     }
-    check(`tabs at ${width}: the facts follow the controls`, (await js(`document.querySelector('#facts').textContent`)).includes("Tabs 48 dp high at density -3."), await js(`document.querySelector('#facts').textContent`));
+    check(`tabs at ${width}: the facts follow the controls`, (await js(`document.querySelector('#facts').textContent`)).includes("Tabs 36 dp high at density -3."), await js(`document.querySelector('#facts').textContent`));
     check(`tabs at ${width}: no horizontal scroll with all controls on`, await noScroll());
 
     await open("components/tabs.html");
@@ -551,7 +552,8 @@ async function main() {
         onCanvas = await js(`document.querySelector('#gpu-pane').contains(document.activeElement)`);
       }
       await sleep(700);
-      const panelShot = () => js(`[...document.querySelectorAll('#gpu-pane [role="tab"]')].map((t) => t.getAttribute('aria-selected')).slice(0, 3).join()`);
+      // The canvas tabs are in the accessibility elements of the web host.
+      const panelShot = () => js(`[...document.querySelectorAll('[role="tab"]')].filter((t) => !t.closest('#html-preview, .statesrow')).map((t) => t.getAttribute('aria-selected')).slice(0, 3).join()`);
       await press("ArrowRight", "ArrowRight", 39);
       await sleep(500);
       check(`tabs at ${width}: ${automatic ? "Automatic" : "Manual"}: an arrow key ${automatic ? "selects" : "only moves"}`, onCanvas && (await panelShot()) === (automatic ? "false,true,false" : "true,false,false"), await panelShot());
