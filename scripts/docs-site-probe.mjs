@@ -194,13 +194,13 @@ async function main() {
   const noScroll = () => js(`document.documentElement.scrollWidth <= document.documentElement.clientWidth`);
 
   // Every page, both widths.
-  const paths = ["index.html", "components/index.html", "components/buttons.html", "components/checkbox.html", "components/switch.html", "components/tabs.html", "components/text-fields.html", "components/progress-indicators.html"];
+  const paths = ["index.html", "components/index.html", "components/buttons.html", "components/checkbox.html", "components/menus.html", "components/switch.html", "components/tabs.html", "components/text-fields.html", "components/progress-indicators.html"];
   for (const width of [1280, 390]) {
     for (const path of paths) {
       await size(width);
       errors.length = 0;
       await open(path);
-      if (path.endsWith("buttons.html") || path.endsWith("checkbox.html") || path.endsWith("switch.html") || path.endsWith("tabs.html") || path.endsWith("text-fields.html") || path === "index.html") await until(`document.querySelector('[data-gpu]').dataset.gpu !== 'loading'`);
+      if (path.endsWith("buttons.html") || path.endsWith("checkbox.html") || path.endsWith("switch.html") || path.endsWith("tabs.html") || path.endsWith("text-fields.html") || path.endsWith("menus.html") || path === "index.html") await until(`document.querySelector('[data-gpu]').dataset.gpu !== 'loading'`);
       check(`${path} at ${width}: no horizontal scroll`, await noScroll(), await js(`document.documentElement.scrollWidth + ' px: ' + [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > innerWidth + 1 && e.parentElement.getBoundingClientRect().right <= innerWidth + 1).slice(0, 6).map((e) => e.tagName + '.' + e.className + ' ' + Math.round(e.getBoundingClientRect().width)).join(', ')`));
       check(`${path} at ${width}: no script error`, errors.length === 0, errors.join("; "));
     }
@@ -568,6 +568,105 @@ async function main() {
     check(`tabs at ${width}: no script error`, errors.length === 0, errors.join("; "));
   }
 
+  // Menus page: real mouse and keys on both versions.
+  for (const width of [1280, 390]) {
+    await size(width);
+    await open("components/menus.html");
+    errors.length = 0;
+    const ready = () => until(`document.querySelector('[data-gpu]').dataset.gpu === 'ready'`);
+    check(`menus at ${width}: WebGPU preview starts`, await ready());
+    const trigger = "#html-preview #actions-trigger";
+    const isOpen = () => js(`!document.querySelector('#html-preview [role="menu"]').hidden`);
+    const focused = () => js(`document.activeElement?.id === 'actions-trigger' ? 'trigger' : document.activeElement?.textContent.trim()`);
+    const paneHeights = () => js(`[...document.querySelectorAll('.pbody.ov')].map((p) => Math.round(p.getBoundingClientRect().height)).join()`);
+    const top = () => js(`Math.round(document.querySelector('#code-html').getBoundingClientRect().top + scrollY)`);
+    check(`menus at ${width}: nothing opens by itself`, !(await isOpen()));
+    const gap = (side) => js(`(() => { const p = document.querySelector('#html-preview').getBoundingClientRect(); const t = document.querySelector('#html-preview #actions-trigger').getBoundingClientRect(); return Math.round(Math.abs(t.${side} - p.${side})); })()`);
+    check(`menus at ${width}: the trigger keeps 16 px from the edge of its pane`, (await gap("left")) === 16, `${await gap("left")}`);
+    const closed = [await paneHeights(), await top()].join(" ");
+    await click(trigger);
+    check(`menus at ${width}: the trigger opens the menu and focuses Edit`, (await isOpen()) && (await focused()) === "Edit", await focused());
+    check(`menus at ${width}: the page does not move when the menu opens`, [await paneHeights(), await top()].join(" ") === closed);
+    const inPane = () => js(`(() => { const p = document.querySelector('#html-preview').getBoundingClientRect(); const l = document.querySelector('#html-preview [role="menu"]').getBoundingClientRect(); return l.left >= p.left && l.right <= p.right && l.top >= p.top && l.bottom <= p.bottom; })()`);
+    check(`menus at ${width}: the open menu is inside its pane`, await inPane());
+    await press("Escape", "Escape", 27);
+    check(`menus at ${width}: Escape closes it and focuses the trigger`, !(await isOpen()) && (await focused()) === "trigger", await focused());
+    await press("ArrowUp", "ArrowUp", 38);
+    check(`menus at ${width}: ArrowUp on the trigger opens at the last item`, (await focused()) === "Delete", await focused());
+    await press("ArrowDown", "ArrowDown", 40);
+    check(`menus at ${width}: ArrowDown wraps`, (await focused()) === "Edit", await focused());
+    await press("End", "End", 35);
+    check(`menus at ${width}: End`, (await focused()) === "Delete", await focused());
+    await press("Home", "Home", 36);
+    check(`menus at ${width}: Home`, (await focused()) === "Edit", await focused());
+    await press("d", "KeyD", 68, "d");
+    check(`menus at ${width}: typeahead`, (await focused()) === "Duplicate", await focused());
+    await press("Enter", "Enter", 13, "\r");
+    check(`menus at ${width}: a choice by key closes it and focuses the trigger`, !(await isOpen()) && (await focused()) === "trigger", await focused());
+    await press("ArrowDown", "ArrowDown", 40);
+    check(`menus at ${width}: ArrowDown on the trigger opens at the first item`, (await focused()) === "Edit", await focused());
+    await click("#html-preview .sm-menu__item:last-child");
+    check(`menus at ${width}: a choice by mouse closes it and focuses the trigger`, !(await isOpen()) && (await focused()) === "trigger", await focused());
+    await click(trigger);
+    await click(".pnote");
+    check(`menus at ${width}: an outside press closes it`, !(await isOpen()));
+    await click(trigger);
+    await click('[data-control="icons"][data-value="on"]');
+    check(`menus at ${width}: a change of a control closes it`, !(await isOpen()));
+    await click('[data-control="divider"][data-value="on"]');
+    await click('[data-control="disabled"][data-value="on"]');
+    await click('[data-control="shortcut"][data-value="on"]');
+    await click(trigger);
+    check(`menus at ${width}: icons, shortcut text, divider and the disabled item show`, (await js(`(() => { const l = document.querySelector('#html-preview [role="menu"]'); return [l.querySelectorAll('svg').length, l.querySelectorAll('.sm-menu__item-trailing-text').length, l.querySelectorAll('hr').length, l.querySelectorAll('button:disabled').length].join(); })()`)) === "3,3,1,1");
+    await press("ArrowDown", "ArrowDown", 40);
+    check(`menus at ${width}: arrows skip the disabled item`, (await focused()).startsWith("Delete"), await focused());
+    check(`menus at ${width}: the full menu is inside its pane`, await inPane());
+    await press("Escape", "Escape", 27);
+    for (const [value, above, end] of [["bottom-end", false, true], ["top-start", true, false], ["top-end", true, true], ["bottom-start", false, false]]) {
+      await click(`[data-control="placement"][data-value="${value}"]`);
+      const side = end ? "right" : "left";
+      check(`menus at ${width}: ${value}: 16 px from the ${side} edge after the change`, (await gap(side)) === 16, `${await gap(side)}`);
+      await click(trigger);
+      const found = await js(`(() => { const t = document.querySelector('#html-preview #actions-trigger').getBoundingClientRect(); const l = document.querySelector('#html-preview [role="menu"]').getBoundingClientRect(); return [l.bottom <= t.top, Math.abs(l.right - t.right) < 2].join(); })()`);
+      check(`menus at ${width}: ${value}`, found === `${above},${end}` && (await inPane()), found);
+      await press("Escape", "Escape", 27);
+    }
+    check(`menus at ${width}: the facts follow the controls`, (await js(`document.querySelector('#facts').textContent`)).includes("HTML version only: shortcut text."), await js(`document.querySelector('#facts').textContent`));
+    check(`menus at ${width}: no horizontal scroll with all controls on`, await noScroll());
+
+    // The canvas. Its trigger is 16 px from the left, in the middle.
+    await open("components/menus.html");
+    await ready();
+    await sleep(600);
+    const items = () => js(`[...document.querySelectorAll('[role="menuitem"]')].filter((i) => !i.closest('#html-preview')).length`);
+    const tapAt = async (dx, dy) => {
+      const at = await js(`(() => { const c = document.querySelector('#gpu-canvas'); c.scrollIntoView({block:'center'}); const r = c.getBoundingClientRect(); return [r.x, r.y]; })()`);
+      for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: at[0] + dx, y: at[1] + dy, button: "left", clickCount: 1 });
+      await sleep(600);
+    };
+    const shut = await shot("#gpu-canvas");
+    check(`menus at ${width}: the canvas menu is closed at first`, (await items()) === 0);
+    await tapAt(50, 220);
+    check(`menus at ${width}: a press opens the canvas menu`, (await items()) === 3 && (await shot("#gpu-canvas")) !== shut, `${await items()}`);
+    await press("Escape", "Escape", 27);
+    await sleep(600);
+    check(`menus at ${width}: Escape closes the canvas menu`, (await items()) === 0);
+    await press("Enter", "Enter", 13, "\r");
+    await sleep(600);
+    check(`menus at ${width}: the focus is back on the canvas trigger`, (await items()) === 3, `${await items()}`);
+    await press("Enter", "Enter", 13, "\r");
+    await sleep(600);
+    check(`menus at ${width}: a choice closes the canvas menu`, (await items()) === 0);
+    await tapAt(50, 220);
+    await tapAt(width === 390 ? 300 : 400, 30);
+    check(`menus at ${width}: an outside press closes the canvas menu`, (await items()) === 0);
+    await tapAt(50, 220);
+    await click('[data-control="icons"][data-value="on"]');
+    await sleep(600);
+    check(`menus at ${width}: a change of a control closes the canvas menu`, (await items()) === 0);
+    check(`menus at ${width}: no script error`, errors.length === 0, errors.join("; "));
+  }
+
   // Text fields page: real mouse, keys and an input method on both versions.
   for (const width of [1280, 390]) {
     await size(width);
@@ -770,6 +869,11 @@ async function main() {
     await click("#html-preview input");
     for (const c of "ann") await press(c, `Key${c.toUpperCase()}`, c.toUpperCase().charCodeAt(0), c);
     check(`no JavaScript at ${width}: the HTML text field takes keys`, (await email()) === "ann", await email());
+    await open("components/menus.html");
+    const offMenu = await js(`(() => { const host = [...document.querySelectorAll('#html-preview [role="menu"]')].find((m) => m.offsetParent); if (!host) return 'no menu'; const p = document.querySelector('#html-preview').getBoundingClientRect(); const l = host.getBoundingClientRect(); return [host.innerText.replace(/\\s+/g, ' ').trim(), l.left >= p.left && l.right <= p.right && l.top >= p.top && l.bottom <= p.bottom].join('|'); })()`);
+    check(`no JavaScript at ${width}: the menu is open with its text, in its pane`, offMenu === "Edit Duplicate Delete|true", offMenu);
+    const gaps = await js(`(() => { const p = document.querySelector('#html-preview').getBoundingClientRect(); const found = [...document.querySelectorAll('#html-preview button')].filter((b) => b.offsetParent); return [Math.round(Math.min(...found.map((b) => b.getBoundingClientRect().left)) - p.left), found.length].join(); })()`);
+    check(`no JavaScript at ${width}: the trigger and the menu keep 16 px from the edge of the pane`, gaps === "16,4", gaps);
     await open("fixture/dialog.html");
     const dialog = await js(`(() => { const d = document.querySelector('dialog'); const [a, b] = d.querySelectorAll('button'); return [Math.round(d.getBoundingClientRect().width), a.getBoundingClientRect().top === b.getBoundingClientRect().top].join(); })()`);
     check(`no JavaScript at ${width}: an open dialog is 280 wide with its actions in a row`, Number(dialog.split(",")[0]) >= 280 && dialog.endsWith("true"), dialog);
@@ -798,7 +902,7 @@ async function main() {
 
   if (process.env.SHOTS) {
     mkdirSync(process.env.SHOTS, { recursive: true });
-    const names = { "index.html": "home", "components/index.html": "components", "components/buttons.html": "button", "components/checkbox.html": "checkbox", "components/switch.html": "switch", "components/tabs.html": "tabs", "components/text-fields.html": "text-fields" };
+    const names = { "index.html": "home", "components/index.html": "components", "components/buttons.html": "button", "components/checkbox.html": "checkbox", "components/menus.html": "menus", "components/switch.html": "switch", "components/tabs.html": "tabs", "components/text-fields.html": "text-fields" };
     for (const width of [1280, 390]) {
       for (const theme of ["light", "dark"]) {
         for (const [path, name] of Object.entries(names)) {
@@ -806,11 +910,20 @@ async function main() {
           await open(path);
           if (name !== "components") await until(`document.querySelector('[data-gpu]').dataset.gpu === 'ready'`);
           // "Dark" is the theme of the previews: the site chrome is light only.
-          if (["button", "checkbox", "switch", "tabs", "text-fields"].includes(name) && theme === "dark") await click(`[data-control="theme"][data-value="dark"]`);
+          if (["button", "checkbox", "menus", "switch", "tabs", "text-fields"].includes(name) && theme === "dark") await click(`[data-control="theme"][data-value="dark"]`);
           const height = await js(`document.documentElement.scrollHeight`);
           await size(width, height, theme);
           await js(`scrollTo(0, 0); document.activeElement?.blur(); true`);
           await sleep(900);
+          // Both menus open. A press in one pane leaves the other one open.
+          if (name === "menus") {
+            const [x, y] = await js(`(() => { const r = document.querySelector('#gpu-canvas').getBoundingClientRect(); return [r.x + 50, r.y + 220]; })()`);
+            for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+            await sleep(400);
+            await click("#html-preview #actions-trigger");
+            await js(`document.activeElement?.blur(); true`);
+            await sleep(900);
+          }
           const data = (await send("Page.captureScreenshot", { format: "png" })).result.data;
           writeFileSync(join(process.env.SHOTS, `${name}-${width}-${theme}.png`), Buffer.from(data, "base64"));
         }

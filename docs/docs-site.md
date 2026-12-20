@@ -2,7 +2,8 @@
 
 Status: **built in part** (2026-12-19). Tracked in
 [issue 474](https://github.com/chrischeng-c4/surface/issues/474). Not built:
-demos of families other than Button, Checkbox, Switch, Tabs and Text fields. The owner approved the choices
+demos of families other than Button, Checkbox, Menus, Switch, Tabs and Text
+fields. The owner approved the choices
 below on 2026-12-19.
 
 ## Goal and reader
@@ -19,7 +20,7 @@ The site shows what the code does now. It does not show planned behavior.
 | --- | --- | --- |
 | Home | What Surface is, the HTML and WebGPU forms of a component, how to add the crates | Text written for the site, checked against the [README](../README.md) and [consuming](consuming.md) |
 | Component overview | All families in groups, with the status of each track | [`material-coverage.json`](material-coverage.json) for the families and the status |
-| Component page | One for each family; Button, Checkbox, Switch, Tabs and Text fields have demos | See below |
+| Component page | One for each family; Button, Checkbox, Menus, Switch, Tabs and Text fields have demos | See below |
 
 The status on a page comes from the three tracks in the JSON file:
 `canvas_native`, `canvas_web` and `html`. The page also shows what the status
@@ -554,7 +555,7 @@ pub fn terms_checkbox<M>(
 
 ### Batch 1 pages
 
-Status: **built** for Switch, Tabs and Text fields; planned for the other two
+Status: **built** for Menus, Switch, Tabs and Text fields; planned for Dialog
 ([issue 488](https://github.com/chrischeng-c4/surface/issues/488)). Each page also has the Density and Theme controls. A
 control with no mark changes both forms.
 
@@ -625,8 +626,15 @@ Escape and the dialog buttons close it, and focus goes back to the trigger.
 | HTML previews | 2 × 2 × 2 × 4 × 2 = 64 |
 | States | No part |
 | Sizes | Fixed: item height 48, width 112 to 280, maximum height 384, icon 24 |
-| Canvas | The trigger only. A press opens the menu inside the canvas |
+| Canvas | The trigger only, at the start of the pane. A press opens the menu inside the canvas |
+| Panes | Both keep a height of 440, so that the page does not move when a menu opens. The HTML trigger is at the start of its pane, or at the end for an end placement |
 | Missing | The canvas places the menu itself and draws no shortcut text. `command_menu` has no typeahead; `command_menu_with_typeahead` has it. A canvas item has a message, not a link or a form submit |
+
+Escape and a choice close a menu, and focus goes back to the trigger. A press
+outside closes it, and focus stays where the reader pressed. A change of a
+control closes an open menu. The canvas sample takes one `on_choose` function
+for the three items, because a dispatch function of the site cannot have more
+than seven parameters under Clippy.
 
 #### Tabs
 
@@ -753,7 +761,7 @@ more controls fit, but the code block cannot show two changes together.
 Build time and wasm size for seven stories are not measured.
 
 **A component that opens an overlay** (Dialog, Menu). The template part is
-built; no story uses it yet.
+built; the Menus story uses it.
 **Decision** (owner, 2026-12-19): both previews show a trigger button and open
 on press. The HTML dialog opens as the real component does, over the whole
 page. The canvas dialog stays in its canvas. The story declares no `open`
