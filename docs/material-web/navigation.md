@@ -109,7 +109,7 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 
 The board is `project/html-behavior.dc.html` on the canvas
 [Surface Design](https://claude.ai/artifact/9KWLe6EAppxzNHexgVgeTZ). The owner
-has not confirmed it yet.
+confirmed it on 2026-12-21.
 
 The [shared rules](../md3-ux-contract.md#behavior-and-keyboard-issue-509)
 apply. Today the modal drawer is a `div` with a scrim. The script traps Tab, but

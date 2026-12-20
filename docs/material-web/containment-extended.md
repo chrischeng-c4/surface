@@ -64,7 +64,7 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 
 The board is `project/html-behavior.dc.html` on the canvas
 [Surface Design](https://claude.ai/artifact/9KWLe6EAppxzNHexgVgeTZ). The owner
-has not confirmed it yet.
+confirmed it on 2026-12-21.
 
 The [shared rules](../md3-ux-contract.md#behavior-and-keyboard-issue-509)
 apply. Today the handle looks draggable and does nothing: a drag of 300 px
@@ -295,7 +295,7 @@ Markup does not change. Moving a wide tooltip away from the side edge of the win
 
 The board is `project/html-behavior.dc.html` on the canvas
 [Surface Design](https://claude.ai/artifact/9KWLe6EAppxzNHexgVgeTZ). The owner
-has not confirmed it yet.
+confirmed it on 2026-12-21.
 
 Today a popup is centered on its trigger also at the side edge of the window. A
 303 px popup leaves the window at either edge, at 1280 and 390, left to right

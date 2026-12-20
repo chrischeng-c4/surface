@@ -95,7 +95,7 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 
 The board is `project/html-pickers-behavior.dc.html` on the canvas
 [Surface Design](https://claude.ai/artifact/9KWLe6EAppxzNHexgVgeTZ). The owner
-has not confirmed it yet.
+confirmed it on 2026-12-21.
 
 The [shared rules](../md3-ux-contract.md#behavior-and-keyboard-issue-509)
 apply. "Modal" means the modal and the range picker. Material 3 modal pickers
@@ -185,7 +185,7 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 
 The board is `project/html-pickers-behavior.dc.html` on the canvas
 [Surface Design](https://claude.ai/artifact/9KWLe6EAppxzNHexgVgeTZ). The owner
-has not confirmed it yet.
+confirmed it on 2026-12-21.
 
 The [shared rules](../md3-ux-contract.md#behavior-and-keyboard-issue-509)
 apply. The dial and scroll mode are large and get a sub-issue of their own. The
