@@ -63,7 +63,7 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
 | Right-to-left, position | The badge sits at the top left of its icon | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
-| Right-to-left, label | A count such as "999+" keeps its order | Unicode bidirectional algorithm; the label sets its own direction | Planned |
+| Right-to-left, label | A count such as "999+" keeps its order | Unicode bidirectional algorithm; the label sets its own direction | Met |
 | Forced colors | A badge has an edge, also on a navigation icon, and does not cut the icon | Platform | Met |
 
 ---

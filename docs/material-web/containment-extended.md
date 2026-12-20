@@ -32,7 +32,7 @@ for `surface-material-html`:
 | `kind` | `Modal` | Modal uses `<dialog class="sm-sheet ...">` with scrim & focus trap; Standard uses `<aside class="sm-sheet ...">` |
 | `open` | `false` (`Modal`), `true` (`Standard`) | Renders `open` / `.sm-sheet--open` |
 | `show_drag_handle` | `true` (`BottomSheet`) | Decorative drag pill (`.sm-sheet__handle`); 48dp strip on coarse pointer, 32dp on fine pointer |
-| `edge` | `End` (`SideSheet`) | `.sm-sheet--edge-end` or `.sm-sheet--edge-start`. The corners and content mirror in right-to-left; the side does not yet (see the table below) |
+| `edge` | `End` (`SideSheet`) | `.sm-sheet--edge-end` or `.sm-sheet--edge-start`. In right-to-left the side, corners and content mirror |
 | `body` | `None` | Optional `H::Slot` in `.sm-sheet__body` |
 | `actions` | `[]` | Optional action slots in `.sm-sheet__actions` |
 | `close_label` | `"Close"` | `aria-label` on close icon button (`data-sm-sheet-close`) |
@@ -54,7 +54,7 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
-| Side sheet, right-to-left | An end sheet sits on the left and a start sheet on the right | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Planned |
+| Side sheet, right-to-left | An end sheet sits on the left and a start sheet on the right | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Content, right-to-left | Headline, close button, body and actions mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Bottom sheet, right-to-left | Content mirrors | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Edges, forced colors | Each sheet has a `CanvasText` edge | Platform | Met |
@@ -93,7 +93,7 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
 | Right-to-left, order | Slides start at the right; scroll and arrow keys follow | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
-| Right-to-left, chevrons | Previous and next chevrons mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Planned |
+| Right-to-left, chevrons | Previous and next chevrons mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Forced colors | Slides and buttons have an edge; a disabled button differs | Platform | Met |
 
 ---
@@ -157,7 +157,7 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | Mode | Behavior |
 | --- | --- |
 | JavaScript off | Native links, submit rows, embedded checkboxes/switches, and `<details>` expandable rows work without JS. |
-| JavaScript on (`<surface-list>`) | Roving `tabindex` for selectable/interactive lists (`ArrowDown`/`ArrowUp`/`Home`/`End`, skipping disabled rows); `Enter`/`Space` activates or toggles selection; `ArrowRight`/`ArrowLeft` expand/collapse disclosure rows (not mirrored in right-to-left yet); Expressive selected rows morph corners per Pillar 1. |
+| JavaScript on (`<surface-list>`) | Roving `tabindex` for selectable/interactive lists (`ArrowDown`/`ArrowUp`/`Home`/`End`, skipping disabled rows); `Enter`/`Space` activates or toggles selection; `ArrowRight`/`ArrowLeft` expand/collapse disclosure rows (`ArrowLeft` expands in right-to-left); Expressive selected rows morph corners per Pillar 1. |
 
 ### Material rules
 
@@ -189,7 +189,7 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
 | Right-to-left, layout | Leading and trailing content mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
-| Right-to-left, keys | ArrowLeft expands a row and ArrowRight collapses it | WAI-ARIA tree pattern | Planned |
+| Right-to-left, keys | ArrowLeft expands a row and ArrowRight collapses it | WAI-ARIA tree pattern | Met |
 | Selected, forced colors | Selected row, in every list style: computed `forced-color-adjust: none`, `color: HighlightText`, `background-color: Highlight`, icons `color: HighlightText`; pixels: the glyph pixels differ from the fill | Platform | Met |
 | Disabled, forced colors | `GrayText` | Platform | Met |
 
