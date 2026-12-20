@@ -137,10 +137,250 @@ The home page shows
 [`samples/desktop.Cargo.toml`](../examples/docs-site/samples/desktop.Cargo.toml).
 A test parses it and checks that each crate exists in the workspace.
 
-A test fails when a code block on a page is not the text of a sample file.
+A test fails when a code block on a page is not the text of a sample file. The
+planned [HTML output view](#html-output-view) is the one exception.
 
 The CI workflow ([`ci.yml`](../.github/workflows/ci.yml)) compiles the whole
 workspace for the native target and checks the new package for `wasm32`.
+
+## HTML output view
+
+Status: **planned**. Tracked in
+[issue 538](https://github.com/chrischeng-c4/surface/issues/538). Nothing in
+this section is built. The design needs the owner's confirmation on the Surface
+Design canvas before tests and code.
+
+A component page shows the markup that the HTML builder writes, so that a
+project without Rust can copy it.
+
+### Place and name
+
+**Decision:** in the HTML card of the **Rust code** part, below the Rust code,
+a native `<details>` with the summary **HTML output**. It is closed at first.
+It holds the note ([below](#the-note)), a **Copy HTML** button and a code
+block. The Rust code stays first and open. The canvas card does not change.
+
+- **Without JavaScript** the reader opens it as any `<details>`. It holds the
+  markup of the default values. The Copy button is disabled, as on the other
+  code blocks.
+- **At 390 px** the card is one column. Lines do not wrap, and only the code
+  block scrolls sideways.
+- **With the keyboard** Tab reaches the summary, and Enter or Space opens it.
+  Then Tab reaches the link, the button and the code block.
+- A control change writes the new markup and keeps the view open or closed.
+
+Reason: the element needs no script, no new keyboard rules and no layout jump
+when the script starts.
+Alternative: a "Rust | HTML output" switch in the card. It keeps the card
+short when the markup is open, but it needs a script, and a second layout for
+the page without one.
+
+The block of this view is not a sample file. Its `<code>` element has the ID
+`code-markup`, and two tests of [`site.rs`](../examples/docs-site/tests/site.rs)
+change:
+
+- `every_code_block_is_the_text_of_a_sample_file` leaves out the block with
+  that ID, and no other. It still asserts that every other block is a sample
+  and that every sample is on a page. A new test asserts that each page with an
+  HTML demo has exactly one `code-markup` block, that its text is the view of
+  the default values, and that no other page has one.
+- `the_code_of_every_combination_is_a_compiled_sample` still asserts that each
+  of the 800 entries of Button holds the two compiled samples. It counts them
+  without the `html` object ([below](#where-the-text-comes-from)). A new test
+  checks that object.
+
+The tests of the other families that count or walk the entries of a code file
+(`template.rs`, `dialogs.rs`, `menus.rs`, `switch.rs`, `tabs.rs`,
+`text_fields.rs`) leave out the `html` key in the same way.
+
+### Where the text comes from
+
+**Decision:** the site build makes the text in Rust, from the same node that
+makes the preview of the same values. The page holds the text of the default
+values. The code file of the family (`assets/<id>-code.json`), which the page
+loads at the first control change, gets one more key, `html`. It holds an
+object with one text for each combination of the control values and density.
+Its key is the preview key and the density, such as `0|0|0|0|1`. It has no
+theme, because the theme is not in the markup. The keys and entries that the
+file has now do not change.
+
+Reason: there is one implementation of the line rule, CI tests it for every
+combination, and the page without JavaScript shows the same text. A page
+grows by the same amount as with the alternative, because both hold the
+default text.
+Alternative: the page script makes the text from the `<template>` that the
+preview already uses. It adds nothing to the code file. But the default text
+must still be in the page without a script, so the rule would exist twice, in
+Rust and in JavaScript. Only the local browser probe could compare the two.
+
+The text is what a server writes for the chosen values. It is not the live
+preview: typed text, a selected tab and an open menu do not change it.
+
+### Line breaks
+
+**Decision:** the text is the output of `render_node`, with line breaks and
+indents added in two places only.
+
+1. **Between the children of an element**, when the element is `div`, `dialog`,
+   `svg` or a `surface-*` element, has at least one child element, and has no
+   text child. Each child then has its own line, two spaces further in. Every
+   other element is written on one line with everything inside it. So
+   `button`, `label`, `span`, `p`, `h2`, `a`, `option`, `pre` and `textarea`
+   never get a break between their children.
+2. **Inside a start tag**, between attributes. The length of a tag is the
+   indent of its line plus the characters of the tag itself, written on one
+   line. When the length is more than 80, `<` and the name stay, each attribute
+   goes on its own line, four spaces further in than the tag, and `>` (or `/>`)
+   follows the last attribute. A nested tag inside an element that is written
+   on one line is counted in the same way, with the indent of that element's
+   line. What stands before the tag on the line does not count. This is safe in
+   every element, because space inside a tag is not content.
+
+Nothing is added inside an attribute value or a text. A `textarea` is written
+exactly as `render_node` writes it, with the one line break after the start tag
+that the browser drops.
+
+```html
+<surface-button class="sm-button-host">
+  <button
+      id="delete-trigger"
+      type="submit"
+      class="sm-button sm-button--filled sm-button--small sm-button--round"
+      data-sm-dialog-open="delete"><span class="sm-button__label">Delete item</span></button>
+</surface-button>
+```
+
+Inline SVG icons are shown in full. A path stays on one long line, so the code
+block scrolls. The copy is then always complete.
+Alternative for icons: show a short form and copy the full one. The reader
+then copies text that the page did not show.
+
+Reason for a list of elements: a break between two inline elements shows as a
+space. The stylesheet decides what is inline, and the list holds only
+containers in which the breaks changed nothing in the measurement
+([below](#measured)). A new component can break this. The tests are the check,
+not the list.
+Alternative: break only inside start tags. It can never change the page, but
+the nesting of the elements does not show.
+
+### What belongs to the site
+
+**Decision:** the text holds only the trigger, if the component has none of its
+own, and the component. These parts of the preview are left out:
+
+| Part of the site | In the text |
+| --- | --- |
+| `div.ovjs` and `<noscript>` around an overlay, with the open copy and its `-open` IDs | Not there |
+| `div.ovtrig` around the dialog trigger | Not there. Its `data-sm-density` moves to the first element of the trigger, which keeps its size |
+| `<template data-preview>` | Not there |
+| State cards, with the card name at the end of each ID | Not there; the view does not read them |
+
+**Density** differs in how it gets there. The preview templates have no
+density; the page script sets `data-sm-density` on the live preview. The text
+has it from the builder, which gets the chosen density. The two are equal: the
+same element and the same value. A Rust test checks that the text is the
+preview markup with that one attribute added. The browser probe picks each
+density and compares the elements that carry `data-sm-density` in the live
+preview and in the parsed text, and the height of the dialog trigger.
+
+All other attributes come from the builders. The IDs, `name` values and texts
+(`save`, `delete`, `settings`) are the example values of the story; the note
+says so. The dialog trigger is made by the site, not by the Rust code above it.
+It stays, because without it nothing opens the copied dialog, and the note says
+so.
+Alternative: leave the trigger out. The text then matches the Rust code, but
+the copied dialog cannot be opened.
+
+### The note
+
+**Decision:** above the code, in this order:
+
+1. > This is the HTML that the builder writes for the values above. Your page
+   > also needs `surface-material.css` and `surface-elements.js`. The IDs, names
+   > and texts are examples; each ID must be unique on your page. Buttons and
+   > menu entries have `type="submit"`: in a form they send it, so use
+   > `type="button"` where you do not want that. Light or dark follows
+   > `color-scheme`. The markup can change between versions before 1.0.
+2. On a page with a trigger of the site: "The first button opens the dialog.
+   The Rust code above does not make it."
+3. The link **Use without Rust**, to
+   `https://github.com/chrischeng-c4/surface/blob/main/docs/consuming.md#use-the-html-without-rust`.
+
+The sentences about `type="submit"` are only on a page whose markup has such a
+button. The template decides that from the markup of the page's combinations.
+On 2026-12-20 these are Button, Dialogs and Menus. The template takes the
+trigger sentence from the overlay declaration and names no component.
+
+The link is absolute, as the other links to the repository are. The link tests
+skip `https://` links now. A new test covers this one: the path below
+`blob/main/` must be a file of the repository, and the file must have the
+heading of the anchor.
+Alternative: only the link. The reader can then copy without seeing that a
+stylesheet and a script are needed.
+
+### Tests
+
+The browser probe is
+[`scripts/docs-site-probe.mjs`](../scripts/docs-site-probe.mjs). CI does not run
+it. The author runs it and writes its result into the pull request by hand.
+
+| Acceptance criterion | Rust test (CI) | Browser probe (local) |
+| --- | --- | --- |
+| Same elements, attributes and text as the preview, for each value | For every story, combination and density: the elements, the attributes of each as a set, and the texts of the view equal those of the preview markup, without the site parts. The page block and each entry of the `html` object equal that text | Chrome parses the shown text and the preview to equal DOM trees, ignoring the added space |
+| Breaks do not change what the browser shows | No break inside an element with text or outside the list, with fixtures for `button`, `label`, `p` and a `textarea` that starts with a line break | In an empty document, every element of the laid out and the one line markup has the same box, at 1280 and 390, for each preview |
+| Copy gives exactly the shown text, with `<`, `&` and quotes | A node with `<`, `&`, `"` and `'` in text and attribute keeps the entities of `render_node` | Press Copy HTML, read the clipboard, compare with the block |
+| No attribute or ID only for the site, or it is named | The site parts and the suffixes are absent; the note of a trigger page is there | - |
+| The copied markup works with only the stylesheet and the script | - | Put the shown text of each page in an empty document: the menu and the dialog open and close, the checkbox and the switch toggle, the tab changes, the field takes text, the button gets the click |
+| Rust first; keyboard; themes; 390 px | Order of the parts in the page | Tab and Enter open the view; light and dark; no sideways scroll of the page at 390 |
+| Without JavaScript | The page holds the default text inside `<details>` | With scripts off, the view opens and its text shows |
+| Page size before and after | - | None. The pull request gives the numbers |
+| Follows the controls | The texts of the `html` object differ when a control changes the markup | Change controls and density; the block matches the preview |
+
+Each new test fails before the code, because the view and the function that
+makes the text do not exist.
+
+### Measured
+
+Built from the Dialogs branch on 2026-12-20 (release build; gzip level 9; one
+headless Chrome on macOS, dark scheme). The layout rule was run as a throwaway
+script on the built previews, not as site code. Over all 348 previews, the DOM
+was equal ignoring the added space, and every element of the empty document had
+the same box at 800 px width. With the default values of each of the seven
+families, the laid out markup worked there as the test table says. Without the
+script it was not tried.
+
+The text of the default values, added to the page:
+
+| Page | Page now, raw bytes (gzip) | Text, raw | Added, raw | Added, gzip |
+| --- | ---: | ---: | ---: | ---: |
+| Button | 51,552 (6,856) | 231 B, 6 lines | +384 B, 0.7 % | +93 B, 1.4 % |
+| Checkbox | 46,441 (5,562) | 957 B, 23 lines | +1,388 B, 3.0 % | +210 B, 3.8 % |
+| Dialogs | 113,397 (7,103) | 1,556 B, 39 lines | +2,147 B, 1.9 % | +316 B, 4.4 % |
+| Menus | 126,151 (7,542) | 1,028 B, 22 lines | +1,541 B, 1.2 % | +249 B, 3.3 % |
+| Switch | 32,394 (5,197) | 496 B, 14 lines | +803 B, 2.5 % | +160 B, 3.1 % |
+| Tabs | 108,790 (7,682) | 2,070 B, 52 lines | +2,915 B, 2.7 % | +333 B, 4.3 % |
+| Text fields | 55,981 (6,619) | 531 B, 15 lines | +816 B, 1.5 % | +183 B, 2.8 % |
+
+The code file with the `html` object:
+
+| Page | Texts | Now, raw (gzip) | With `html`, raw (gzip) | Growth, raw | Growth, gzip |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Button | 400 | 975 kB (12.0 kB) | 1,092 kB (15.2 kB) | 12.0 % | 26.5 % |
+| Checkbox | 96 | 253 kB (3.5 kB) | 370 kB (5.0 kB) | 46.3 % | 42.6 % |
+| Dialogs | 256 | 1,378 kB (13.3 kB) | 1,809 kB (18.1 kB) | 31.3 % | 35.6 % |
+| Menus | 256 | 1,840 kB (16.9 kB) | 2,338 kB (22.9 kB) | 27.1 % | 35.1 % |
+| Switch | 64 | 171 kB (2.7 kB) | 233 kB (3.8 kB) | 36.6 % | 40.4 % |
+| Tabs | 128 | 952 kB (10.0 kB) | 1,371 kB (15.9 kB) | 44.0 % | 58.6 % |
+| Text fields | 192 | 559 kB (6.7 kB) | 697 kB (8.6 kB) | 24.8 % | 28.7 % |
+
+The page numbers leave out the `<details>`, the note and the button, which add
+less than 1 kB to each page (estimate). No page grows near 20 %, raw or gzip.
+The code file numbers are from the object in the form above, made by the
+throwaway script, with the density attribute set as the page script sets it. A
+code file is not part of the page: it loads only after a control change.
+
+The longest line of any text is 786 characters, an icon path in Tabs. The
+longest text of one combination and density is 71 lines, in Tabs.
 
 ## Staying in step with the coverage file
 
