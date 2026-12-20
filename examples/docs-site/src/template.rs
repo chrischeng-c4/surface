@@ -603,9 +603,8 @@ mod page {
                 let mut markup = picture(&demo.markup(&selection)?, &key, state.class);
                 let mut value = String::new();
                 if !demo.text.card_value.is_empty() {
-                    let text = escape_html(demo.text.card_value);
-                    markup = markup.replace("<input ", &format!("<input value=\"{text}\" "));
-                    value = format!(" data-value=\"{text}\"");
+                    markup = with_value(&markup, demo.text.card_value);
+                    value = format!(" data-value=\"{}\"", escape_html(demo.text.card_value));
                 }
                 Some(format!(
                     "<div class=\"stc\" data-state=\"{key}\" data-class=\"{}\" data-set=\"{}\"{value}><span class=\"stl\">{}</span><div class=\"stp\">{markup}</div><span class=\"sted\">{}</span></div>",
@@ -620,6 +619,37 @@ mod page {
             "<section class=\"sec\" aria-labelledby=\"states\">\n<div class=\"sec-head\"><h2 id=\"states\">States</h2><p>{}</p></div>\n<div class=\"m3 card statesrow\">{cards}</div>\n</section>\n",
             demo.text.states_intro
         )
+    }
+
+    /// `markup` with `text` as the value of each text input. An input keeps
+    /// one `value` attribute: the one that it has is set.
+    pub fn with_value(markup: &str, text: &str) -> String {
+        const OTHER: [&str; 7] = [
+            "checkbox", "radio", "hidden", "button", "submit", "reset", "file",
+        ];
+        const VALUE: &str = " value=\"";
+        let value = escape_html(text);
+        let mut parts = markup.split("<input ");
+        let mut out = parts.next().unwrap_or_default().to_owned();
+        for part in parts {
+            let end = part.find('>').expect("a closed tag");
+            let mut tag = format!(" {}", &part[..end]);
+            let other = OTHER
+                .iter()
+                .any(|kind| tag.contains(&format!(" type=\"{kind}\"")));
+            if !other {
+                match tag.find(VALUE) {
+                    Some(at) => {
+                        let from = at + VALUE.len();
+                        let to = from + tag[from..].find('"').expect("a closing quote");
+                        tag.replace_range(from..to, &value);
+                    }
+                    None => tag.insert_str(0, &format!("{VALUE}{value}\"")),
+                }
+            }
+            write!(out, "<input{tag}{}", &part[end..]).unwrap();
+        }
+        out
     }
 
     pub fn copy_button(id: &str, target: &str) -> String {
@@ -836,4 +866,4 @@ mod page {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use page::{component, copy_button, gpu_pane};
+pub use page::{component, copy_button, gpu_pane, with_value};

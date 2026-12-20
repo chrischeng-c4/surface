@@ -176,7 +176,9 @@ if (demo) {
       for (const node of controls) node.tabIndex = -1;
       if (card.dataset.class) controls[0]?.classList.add(card.dataset.class);
       if (card.dataset.value) {
-        for (const node of copy.querySelectorAll("input")) node.setAttribute("value", card.dataset.value);
+        for (const node of copy.querySelectorAll("input")) {
+          if (node.matches(fields)) node.setAttribute("value", card.dataset.value);
+        }
       }
       card.querySelector(".stp").replaceChildren(copy);
       const width = card.querySelector(".stp").firstElementChild.firstElementChild.getBoundingClientRect().width;

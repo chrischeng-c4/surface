@@ -182,7 +182,7 @@ pub static TEXT: PageText = PageText {
     states: &STATES,
     follow: &["variant", "size", "shape"],
     card_value: "",
-    css:include_str!("states.css"),
+    css: include_str!("states.css"),
     sizes: Some(sizes),
     facts: Some(facts),
     overlay: None,
