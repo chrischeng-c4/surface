@@ -125,6 +125,7 @@
   }
 
   .sm-nav-bar__badge--label {
+    unicode-bidi: plaintext;
     min-inline-size: 16px;
     block-size: 16px;
     padding-inline: 4px;

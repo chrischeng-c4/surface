@@ -4003,6 +4003,7 @@
   }
 
   .sm-nav-rail__badge--label {
+    unicode-bidi: plaintext;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -4196,6 +4197,7 @@
   }
 
   .sm-drawer__badge {
+    unicode-bidi: plaintext;
     flex: none;
     color: var(--md-sys-color-on-surface-variant);
     font-family: var(--md-sys-typescale-label-large-font);
@@ -4496,6 +4498,8 @@
   }
 
   .sm-badge--label {
+    /* The label sets its own direction: "999+" stays in order. */
+    unicode-bidi: plaintext;
     min-inline-size: 16px;
     block-size: 16px;
     padding-inline: 4px;
@@ -7151,6 +7155,7 @@
   }
 
   .sm-nav-bar__badge--label {
+    unicode-bidi: plaintext;
     min-inline-size: 16px;
     block-size: 16px;
     padding-inline: 4px;
