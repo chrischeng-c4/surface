@@ -575,6 +575,8 @@ async function main() {
     errors.length = 0;
     const ready = () => until(`document.querySelector('[data-gpu]').dataset.gpu === 'ready'`);
     check(`text fields at ${width}: WebGPU preview starts`, await ready());
+    const off = await js(`(() => { const p = document.querySelector('#html-preview').getBoundingClientRect(); const f = document.querySelector('#html-preview .sm-text-field').getBoundingClientRect(); return Math.round(f.x - p.x - (p.right - f.right)); })()`);
+    check(`text fields at ${width}: the HTML field is in the middle of its pane`, Math.abs(off) <= 1, `${off} px`);
     const view = () => js(`(() => { const host = document.querySelector('#html-preview'); const root = host.querySelector('.sm-text-field'); return [root.outerHTML, host.querySelector('.sm-text-field__face').getBoundingClientRect().height, getComputedStyle(host.querySelector('input')).color, getComputedStyle(host).backgroundColor].join(); })()`);
     for (const [control, value, canvasChanges] of [
       ["density", "-3", true],
