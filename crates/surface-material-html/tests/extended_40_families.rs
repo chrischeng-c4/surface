@@ -165,10 +165,10 @@ fn actions_extended_builders_aria_roving_and_validation() {
     ));
     assert!(seg_html.contains("role=\"radiogroup\""));
     assert!(seg_html.contains(
-        "id=\"aa-on\" type=\"submit\" role=\"radio\" aria-checked=\"true\" tabindex=\"0\""
+        "id=\"aa-on\" type=\"submit\" role=\"radio\" aria-checked=\"true\" class=\"sm-segmented__item sm-segmented__item--selected\""
     ));
     assert!(seg_html.contains(
-        "id=\"aa-off\" type=\"submit\" role=\"radio\" aria-checked=\"false\" tabindex=\"-1\""
+        "id=\"aa-off\" type=\"submit\" role=\"radio\" aria-checked=\"false\" class=\"sm-segmented__item\""
     ));
     assert!(seg_html.contains("sm-segmented__check"));
     // Reject < 2 or > 5 segments

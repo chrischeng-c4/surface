@@ -115,17 +115,19 @@ export const launch = async ({ name = "surface-cdp" } = {}) => {
   /** Wait until the page has drawn the effect of what was done. */
   const frame = () =>
     evaluate("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))");
-  const press = async (key) => {
+  /** `modifiers` is the DevTools bit mask: 8 is Shift. */
+  const press = async (key, modifiers = 0) => {
     const k = KEYS[key];
     const name = k.key || key;
     await send("Input.dispatchKeyEvent", {
       type: k.text ? "keyDown" : "rawKeyDown",
+      modifiers,
       key: name,
       code: k.code,
       windowsVirtualKeyCode: k.keyCode,
       text: k.text,
     });
-    await send("Input.dispatchKeyEvent", { type: "keyUp", key: name, code: k.code, windowsVirtualKeyCode: k.keyCode });
+    await send("Input.dispatchKeyEvent", { type: "keyUp", modifiers, key: name, code: k.code, windowsVirtualKeyCode: k.keyCode });
     await frame();
   };
   const mouse = (type, x, y, extra = {}) => send("Input.dispatchMouseEvent", { type, x, y, ...extra });
