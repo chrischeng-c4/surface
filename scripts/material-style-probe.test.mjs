@@ -22,6 +22,7 @@ const CSS = `
 body { margin: 0; padding: 16px; background: #fff; color: #000; }
 #box { width: 100px; height: 40px; background: #65558f; color: #fff;
   font-size: 14px; line-height: 20px; letter-spacing: 0.1px; font-weight: 500; }
+#icon { display: block; background: #65558f; }
 #box:hover { width: 120px; }
 #pale { color: #eee; }
 #next { width: 40px; height: 40px; }
@@ -35,6 +36,7 @@ body { margin: 0; padding: 16px; background: #fff; color: #000; }
 `;
 const PAGE = `<!doctype html><html><head></head><body>
 <div id="box">Text</div><p id="pale">Pale</p><button id="next">b</button><input id="filled">
+<svg id="icon" viewBox="0 0 2 2" width="24" height="24"><path d="M0 0h1v2H0z" fill="#ffffff"/></svg>
 <div id="clip"><div id="cut">cut</div></div>
 <div id="cover"><button id="covered">c</button><div></div></div></body></html>`;
 
@@ -201,6 +203,7 @@ test("glyphs: the text must be painted on its fill", async () => {
   await fails(glyphs("#ffffff", "#65558f"), {}, /FAIL/);
   await fails(glyphs("#65558f", "#00ff00"), {}, /FAIL/);
   await fails(glyphs("#65558f", "#ffffff"), { selector: "#filled" }, /not measured: no text/);
+  await passes(glyphs("#65558f", "#ffffff"), { selector: "#icon" });
 });
 
 test("style, selector state and actions before the check", async () => {

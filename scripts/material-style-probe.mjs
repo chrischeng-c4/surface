@@ -266,11 +266,12 @@ const measure = (c) => {
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     let text = walker.nextNode();
     while (text && !text.textContent.trim()) text = walker.nextNode();
-    if (!text) return miss("no text");
+    // An icon has no text: its own box is read.
+    if (!text && !(el instanceof SVGElement)) return miss("no text");
     el.scrollIntoView({ block: "nearest" });
     const range = document.createRange();
-    range.selectNodeContents(text);
-    const r = range.getBoundingClientRect();
+    if (text) range.selectNodeContents(text);
+    const r = (text ? range : el).getBoundingClientRect();
     if (!r.width || !r.height) return miss("an empty rectangle");
     const base = resolve("Canvas");
     return {

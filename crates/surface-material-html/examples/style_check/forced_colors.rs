@@ -10,14 +10,15 @@ use surface_material_html::{
     BottomSheetOptions, ButtonAction, ButtonGroupItem, ButtonGroupOptions, ButtonOptions,
     CalendarDate, CardContent, CardOptions, CarouselItem, CarouselOptions, CheckboxOptions,
     ChipOptions, ChipRemoveAction, DatePickerOptions, DateRangePickerOptions, DividerOptions,
-    ExtendedFabOptions, FabMenuItem, FabMenuOptions, FabOptions, Href, IconButtonOptions, ListItem,
-    ListOptions, ListSelection, ListStyle, LoadingIndicatorKind, LoadingIndicatorOptions, MenuItem,
-    MenuItemAction, NavBarOptions, NavDestination, NavDrawerOptions, NavDrawerSection,
-    NavRailOptions, Node, Plain, ProgressIndicatorOptions, RadioGroupOptions, RadioOption,
-    ScrollChoice, ScrollFieldKind, ScrollFieldOptions, SearchOptions, SearchSuggestion,
-    SearchSuggestionAction, SegmentAction, SegmentItem, SegmentedButtonOptions, SelectAppearance,
-    SelectOptions, SliderOptions, SplitButtonOptions, SubmitAction, TableColumn, TableOptions,
-    TableRow, TimeClockFormat, TimePickerMode, TimePickerOptions, ToolbarOptions,
+    Element, ExtendedFabOptions, FabMenuItem, FabMenuOptions, FabOptions, Href, IconButtonOptions,
+    ListItem, ListItemAction, ListOptions, ListSelection, ListStyle, LoadingIndicatorKind,
+    LoadingIndicatorOptions, MenuItem, MenuItemAction, NavBarOptions, NavDestination,
+    NavDrawerOptions, NavDrawerSection, NavRailOptions, Node, Plain, ProgressIndicatorOptions,
+    RadioGroupOptions, RadioOption, ScrollChoice, ScrollFieldKind, ScrollFieldOptions,
+    SearchOptions, SearchSuggestion, SearchSuggestionAction, SegmentAction, SegmentItem,
+    SegmentedButtonOptions, SelectAppearance, SelectOptions, SliderOptions, SplitButtonOptions,
+    SubmitAction, TableColumn, TableOptions, TableRow, TimeClockFormat, TimePickerMode,
+    TimePickerOptions, ToolbarOptions,
 };
 
 use surface_material_tokens::MaterialSymbol;
@@ -25,14 +26,19 @@ use surface_material_tokens::MaterialSymbol;
 use crate::case::{role_at, Action, Check, Expect, Family, Relation, Rule, State, FORCED, SCHEMES};
 
 const SELECTED: Rule =
-    Rule::planned("Selected, forced colors: HighlightText on Highlight, no backplate");
-const RANGE: Rule = Rule::planned("Range, forced colors: a Highlight line above and below");
-const DISABLED: Rule = Rule::planned("Disabled, forced colors: GrayText");
-const EDGE: Rule = Rule::planned("Forced colors: the part has an edge or a fill");
-const SLIDER: Rule = Rule::planned("Slider, forced colors: the active part is visible");
-const CIRCULAR: Rule = Rule::planned("Circular, forced colors: Highlight value, no track ring");
-const LOOK: Rule = Rule::planned("Disabled in normal colors: on-surface 38 % and 12 %");
+    Rule::met("Selected, forced colors: HighlightText on Highlight, no backplate");
+const RANGE: Rule = Rule::met("Range, forced colors: a Highlight line above and below");
+const DISABLED: Rule = Rule::met("Disabled, forced colors: GrayText");
+const EDGE: Rule = Rule::met("Forced colors: the part has an edge or a fill");
+const SLIDER: Rule = Rule::met("Slider, forced colors: the active part is visible");
+const CIRCULAR: Rule = Rule::met("Circular, forced colors: Highlight value, no track ring");
+const LOOK: Rule = Rule::met("Disabled in normal colors: on-surface 38 % and 12 %");
 const MET_DISABLED: Rule = Rule::met("Disabled, forced colors: GrayText");
+const SLOT: Rule = Rule::met("Selected row: slot content stays readable");
+const RING: Rule = Rule::met("Selected row, forced colors: a HighlightText focus ring");
+const BOTH: Rule = Rule::met("Selected and disabled: no fill, GrayText, still told apart");
+const ONCE: Rule = Rule::met("Disabled, forced colors: GrayText is not dimmed again");
+const EXTRA: Rule = Rule::met("Forced colors: ring, stops and edges in system colors");
 const MET_EDGE: Rule = Rule::met("Forced colors: an edge in a system color");
 
 fn submit() -> ButtonAction<Plain> {
@@ -352,7 +358,7 @@ fn lists(f: &mut Family) {
             .selection(ListSelection::Single)
             .item(row)
             .item(ListItem::new("other", "Notes"));
-        f.page(page, &nodes(list(options)));
+        f.page_with_css(page, ICON_SIZE, &nodes(list(options)));
         let selector = ".sm-list__item--selected";
         selected(f, page, page, selector, false);
         for part in ["headline", "supporting"] {
@@ -1172,6 +1178,385 @@ fn unchanged(f: &mut Family) {
     );
 }
 
+const ICON_SIZE: &str = ".sm-list__leading svg { inline-size: 24px; block-size: 24px; }";
+
+fn glyphs(fill: &'static str, ink: &'static str) -> Expect {
+    Expect::Glyphs { fill, ink }
+}
+
+fn element(
+    tag: &'static str,
+    attrs: &[(&'static str, &'static str)],
+    child: Node<Plain>,
+) -> Node<Plain> {
+    let mut element = Element::new(tag);
+    for (name, value) in attrs {
+        element = element.attr(*name, *value);
+    }
+    element.child(child).into_node()
+}
+
+/// Controls and content in the slots of a selected row.
+fn slots(f: &mut Family) {
+    let edit = IconButtonOptions::new("slot-icon", "Edit", MaterialSymbol::Edit, submit());
+    let open = ButtonOptions::new("slot-button", "Open", submit());
+    let link = element(
+        "a",
+        &[("href", "#go"), ("id", "slot-link")],
+        element("span", &[], Node::text("Help".to_owned())),
+    );
+    let own = element(
+        "svg",
+        &[
+            ("id", "slot-svg"),
+            ("viewBox", "0 0 2 2"),
+            ("width", "24"),
+            ("height", "24"),
+            ("fill", "currentColor"),
+        ],
+        element("path", &[("d", "M0 0h1v2H0z")], Node::text(String::new())),
+    );
+    let row = ListItem::new("slots", "Reports")
+        .selected(true)
+        .leading(vec![own])
+        .trailing(join([
+            nodes(icon_button(edit)),
+            nodes(button(open)),
+            vec![link],
+            nodes(checkbox(CheckboxOptions::new("slot-check", "c", "Keep"))),
+        ]));
+    let options = ListOptions::new("lx", "Files")
+        .selection(ListSelection::Single)
+        .item(row);
+    f.page("fc-list-slots", &nodes(list(options)));
+    for (id, selector, expect) in [
+        (
+            "icon-color",
+            "#slot-icon svg",
+            Expect::color("color", "ButtonText"),
+        ),
+        (
+            "icon-pixels",
+            "#slot-icon svg",
+            glyphs("ButtonFace", "ButtonText"),
+        ),
+        (
+            "button-color",
+            "#slot-button span",
+            Expect::color("color", "ButtonText"),
+        ),
+        (
+            "button-pixels",
+            "#slot-button",
+            glyphs("ButtonFace", "ButtonText"),
+        ),
+        (
+            "link-color",
+            "#slot-link span",
+            Expect::color("color", "LinkText"),
+        ),
+        ("link-pixels", "#slot-link", glyphs("Canvas", "LinkText")),
+        (
+            "svg-color",
+            "#slot-svg",
+            Expect::color("color", "HighlightText"),
+        ),
+        (
+            "svg-pixels",
+            "#slot-svg",
+            glyphs("Highlight", "HighlightText"),
+        ),
+        (
+            "checkbox-label",
+            ".sm-checkbox__label",
+            Expect::color("color", "CanvasText"),
+        ),
+    ] {
+        check(
+            f,
+            SLOT,
+            format!("slot-{id}"),
+            "fc-list-slots",
+            selector,
+            expect,
+        );
+    }
+}
+
+fn ring(
+    f: &mut Family,
+    id: &str,
+    page: &'static str,
+    selector: &str,
+    pseudo: Option<&'static str>,
+) {
+    for (part, expect) in [
+        ("color", Expect::color("outline-color", "HighlightText")),
+        ("width", Expect::px("outline-width", 3.0)),
+        (
+            "style",
+            Expect::Style {
+                prop: "outline-style",
+                equals: "solid",
+            },
+        ),
+    ] {
+        let mut case = Check::new(RING, format!("{id}-ring-{part}"), page, selector, expect)
+            .state(State::Focus)
+            .modes(FORCED);
+        if let Some(pseudo) = pseudo {
+            case = case.pseudo(pseudo);
+        }
+        f.check(case);
+    }
+}
+
+fn rings(f: &mut Family) {
+    ring(f, "list-row", "fc-list", ".sm-list__item--selected", None);
+    let row = ListItem::new("linked", "Reports")
+        .selected(true)
+        .action(ListItemAction::Link(
+            Href::new("#go").expect("a valid href"),
+        ));
+    f.page(
+        "fc-list-linked",
+        &nodes(list(ListOptions::new("lk", "Files").item(row))),
+    );
+    ring(
+        f,
+        "list-action",
+        "fc-list-linked",
+        "#linked .sm-list__action",
+        Some("::after"),
+    );
+}
+
+/// The one edge that tells a selected, disabled part from the others.
+fn inner_edge(f: &mut Family, id: &str, page: &'static str, selector: &str) {
+    for (part, expect) in [
+        ("color", Expect::color("outline-color", "GrayText")),
+        ("width", Expect::px("outline-width", 1.0)),
+        (
+            "style",
+            Expect::Style {
+                prop: "outline-style",
+                equals: "solid",
+            },
+        ),
+    ] {
+        check(f, BOTH, format!("{id}-mark-{part}"), page, selector, expect);
+    }
+}
+
+fn gray_part(f: &mut Family, id: &str, page: &'static str, selector: &str, text: Option<&str>) {
+    check(
+        f,
+        BOTH,
+        format!("{id}-fill"),
+        page,
+        selector,
+        Expect::color("background-color", "Canvas"),
+    );
+    gray(f, BOTH, &format!("{id}-color"), page, selector);
+    if let Some(text) = text {
+        check(
+            f,
+            BOTH,
+            format!("{id}-pixels"),
+            page,
+            text,
+            glyphs("Canvas", "GrayText"),
+        );
+    }
+}
+
+fn selected_and_disabled(f: &mut Family) {
+    let checked = ButtonOptions::new("x-button", "Saved", submit())
+        .checked(true)
+        .disabled(true);
+    f.page("fc-both-button", &nodes(button(checked)));
+    gray_part(
+        f,
+        "both-button",
+        "fc-both-button",
+        "#x-button",
+        Some("#x-button"),
+    );
+    // Its shape tells it apart: a checked round button has square corners.
+    check(
+        f,
+        BOTH,
+        "both-button-shape",
+        "fc-both-button",
+        "#x-button",
+        Expect::px("border-top-left-radius", 12.0),
+    );
+
+    let icon = IconButtonOptions::new("x-icon", "Edit", MaterialSymbol::Edit, submit())
+        .selected(true)
+        .disabled(true);
+    f.page("fc-both-icon", &nodes(icon_button(icon)));
+    gray_part(
+        f,
+        "both-icon",
+        "fc-both-icon",
+        "#x-icon",
+        Some("#x-icon svg"),
+    );
+    check(
+        f,
+        BOTH,
+        "both-icon-shape",
+        "fc-both-icon",
+        "#x-icon",
+        Expect::px("border-top-left-radius", 12.0),
+    );
+    gray_edge(f, BOTH, "both-icon", "fc-both-icon", "#x-icon");
+
+    let segment =
+        |id, label| SegmentItem::new(id, label, SegmentAction::Submit(SubmitAction::new()));
+    for (page, id, other, checked) in [
+        ("fc-both-segmented", "x-seg", "x-seg-2", true),
+        ("fc-both-segmented-plain", "x-plain", "x-plain-2", false),
+    ] {
+        let options = SegmentedButtonOptions::new(if checked { "sg1" } else { "sg2" }, "Range")
+            .show_check(checked)
+            .segment(segment(id, "Day").selected(true).disabled(true))
+            .segment(segment(other, "Week").disabled(true));
+        f.page(page, &nodes(segmented_button(options)));
+        let selector = format!("#{id}");
+        gray_part(f, page, page, &selector, Some(&selector));
+        gray_edge(f, BOTH, page, page, &format!("#{other}"));
+        if checked {
+            gray(
+                f,
+                BOTH,
+                "both-segmented-check",
+                page,
+                &format!("#{id} .sm-segmented__check"),
+            );
+        } else {
+            inner_edge(f, page, page, &selector);
+        }
+    }
+
+    // The group of `fc-group` has a selected item that is disabled.
+    gray_part(f, "both-group", "fc-group", "#g-on-off", Some("#g-on-off"));
+    inner_edge(f, "both-group", "fc-group", "#g-on-off");
+
+    let date = DatePickerOptions::new("xd", "d", "Date")
+        .value(day(5))
+        .min(day(10))
+        .display_month(2026, 12)
+        .open(true);
+    f.page("fc-both-date", &nodes(date_picker(date)));
+    let selector = "[data-sm-date=\"2026-12-05\"]";
+    gray_part(f, "both-date", "fc-both-date", selector, Some(selector));
+    inner_edge(f, "both-date", "fc-both-date", selector);
+
+    let dial = TimePickerOptions::new("xt", "t", "Time")
+        .mode(TimePickerMode::Dial)
+        .format(TimeClockFormat::Hour12)
+        .time(15, 30)
+        .disabled(true)
+        .open(true);
+    f.page("fc-both-time", &nodes(time_picker(dial)));
+    for (id, selector) in [
+        ("both-period", ".sm-time-picker__period-btn--active"),
+        ("both-dial", ".sm-time-picker__dial-mark--active"),
+    ] {
+        gray_part(f, id, "fc-both-time", selector, Some(selector));
+        inner_edge(f, id, "fc-both-time", selector);
+    }
+
+    let row = ListItem::new("x-row", "Reports")
+        .selected(true)
+        .disabled(true);
+    let options = ListOptions::new("xl", "Files")
+        .selection(ListSelection::Single)
+        .item(row);
+    f.page("fc-both-list", &nodes(list(options)));
+    let selector = "#x-row";
+    gray_part(
+        f,
+        "both-list",
+        "fc-both-list",
+        selector,
+        Some("#x-row .sm-list__headline"),
+    );
+    inner_edge(f, "both-list", "fc-both-list", selector);
+}
+
+/// Disabled with a fade in normal colors, and the parts beside the rows.
+fn extras(f: &mut Family) {
+    for (id, page, selector) in [
+        ("nav-bar", "fc-nav-bar", "#nb-b"),
+        ("date-day", "fc-date-off", "[data-sm-date=\"2026-12-02\"]"),
+    ] {
+        check(
+            f,
+            ONCE,
+            format!("{id}-opacity"),
+            page,
+            selector,
+            Expect::Style {
+                prop: "opacity",
+                equals: "1",
+            },
+        );
+    }
+    f.check(
+        Check::new(
+            EXTRA,
+            "slider-ring",
+            "fc-slider",
+            "#sl",
+            Expect::color("outline-color", "CanvasText"),
+        )
+        .state(State::Focus)
+        .modes(FORCED),
+    );
+    let stops = SliderOptions::new("st", "v", "Steps")
+        .value(50.0)
+        .step(25.0);
+    f.page("fc-slider-stops", &nodes(slider(stops)));
+    for (id, selector, color) in [
+        (
+            "stop",
+            ".sm-slider__stop:not(.sm-slider__stop--active)",
+            "CanvasText",
+        ),
+        ("stop-active", ".sm-slider__stop--active", "HighlightText"),
+    ] {
+        check(
+            f,
+            EXTRA,
+            format!("slider-{id}"),
+            "fc-slider-stops",
+            selector,
+            Expect::color("background-color", color),
+        );
+    }
+    // 40 % of a ring, clockwise from the top: 20 % is painted, 70 % is not.
+    for (id, points, differs) in [
+        ("value", &[(0.896, 0.371)][..], false),
+        ("rest", &[(0.104, 0.629)][..], true),
+    ] {
+        check(
+            f,
+            EXTRA,
+            format!("circular-pixels-{id}"),
+            "fc-circular",
+            "#pc svg",
+            Expect::Pixels {
+                points,
+                value: "Highlight".to_owned(),
+                differs,
+            },
+        );
+    }
+}
+
 pub fn family() -> Family {
     let mut f = Family::new("forced-colors");
     buttons(&mut f);
@@ -1184,5 +1569,9 @@ pub fn family() -> Family {
     navigation(&mut f);
     surfaces(&mut f);
     unchanged(&mut f);
+    slots(&mut f);
+    rings(&mut f);
+    selected_and_disabled(&mut f);
+    extras(&mut f);
     f
 }
