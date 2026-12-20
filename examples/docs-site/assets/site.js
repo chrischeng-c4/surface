@@ -9,6 +9,7 @@ const $$ = (selector) => [...document.querySelectorAll(selector)];
 // Copy buttons: data-copy names the element with the text.
 for (const button of $$("[data-copy]")) {
   const label = button.querySelector("span");
+  const text = label.textContent;
   button.disabled = false;
   button.addEventListener("click", async () => {
     try {
@@ -17,7 +18,7 @@ for (const button of $$("[data-copy]")) {
     } catch {
       label.textContent = "Copy failed";
     }
-    setTimeout(() => (label.textContent = "Copy"), 1600);
+    setTimeout(() => (label.textContent = text), 1600);
   });
 }
 
@@ -248,9 +249,13 @@ if (demo) {
     const height = Math.round(measured?.getBoundingClientRect().height ?? 0);
     const wanted = [...values(), index.density, value.theme === "dark" ? 1 : 0].join("|");
     code ??= fetch(demo.dataset.code).then((response) => response.json());
-    const entry = (await code)[wanted];
+    const data = await code;
+    const entry = data[wanted];
     if (wanted !== [...values(), index.density, value.theme === "dark" ? 1 : 0].join("|")) return;
     if (entry.html) $("#code-html").textContent = entry.html;
+    // The HTML output view: the markup of these values and this density. It
+    // stays open or closed.
+    if ($("#code-markup")) $("#code-markup").textContent = data.html[`${values().join("|")}|${index.density}`];
     if (entry.canvas) $("#code-canvas").textContent = entry.canvas;
     if (entry.facts) $("#facts").textContent = entry.facts.replace("{h}", height);
   };

@@ -5,6 +5,8 @@ pub mod coverage;
 pub mod demos;
 pub mod families;
 pub mod home;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod markup;
 pub mod meta;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod pages;

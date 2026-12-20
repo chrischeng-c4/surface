@@ -138,17 +138,18 @@ The home page shows
 A test parses it and checks that each crate exists in the workspace.
 
 A test fails when a code block on a page is not the text of a sample file. The
-planned [HTML output view](#html-output-view) is the one exception.
+[HTML output view](#html-output-view) is the one exception.
 
 The CI workflow ([`ci.yml`](../.github/workflows/ci.yml)) compiles the whole
 workspace for the native target and checks the new package for `wasm32`.
 
 ## HTML output view
 
-Status: **planned**. Tracked in
-[issue 538](https://github.com/chrischeng-c4/surface/issues/538). Nothing in
-this section is built. The design needs the owner's confirmation on the Surface
-Design canvas before tests and code.
+Status: **built** (2026-12-20). Tracked in
+[issue 538](https://github.com/chrischeng-c4/surface/issues/538). The owner
+confirmed the design on the Surface Design canvas on 2026-12-20. The text is
+made by [`markup.rs`](../examples/docs-site/src/markup.rs) and
+[`template.rs`](../examples/docs-site/src/template.rs).
 
 A component page shows the markup that the HTML builder writes, so that a
 project without Rust can copy it.
@@ -177,17 +178,17 @@ the page without one.
 
 The block of this view is not a sample file. Its `<code>` element has the ID
 `code-markup`, and two tests of [`site.rs`](../examples/docs-site/tests/site.rs)
-change:
+take it into account:
 
 - `every_code_block_is_the_text_of_a_sample_file` leaves out the block with
   that ID, and no other. It still asserts that every other block is a sample
-  and that every sample is on a page. A new test asserts that each page with an
+  and that every sample is on a page. Another test asserts that each page with an
   HTML demo has exactly one `code-markup` block, that its text is the view of
   the default values, and that no other page has one.
 - `the_code_of_every_combination_is_a_compiled_sample` still asserts that each
   of the 800 entries of Button holds the two compiled samples. It counts them
-  without the `html` object ([below](#where-the-text-comes-from)). A new test
-  checks that object.
+  without the `html` object ([below](#where-the-text-comes-from)).
+  [`markup.rs`](../examples/docs-site/tests/markup.rs) checks that object.
 
 The tests of the other families that count or walk the entries of a code file
 (`template.rs`, `dialogs.rs`, `menus.rs`, `switch.rs`, `tabs.rs`,
@@ -312,7 +313,7 @@ On 2026-12-20 these are Button, Dialogs and Menus. The template takes the
 trigger sentence from the overlay declaration and names no component.
 
 The link is absolute, as the other links to the repository are. The link tests
-skip `https://` links now. A new test covers this one: the path below
+skip `https://` links. A test of its own covers this one: the path below
 `blob/main/` must be a file of the repository, and the file must have the
 heading of the anchor.
 Alternative: only the link. The reader can then copy without seeing that a
@@ -336,48 +337,42 @@ it. The author runs it and writes its result into the pull request by hand.
 | Page size before and after | - | None. The pull request gives the numbers |
 | Follows the controls | The texts of the `html` object differ when a control changes the markup | Change controls and density; the block matches the preview |
 
-Each new test fails before the code, because the view and the function that
-makes the text do not exist.
+The Rust tests of this table are in
+[`markup.rs`](../examples/docs-site/tests/markup.rs). The box comparison of the
+probe uses the previews, which have no density.
+
+The cards of the **Rust code** part are not stretched to one height, as the
+confirmed design draws them. So an open view does not add empty space to the
+canvas card.
 
 ### Measured
 
-Built from the Dialogs branch on 2026-12-20 (release build; gzip level 9; one
-headless Chrome on macOS, dark scheme). The layout rule was run as a throwaway
-script on the built previews, not as site code. Over all 348 previews, the DOM
-was equal ignoring the added space, and every element of the empty document had
-the same box at 800 px width. With the default values of each of the seven
-families, the laid out markup worked there as the test table says. Without the
-script it was not tried.
+The finished pages against the pages before the view, on 2026-12-20 (release
+build; gzip level 9; macOS).
 
-The text of the default values, added to the page:
-
-| Page | Page now, raw bytes (gzip) | Text, raw | Added, raw | Added, gzip |
-| --- | ---: | ---: | ---: | ---: |
-| Button | 51,552 (6,856) | 231 B, 6 lines | +384 B, 0.7 % | +93 B, 1.4 % |
-| Checkbox | 46,441 (5,562) | 957 B, 23 lines | +1,388 B, 3.0 % | +210 B, 3.8 % |
-| Dialogs | 113,397 (7,103) | 1,556 B, 39 lines | +2,147 B, 1.9 % | +316 B, 4.4 % |
-| Menus | 126,151 (7,542) | 1,028 B, 22 lines | +1,541 B, 1.2 % | +249 B, 3.3 % |
-| Switch | 32,394 (5,197) | 496 B, 14 lines | +803 B, 2.5 % | +160 B, 3.1 % |
-| Tabs | 108,790 (7,682) | 2,070 B, 52 lines | +2,915 B, 2.7 % | +333 B, 4.3 % |
-| Text fields | 55,981 (6,619) | 531 B, 15 lines | +816 B, 1.5 % | +183 B, 2.8 % |
-
-The code file with the `html` object:
-
-| Page | Texts | Now, raw (gzip) | With `html`, raw (gzip) | Growth, raw | Growth, gzip |
+| Page | Text of the default values | Page before, raw bytes (gzip) | Page now, raw bytes (gzip) | Added, raw | Added, gzip |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Button | 400 | 975 kB (12.0 kB) | 1,092 kB (15.2 kB) | 12.0 % | 26.5 % |
-| Checkbox | 96 | 253 kB (3.5 kB) | 370 kB (5.0 kB) | 46.3 % | 42.6 % |
-| Dialogs | 256 | 1,378 kB (13.3 kB) | 1,809 kB (18.1 kB) | 31.3 % | 35.6 % |
-| Menus | 256 | 1,840 kB (16.9 kB) | 2,338 kB (22.9 kB) | 27.1 % | 35.1 % |
-| Switch | 64 | 171 kB (2.7 kB) | 233 kB (3.8 kB) | 36.6 % | 40.4 % |
-| Tabs | 128 | 952 kB (10.0 kB) | 1,371 kB (15.9 kB) | 44.0 % | 58.6 % |
-| Text fields | 192 | 559 kB (6.7 kB) | 697 kB (8.6 kB) | 24.8 % | 28.7 % |
+| Button | 231 B, 6 lines | 51,552 (6,856) | 53,101 (7,248) | 3.0 % | 5.7 % |
+| Checkbox | 957 B, 23 lines | 46,441 (5,562) | 48,824 (6,032) | 5.1 % | 8.5 % |
+| Dialogs | 1,556 B, 39 lines | 113,397 (7,103) | 116,782 (7,741) | 3.0 % | 9.0 % |
+| Menus | 1,028 B, 22 lines | 126,151 (7,543) | 128,857 (8,081) | 2.1 % | 7.1 % |
+| Switch | 496 B, 14 lines | 32,394 (5,199) | 34,192 (5,608) | 5.6 % | 7.9 % |
+| Tabs | 2,070 B, 52 lines | 108,790 (7,682) | 112,700 (8,248) | 3.6 % | 7.4 % |
+| Text fields | 531 B, 15 lines | 55,981 (6,619) | 57,792 (7,008) | 3.2 % | 5.9 % |
 
-The page numbers leave out the `<details>`, the note and the button, which add
-less than 1 kB to each page (estimate). No page grows near 20 %, raw or gzip.
-The code file numbers are from the object in the form above, made by the
-throwaway script, with the density attribute set as the page script sets it. A
-code file is not part of the page: it loads only after a control change.
+No page grows near 20 %, raw or gzip.
+
+The code file, which a page loads only after a control change:
+
+| Page | Texts | Before, raw (gzip) | With `html`, raw (gzip) | Growth, raw | Growth, gzip |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Button | 400 | 975 kB (12.0 kB) | 1,093 kB (15.2 kB) | 12.1 % | 26.7 % |
+| Checkbox | 96 | 253 kB (3.5 kB) | 370 kB (5.1 kB) | 46.4 % | 42.9 % |
+| Dialogs | 256 | 1,378 kB (13.3 kB) | 1,810 kB (18.1 kB) | 31.4 % | 35.7 % |
+| Menus | 256 | 1,840 kB (16.9 kB) | 2,338 kB (22.9 kB) | 27.1 % | 35.2 % |
+| Switch | 64 | 171 kB (2.7 kB) | 233 kB (3.8 kB) | 36.7 % | 40.6 % |
+| Tabs | 128 | 952 kB (10.0 kB) | 1,372 kB (15.9 kB) | 44.0 % | 58.6 % |
+| Text fields | 192 | 559 kB (6.7 kB) | 698 kB (8.6 kB) | 24.9 % | 28.9 % |
 
 The longest line of any text is 786 characters, an icon path in Tabs. The
 longest text of one combination and density is 71 lines, in Tabs.

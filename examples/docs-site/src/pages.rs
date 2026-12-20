@@ -102,6 +102,19 @@ fn code_file(demo: &Demo) -> String {
         )
         .unwrap();
     }
+    // The HTML output view: one text for each set of values and density. The
+    // theme is not in the markup.
+    let views: serde_json::Map<String, serde_json::Value> = Selection::all(story)
+        .iter()
+        .filter(|selection| !selection.dark)
+        .filter_map(|selection| {
+            let key = format!("{}|{}", selection.preview_key(), selection.density);
+            Some((key, demo.html_view(selection)?.into()))
+        })
+        .collect();
+    if !views.is_empty() {
+        writeln!(out, "\"html\":{},", serde_json::Value::Object(views)).unwrap();
+    }
     out.truncate(out.len() - 2);
     out.push_str("\n}\n");
     out

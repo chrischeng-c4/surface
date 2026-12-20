@@ -1023,6 +1023,236 @@ async function main() {
   }
   await send("Emulation.setScriptExecutionDisabled", { value: false });
 
+  // The HTML output view (issue 538).
+  await send("Browser.grantPermissions", { origin: new URL(base).origin, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
+  const views = ["buttons", "checkbox", "dialogs", "menus", "switch", "tabs", "text-fields"];
+  // In the page: a tree that ignores the space which the view adds.
+  const TREE = `const tree = (node) => [...node.childNodes].flatMap((n) => n.nodeType === 3
+      ? (n.data.startsWith('\\n') && !n.data.trim() && n.parentNode.nodeName !== 'TEXTAREA' ? [] : [n.data])
+      : [[n.nodeName, [...n.attributes].map((a) => a.name + '=' + a.value).sort(), tree(n.content ?? n)]]);
+    const parse = (text) => { const t = document.createElement('template'); t.innerHTML = text; return t.content; };
+    // The preview without the site parts, with the density of the live preview.
+    const preview = (key) => {
+      const [set, density] = [key.slice(0, key.lastIndexOf('|')), key.slice(key.lastIndexOf('|') + 1)];
+      const copy = document.querySelector('template[data-preview="' + set + '"]').content.cloneNode(true);
+      const host = document.querySelector('#html-preview');
+      const target = host.dataset.density;
+      const level = ['0', '-1', '-2', '-3'][density];
+      const trigger = copy.querySelector('.ovtrig');
+      if (target && level !== '0') {
+        copy.querySelector(target).setAttribute('data-sm-density', level);
+        trigger?.firstElementChild.setAttribute('data-sm-density', level);
+      }
+      if (trigger) trigger.replaceWith(...trigger.childNodes);
+      return copy;
+    };`;
+  const texts = (family) => js(`fetch('../assets/${family}-code.json').then((r) => r.json()).then((d) => d.html)`);
+  const shownText = () => js(`document.querySelector('#code-markup')?.textContent ?? ''`);
+  const emptyDocument = (body) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="../assets/surface-material.css"><script type="module" src="../assets/surface-elements.js"></script></head><body>${body}</body></html>`;
+
+  for (const family of views) {
+    await size(1280);
+    await open(`components/${family}.html`);
+    errors.length = 0;
+    const found = await js(`!!document.querySelector('#code-markup')`);
+    check(`view ${family}: the block is there`, found);
+    if (!found) continue;
+    const trees = await js(`(async () => { ${TREE}
+      const all = await (await fetch('../assets/${family}-code.json')).json();
+      const bad = Object.entries(all.html).filter(([key, text]) => JSON.stringify(tree(parse(text))) !== JSON.stringify(tree(preview(key)))).map(([key]) => key);
+      return [Object.keys(all.html).length, bad.length, bad.slice(0, 3).join(' ')]; })()`);
+    check(`view ${family}: Chrome parses each of ${trees[0]} texts to the tree of its preview`, trees[0] > 0 && trees[1] === 0, `${trees[1]} differ: ${trees[2]}`);
+
+    // Copy gives exactly the shown text.
+    await js(`document.querySelector('details.htmlout').open = true`);
+    await click("#copy-markup");
+    check(`view ${family}: Copy HTML says Copied`, await until(`document.querySelector('#copy-markup').textContent.includes('Copied')`, 2000));
+    const [clip, text] = [await js(`navigator.clipboard.readText()`), await shownText()];
+    check(`view ${family}: the clipboard holds the shown text`, clip === text && text.includes("<"), `${clip.length} and ${text.length}`);
+    check(`view ${family}: the button says Copy HTML again`, await until(`document.querySelector('#copy-markup').textContent.trim() === 'Copy HTML'`, 3000));
+
+    // The breaks move no box, in a document with the stylesheet only.
+    const pairs = await js(`(async () => { ${TREE}
+      const all = await (await fetch('../assets/${family}-code.json')).json();
+      return Object.entries(all.html).filter(([key]) => key.endsWith('|0')).map(([key, text]) => { const host = document.createElement('div'); host.append(preview(key)); return [text, host.innerHTML]; }); })()`);
+    FIXTURES["fixture/boxes.html"] = emptyDocument('<div id="box"></div>').replace(/<script.*<\/script>/, "");
+    for (const width of [1280, 390]) {
+      await size(width);
+      await open("fixture/boxes.html");
+      const moved = await js(`(() => { const host = document.querySelector('#box');
+        const boxes = (markup) => { host.innerHTML = markup; return JSON.stringify([...host.querySelectorAll('*')].map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })); };
+        return ${JSON.stringify(pairs)}.filter(([laid, one]) => boxes(laid) !== boxes(one)).length; })()`);
+      check(`view ${family} at ${width}: ${pairs.length} previews keep every box`, pairs.length > 0 && moved === 0, `${moved} differ`);
+    }
+
+    // The copied markup works with only the stylesheet and the script.
+    await size(1280);
+    FIXTURES["fixture/copied.html"] = emptyDocument(text);
+    await open("fixture/copied.html");
+    errors.length = 0;
+    const visible = (selector) => js(`[...document.querySelectorAll(${JSON.stringify(selector)})].some((e) => e.getClientRects().length > 0)`);
+    if (family === "buttons") {
+      await js(`window.clicks = 0; document.querySelector('button').addEventListener('click', () => window.clicks++); true`);
+      await click("button");
+      check("copied buttons: the button gets the click", (await js(`window.clicks`)) === 1);
+    } else if (family === "checkbox" || family === "switch") {
+      const state = () => js(`document.querySelector('input').checked`);
+      const first = await state();
+      await click("input");
+      const second = await state();
+      await click("label");
+      check(`copied ${family}: it toggles`, second !== first && (await state()) === first, `${first} ${second}`);
+    } else if (family === "dialogs") {
+      const shown = () => js(`document.querySelector('dialog').open`);
+      const before = await shown();
+      await click("[data-sm-dialog-open]");
+      await sleep(400);
+      const opened = await js(`document.querySelector('dialog').matches(':modal')`);
+      await click("dialog [data-sm-dialog-close]");
+      await sleep(400);
+      check("copied dialogs: the dialog opens and closes", !before && opened && !(await shown()), `${before} ${opened} ${await shown()}`);
+    } else if (family === "menus") {
+      const before = await visible('[role="menu"]');
+      await click("surface-menu button");
+      await sleep(400);
+      const opened = await visible('[role="menu"]');
+      await press("Escape", "Escape", 27);
+      await sleep(400);
+      check("copied menus: the menu opens and closes", !before && opened && !(await visible('[role="menu"]')), `${before} ${opened}`);
+    } else if (family === "tabs") {
+      const selected = () => js(`[...document.querySelectorAll('[role="tab"][aria-selected="true"]')].map((t) => t.id).join()`);
+      const first = await selected();
+      await click('[role="tab"]:nth-of-type(2)');
+      await sleep(200);
+      check("copied tabs: the tab changes", (await selected()) !== first && (await visible('[role="tabpanel"]:not([hidden])')), `${first} ${await selected()}`);
+    } else {
+      await click("input");
+      await send("Input.insertText", { text: "ann" });
+      check("copied text fields: the field takes text", (await js(`document.querySelector('input').value`)) === "ann");
+    }
+    check(`copied ${family}: no script error`, errors.length === 0, errors.join("; "));
+  }
+
+  // The view follows the controls and the density, and stays open or closed.
+  for (const family of views) {
+    await size(1280);
+    await open(`components/${family}.html`);
+    if (!(await js(`!!document.querySelector('#code-markup')`))) continue;
+    const all = await texts(family);
+    // The text that the page should show for the controls as they are.
+    const wanted = () => js(`(() => { const ids = [...new Set([...document.querySelectorAll('[data-control]')].map((b) => b.dataset.control))];
+      const at = (id) => { const buttons = [...document.querySelectorAll('[data-control="' + id + '"]')]; return 'toggle' in buttons[0].dataset ? Number(buttons[0].getAttribute('aria-pressed') === 'true') : Number(buttons.find((b) => b.getAttribute('aria-pressed') === 'true').dataset.index); };
+      return [...ids.filter((id) => id !== 'density' && id !== 'theme').map(at), at('density')].join('|'); })()`);
+    const follows = async (what) => {
+      const key = await wanted();
+      const ok = await until(`document.querySelector('#code-markup').textContent === ${JSON.stringify(all[key])}`, 3000);
+      check(`view ${family}: follows ${what}`, ok, key);
+    };
+    const controls = await js(`(() => { const seen = new Set(); return [...document.querySelectorAll('[data-control]')].filter((b) => b.dataset.control !== 'density' && b.dataset.control !== 'theme' && !seen.has(b.dataset.control) && ('toggle' in b.dataset || b.getAttribute('aria-pressed') !== 'true') && seen.add(b.dataset.control)).map((b) => [b.dataset.control, b.dataset.value]); })()`);
+    for (const [index, [control, value]] of controls.entries()) {
+      await click(`[data-control="${control}"][data-value="${value}"]`);
+      await follows(`${control} ${value}`);
+      if (index === 0) {
+        check(`view ${family}: a change keeps it closed`, !(await js(`document.querySelector('details.htmlout').open`)));
+        await js(`document.querySelector('details.htmlout').open = true`);
+      }
+    }
+    for (const level of ["-1", "-2", "-3", "0"]) {
+      await click(`[data-control="density"][data-value="${level}"]`);
+      await follows(`density ${level}`);
+      // The same elements carry the density, and the trigger of a dialog is as high.
+      const [live, parsed] = await js(`(() => { const box = document.createElement('div'); box.innerHTML = document.querySelector('#code-markup').textContent; document.body.append(box);
+        const marks = (root) => [...root.querySelectorAll('[data-sm-density]')].map((e) => (e.classList.contains('ovtrig') ? e.firstElementChild : e).className.split(' ')[0] + ' ' + e.dataset.smDensity).sort().join();
+        const height = (root) => Math.round(root.querySelector('[data-sm-dialog-open]')?.getBoundingClientRect().height ?? 0);
+        const host = document.querySelector('#html-preview');
+        const result = [marks(host) + ' ' + height(host), marks(box) + ' ' + height(box)]; box.remove(); return result; })()`);
+      check(`view ${family}: density ${level} is on the same elements`, live === parsed, `${live} / ${parsed}`);
+    }
+    check(`view ${family}: the changes keep it open`, await js(`document.querySelector('details.htmlout').open`));
+  }
+
+  // Keyboard, both color schemes and 390 px.
+  for (const scheme of ["light", "dark"]) {
+    for (const width of [1280, 390]) {
+      await size(width, 900, scheme);
+      await open("components/dialogs.html");
+      errors.length = 0;
+      if (!(await js(`!!document.querySelector('details.htmlout')`))) {
+        check(`view at ${width} ${scheme}: the view is there`, false);
+        continue;
+      }
+      await js(`document.querySelector('#code-html').parentElement.focus(); true`);
+      await press("Tab", "Tab", 9);
+      const onSummary = await js(`document.activeElement === document.querySelector('details.htmlout summary')`);
+      const ring = await js(`getComputedStyle(document.activeElement).outlineStyle`);
+      await press("Enter", "Enter", 13, "\r");
+      const byEnter = await js(`document.querySelector('details.htmlout').open`);
+      await press(" ", "Space", 32, " ");
+      const bySpace = !(await js(`document.querySelector('details.htmlout').open`));
+      await press("Enter", "Enter", 13, "\r");
+      const order = [];
+      for (let i = 0; i < 3; i += 1) {
+        await press("Tab", "Tab", 9);
+        order.push(await js(`(() => { const a = document.activeElement; return a.id || (a.closest('.htmlout') ? a.tagName + (a.querySelector('#code-markup') ? ' block' : '') : 'outside'); })()`));
+      }
+      check(`view at ${width} ${scheme}: Tab reaches the line, and Enter and Space open and close it`, onSummary && ring === "solid" && byEnter && bySpace, `${onSummary} ${ring} ${byEnter} ${bySpace}`);
+      check(`view at ${width} ${scheme}: then the link, the button and the block`, order.join() === "A,copy-markup,PRE block", order.join());
+      check(`view at ${width} ${scheme}: no sideways scroll of the page`, await noScroll());
+      check(`view at ${width} ${scheme}: the block scrolls sideways`, width === 1280 || (await js(`(() => { const p = document.querySelector('#code-markup').parentElement; return p.scrollWidth > p.clientWidth; })()`)));
+      check(`view at ${width} ${scheme}: no script error`, errors.length === 0, errors.join("; "));
+      if (process.env.SHOTS) {
+        mkdirSync(process.env.SHOTS, { recursive: true });
+        await size(width, 2600, scheme);
+        await js(`document.activeElement?.blur(); true`);
+        const section = `section[aria-labelledby="code"]`;
+        writeFileSync(join(process.env.SHOTS, `view-open-${width}-${scheme}.png`), Buffer.from(await shot(section), "base64"));
+        await js(`document.querySelector('details.htmlout').open = false; document.querySelector('details.htmlout summary').focus({focusVisible: true}); true`);
+        writeFileSync(join(process.env.SHOTS, `view-closed-${width}-${scheme}.png`), Buffer.from(await shot(section), "base64"));
+      }
+    }
+  }
+
+  // The view without JavaScript.
+  await send("Emulation.setScriptExecutionDisabled", { value: true });
+  for (const width of [1280, 390]) {
+    await size(width);
+    for (const family of views) {
+      await open(`components/${family}.html`);
+      const found = await js(`!!document.querySelector('details.htmlout')`);
+      if (found) await click("details.htmlout summary");
+      check(`no JavaScript at ${width}: the ${family} view opens and its text shows`, found && (await js(`document.querySelector('details.htmlout').open && document.querySelector('#code-markup').getClientRects().length > 0 && document.querySelector('#code-markup').textContent.startsWith('<') && document.querySelector('#copy-markup').disabled`)));
+      check(`no JavaScript at ${width}: no sideways scroll on ${family} with the view open`, await noScroll());
+      if (process.env.SHOTS && found && family === "dialogs") {
+        await size(width, 2600);
+        writeFileSync(join(process.env.SHOTS, `view-nojs-${width}.png`), Buffer.from(await shot(`section[aria-labelledby="code"]`), "base64"));
+        await size(width);
+      }
+    }
+  }
+  // Without JavaScript every Copy button is off, looks so and ignores hover.
+  for (const width of [1280, 390]) {
+    await size(width);
+    for (const path of ["index.html", ...views.map((family) => `components/${family}.html`)]) {
+      await open(path);
+      if (await js(`!!document.querySelector('details.htmlout')`)) await click("details.htmlout summary");
+      const look = (at) => js(`(() => { const b = document.querySelectorAll('.copy')[${at}]; const s = getComputedStyle(b); return [b.disabled, s.color, s.opacity, s.cursor, s.backgroundColor].join(' '); })()`);
+      const count = await js(`document.querySelectorAll('.copy').length`);
+      const wrong = [];
+      for (let at = 0; at < count; at += 1) {
+        await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1, y: 1 });
+        const rest = await look(at);
+        const [x, y] = await js(`(() => { const b = document.querySelectorAll('.copy')[${at}]; b.scrollIntoView({block:'center'}); const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+        await send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+        await sleep(60);
+        const over = await look(at);
+        const hovered = await js(`document.querySelectorAll('.copy')[${at}].matches(':hover')`);
+        if (rest !== "true rgb(83, 79, 88) 0.62 default rgb(244, 242, 246)" || over !== rest || !hovered) wrong.push(`${at}: ${rest} / ${over} ${hovered}`);
+      }
+      check(`no JavaScript at ${width}: the ${count} Copy buttons of ${path} look off, also under the pointer`, count > 0 && wrong.length === 0, wrong.join("; "));
+    }
+  }
+  await send("Emulation.setScriptExecutionDisabled", { value: false });
+
   // No WebGPU.
   const added = await send("Page.addScriptToEvaluateOnNewDocument", {
     source: `Object.defineProperty(Navigator.prototype, 'gpu', { get: () => undefined, configurable: true });`,
