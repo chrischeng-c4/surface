@@ -60,6 +60,31 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | Edges, forced colors | Each sheet has a `CanvasText` edge | Platform | Met |
 | Drag handle, forced colors | `CanvasText` fill | Platform | Met |
 
+#### Behavior and keyboard (issue 509)
+
+The [shared rules](../md3-ux-contract.md#behavior-and-keyboard-issue-509)
+apply. Today the handle looks draggable and does nothing: a drag of 300 px
+leaves the sheet open, and it is not focusable. A standard bottom sheet sits in
+the flow of the page.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Page behind a modal sheet | It does not scroll | [Page lock](../md3-ux-contract.md#page-lock-behind-a-modal) | Planned |
+| Handle | On a modal bottom sheet with `show_drag_handle` and `close_on_backdrop`, the handle strip is a `<button>`. Click, Enter and Space close the sheet | [Material 3 bottom sheet accessibility](https://m3.material.io/components/bottom-sheets/accessibility); Compose `BottomSheet`: the handle of an expanded sheet dismisses | Planned |
+| Drag | Dragging the handle down moves the surface with the pointer. A release more than 56 px down closes it, else it goes back. A drag up does nothing. `touch-action: none` is on the handle only | Compose `SheetDefaults.PositionalThreshold` 56 dp | Planned |
+| Name | `aria-label` from the new option `BottomSheetOptions::handle_label(&str)`, default `"Dismiss sheet"` | Canvas `handle_label` | Planned |
+| Events | `returnValue` is `dismiss` for the button and `drag` for a drag. One `close` event | Platform | Planned |
+| Focus | First focus stays on `autofocus`, else the close button. The handle is reachable with Shift+Tab, with a ring. Closing returns focus to the trigger | Material 3, contract pillar 5 | Planned |
+| No handle | A standard sheet, and a modal sheet with `close_on_backdrop(false)`, draw no handle: there is nothing for it to do | [Material 3 bottom sheets](https://m3.material.io/components/bottom-sheets/accessibility) | Planned |
+| Without JavaScript | The handle is not shown | Shared rule | Planned |
+| Forced colors | The handle keeps its `CanvasText` fill and gets a system color focus ring | Platform | Planned |
+| Right-to-left | The handle is centered; nothing mirrors | Material 3 bidirectionality | Met |
+
+The script moves the surface with a constructable stylesheet, not an inline
+style. Fling speed does not count. Under reduced motion the surface goes back at
+once. The markup of the strip changes from a hidden `div` to a `button` with the
+same class.
+
 ---
 
 ## Carousel (`<surface-carousel>`)
@@ -159,6 +184,10 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | JavaScript off | Native links, submit rows, embedded checkboxes/switches, and `<details>` expandable rows work without JS. |
 | JavaScript on (`<surface-list>`) | Roving `tabindex` for selectable/interactive lists (`ArrowDown`/`ArrowUp`/`Home`/`End`, skipping disabled rows); `Enter`/`Space` activates or toggles selection; `ArrowRight`/`ArrowLeft` expand/collapse disclosure rows (`ArrowLeft` expands in right-to-left); Expressive selected rows morph corners per Pillar 1. |
 
+The roving stop and the keys of this row hold only with the script. Without it,
+today Tab reaches the first row action and no other, and only the selected or
+first option of a selectable list.
+
 ### Material rules
 
 Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply too; they also explain the source names. "Met" rows hold today. The computed style check in [verification](../verification.md#html-computed-style-check) guards every row except Tab stops: `scripts/elements-js-probe.mjs` guards that row.
@@ -192,6 +221,20 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | Right-to-left, keys | ArrowLeft expands a row and ArrowRight collapses it | WAI-ARIA tree pattern | Met |
 | Selected, forced colors | Selected row, in every list style: computed `forced-color-adjust: none`, `color: HighlightText`, `background-color: Highlight`, icons `color: HighlightText`; pixels: the glyph pixels differ from the fill | Platform | Met |
 | Disabled, forced colors | `GrayText` | Platform | Met |
+
+#### Behavior and keyboard (issue 509)
+
+The [shared rules](../md3-ux-contract.md#behavior-and-keyboard-issue-509)
+apply.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Row action without the script | No `tabindex` from the server: each enabled link and button is a Tab stop | Pillar 6 | Planned |
+| Option of a selectable list without an action | `tabindex="0"` from the server on each enabled row | Pillar 6 | Planned |
+| With the script | One stop for the list: the selected row, else the first enabled one. ArrowUp, ArrowDown, Home and End move. It stays one stop after the application changes the rows | Pillar 4, APG listbox | Planned (keys are met) |
+
+The markup changes: row actions have no `tabindex`, and more options have
+`tabindex="0"`. A script or test that finds rows by `[tabindex]` sees this.
 
 ---
 
@@ -242,6 +285,22 @@ Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The
 | Box | `inverse-surface`, `inverse-on-surface`, corner 4, padding 8 and 4, 24 min | `PlainTooltipTokens` | Met |
 
 Markup does not change. Moving a wide tooltip away from the side edge of the window is not part of issue 505.
+
+#### Behavior and keyboard (issue 509)
+
+Today a popup is centered on its trigger also at the side edge of the window. A
+303 px popup on a trigger at an edge starts at -134 px, or ends 134 px past the
+window, and then the page scrolls sideways. This holds at 1280 and 390, left to
+right and right to left.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Window edge, `Top` and `Bottom` | The open popup moves sideways until it is 8 px inside the window. Plain and rich, on hover, focus and server-open, after a resize, inside a scrolling dialog. No sideways scroll of the page | Contract, pillar 5; canvas tooltip placement | Planned |
+| Window edge, `Start` and `End` | It flips as today. When neither side fits, it goes above, else below, and then follows the rule above | Contract, pillar 5 | Planned |
+| Right-to-left | The mirror image | Contract, pillar 5 | Planned |
+
+The move uses the constructable stylesheet that menus use. Without JavaScript a
+popup stays centered and can reach past the window.
 
 #### Right-to-left and forced colors
 

@@ -127,10 +127,23 @@ Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The
 
 Markup does not change.
 
+### Behavior and keyboard (issue 509)
+
+The [shared rules](../md3-ux-contract.md#behavior-and-keyboard-issue-509)
+apply. Today Tab reaches no item of a server-open menu without the script.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Without the script | The server writes no `tabindex` on items. Each enabled item of a server-open menu is a Tab stop. A disabled link has no `href` and is skipped | Pillar 6 | Planned |
+| With the script | The items have one roving stop from the upgrade on, also after the application changes them | Pillar 4, APG menu | Planned (the first half is met) |
+
+The same holds for the menu of a split button. The `tabindex="-1"` in the HTML
+structure above leaves the server output.
+
 ### Differences that stay
 
 - Disabled items are skipped by the arrow keys. The canvas keeps them focusable. HTML uses the native `disabled` attribute, which also stops a submit without JavaScript.
 - No submenus and no check items in the builder. They would be new options.
-- Without JavaScript the items have `tabindex="-1"`, so Tab does not reach an item of a server-open menu. This is focus order without JavaScript, a later batch of [epic 504](https://github.com/chrischeng-c4/surface/issues/504).
+- Without JavaScript a closed menu cannot be opened.
 - The enter motion grows downward only. It stays as it is.
 - Without the script the list does not move. It opens from the start edge of the trigger, or from the end edge for the `bottom-end` and `top-end` variants. Near a window edge it can reach past the window, and the page then scrolls sideways. Choose the variant that fits the place of the trigger.

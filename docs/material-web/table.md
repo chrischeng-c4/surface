@@ -107,7 +107,7 @@ invalid `data-*` attributes.
 | Mode | Behavior |
 | --- | --- |
 | JavaScript off | Native table semantics, keyboard scrolling, sort links/submit headers, and row checkbox form submission all work without JS. |
-| JavaScript on (`<surface-table>`) | Toggling `[data-sm-select-all]` checks or unchecks all enabled `tbody [data-sm-row-select] input[type="checkbox"]` inputs, syncs `.sm-table__row--selected` and `aria-selected`, and dispatches bubbling `change` events. Toggling individual row checkboxes updates row visuals and sets `selectAll.checked` / `selectAll.indeterminate`. |
+| JavaScript on (`<surface-table>`) | There are no arrow keys between rows or cells. Toggling `[data-sm-select-all]` checks or unchecks all enabled `tbody [data-sm-row-select] input[type="checkbox"]` inputs, syncs `.sm-table__row--selected` and `aria-selected`, and dispatches bubbling `change` events. Toggling individual row checkboxes updates row visuals and sets `selectAll.checked` / `selectAll.indeterminate`. |
 
 ## Material rules
 
@@ -117,3 +117,23 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | --- | --- | --- | --- |
 | Right-to-left | Column order, alignment and the selection column mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Forced colors | `CanvasText` lines; a selected row has a `Highlight` edge | Platform | Met |
+
+## Behavior and keyboard rules (issue 509)
+
+The [shared rules](../md3-ux-contract.md#behavior-and-keyboard-issue-509)
+apply. A plain table has no arrow keys in the APG; a grid has. So the default
+adds keys for row selection only, and the grid is an option.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Row selection keys | With focus on a row's selection checkbox, ArrowUp and ArrowDown go to the previous and next row, Home and End to the first and last. Tab order does not change | Contract, pillar 4 | Planned |
+| Grid option | New `TableOptions::grid(bool)`, default `false`, writes `role="grid"` and `data-sm-grid` | [APG grid](https://www.w3.org/WAI/ARIA/apg/patterns/grid/) | Planned |
+| Grid Tab stop | One for the table, the first enabled header or cell control, else the first cell. The wrapper loses its own stop | APG grid | Planned |
+| Grid keys | Arrows move between cells; Home and End in the row; Ctrl+Home and Ctrl+End in the table. Enter goes into a cell with more than one control, Escape comes back. Space toggles row selection | APG grid; contract | Planned |
+| Events | Selection fires `change` as today | Platform | Met |
+| Without the script | A native table: each control is a Tab stop and the region scrolls with keys. No `role="grid"` effect is promised | Shared rule | Planned |
+| Right-to-left | ArrowLeft and ArrowRight follow the visual order | Material 3 bidirectionality | Planned |
+| Forced colors | The focused cell has a system color ring | Platform | Planned |
+
+The server writes `role="grid"` only with the option, so an application that
+does not ask for it sees no change in Tab order.

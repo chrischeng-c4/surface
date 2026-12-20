@@ -105,6 +105,30 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | Disabled, forced colors | `GrayText` icon and label | Platform | Met |
 | Modal panel, forced colors | The panel has a 1 px `CanvasText` edge | Platform | Met |
 
+### Behavior and keyboard (issue 509)
+
+The [shared rules](../md3-ux-contract.md#behavior-and-keyboard-issue-509)
+apply. Today the modal drawer is a `div` with a scrim. The script traps Tab, but
+the page behind stays reachable for assistive technology and for a focus call,
+and it scrolls. Without the script a server-open modal drawer covers the page,
+and its scrim does not close.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Modal dialog | The element with `id`, `.sm-drawer` and `.sm-drawer--modal` is a `<dialog>` named by `label`, opened with `showModal()`. Scrim and panel stay inside it | Contract, pillar 5; [APG modal dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/) | Planned |
+| Open state | A toggle, a close control, the scrim, Escape, and a change of `.sm-drawer--open` or `data-sm-open` by the application all go through `showModal()` and `close()`. The class and attribute stay true to it | Shared rule | Planned |
+| First focus | `autofocus`, else the current destination, else the first control. Also when the server renders it open | Contract, pillar 5 | Planned |
+| Return focus | To the toggle that opened it | Contract, pillar 5 | Met |
+| Escape | An inner overlay closes first | Contract, Escape layers | Met |
+| Page behind | Inert, and it does not scroll | [Page lock](../md3-ux-contract.md#page-lock-behind-a-modal) | Planned |
+| Without the script | A server-open modal drawer sits in the page flow without a scrim, as a server-open dialog does. A closed one stays hidden | [Dialog](dialog.md) | Planned |
+| Right-to-left | Opens from the right | Material 3 bidirectionality | Met |
+| Forced colors | The panel keeps its `CanvasText` edge | Platform | Met |
+
+Markup changes: the outer `div` of a modal drawer becomes `dialog`, and the
+panel loses `aria-modal`. Builder, option and class names stay. The standard
+drawer does not change.
+
 ---
 
 ## App Scaffold

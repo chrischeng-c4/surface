@@ -83,6 +83,16 @@ A dialog presents a modal decision or focused content. It uses the native HTML
 - Modal top-layer and focus trapping come from native `dialog.showModal()`.
 - `Escape` closes the dialog, also with `close_on_backdrop(false)`.
 
+## Behavior and keyboard rules (issue 509)
+
+The [shared rules](../md3-ux-contract.md#behavior-and-keyboard-issue-509)
+apply.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Page behind | It does not scroll while the dialog is modal | [Page lock](../md3-ux-contract.md#page-lock-behind-a-modal) | Planned |
+| Trigger | No `aria-haspopup` is added to the application's trigger | ARIA `aria-haspopup` | Met |
+
 ## Material rules
 
 Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply too; they also explain the source names. "Met" rows hold today. The computed style check in [verification](../verification.md#html-computed-style-check) guards every row.

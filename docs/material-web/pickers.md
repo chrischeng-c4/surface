@@ -16,7 +16,7 @@ This specification covers the two MD3 Picker families for
 
 Three builders share a calendar date model (`CalendarDate { year: i32, month: u8, day: u8 }`, validated for real Gregorian dates):
 
-- `date_picker<H: Host>(options: DatePickerOptions<'_, H>) -> Option<Node<H>>` — Modal single-date calendar + input mode toggle
+- `date_picker<H: Host>(options: DatePickerOptions<'_, H>) -> Option<Node<H>>` — Modal single-date calendar. It has no input mode yet
 - `date_range_picker<H: Host>(options: DateRangePickerOptions<'_, H>) -> Option<Node<H>>` — Modal start/end date range picker
 - `docked_date_picker<H: Host>(options: DockedDatePickerOptions<'_, H>) -> Option<Node<H>>` — Inline `<input type="date">` field + calendar button opening an anchored popup panel
 
@@ -29,7 +29,7 @@ Host wrapper: `<surface-date-picker class="sm-date-picker-host">`
 | `id`, `name`, `label` | Required | Valid ID; non-blank form `name` and accessible `label` |
 | `value` / `range` | `None` | Selected `CalendarDate` (or `(Option<CalendarDate>, Option<CalendarDate>)` for range) |
 | `min`, `max` | `None` | Optional inclusive `CalendarDate` bounds; out-of-range days are disabled |
-| `display_month` | Selected or current month | `(year, month)` shown in the SSR calendar grid |
+| `display_month` | Month of the selected date, else December 2026 | `(year, month)` shown in the SSR calendar grid. The builder has no clock |
 | `first_day_of_week` | `0` (Sunday) | `0..=6` (`0 = Sun`, `1 = Mon`, …) |
 | `open` | `false` | SSR open state for modal `<dialog>` or docked popup |
 | `supporting_text`, `error` | `None` | Linked via `aria-describedby` and `aria-invalid="true"` |
@@ -76,7 +76,7 @@ Host wrapper: `<surface-date-picker class="sm-date-picker-host">`
 | Mode | Behavior |
 | --- | --- |
 | JavaScript off | Native `<input type="date">` (or two date inputs for range) provides browser date entry, min/max validation, and form submission without JS. |
-| JavaScript on (`<surface-date-picker>`) | Implements **2D calendar grid roving `tabindex`** per Pillar 4 of [MD3 UX Contract](../md3-ux-contract.md): `ArrowLeft`/`ArrowRight` (`±1 day`, RTL-aware), `ArrowUp`/`ArrowDown` (`±7 days`), `Home`/`End` (week start/end), `PageUp`/`PageDown` (`±1 month`), `Shift+PageUp`/`Shift+PageDown` (`±1 year`), `Enter`/`Space` selects day (or start then end date in range mode) and syncs `<input>` value + dispatches `change`. Docked panels flip automatically at viewport boundaries (`data-sm-placement`); modal pickers trap focus via `<dialog>.showModal()`. Pressing `Escape` closes the panel/dialog (respecting Escape layer isolation) and **restores focus to the invoking toggle button**. |
+| JavaScript on (`<surface-date-picker>`) | Implements **2D calendar grid roving `tabindex`** per Pillar 4 of [MD3 UX Contract](../md3-ux-contract.md): `ArrowLeft`/`ArrowRight` (`±1 day`, RTL-aware), `ArrowUp`/`ArrowDown` (`±7 days`), `Home`/`End` (week start/end), `PageUp`/`PageDown` (`±1 month`), `Shift+PageUp`/`Shift+PageDown` (`±1 year`), `Enter`/`Space` selects day (or start then end date in range mode), syncs `<input>` value + dispatches `change`, and closes at once. There is no mark for today, no OK or Cancel, no year selection and no input mode. Docked panels flip automatically at viewport boundaries (`data-sm-placement`); modal pickers trap focus via `<dialog>.showModal()`. Pressing `Escape` closes the panel/dialog (respecting Escape layer isolation) and **restores focus to the invoking toggle button**. |
 
 ### Material rules
 
@@ -91,13 +91,40 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | Disabled days and field, forced colors | `GrayText` | Platform | Met |
 | Error, forced colors | The error text carries the state | Platform | Stays: the system palette has no error color |
 
+### Behavior and keyboard (issue 509)
+
+The [shared rules](../md3-ux-contract.md#behavior-and-keyboard-issue-509)
+apply. "Modal" means the modal and the range picker. Material 3 modal pickers
+confirm with OK. That changes when an application gets `change`, so it is an
+option. The docked picker keeps committing at once, as the canvas docked picker
+does.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Today | A 1 px `primary` outline and `primary` number, and `aria-current="date"`. A selected day keeps its fill | `DatePickerModalTokens` DateTodayContainerOutline | Planned |
+| Which day is today | New option `today(CalendarDate)` on all three builders, default none, writes `data-sm-today`. Without it the script uses the browser's local date. The server draws the mark only with the option | Canvas `today` | Planned |
+| Month with no value | Without a value and `display_month`, the script opens the month of today | Canvas | Planned |
+| Modal OK and Cancel | New option `confirm(bool)` on the modal and range builders, default `false`: a day press commits and closes, as today. With `true` the footer has Cancel and OK, and a day press marks a draft. OK writes the inputs, fires one `change`, closes. Cancel, Escape and the backdrop close and leave the inputs as they were. A range enables OK when both ends are set | [Material 3 date pickers](https://m3.material.io/components/date-pickers/overview); canvas | Planned |
+| Button names | New options `confirm_label`, default `"OK"`, and `cancel_label`, default `"Cancel"`, used with `confirm(true)`. Cancel keeps `data-sm-date-close`; OK has `data-sm-date-confirm` | Canvas labels | Planned |
+| Year selection | The month title is a button with `aria-expanded`. It shows a grid of years, 3 in a row: the years of `min` to `max`, else 1900 to 2100. Arrows move by 1 and 3, Home and End go to the first and last, Enter picks and returns to the days. Escape leaves the year grid before it closes the picker | Compose `DatePicker` `YearRange`; canvas year mode; APG grid | Planned |
+| Input mode, with `confirm(true)` only | A toggle in the header swaps the grid for one date field, or two for a range. They are `<input type="date">` with `min` and `max` and no `name`. OK is disabled while a field is empty or out of bounds, with an error text. Toggling keeps the draft | [Material 3 date picker accessibility](https://m3.material.io/components/date-pickers/accessibility); canvas | Planned |
+| Toggle names | New options `input_mode_label`, default `"Switch to text input"`, and `calendar_mode_label`, default `"Switch to calendar"` | Canvas | Planned |
+| Focus | Opening focuses the selected day, else today, else the first enabled day. Input mode focuses the first field. Closing returns to the toggle | Contract, pillars 4 and 5 | Planned (the return is met) |
+| Page behind | A modal picker does not let the page scroll | [Page lock](../md3-ux-contract.md#page-lock-behind-a-modal) | Planned |
+| Without the script | The native inputs only: the calendar toggle and panel are not shown, also with `open(true)` | Shared rule | Planned |
+| Right-to-left | Year grid and its arrows mirror; the input fields follow the page | Material 3 bidirectionality | Planned |
+| Forced colors | Today has a 1 px `ButtonText` edge; the selected year is `Highlight` with `HighlightText` | Platform | Planned |
+
+Markup changes: the month title is a `button`. With `confirm(true)` the footer
+has two buttons and the header has the mode toggle.
+
 ---
 
 ## Time Picker (`<surface-time-picker>`)
 
 - Builder: `time_picker<H: Host>(options: TimePickerOptions<'_, H>) -> Option<Node<H>>`
 - Host wrapper: `<surface-time-picker class="sm-time-picker-host">`
-- `TimePickerMode`: `Input` (two spinbutton fields, default), `Dial` (clock face + toggle to Input), `Scroll` (hour/minute scroll wheels)
+- `TimePickerMode`: `Input` (two spinbutton fields, default), `Dial`, `Scroll`. Today `Dial` adds a grid of buttons for hours 1 to 12 and `Scroll` looks and works like `Input`
 - `TimeClockFormat`: `Hour24` (default) or `Hour12` (adds AM/PM segmented period selector)
 
 ### `TimePickerOptions<'a, H>`
@@ -108,7 +135,7 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | `mode` | `Input` | `.sm-time-picker--input`, `--dial`, or `--scroll` |
 | `format` | `Hour24` | `Hour24` (`00..23`) or `Hour12` (`01..12` + AM/PM) |
 | `hour`, `minute` | `None` | Valid `0..=23` and `0..=59`; out-of-range returns `None` |
-| `open` | `false` | SSR open state when rendered as a modal picker |
+| `open` | `false` | Adds `.sm-time-picker--open` only. The time picker is inline; it has no modal form |
 | `supporting_text`, `error` | `None` | Linked via `aria-describedby` and `aria-invalid="true"` |
 | `disabled`, `required` | `false` | Native `<input>` flags |
 | `density` | `None` | Optional `data-sm-density` (input fields scale 56→40dp; dial diameter 256→224dp) |
@@ -124,8 +151,8 @@ paired with structured hour/minute spinbutton fields (`.sm-time-picker__hour`,
 
 | Mode | Behavior |
 | --- | --- |
-| JavaScript off | Native `<input type="time">` handles time entry, validation, and form submission natively. |
-| JavaScript on (`<surface-time-picker>`) | Supports `ArrowUp`/`ArrowDown` increment/decrement on hour/minute fields (wrapping 0..23 / 0..59), `ArrowLeft`/`ArrowRight` switching Hour ↔ Minute ↔ AM/PM, direct two-digit numeric entry advancing automatically from Hour to Minute, clock-dial pointer/keyboard selection, bidirectional sync with the native `<input type="time">`, and `Escape` dismissal with focus restoration in modal mode. |
+| JavaScript off | Native `<input type="time">` handles time entry, validation, and form submission natively. The hour and minute fields, AM and PM and the dial are shown too and have no effect on the form. |
+| JavaScript on (`<surface-time-picker>`) | `ArrowUp`/`ArrowDown` step the hour and minute fields (wrapping), `ArrowRight` goes from hour to minute and `ArrowLeft` back, two typed digits in the hour field move to minute, a click on a dial button sets the hour, and the native `<input type="time">` stays in step. The native input stays visible beside the fields. There are no Home or End keys, no arrow keys for AM and PM or on the dial, no minute dial and no Escape handling. |
 
 ### Time input size (parity with Canvas, issue #446)
 
@@ -147,7 +174,33 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | Disabled, forced colors | `GrayText` values | Platform | Met |
 | Error, forced colors | The error text carries the state | Platform | Stays: the system palette has no error color |
 
+### Behavior and keyboard (issue 509)
+
+The [shared rules](../md3-ux-contract.md#behavior-and-keyboard-issue-509)
+apply. The dial and scroll mode are large and get a sub-issue of their own. The
+form value stays the native input's `HH:MM`, with `input` while a pointer drags
+and one `change` for each commit.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Dial face | A 256 px circle, 224 when dense, with a hand, a 48 px handle and a center dot. It shows hours or minutes: the field that last had focus says which | `TimePickerTokens`; canvas `time_dial` | Planned |
+| 12 hour values | 12, 1 to 11 on one ring; AM and PM as today | Compose `TimePicker`; canvas | Planned |
+| 24 hour values | Outer ring 00, 1 to 11; inner ring 12 to 23; no AM and PM | Canvas; [Material 3](https://m3.material.io/components/time-pickers/accessibility) asks for the inner ring | Planned |
+| Minutes | Labels each 5; a pointer picks any minute | Canvas `time_dial` | Planned |
+| Pointer | Press, drag and release pick. Releasing an hour shows minutes. Keys do not switch | Compose `autoSwitchToMinute`, off for keyboard and assistive use | Planned |
+| Dial keys | The face is one Tab stop. Arrows step by 1 and wrap; Home and End go to the lowest and highest; PageUp and PageDown step minutes by 5 | Contract, pillar 4; canvas | Planned |
+| Dial names | "Hour 7 of 12", "Hour 23", "Minute 24 of 60" | [Material 3 time picker accessibility](https://m3.material.io/components/time-pickers/accessibility) | Planned |
+| Field keys | Home and End set the lowest and highest. ArrowLeft and ArrowRight go hour, minute, AM and PM. Up and Down change AM and PM there | Contract, pillar 4 | Planned (arrows between hour and minute are met) |
+| Scroll mode | An hour and a minute column, and a period column in 12 hour form, with the column rules of the [scroll field](inputs-extended.md#scroll-field-surface-scroll-field). The fields above stay for typing | Canvas `time_scroll`; [Material 3](https://m3.material.io/components/time-pickers/accessibility) | Planned |
+| Native input | With the script it stays in the form but is not shown; its `required` message points at the hour field | One control for one value | Planned, owner to confirm |
+| Without the script | The native input only | Shared rule | Planned |
+| Right-to-left | Dial, columns and fields stay left to right; AM and PM sit left | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Planned for the new parts |
+| Forced colors | Face edge `CanvasText`; hand and handle `Highlight`; the number under the handle `HighlightText` | Platform | Planned |
+
+Class names and `data-sm-dial-value` stay. There is no modal time picker, so the
+contract's Enter to confirm and Escape to cancel do not apply here.
+
 ## CSS & CSP
 
 - CSS files: `date-picker.css`, `time-picker.css` (included in `surface-material.css` inside `@layer surface-material`).
-- Zero inline styles (clock dial hand rotation uses quantized `data-sm-angle` / `data-sm-hour` / `data-sm-minute` attribute selectors in CSS rather than inline `style="transform: ..."`), zero Shadow DOM, zero HTML string injection.
+- Zero inline styles (the dial hand element is not drawn yet), zero Shadow DOM, zero HTML string injection.

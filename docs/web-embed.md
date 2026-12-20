@@ -98,6 +98,13 @@ a page with two apps. After `cargo xtask web build showcase`, run
 - **Wheel.** Surface keeps a wheel event that scrolls something in the app
   or reaches a wheel handler. The page gets all others, also at the end of
   an app's scroll range.
+- **Open modal (planned,
+  [issue 509](https://github.com/chrischeng-c4/surface/issues/509)).** While
+  the application has an open modal, the canvas keeps each wheel event and each
+  touch that starts on it, over the scrim and over the panel, also at the end
+  of a scroll range. The page scrolls as usual outside the canvas. Today a
+  wheel over the scrim scrolls the page. The canvas already keeps the focus,
+  Space and the arrow keys there.
 - **Touch.** A touch that starts on a slider, a drag control or a scroll
   region with `View::vertical_touch_scroll` (or another touch scroll option)
   belongs to the app. Any other touch can scroll the page. That includes a

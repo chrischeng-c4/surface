@@ -857,8 +857,11 @@ Escape and the dialog buttons close it, and focus goes back to the trigger. So
 does a press outside, while "Backdrop closes" is on. "Backdrop closes" off
 leaves Escape working. A change of a control closes an open canvas dialog. The
 padding of the HTML dialog follows the density (24, 21, 18, 16); the canvas
-keeps 24, and the fact line says both. The page behind an open dialog is not
-locked: a mouse wheel over the backdrop or the canvas scrim scrolls it.
+keeps 24, and the fact line says both. Today the page behind an open dialog is
+not locked: a mouse wheel over the backdrop or the canvas scrim scrolls it.
+[Issue 509](https://github.com/chrischeng-c4/surface/issues/509) plans the
+[page lock](md3-ux-contract.md#page-lock-behind-a-modal) and the
+[canvas rule](web-embed.md#input-in-a-host-page).
 
 #### Menu
 

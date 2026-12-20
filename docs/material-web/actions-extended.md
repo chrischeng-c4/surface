@@ -125,6 +125,16 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | Selected, forced colors | Selected button: computed `forced-color-adjust: none`, `color: HighlightText`, `background-color: Highlight`, icons `color: HighlightText`; pixels: the glyph pixels differ from the fill | Platform | Met |
 | Disabled, forced colors | `GrayText` label and edge | Platform | Met |
 
+### Behavior and keyboard (issue 509)
+
+The [shared rules](../md3-ux-contract.md#behavior-and-keyboard-issue-509)
+apply.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Without the script | The server writes no `tabindex="-1"`: each enabled segment is a Tab stop | Pillar 6 | Planned |
+| With the script | One roving stop, also after the application changes the segments | Pillar 4, APG | Planned (the first half is met) |
+
 ---
 
 ## Button Group (`<surface-button-group>`)
@@ -160,6 +170,16 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | Right-to-left | Order mirrors; the arrow keys follow the visual order | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Selected, forced colors | Selected button: computed `forced-color-adjust: none`, `color: HighlightText`, `background-color: Highlight`, icons `color: HighlightText`; pixels: the glyph pixels differ from the fill | Platform | Met |
 | Disabled, forced colors | `GrayText` label and edge | Platform | Met |
+
+### Behavior and keyboard (issue 509)
+
+The [shared rules](../md3-ux-contract.md#behavior-and-keyboard-issue-509)
+apply.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Without the script | The server writes no `tabindex="-1"`: each enabled item is a Tab stop | Pillar 6 | Planned |
+| With the script | One roving stop, also after the application changes the items | Pillar 4, APG | Planned (the first half is met) |
 
 ---
 
@@ -273,6 +293,24 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | Disabled menu entry, icon | `color` `on-surface` 38 % | Contract, pillar 3 | Met |
 | Disabled menu entry, forced colors | Label, icon and edge `GrayText` | Platform | Met |
 | Focus, forced colors | The focus ring of a menu entry is visible | Platform | Met |
+
+### FAB menu behavior and keyboard (issue 509)
+
+The [shared rules](../md3-ux-contract.md#behavior-and-keyboard-issue-509)
+apply. Today an open toggle swaps its icon and name, and keeps the FAB's shape
+and color: 56 px, corner 16.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Close button | While open, the toggle is a 56 px circle with a 20 px close icon | Compose `ToggleFloatingActionButton`, `FabMenuBaselineTokens` CloseButton; canvas `fab_menu` | Planned |
+| Color while open | Filled color of the palette's family with its `on` color: `primary` for the primary and surface palettes, `secondary` or `tertiary` for the others | Canvas `fab_menu`; Compose `containerColor` | Planned |
+| Motion | Shape and color change with spatial fast; at once under reduced motion | Contract, pillar 1 | Planned |
+| Without the script | The server writes no `tabindex="-1"` on entries. A server-open menu shows the close button shape; it cannot close | Pillar 6 | Planned |
+| With the script | One roving stop; Escape closes and returns focus to the toggle | APG menu button | Met |
+| Forced colors | The circle has an edge; the icon says open or closed | Platform | Planned |
+| Right-to-left | The toggle keeps its side rule; the icon does not mirror | Material 3 bidirectionality | Met |
+
+No builder option changes. The `close_icon` and `close_label` options stay.
 
 ## CSS & CSP
 
