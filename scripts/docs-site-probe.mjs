@@ -419,7 +419,7 @@ async function main() {
       ["value", "on", true],
       ["icons", "on", true],
       ["supporting", "on", false],
-      ["density", "-3", false],
+      ["density", "-3", true],
       ["theme", "dark", true],
       ["disabled", "on", true],
     ]) {
