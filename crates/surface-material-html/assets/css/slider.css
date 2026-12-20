@@ -80,12 +80,17 @@
     cursor: pointer;
   }
 
+  /* The native thumb mirrors by itself; the painted track follows it. */
+  .sm-slider__input:dir(rtl) {
+    --sm-slider-direction: to left;
+  }
+
   /* Active part ends 6px before the 4px handle, inactive starts 6px after it. */
   .sm-slider__input::-webkit-slider-runnable-track {
     block-size: var(--sm-slider-track-h);
     border-radius: var(--sm-slider-radius);
     background: linear-gradient(
-      to right,
+      var(--sm-slider-direction, to right),
       var(--md-sys-color-primary) 0,
       var(--md-sys-color-primary) calc(var(--sm-slider-fill) - 8px),
       transparent calc(var(--sm-slider-fill) - 8px),
@@ -166,7 +171,7 @@
     .sm-slider__input::-webkit-slider-runnable-track {
       border: 1px solid var(--sm-slider-forced-edge);
       background: linear-gradient(
-        to right,
+        var(--sm-slider-direction, to right),
         var(--sm-slider-forced-active) 0,
         var(--sm-slider-forced-active) calc(var(--sm-slider-fill) - 8px),
         Canvas calc(var(--sm-slider-fill) - 8px)
