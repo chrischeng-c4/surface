@@ -3336,6 +3336,34 @@ single-choice exposed dropdown menu aligned with `surface-material-html::select`
   Escape layer isolation inside dialogs/sheets, and restores focus to the
   select trigger on selection or `Escape`.
 
+## Planned: batch A of #523
+
+Status: planned, not implemented. Plan:
+[component expansion](component-expansion.md). The canvas uses the token
+values of the HTML specifications, which also hold the sizes per density.
+[Issue 525](https://github.com/chrischeng-c4/surface/issues/525) is the work.
+
+Each builder is a `Theme` method. It is controlled by the app and returns
+`None` for the same invalid input as HTML. Options take
+`direction: LayoutDirection`, and `density: Option<Density>` where HTML has a
+density table. Public names are only added. Controls have the state layers and
+the ripple of the other canvas controls.
+
+| Builder | Options | Roles and states | Difference from HTML |
+| --- | --- | --- | --- |
+| `skeleton` with `SkeletonMotion` | `id`, `SkeletonShape`, `lines`, `width`, `height` | Decorative nodes, not exposed. The app's wrapper is a named group | The app gives the size. `SkeletonMotion::advance(&AnimationFrame)` reads the injected clock and changes the alpha of the fill; with Reduce Motion or no clock the fill is solid and no next frame is asked. `surface` has no busy state, so the group name must say that it loads ([HTML](material-web/skeleton.md)) |
+| `empty_state` | `id`, `headline`, `heading: bool`, `body`, `icon: VectorIcon`, `actions: Vec<View>` (at most 2) | `Role::Heading` or `Role::Text`; the icon is decorative | No heading levels ([HTML](material-web/empty-state.md)) |
+| `avatar` | `id`, `name`, `image: &RasterImage`, `initials`, `icon`, `AvatarSize` | Named: a group with an image description. Decorative: not exposed | The app gives decoded pixels and passes no image while it loads or after it fails ([HTML](material-web/avatar.md)) |
+| `tag` | `id`, `label`, `TagTone`, `icon`, `selected_surface: bool`, `disabled: bool` | `Role::Text`; no focus, no action | A canvas row has no CSS context, so the two row states are options. The neutral tag and `ListTrailing::Tag` share one set of values, and the list API does not change ([HTML](material-web/tag.md)) |
+| `breadcrumbs` | `id`, `label`, items with `on_activate`, `current`, `more_label`, `max_items`, `open: bool`, `on_toggle` | `Role::Navigation`; `current_page(true)` on the current item | Items are buttons, because `surface` has no link role. The app owns `open`; the hidden items show in a command menu, with its focus return and Escape ([HTML](material-web/breadcrumbs.md)) |
+| `pagination` | `id`, `label`, `range`, `previous_label`, `next_label`, `on_previous`, `on_next: Option<M>`, `page_size: Option<View>` | `Role::Navigation`; a missing message disables its button | No links and no form. The app passes its own `select`. With `data_table`, place it below the table with the same density and direction ([HTML](material-web/pagination.md)) |
+| `description_list` | `id`, items of `term` and `View` values, `DescriptionLayout`, `DescriptionColumns`, `dividers`, `width` | `Role::List` and `Role::ListItem`; the term is read before the value | No term and definition roles. The app gives the available width, which decides the fold to one column ([HTML](material-web/description-list.md)) |
+
+The keyboard behavior equals HTML: only controls take focus, in their order.
+In forced colors the builders take the host's system colors, as other canvas
+components do. Each gets a Gallery demo, tests of its DOM export and keyboard,
+and headless captures in light and dark that are compared with the boards.
+
 ## Gallery and evidence
 
 Use the [headless native Gallery](devtools-protocol.md#headless-native-gallery)
