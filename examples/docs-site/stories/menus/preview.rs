@@ -141,7 +141,7 @@ pub static TEXT: PageText = PageText {
     code_intro: "Follows the controls above. The open state of a canvas menu belongs to the application.",
     // The HTML trigger stands where the menu has room: at the side that the
     // placement names.
-    css: "#html-preview:has(.sm-menu){justify-content:flex-start}#html-preview:has(.sm-menu)>.ovjs>*{margin:0 16px}#html-preview:has(:is(.sm-menu--bottom-end,.sm-menu--top-end)){justify-content:flex-end}#html-preview:has(.sm-menu)>noscript>surface-menu{display:block;padding:0 16px}",
+    css: "#html-preview:has(.sm-menu){justify-content:flex-start}#html-preview:has(:is(.sm-menu--bottom-end,.sm-menu--top-end)){justify-content:flex-end}#html-preview .sm-menu-host{display:block;margin:0 16px}",
     sizes: Some(sizes),
     facts: Some(facts),
     overlay: Some(Overlay {

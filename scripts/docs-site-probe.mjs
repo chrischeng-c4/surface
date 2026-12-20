@@ -581,6 +581,8 @@ async function main() {
     const paneHeights = () => js(`[...document.querySelectorAll('.pbody.ov')].map((p) => Math.round(p.getBoundingClientRect().height)).join()`);
     const top = () => js(`Math.round(document.querySelector('#code-html').getBoundingClientRect().top + scrollY)`);
     check(`menus at ${width}: nothing opens by itself`, !(await isOpen()));
+    const gap = (side) => js(`(() => { const p = document.querySelector('#html-preview').getBoundingClientRect(); const t = document.querySelector('#html-preview #actions-trigger').getBoundingClientRect(); return Math.round(Math.abs(t.${side} - p.${side})); })()`);
+    check(`menus at ${width}: the trigger keeps 16 px from the edge of its pane`, (await gap("left")) === 16, `${await gap("left")}`);
     const closed = [await paneHeights(), await top()].join(" ");
     await click(trigger);
     check(`menus at ${width}: the trigger opens the menu and focuses Edit`, (await isOpen()) && (await focused()) === "Edit", await focused());
@@ -622,6 +624,8 @@ async function main() {
     await press("Escape", "Escape", 27);
     for (const [value, above, end] of [["bottom-end", false, true], ["top-start", true, false], ["top-end", true, true], ["bottom-start", false, false]]) {
       await click(`[data-control="placement"][data-value="${value}"]`);
+      const side = end ? "right" : "left";
+      check(`menus at ${width}: ${value}: 16 px from the ${side} edge after the change`, (await gap(side)) === 16, `${await gap(side)}`);
       await click(trigger);
       const found = await js(`(() => { const t = document.querySelector('#html-preview #actions-trigger').getBoundingClientRect(); const l = document.querySelector('#html-preview [role="menu"]').getBoundingClientRect(); return [l.bottom <= t.top, Math.abs(l.right - t.right) < 2].join(); })()`);
       check(`menus at ${width}: ${value}`, found === `${above},${end}` && (await inPane()), found);
@@ -868,6 +872,8 @@ async function main() {
     await open("components/menus.html");
     const offMenu = await js(`(() => { const host = [...document.querySelectorAll('#html-preview [role="menu"]')].find((m) => m.offsetParent); if (!host) return 'no menu'; const p = document.querySelector('#html-preview').getBoundingClientRect(); const l = host.getBoundingClientRect(); return [host.innerText.replace(/\\s+/g, ' ').trim(), l.left >= p.left && l.right <= p.right && l.top >= p.top && l.bottom <= p.bottom].join('|'); })()`);
     check(`no JavaScript at ${width}: the menu is open with its text, in its pane`, offMenu === "Edit Duplicate Delete|true", offMenu);
+    const gaps = await js(`(() => { const p = document.querySelector('#html-preview').getBoundingClientRect(); const found = [...document.querySelectorAll('#html-preview button')].filter((b) => b.offsetParent); return [Math.round(Math.min(...found.map((b) => b.getBoundingClientRect().left)) - p.left), found.length].join(); })()`);
+    check(`no JavaScript at ${width}: the trigger and the menu keep 16 px from the edge of the pane`, gaps === "16,4", gaps);
     await open("fixture/dialog.html");
     const dialog = await js(`(() => { const d = document.querySelector('dialog'); const [a, b] = d.querySelectorAll('button'); return [Math.round(d.getBoundingClientRect().width), a.getBoundingClientRect().top === b.getBoundingClientRect().top].join(); })()`);
     check(`no JavaScript at ${width}: an open dialog is 280 wide with its actions in a row`, Number(dialog.split(",")[0]) >= 280 && dialog.endsWith("true"), dialog);
