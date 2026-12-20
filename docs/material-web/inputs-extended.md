@@ -92,7 +92,7 @@ size, wavy and time parity only. These three modes are a separate follow-up.
 
 ### Material rules
 
-Right-to-left and forced colors, the target of [issue 508](https://github.com/chrischeng-c4/surface/issues/508). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply; they also explain the source names. "Met" rows hold in headless Chrome on 2026-12-20; the style check does not guard them yet. "Planned" rows are not met by the code yet.
+See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
@@ -138,13 +138,22 @@ For `Numeric`, the Light-DOM fallback is a native `<input type="number" role="sp
 
 ### Material rules
 
-Right-to-left and forced colors, the target of [issue 508](https://github.com/chrischeng-c4/surface/issues/508). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply; they also explain the source names. "Met" rows hold in headless Chrome on 2026-12-20; the style check does not guard them yet. "Planned" rows are not met by the code yet.
+See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
 | Right-to-left | Step buttons, unit and text mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
-| Selected number, forced colors | `Highlight` fill and a number that stays visible | Platform | Planned |
-| Disabled | Field and wheel look disabled; `GrayText` in forced colors | Platform | Planned |
+| Selected number, forced colors | Active wheel option: computed `forced-color-adjust: none`, `color: HighlightText`, `background-color: Highlight`; pixels: the glyph pixels differ from the fill | Platform | Planned |
+| Disabled, label | `color` `on-surface` 38 % | Contract, pillar 3 | Planned |
+| Disabled, field body | `background-color` `on-surface` 12 % | Contract, pillar 3 | Planned |
+| Disabled, field edge | `border-color` `on-surface` 38 % | Contract, pillar 3 | Planned |
+| Disabled, value (input or select) | `color` `on-surface` 38 % | Contract, pillar 3 | Planned |
+| Disabled, unit and support text | `color` `on-surface` 38 % | Contract, pillar 3 | Planned |
+| Disabled, step buttons | Icon `color` `on-surface` 38 %; no hover layer | Contract, pillar 3 | Planned |
+| Disabled, wheel | `background-color` `on-surface` 12 %, `border-color` `on-surface` 38 % | Contract, pillar 3 | Planned |
+| Disabled, wheel option | `color` `on-surface` 38 % | Contract, pillar 3 | Planned |
+| Disabled, active wheel option | `background-color` `on-surface` 12 %, `color` `on-surface` 38 % | Contract, pillar 3 | Planned |
+| Disabled, forced colors | Label, edges, value, unit, step icons and option text `GrayText`; the active option has a `GrayText` edge | Platform | Planned |
 | Error, forced colors | The error text carries the state | Platform | Stays: the system palette has no error color |
 
 ---
@@ -203,13 +212,17 @@ Right-to-left and forced colors, the target of [issue 508](https://github.com/ch
 
 ### Material rules
 
-Right-to-left and forced colors, the target of [issue 508](https://github.com/chrischeng-c4/surface/issues/508). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply; they also explain the source names. "Met" rows hold in headless Chrome on 2026-12-20; the style check does not guard them yet. "Planned" rows are not met by the code yet.
+See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
 | Right-to-left | Leading icon, text, clear button and suggestions mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
-| Active suggestion, forced colors | `Highlight` fill and `HighlightText` text with no block behind it | Platform | Planned |
-| Disabled | Looks disabled; `GrayText` icon, text and edge in forced colors | Platform | Planned |
+| Active suggestion, forced colors | Active option and its content: computed `forced-color-adjust: none`, `color: HighlightText`, `background-color: Highlight`, icons `color: HighlightText`; pixels: the glyph pixels differ from the fill | Platform | Planned |
+| Disabled, bar | `background-color` `on-surface` 12 %; no hover layer | Contract, pillar 3 | Planned |
+| Disabled, leading icon | `color` `on-surface` 38 % | Contract, pillar 3 | Planned |
+| Disabled, text and placeholder | `color` `on-surface` 38 % | Contract, pillar 3 | Planned |
+| Disabled, clear button | Icon `color` `on-surface` 38 %; no hover layer | Contract, pillar 3 | Planned |
+| Disabled, forced colors | Leading icon, text, placeholder, clear icon and bar edge `GrayText` | Platform | Planned |
 
 ## CSS & CSP
 

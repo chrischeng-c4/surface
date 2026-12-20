@@ -92,12 +92,12 @@ The 4 gap and the stop dot of Material stay a difference of a later batch. Marku
 
 #### Right-to-left and forced colors
 
-Right-to-left and forced colors, the target of [issue 508](https://github.com/chrischeng-c4/surface/issues/508). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply; they also explain the source names. "Met" rows hold in headless Chrome on 2026-12-20; the style check does not guard them yet. "Planned" rows are not met by the code yet.
+See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
 | Circular, right-to-left | Turns clockwise, as in left-to-right | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
-| Linear, right-to-left | Mirrors for every right-to-left language | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Stays: Material keeps it left-to-right for Hebrew; HTML knows only the direction |
+| Linear, right-to-left | Mirrors. Material: "Linear progress indicators should move from right to left for most RTL languages, except Hebrew where it should remain LTR." | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met. Hebrew stays mirrored: HTML knows only the direction |
 | Circular, forced colors | The value uses `Highlight` and no track ring is drawn | Platform | Planned |
 
 ---
@@ -142,7 +142,7 @@ Right-to-left and forced colors, the target of [issue 508](https://github.com/ch
 
 ### Material rules
 
-Right-to-left and forced colors, the target of [issue 508](https://github.com/chrischeng-c4/surface/issues/508). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply; they also explain the source names. "Met" rows hold in headless Chrome on 2026-12-20; the style check does not guard them yet. "Planned" rows are not met by the code yet.
+See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |

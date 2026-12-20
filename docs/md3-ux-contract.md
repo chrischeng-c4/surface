@@ -436,23 +436,57 @@ follows the canvas, and the rule says so.
 | State order | One state layer at a time. Pressed, then focus, then hover. Disabled has no layer | Met for the families of issue 505 |
 | Focus with hover | A keyboard-focused control shows its focus color and ring under the pointer too. A hover rule must not override a focus rule | Met for the families of issue 505 |
 | Contrast | Each label and action is at least 4.5:1 against what is behind it, in light and dark. Disabled parts are left out | Met for the families of issue 505 |
-| Forced colors | Text and edges use system colors. Selected uses `Highlight`, disabled uses `GrayText`, focus stays visible. A state is never shown by a fill alone | Met for the families of issue 505, except where the list, extended FAB and progress tables say planned; planned for the others in issue 508 |
+| Forced colors | Text and edges use system colors. Selected uses `Highlight`, disabled uses `GrayText`, focus stays visible. A state is never shown by a fill alone | Met for the families of issue 505, except where the list, extended FAB and progress tables say planned; planned for the others in [issue 508](#right-to-left-and-forced-colors-issue-508) |
 | Right-to-left | Layout, motion and fills mirror under `dir="rtl"`. Clocks, circular progress and media controls do not ([Material 3](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl)) | Met for the families of issue 505, except the list keys; see each family table for issue 508 |
 | Long text | Text wraps or ends in an ellipsis inside its component. It never leaves its box, and the page has no sideways scroll at 390 wide. Each family table says which | Met for the families of issue 505 |
 | Hit area | What looks like one target is one target. On a coarse pointer or `data-sm-target="touch"` it is at least 48 × 48 | Met for the families of issue 505 |
 
-**Platform** in a source column means the rule of the forced colors palette:
-selected is a `Highlight` fill with `HighlightText`, or a `Highlight` edge;
-disabled is `GrayText`; edges are `CanvasText` or `ButtonText`. Chrome paints a
-block behind text in forced colors, so an element with a `Highlight` fill sets
-`forced-color-adjust: none`. Without it the text cannot be seen, and computed
-styles do not show the fault: a check needs pixels. The palette has no error
-color, so an error is carried by its text.
+### Right-to-left and forced colors (issue 508)
 
-Directional symbols (back, forward, chevrons, send) mirror in right-to-left.
-This is planned for the icons that components draw themselves. For a symbol
-that the caller passes, it is planned only if the owner agrees. A custom SVG is
-the caller's job.
+Each component page has a table for
+[issue 508](https://github.com/chrischeng-c4/surface/issues/508). The shared
+rules above apply.
+
+- **States.** "Met" rows were seen in headless Chrome on 2026-12-20. The style
+  check does not guard them yet. "Planned" rows are not met by the code yet.
+- **Platform** as a source means the forced colors palette: selected is a
+  `Highlight` fill with `HighlightText`, or a `Highlight` edge; disabled is
+  `GrayText`; links are `LinkText`; edges are `CanvasText` or `ButtonText`.
+- **Highlight fill.** Chrome paints a backplate behind text in forced colors.
+  Computed style does not show it. An element with a `Highlight` fill sets
+  `forced-color-adjust: none`. Icons inside it then need `HighlightText` too.
+  A test checks the computed values and the pixels.
+- **Errors.** The palette has no error color, so the error text carries the
+  state.
+- **Disabled in normal colors** follows the table of
+  [pillar 3](#pillar-3-interaction-state-layers--strict-focus-visible):
+  content and edges `on-surface` 38 %, filled containers `on-surface` 12 %,
+  written as `color-mix(in srgb, var(--md-sys-color-on-surface) N%, transparent)`.
+
+**Mirrored symbols.** A directional `MaterialSymbol` mirrors in right-to-left,
+whether the component draws it or the caller passes it. A custom SVG is the
+app's job. This is planned. The list starts from the symbols, of the 109 in
+the token crate, that Google marks `matchTextDirection` in
+[Flutter's icon list](https://github.com/flutter/flutter/blob/493b58a7f990b9f69491a0116208c713946ece77/packages/flutter/lib/src/material/icons.dart).
+
+| Mirrors | Reason |
+| --- | --- |
+| `ArrowBack`, `ArrowForward`, `ChevronLeft`, `ChevronRight` | Back and forward follow reading order |
+| `Send` | Material names it |
+| `Undo`, `Redo` | The arrow points back or forward in reading order |
+| `OpenInNew` | The arrow leaves toward the end side |
+| `List`, `Sort` | Bullets and line starts sit on the start side |
+| `Label` | The tag points toward the end side |
+
+| Does not mirror | Reason |
+| --- | --- |
+| `Help` | Material mirrors it for some languages only; HTML knows only the direction |
+| `CallSplit` | Flutter marks it, but a fork has no reading order |
+| `Login`, `Logout` | Doubtful: an arrow and a door. Flutter does not mark them |
+| `PlayArrow`, `Pause`, `SkipNext`, `SkipPrevious`, `VolumeUp`, `VolumeOff` | Material keeps media controls left-to-right |
+| `Refresh`, `Sync`, `History`, `Schedule` | Material keeps clocks and circular movement |
+
+All other symbols do not mirror: their meaning has no reading direction.
 
 The HTML style sheets write their sizes as CSS values. They do not read the
 token crate. The [computed style check](verification.md#html-computed-style-check)

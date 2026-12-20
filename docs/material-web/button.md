@@ -155,13 +155,13 @@ border. Text uses `Canvas` and `CanvasText` without one. An on toggle uses
 
 ## Material rules
 
-Right-to-left and forced colors, the target of [issue 508](https://github.com/chrischeng-c4/surface/issues/508). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply; they also explain the source names. "Met" rows hold in headless Chrome on 2026-12-20; the style check does not guard them yet. "Planned" rows are not met by the code yet.
+See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
 | Right-to-left | Order, icon side and corners mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
-| Caller icon | A back, forward, chevron or send symbol mirrors | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Planned; needs the owner's yes |
-| Checked, forced colors | `Highlight` fill and `HighlightText` label that stays visible | Platform | Planned |
+| Caller icon | A [mirrored symbol](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) mirrors, also when the caller passes it. A custom SVG is the app's job | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Planned |
+| Checked, forced colors | Button: computed `forced-color-adjust: none`, `color: HighlightText`, `background-color: Highlight`, icons `color: HighlightText`; pixels: the glyph pixels differ from the fill | Platform | Planned |
 | Disabled, forced colors | `GrayText` label and edge | Platform | Met |
 | Text button, forced colors | Chrome draws its transparent edge, so it has an edge too | Platform | Stays: the browser does this, and it makes the button easier to find |
 

@@ -117,7 +117,7 @@ Markup does not change. The state layer is a pseudo element of `.sm-switch__thum
 
 ### Material rules
 
-Right-to-left and forced colors, the target of [issue 508](https://github.com/chrischeng-c4/surface/issues/508). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply; they also explain the source names. "Met" rows hold in headless Chrome on 2026-12-20; the style check does not guard them yet. "Planned" rows are not met by the code yet.
+See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
@@ -161,7 +161,7 @@ label, blank option label, or invalid `data-*` attributes.
 
 ### Material rules
 
-Right-to-left and forced colors, the target of [issue 508](https://github.com/chrischeng-c4/surface/issues/508). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply; they also explain the source names. "Met" rows hold in headless Chrome on 2026-12-20; the style check does not guard them yet. "Planned" rows are not met by the code yet.
+See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |

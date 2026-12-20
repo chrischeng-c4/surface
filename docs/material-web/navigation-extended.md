@@ -67,12 +67,13 @@ Navigation Bar relies purely on native `<nav>` and `<a>` semantics with
 
 ### Material rules
 
-Right-to-left and forced colors, the target of [issue 508](https://github.com/chrischeng-c4/surface/issues/508). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply; they also explain the source names. "Met" rows hold in headless Chrome on 2026-12-20; the style check does not guard them yet. "Planned" rows are not met by the code yet.
+See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
 | Right-to-left | Destinations mirror; the badge sits at the top left of its icon | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Active and disabled, forced colors | `Highlight` indicator, `GrayText` when disabled | Platform | Met |
+| Link items, forced colors | Icon and label use `LinkText`. This is the platform rule for links and stays | Platform | Met |
 | Label badge, forced colors | Has an edge and does not cut the icon | Platform | Planned |
 
 ---
@@ -121,7 +122,7 @@ Right-to-left and forced colors, the target of [issue 508](https://github.com/ch
 
 ### Material rules
 
-Right-to-left and forced colors, the target of [issue 508](https://github.com/chrischeng-c4/surface/issues/508). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply; they also explain the source names. "Met" rows hold in headless Chrome on 2026-12-20; the style check does not guard them yet. "Planned" rows are not met by the code yet.
+See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |

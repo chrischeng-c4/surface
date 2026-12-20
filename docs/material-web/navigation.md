@@ -43,12 +43,12 @@ Emits `<header id class="sm-app-bar ...">` with optional `.sm-app-bar__leading`,
 
 ### Material rules
 
-Right-to-left and forced colors, the target of [issue 508](https://github.com/chrischeng-c4/surface/issues/508). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply; they also explain the source names. "Met" rows hold in headless Chrome on 2026-12-20; the style check does not guard them yet. "Planned" rows are not met by the code yet.
+See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
 | Right-to-left | Leading, title and actions mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
-| Back arrow, right-to-left | A back arrow points right. The arrow is a caller icon | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Planned; needs the owner's yes |
+| Back arrow, right-to-left | `ArrowBack` is a [mirrored symbol](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508), so it points right, also when the caller passes it | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Planned |
 | Forced colors | `CanvasText` bottom edge | Platform | Met |
 
 ---
@@ -61,12 +61,13 @@ Right-to-left and forced colors, the target of [issue 508](https://github.com/ch
 
 ### Material rules
 
-Right-to-left and forced colors, the target of [issue 508](https://github.com/chrischeng-c4/surface/issues/508). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply; they also explain the source names. "Met" rows hold in headless Chrome on 2026-12-20; the style check does not guard them yet. "Planned" rows are not met by the code yet.
+See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
 | Right-to-left | The rail is on the right | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Active, forced colors | `Highlight` edge on the indicator | Platform | Met |
+| Link items, forced colors | Icon and label use `LinkText`. This is the platform rule for links and stays | Platform | Met |
 | Disabled, forced colors | `GrayText` icon and label | Platform | Planned |
 | Badge, forced colors | Has an edge and does not cut the icon | Platform | Planned |
 
@@ -94,14 +95,15 @@ Right-to-left and forced colors, the target of [issue 508](https://github.com/ch
 
 ### Material rules
 
-Right-to-left and forced colors, the target of [issue 508](https://github.com/chrischeng-c4/surface/issues/508). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply; they also explain the source names. "Met" rows hold in headless Chrome on 2026-12-20; the style check does not guard them yet. "Planned" rows are not met by the code yet.
+See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
 | Right-to-left | Standard and modal drawers open from the right | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Active, forced colors | `Highlight` edge | Platform | Met |
+| Link items, forced colors | Icon and label use `LinkText`. This is the platform rule for links and stays | Platform | Met |
 | Disabled, forced colors | `GrayText` icon and label | Platform | Planned |
-| Modal panel, forced colors | 1 `CanvasText` edge on the open side; the scrim is not shown | Platform | Planned |
+| Modal panel, forced colors | The panel has a 1 px `CanvasText` edge | Platform | Planned |
 
 ---
 

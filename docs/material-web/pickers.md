@@ -80,14 +80,14 @@ Host wrapper: `<surface-date-picker class="sm-date-picker-host">`
 
 ### Material rules
 
-Right-to-left and forced colors, the target of [issue 508](https://github.com/chrischeng-c4/surface/issues/508). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply; they also explain the source names. "Met" rows hold in headless Chrome on 2026-12-20; the style check does not guard them yet. "Planned" rows are not met by the code yet.
+See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
 | Right-to-left, grid | The calendar grid mirrors and the arrow keys follow it | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Right-to-left, chevrons | Previous and next month chevrons mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Planned |
-| Selected day, forced colors | `Highlight` fill and a number that stays visible | Platform | Planned |
-| Range, forced colors | The days between start and end are marked with a `Highlight` edge | Platform | Planned |
+| Selected day, forced colors | Selected day: computed `forced-color-adjust: none`, `color: HighlightText`, `background-color: Highlight`; pixels: the glyph pixels differ from the fill | Platform | Planned |
+| Range, forced colors | Each day in the range has a 1 px `Highlight` line above and below on its cell. The first and last day are filled like a selected day (the pair above) | Platform | Planned |
 | Disabled days and field, forced colors | `GrayText` | Platform | Met |
 | Error, forced colors | The error text carries the state | Platform | Stays: the system palette has no error color |
 
@@ -137,13 +137,13 @@ high. The older 56 dp `INPUT_HEIGHT` token stays for existing callers.
 
 ### Material rules
 
-Right-to-left and forced colors, the target of [issue 508](https://github.com/chrischeng-c4/surface/issues/508). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply; they also explain the source names. "Met" rows hold in headless Chrome on 2026-12-20; the style check does not guard them yet. "Planned" rows are not met by the code yet.
+See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
 | Right-to-left, time | Hour, colon, minute and the number grid stay left-to-right | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Planned |
 | Right-to-left, period | AM and PM sit to the left of the time | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
-| Selected period and number, forced colors | `Highlight` fill and visible text | Platform | Planned |
+| Selected period and number, forced colors | Selected AM or PM and selected dial number: computed `forced-color-adjust: none`, `color: HighlightText`, `background-color: Highlight`; pixels: the glyph pixels differ from the fill | Platform | Planned |
 | Disabled, forced colors | `GrayText` values | Platform | Met |
 | Error, forced colors | The error text carries the state | Platform | Stays: the system palette has no error color |
 

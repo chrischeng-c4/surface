@@ -61,7 +61,7 @@ state layers, `:focus-visible` 3px rings, and `TargetMode::Auto` hit targets.
 
 ### Material rules
 
-Right-to-left and forced colors, the target of [issue 508](https://github.com/chrischeng-c4/surface/issues/508). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply; they also explain the source names. "Met" rows hold in headless Chrome on 2026-12-20; the style check does not guard them yet. "Planned" rows are not met by the code yet.
+See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
@@ -117,12 +117,12 @@ Right-to-left and forced colors, the target of [issue 508](https://github.com/ch
 
 ### Material rules
 
-Right-to-left and forced colors, the target of [issue 508](https://github.com/chrischeng-c4/surface/issues/508). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply; they also explain the source names. "Met" rows hold in headless Chrome on 2026-12-20; the style check does not guard them yet. "Planned" rows are not met by the code yet.
+See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
 | Right-to-left | Order mirrors; the arrow keys follow the visual order | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
-| Selected, forced colors | `Highlight` fill, label stays visible | Platform | Planned |
+| Selected, forced colors | Selected button: computed `forced-color-adjust: none`, `color: HighlightText`, `background-color: Highlight`, icons `color: HighlightText`; pixels: the glyph pixels differ from the fill | Platform | Planned |
 | Disabled, forced colors | `GrayText` label and edge | Platform | Met |
 
 ---
@@ -153,12 +153,12 @@ Right-to-left and forced colors, the target of [issue 508](https://github.com/ch
 
 ### Material rules
 
-Right-to-left and forced colors, the target of [issue 508](https://github.com/chrischeng-c4/surface/issues/508). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply; they also explain the source names. "Met" rows hold in headless Chrome on 2026-12-20; the style check does not guard them yet. "Planned" rows are not met by the code yet.
+See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
 | Right-to-left | Order mirrors; the arrow keys follow the visual order | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
-| Selected, forced colors | `Highlight` fill, label stays visible | Platform | Planned |
+| Selected, forced colors | Selected button: computed `forced-color-adjust: none`, `color: HighlightText`, `background-color: Highlight`, icons `color: HighlightText`; pixels: the glyph pixels differ from the fill | Platform | Planned |
 | Disabled, forced colors | `GrayText` label and edge | Platform | Planned |
 
 ---
@@ -192,7 +192,7 @@ Right-to-left and forced colors, the target of [issue 508](https://github.com/ch
 
 ### Material rules
 
-Right-to-left and forced colors, the target of [issue 508](https://github.com/chrischeng-c4/surface/issues/508). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply; they also explain the source names. "Met" rows hold in headless Chrome on 2026-12-20; the style check does not guard them yet. "Planned" rows are not met by the code yet.
+See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
@@ -262,13 +262,16 @@ The standard size does not change. Markup does not change.
 
 ### Right-to-left and forced colors
 
-Right-to-left and forced colors, the target of [issue 508](https://github.com/chrischeng-c4/surface/issues/508). The [shared rules](../md3-ux-contract.md#shared-rules-for-html-components) apply; they also explain the source names. "Met" rows hold in headless Chrome on 2026-12-20; the style check does not guard them yet. "Planned" rows are not met by the code yet.
+See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
 | Right-to-left | FAB, extended FAB and FAB menu mirror their side and order | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Disabled FAB and extended FAB, forced colors | `GrayText` icon, label and edge | Platform | Planned |
-| Disabled FAB menu entry | Looks disabled, in normal colors and with `GrayText` in forced colors | Platform | Planned |
+| Disabled menu entry, container | `background-color` `on-surface` 12 %; `box-shadow: none`; no hover or pressed layer | Contract, pillar 3 | Planned |
+| Disabled menu entry, label | `color` `on-surface` 38 % | Contract, pillar 3 | Planned |
+| Disabled menu entry, icon | `color` `on-surface` 38 % | Contract, pillar 3 | Planned |
+| Disabled menu entry, forced colors | Label, icon and edge `GrayText` | Platform | Planned |
 | Focus, forced colors | The focus ring of a menu entry is visible | Platform | Met |
 
 ## CSS & CSP
