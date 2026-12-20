@@ -51,6 +51,7 @@ body a:focus-visible,body button:focus-visible,body input:focus-visible{outline:
 .foot code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
 .copy{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--accent);font:inherit;font-size:14px;font-weight:600;cursor:pointer}
 .copy:hover{background:var(--stage)}
+.copy[disabled]{color:var(--muted);opacity:.62;cursor:default;background:var(--stage)}
 .codehead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;margin:0 0 8px}
 .codehead h3{margin:0}
 /* The HTML output view, below the Rust code of the HTML card. */
