@@ -409,3 +409,95 @@ fn a_scene_without_fixed_components_has_no_divider_or_pair_row() {
         assert!(!tree.contains(name), "{name}: {tree}");
     }
 }
+
+/// A helper above the sample function, with a binding of the same name.
+const HELPED: &str = "use demo_crate::{DemoOptions};
+
+fn helper() -> Content {
+    let content = Content::new();
+    content
+}
+
+pub fn demo() -> Node {
+    let content = helper();
+    //@ options
+    demo_with(content)
+}
+";
+
+#[test]
+fn the_sample_function_is_the_one_with_the_marker() {
+    let item = check::sample("demo", "html.rs", HELPED).unwrap();
+    assert_eq!(item.sig.ident, "demo");
+    for text in [
+        "fn demo() {}\n",
+        "pub fn demo() {}\n//@ options\nfn helper() {}\n",
+    ] {
+        let text = text.replace("pub fn demo() {}\n//@", "//@");
+        let error = check::sample("demo", "html.rs", &text).err().unwrap();
+        assert!(error.contains("story `demo`: html.rs"), "{error}");
+        assert!(error.contains("`pub fn`"), "{error}");
+    }
+    let line = line("content.cancel = None;");
+    let out = code::copy(HELPED, "demo_crate", &[&line], &[]);
+    assert!(out.contains("    let mut content = helper();\n"), "{out}");
+    assert!(out.contains("    let content = Content::new();\n"), "{out}");
+}
+
+/// A row of 100 characters is not what rustfmt writes.
+#[test]
+fn a_wrapped_import_is_as_rustfmt_writes_it() {
+    let (a, b) = ("A".repeat(45), "B".repeat(48));
+    let out = code::copy(BASE, "demo_crate", &[], &[&a, &b]);
+    let use_lines = out.split("};").next().unwrap();
+    for row in use_lines.lines() {
+        assert!(row.len() <= 99, "{}: {row}", row.len());
+    }
+}
+
+#[derive(Default)]
+struct Captioned;
+
+impl Scene for Captioned {
+    type Message = ();
+    const STORY: &'static Story = &STORY;
+    const CAPTIONS: [&'static str; 2] = ["Enabled", "With a disabled tab"];
+
+    fn live(&self, _: &Selection) -> View<()> {
+        View::new(Dom::new(Role::Group, "live"))
+    }
+
+    fn fixed(&self, _: &Selection, id: &str, _: bool) -> Option<View<()>> {
+        Some(View::new(Dom::new(Role::Group, "fixed").id(id)))
+    }
+}
+
+#[test]
+fn a_story_sets_the_captions_of_the_pair() {
+    let mut runtime = Runtime::new(StoryApp::<Captioned>::default()).unwrap();
+    runtime.render_extended(360., 420., &mut Fonts).unwrap();
+    let tree = format!("{:?}", runtime.dom());
+    assert!(tree.contains("With a disabled tab"), "{tree}");
+    assert!(!tree.contains("\"Disabled\""), "{tree}");
+}
+
+/// The server writes the height that the scene asks for at the default values.
+#[test]
+fn an_overlay_pane_is_as_high_as_its_scene() {
+    let buttons = &surface_docs_site::demos::DEMOS[0];
+    let page = template::component(&Demo {
+        story: buttons.story,
+        meta: buttons.meta,
+        text: &OVERLAY,
+        html: buttons.html,
+        canvas: buttons.canvas,
+        node: buttons.node,
+    });
+    let selection = Selection::of(buttons.story);
+    let height = surface_docs_site::demos::layout(buttons.story.family, &selection, 360.)
+        .unwrap()
+        .height;
+    let style = format!("<div class=\"panes\" style=\"--ov:{height}px\">");
+    assert!(page.contains(&style), "{style}");
+    assert!(!render(&CARDS, closed).contains("--ov"));
+}
