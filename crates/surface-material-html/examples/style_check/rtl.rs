@@ -15,13 +15,13 @@ use surface_material_tokens::MaterialSymbol;
 
 use crate::case::{role, Check, Expect, Family, Mode, Relation, Rule, FORCED_LIGHT, LIGHT, RTL};
 
-const SYMBOL: Rule = Rule::planned("Right-to-left: a directional symbol mirrors");
+const SYMBOL: Rule = Rule::met("Right-to-left: a directional symbol mirrors");
 const STILL: Rule = Rule::met("Right-to-left, guard: other symbols do not mirror");
-const CHEVRON: Rule = Rule::planned("Right-to-left: previous and next chevrons mirror");
-const SHEET: Rule = Rule::planned("Right-to-left: an end sheet sits left, a start sheet right");
-const TIME: Rule = Rule::planned("Right-to-left: hour, minute and number grid stay left-to-right");
-const TRACK: Rule = Rule::planned("Right-to-left: the active part starts at the right");
-const COUNT: Rule = Rule::planned("Right-to-left: a count such as 999+ keeps its order");
+const CHEVRON: Rule = Rule::met("Right-to-left: previous and next chevrons mirror");
+const SHEET: Rule = Rule::met("Right-to-left: an end sheet sits left, a start sheet right");
+const TIME: Rule = Rule::met("Right-to-left: hour, minute and number grid stay left-to-right");
+const TRACK: Rule = Rule::met("Right-to-left: the active part starts at the right");
+const COUNT: Rule = Rule::met("Right-to-left: a count such as 999+ keeps its order");
 const GUARD: Rule = Rule::met("Right-to-left, guard: order and sides mirror");
 
 /// The symbols of the list, and whether they mirror.
