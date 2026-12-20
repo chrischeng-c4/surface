@@ -37,6 +37,19 @@ Each component group has its own spec (40 MD3 families total):
 Facts about Surface come from `main` at `d8323cf8`. Facts about Weave come
 from its `feat/forms` branch at `194670d`.
 
+## Planned
+
+Not among the 40 families and not implemented: batch A of the
+[component expansion](component-expansion.md).
+
+- [Skeleton](material-web/skeleton.md)
+- [Empty state](material-web/empty-state.md)
+- [Avatar](material-web/avatar.md)
+- [Tag](material-web/tag.md)
+- [Breadcrumbs](material-web/breadcrumbs.md)
+- [Pagination](material-web/pagination.md)
+- [Description list](material-web/description-list.md)
+
 ## Summary
 
 | Question | Proposal |
