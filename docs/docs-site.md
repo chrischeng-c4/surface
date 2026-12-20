@@ -2,8 +2,8 @@
 
 Status: **built in part** (2026-12-19). Tracked in
 [issue 474](https://github.com/chrischeng-c4/surface/issues/474). Not built:
-demos of families other than Button, Checkbox, Menus, Switch, Tabs and Text
-fields. The owner approved the choices
+demos of families other than Button, Checkbox, Dialogs, Menus, Switch, Tabs and
+Text fields. The owner approved the choices
 below on 2026-12-19.
 
 ## Goal and reader
@@ -20,7 +20,7 @@ The site shows what the code does now. It does not show planned behavior.
 | --- | --- | --- |
 | Home | What Surface is, the HTML and WebGPU forms of a component, how to add the crates | Text written for the site, checked against the [README](../README.md) and [consuming](consuming.md) |
 | Component overview | All families in groups, with the status of each track | [`material-coverage.json`](material-coverage.json) for the families and the status |
-| Component page | One for each family; Button, Checkbox, Menus, Switch, Tabs and Text fields have demos | See below |
+| Component page | One for each family; Button, Checkbox, Dialogs, Menus, Switch, Tabs and Text fields have demos | See below |
 
 The status on a page comes from the three tracks in the JSON file:
 `canvas_native`, `canvas_web` and `html`. The page also shows what the status
@@ -555,7 +555,7 @@ pub fn terms_checkbox<M>(
 
 ### Batch 1 pages
 
-Status: **built** for Menus, Switch, Tabs and Text fields; planned for Dialog
+Status: **built** for Dialogs, Menus, Switch, Tabs and Text fields
 ([issue 488](https://github.com/chrischeng-c4/surface/issues/488)). Each page also has the Density and Theme controls. A
 control with no mark changes both forms.
 
@@ -613,8 +613,12 @@ builders, because Filled replaces the builder call.
 | Canvas | The trigger only. A press opens the dialog inside the canvas, which keeps a height of 420, as on the approved Dialogs board |
 | Missing | The HTML version has no confirm style or disabled confirm: the caller passes action buttons. The canvas has no `open` for a server render |
 
-Escape and the dialog buttons close it, and focus goes back to the trigger.
-"Backdrop closes" off leaves Escape working.
+Escape and the dialog buttons close it, and focus goes back to the trigger. So
+does a press outside, while "Backdrop closes" is on. "Backdrop closes" off
+leaves Escape working. A change of a control closes an open canvas dialog. The
+padding of the HTML dialog follows the density (24, 21, 18, 16); the canvas
+keeps 24, and the fact line says both. The page behind an open dialog is not
+locked: a mouse wheel over the backdrop or the canvas scrim scrolls it.
 
 #### Menu
 

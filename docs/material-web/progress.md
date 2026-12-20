@@ -150,6 +150,15 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | Right-to-left | The rotation does not mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Contained, forced colors | The container has a `CanvasText` edge | Platform | Met |
 
+### Material rules
+
+See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Right-to-left | The rotation does not mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
+| Contained, forced colors | The container has a `CanvasText` edge | Platform | Planned |
+
 ## CSS & CSP
 
 - CSS file: `progress.css` (included in `surface-material.css` inside `@layer surface-material`).
