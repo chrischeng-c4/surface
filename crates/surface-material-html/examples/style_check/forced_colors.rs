@@ -3,20 +3,21 @@
 //! `docs/material-web/`; the shared rules are in `docs/md3-ux-contract.md`.
 
 use surface_material_html::{
-    banner, bottom_sheet, button, button_group, checkbox, chip, circular_progress, date_picker,
-    date_range_picker, extended_fab, fab, fab_menu, icon_button, list, loading_indicator, nav_bar,
-    nav_drawer, nav_rail, radio_group, scroll_field, search, segmented_button, select, slider,
-    split_button, time_picker, toolbar, BannerOptions, BottomSheetOptions, ButtonAction,
-    ButtonGroupItem, ButtonGroupOptions, ButtonOptions, CalendarDate, CheckboxOptions, ChipOptions,
-    ChipRemoveAction, DatePickerOptions, DateRangePickerOptions, ExtendedFabOptions, FabMenuItem,
-    FabMenuOptions, FabOptions, Href, IconButtonOptions, ListItem, ListOptions, ListSelection,
-    ListStyle, LoadingIndicatorKind, LoadingIndicatorOptions, MenuItem, MenuItemAction,
-    NavBarOptions, NavDestination, NavDrawerOptions, NavDrawerSection, NavRailOptions, Node, Plain,
-    ProgressIndicatorOptions, RadioGroupOptions, RadioOption, ScrollChoice, ScrollFieldKind,
-    ScrollFieldOptions, SearchOptions, SearchSuggestion, SearchSuggestionAction, SegmentAction,
-    SegmentItem, SegmentedButtonOptions, SelectAppearance, SelectOptions, SliderOptions,
-    SplitButtonOptions, SubmitAction, TimeClockFormat, TimePickerMode, TimePickerOptions,
-    ToolbarOptions,
+    banner, bottom_sheet, button, button_group, card, carousel, checkbox, chip, circular_progress,
+    date_picker, date_range_picker, divider, extended_fab, fab, fab_menu, icon_button, list,
+    loading_indicator, nav_bar, nav_drawer, nav_rail, radio_group, scroll_field, search,
+    segmented_button, select, slider, split_button, table, time_picker, toolbar, BannerOptions,
+    BottomSheetOptions, ButtonAction, ButtonGroupItem, ButtonGroupOptions, ButtonOptions,
+    CalendarDate, CardContent, CardOptions, CarouselItem, CarouselOptions, CheckboxOptions,
+    ChipOptions, ChipRemoveAction, DatePickerOptions, DateRangePickerOptions, DividerOptions,
+    ExtendedFabOptions, FabMenuItem, FabMenuOptions, FabOptions, Href, IconButtonOptions, ListItem,
+    ListOptions, ListSelection, ListStyle, LoadingIndicatorKind, LoadingIndicatorOptions, MenuItem,
+    MenuItemAction, NavBarOptions, NavDestination, NavDrawerOptions, NavDrawerSection,
+    NavRailOptions, Node, Plain, ProgressIndicatorOptions, RadioGroupOptions, RadioOption,
+    ScrollChoice, ScrollFieldKind, ScrollFieldOptions, SearchOptions, SearchSuggestion,
+    SearchSuggestionAction, SegmentAction, SegmentItem, SegmentedButtonOptions, SelectAppearance,
+    SelectOptions, SliderOptions, SplitButtonOptions, SubmitAction, TableColumn, TableOptions,
+    TableRow, TimeClockFormat, TimePickerMode, TimePickerOptions, ToolbarOptions,
 };
 
 use surface_material_tokens::MaterialSymbol;
@@ -1120,6 +1121,57 @@ fn surfaces(f: &mut Family) {
     );
 }
 
+/// Families with nothing to change in issue 508. Their edges stay.
+fn unchanged(f: &mut Family) {
+    let cell = |text: &str| vec![Node::text(text.to_owned())];
+    let data = TableOptions::new("tbl", "Files")
+        .column(TableColumn::new("name", "Name"))
+        .row(TableRow::new("r1", [cell("Reports")]).selected(true));
+    f.page("fc-table", &nodes(table(data)));
+    check(
+        f,
+        MET_EDGE,
+        "table-edge",
+        "fc-table",
+        ".sm-table",
+        Expect::color("border-top-color", "CanvasText"),
+    );
+
+    let slides = CarouselOptions::new("cr", "Photos")
+        .item(CarouselItem::new("one", "One", cell("One")))
+        .item(CarouselItem::new("two", "Two", cell("Two")));
+    f.page("fc-carousel", &nodes(carousel(slides)));
+    check(
+        f,
+        MET_EDGE,
+        "carousel-edge",
+        "fc-carousel",
+        ".sm-carousel__item",
+        Expect::color("border-top-color", "CanvasText"),
+    );
+
+    f.page("fc-divider", &nodes(divider(DividerOptions::new())));
+    check(
+        f,
+        MET_EDGE,
+        "divider-line",
+        "fc-divider",
+        ".sm-divider",
+        Expect::color("background-color", "CanvasText"),
+    );
+
+    let content = CardContent::new().title("Plan").supporting("Monthly");
+    f.page("fc-card", &nodes(card(CardOptions::new("cd"), content)));
+    check(
+        f,
+        MET_EDGE,
+        "card-edge",
+        "fc-card",
+        "#cd",
+        Expect::color("border-top-color", "CanvasText"),
+    );
+}
+
 pub fn family() -> Family {
     let mut f = Family::new("forced-colors");
     buttons(&mut f);
@@ -1131,5 +1183,6 @@ pub fn family() -> Family {
     forms(&mut f);
     navigation(&mut f);
     surfaces(&mut f);
+    unchanged(&mut f);
     f
 }
