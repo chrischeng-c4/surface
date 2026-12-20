@@ -190,8 +190,7 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | JavaScript on (`<surface-list>`) | Roving `tabindex` for selectable/interactive lists (`ArrowDown`/`ArrowUp`/`Home`/`End`, skipping disabled rows); `Enter`/`Space` activates or toggles selection; `ArrowRight`/`ArrowLeft` expand/collapse disclosure rows (`ArrowLeft` expands in right-to-left); Expressive selected rows morph corners per Pillar 1. |
 
 The roving stop and the keys of this row hold only with the script. Without it,
-today Tab reaches the first row action and no other, and only the selected or
-first option of a selectable list.
+Tab reaches each enabled row action and each enabled option.
 
 ### Material rules
 
@@ -234,9 +233,9 @@ apply.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
-| Row action without the script | No `tabindex` from the server: each enabled link and button is a Tab stop | Pillar 6 | Planned |
-| Option of a selectable list without an action | `tabindex="0"` from the server on each enabled row | Pillar 6 | Planned |
-| With the script | One stop for the list: the selected row, else the first enabled one. ArrowUp, ArrowDown, Home and End move. It stays one stop after the application changes the rows | Pillar 4, APG listbox | Planned (keys are met) |
+| Row action without the script | No `tabindex` from the server: each enabled link and button is a Tab stop | Pillar 6 | Met |
+| Option of a selectable list without an action | `tabindex="0"` from the server on each enabled row | Pillar 6 | Met |
+| With the script | One stop for the list: the selected row, else the first enabled one. ArrowUp, ArrowDown, Home and End move. It stays one stop after the application changes the rows | Pillar 4, APG listbox | Met |
 
 The markup changes: row actions have no `tabindex`, and more options have
 `tabindex="0"`. A script or test that finds rows by `[tabindex]` sees this.

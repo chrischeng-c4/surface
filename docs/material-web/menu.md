@@ -52,11 +52,11 @@ invalid `SubmitAction::form` ID, or invalid `data-*` attributes.
       <!-- caller trigger slot -->
     </div>
     <div id="row-menu-list" class="sm-menu__list" role="menu" aria-label="Row actions" hidden>
-      <a class="sm-menu__item" role="menuitem" tabindex="-1" href="/edit">
+      <a class="sm-menu__item" role="menuitem" href="/edit">
         <span class="sm-menu__item-label">Edit</span>
       </a>
       <hr class="sm-menu__divider" role="separator">
-      <button class="sm-menu__item" role="menuitem" tabindex="-1" type="submit" name="op" value="delete">
+      <button class="sm-menu__item" role="menuitem" type="submit" name="op" value="delete">
         <span class="sm-menu__item-label">Delete</span>
       </button>
     </div>
@@ -130,15 +130,14 @@ Markup does not change.
 ### Behavior and keyboard (issue 509)
 
 The [shared rules](../md3-ux-contract.md#behavior-and-keyboard-issue-509)
-apply. Today Tab reaches no item of a server-open menu without the script.
+apply.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
-| Without the script | The server writes no `tabindex` on items. Each enabled item of a server-open menu is a Tab stop. A disabled link has no `href` and is skipped | Pillar 6 | Planned |
-| With the script | The items have one roving stop from the upgrade on, also after the application changes them | Pillar 4, APG menu | Planned (the first half is met) |
+| Without the script | The server writes no `tabindex` on items. Each enabled item of a server-open menu is a Tab stop. A disabled link has no `href` and is skipped | Pillar 6 | Met |
+| With the script | The items have one roving stop from the upgrade on, also after the application changes them | Pillar 4, APG menu | Met |
 
-The same holds for the menu of a split button. The `tabindex="-1"` in the HTML
-structure above leaves the server output.
+The same holds for the menu of a split button.
 
 ### Differences that stay
 

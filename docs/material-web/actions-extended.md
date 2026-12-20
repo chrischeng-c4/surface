@@ -93,16 +93,16 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 ```html
 <surface-segmented-button class="sm-segmented-button-host" data-sm-selection="single">
   <div id="auto-ask" class="sm-segmented" role="radiogroup" aria-label="Auto-Ask mode">
-    <button id="auto-ask-inherit" type="button" role="radio" aria-checked="true" tabindex="0"
+    <button id="auto-ask-inherit" type="button" role="radio" aria-checked="true"
             class="sm-segmented__item sm-segmented__item--selected">
       <svg class="sm-segmented__check" aria-hidden="true" focusable="false"><path d="..."/></svg>
       <span class="sm-segmented__label">Inherit</span>
     </button>
-    <button id="auto-ask-on" type="button" role="radio" aria-checked="false" tabindex="-1"
+    <button id="auto-ask-on" type="button" role="radio" aria-checked="false"
             class="sm-segmented__item">
       <span class="sm-segmented__label">On</span>
     </button>
-    <button id="auto-ask-off" type="button" role="radio" aria-checked="false" tabindex="-1"
+    <button id="auto-ask-off" type="button" role="radio" aria-checked="false"
             class="sm-segmented__item">
       <span class="sm-segmented__label">Off</span>
     </button>
@@ -132,8 +132,8 @@ apply.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
-| Without the script | The server writes no `tabindex="-1"`: each enabled segment is a Tab stop | Pillar 6 | Planned |
-| With the script | One roving stop, also after the application changes the segments | Pillar 4, APG | Planned (the first half is met) |
+| Without the script | The server writes no `tabindex="-1"`: each enabled segment is a Tab stop | Pillar 6 | Met |
+| With the script | One roving stop, also after the application changes the segments | Pillar 4, APG | Met |
 
 ---
 
@@ -178,8 +178,8 @@ apply.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
-| Without the script | The server writes no `tabindex="-1"`: each enabled item is a Tab stop | Pillar 6 | Planned |
-| With the script | One roving stop, also after the application changes the items. A group without selection keeps one stop too: a Surface choice | Pillar 4 | Planned (the first half is met) |
+| Without the script | The server writes no `tabindex="-1"`: each enabled item is a Tab stop | Pillar 6 | Met |
+| With the script | One roving stop, also after the application changes the items. A group without selection keeps one stop too: a Surface choice | Pillar 4 | Met |
 
 ---
 
@@ -246,7 +246,7 @@ All three live in `crates/surface-material-html/src/fab.rs`:
   <div id="create-fab" class="sm-fab-menu">
     <ul id="create-fab-list" class="sm-fab-menu__list" role="menu" aria-label="Create" hidden>
       <li class="sm-fab-menu__item" role="none">
-        <a class="sm-fab-menu__action" role="menuitem" tabindex="-1" href="/new/doc">
+        <a class="sm-fab-menu__action" role="menuitem" href="/new/doc">
           <svg class="sm-fab-menu__action-icon" aria-hidden="true" focusable="false"><path d="..."/></svg>
           <span class="sm-fab-menu__action-label">New document</span>
         </a>
@@ -309,7 +309,8 @@ and color: 56 px, corner 16.
 | Close button | While open, the toggle is a 56 px circle with a 20 px close icon | Compose `ToggleFloatingActionButton`, `FabMenuBaselineTokens` CloseButton; canvas `fab_menu` | Planned |
 | Color while open | Filled color of the palette's family with its `on` color: `primary` for the primary and surface palettes, `secondary` or `tertiary` for the others | Canvas `fab_menu`; Compose `containerColor` | Planned |
 | Motion | Shape and color change with spatial fast; at once under reduced motion | Contract, pillar 1 | Planned |
-| Without the script | The server writes no `tabindex="-1"` on entries. A server-open menu shows the close button shape; it cannot close | Pillar 6 | Planned |
+| Without the script | The server writes no `tabindex="-1"` on entries: each enabled entry of a server-open menu is a Tab stop | Pillar 6 | Met |
+| Close button without the script | A server-open menu shows the close button shape; it cannot close | Pillar 6 | Planned |
 | With the script | One roving stop; Escape closes and returns focus to the toggle | APG menu button | Met |
 | Forced colors | The circle has an edge; the icon says open or closed | Platform | Planned |
 | Right-to-left | The toggle keeps its side rule; the close icon is symmetric | Surface rule | Met |

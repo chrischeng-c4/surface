@@ -567,6 +567,13 @@ await same("509 toolbar with groups: one stop", "tb");
 await evaluate(`{ const last = document.getElementById("sg-4"); const extra = last.cloneNode(true); extra.id = "sg-5"; last.after(extra); } true`);
 await same("509 toolbar with groups: one stop after a change", "tb");
 
+// A group with no enabled item has no stop, until one is enabled.
+await loadScripted(family["segmented-single"]);
+await evaluate(`document.querySelectorAll(".sm-segmented__item").forEach((e) => { e.disabled = true; }); true`);
+await same("509 a group with all items disabled has no stop", "");
+await evaluate(`document.getElementById("sg-4").disabled = false; true`);
+await same("509 the first enabled item takes the stop", "sg-4");
+
 // A list in a disclosure row belongs to the list around it.
 const rowOf = (id, more = "") => `<li class="sm-list__item" id="${id}"><div class="sm-list__row"><button type="button" class="sm-list__action" id="${id}-a">${id}</button></div>${more}</li>`;
 const listOf = (rows) => `<surface-list data-sm-selection="none"><ul class="sm-list">${rows}</ul></surface-list>`;
