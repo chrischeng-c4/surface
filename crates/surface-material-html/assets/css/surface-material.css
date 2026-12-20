@@ -510,6 +510,12 @@
 
 /* Shared base layer for Surface Material HTML components. */
 @layer surface-material {
+  /* A symbol with a direction. `scale`, not `transform`, so that a rotation or
+     motion of the part stays. `:dir()` follows the nearest `dir`. */
+  .sm-icon--mirror:dir(rtl) {
+    scale: -1 1;
+  }
+
   surface-button,
   surface-icon-button,
   surface-segmented-button,
