@@ -43,6 +43,14 @@ The canvas has a ripple. HTML has only the state layer, as for the present
 families. The shared rules are in the
 [MD3 UX Contract](md3-ux-contract.md).
 
+## Builder conventions
+
+HTML option types are `#[non_exhaustive]` and start with
+`Options::new(required values)`. A builder takes an `id` only when the output
+needs one: pagination ties a label to its select. The app puts its own `id` or
+class on a parent. Canvas builders always take an `id`, as the canvas needs one
+for each node.
+
 ## Components
 
 "Rule" is the step of the port rule. "Today" was checked in the source of this
@@ -68,7 +76,7 @@ The canvas builders are in [material.md](material.md#planned-batch-a-of-523).
 | --- | --- | --- | --- |
 | Accordion | Sections that open and close | 2. Expandable list, card shape, spatial spring | The canvas `expandable_list` and the HTML list `children` (`<details>`) open one level of list rows. An accordion holds any content and can keep one section open |
 | Stepper | Steps of a task and the current one | 3. Numbers in `primary` circles, divider lines, `error` role | Nothing |
-| Tree | Nested items | 2. List selection and density, expand arrow, indent | `expandable_list` has one level. A tree has any depth and tree keyboard rules |
+| Tree | Nested items | 2. List selection and density, expand arrow, indent | `expandable_list` has one level. A tree has any depth and tree keyboard rules. On the canvas it builds on `VirtualList` of `surface-app`, with the open rows as one flat list |
 | Split pane | Two areas with a movable border | 2. Pane and drag handle (**to confirm**) | `surface_app::SplitPane` exists for the canvas: a plain 6 px separator with a pointer drag. It has no Material handle and no keyboard step. HTML has nothing |
 
 ### Batch C: advanced input
@@ -90,41 +98,42 @@ The canvas builders are in [material.md](material.md#planned-batch-a-of-523).
 | Prose | Style long text from the app | 3. Type roles, divider, table | Nothing |
 | Timeline | Events in order | 3. List, divider line, `primary` marker | Nothing |
 | Rating | Give or show a score | 2. Toggle icon buttons with radio keyboard | Nothing |
-| Command palette | Find and run a command | 1. Search view, list and dialog scrim | `command_menu` is anchored to a button. HTML `search` with `View` filters suggestions. Neither is a dialog with a key that opens it |
+| Command palette | Find and run a command | 2. Search view, list and dialog scrim | `command_menu` is anchored to a button. HTML `search` with `View` filters suggestions. Neither is a dialog with a key that opens it |
 
 ## Names in other libraries
 
-From the public component lists of
-[Angular Material](https://material.angular.dev/components/categories),
-[Ant Design](https://ant.design/components/overview/),
-[MUI](https://mui.com/material-ui/all-components/) and
-[Blueprint](https://blueprintjs.com/docs/). "-" means that no matching name is
-known. The pages were not checked one by one.
+The names were read on 2026-12-20 on the pages of
+[Ant Design](https://ant.design/components/overview/) and
+[MUI](https://mui.com/material-ui/all-components/), and for
+[Angular Material](https://material.angular.dev/components/categories) and
+[Blueprint](https://blueprintjs.com/docs/) in their GitHub repositories.
+"none" means that no name fits. The form controls of Blueprint were not in the
+list that was read.
 
 | Surface | Angular Material | Ant Design | MUI | Blueprint |
 | --- | --- | --- | --- | --- |
-| Skeleton | - | Skeleton | Skeleton | Skeleton class |
-| Empty state | - | Empty | - | NonIdealState |
-| Avatar | - | Avatar | Avatar | - |
-| Tag | Chips | Tag | Chip | Tag |
-| Breadcrumbs | - | Breadcrumb | Breadcrumbs | Breadcrumbs |
-| Pagination | Paginator | Pagination | Pagination | - |
-| Description list | - | Descriptions | - | - |
-| Accordion | Expansion panel | Collapse | Accordion | Collapse |
-| Stepper | Stepper | Steps | Stepper | - |
-| Tree | Tree | Tree | Tree View (MUI X) | Tree |
-| Split pane | - | Splitter | - | - |
-| Popover | - | Popover | Popover | Popover |
-| Autocomplete | Autocomplete | AutoComplete | Autocomplete | Suggest |
-| Number field | - | InputNumber | Number Field | NumericInput |
-| Token input | Chips | Select (tags) | Autocomplete (multiple) | TagInput |
-| File upload | - | Upload | - | FileInput |
-| Code block | - | Typography | - | Code, Pre |
-| Diff view | - | - | - | - |
-| Prose | - | Typography | Typography | Running text |
-| Timeline | - | Timeline | Timeline (MUI Lab) | - |
-| Rating | - | Rate | Rating | - |
-| Command palette | - | - | - | Omnibar |
+| Skeleton | none | Skeleton | Skeleton | skeleton |
+| Empty state | none | Empty | none | non-ideal-state |
+| Avatar | none | Avatar | Avatar | none |
+| Tag | Chips | Tag | Chip | tag |
+| Breadcrumbs | none | Breadcrumb | Breadcrumbs | breadcrumbs |
+| Pagination | Paginator | Pagination | Pagination | none |
+| Description list | none | Descriptions | none | none |
+| Accordion | Expansion Panel, CDK Accordion | Collapse | Accordion | collapse, section |
+| Stepper | Stepper | Steps | Stepper | none |
+| Tree | Tree | Tree | Tree View (MUI X) | tree |
+| Split pane | none | Splitter | none | none |
+| Popover | CDK Overlay | Popover | Popover, Popper | popover |
+| Autocomplete | Autocomplete | AutoComplete | Autocomplete | suggest |
+| Number field | none | InputNumber | Number Field | to confirm |
+| Token input | Chips | Select | Autocomplete | tag-input, multi-select |
+| File upload | none | Upload | none | to confirm |
+| Code block | none | none | none | none |
+| Diff view | none | none | none | none |
+| Prose | none | Typography | none | none |
+| Timeline | none | Timeline | Timeline | none |
+| Rating | none | Rate | Rating | none |
+| Command palette | none | none | none | omnibar |
 
 ## Left out
 

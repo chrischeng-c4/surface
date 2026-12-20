@@ -3343,8 +3343,14 @@ Status: planned, not implemented. Plan:
 values of the HTML specifications, which also hold the sizes per density.
 [Issue 525](https://github.com/chrischeng-c4/surface/issues/525) is the work.
 
+The boards are on the canvas
+[Surface Design](https://claude.ai/artifact/9KWLe6EAppxzNHexgVgeTZ), page "New
+components". The design waits for the confirmation of the owner.
+
 Each builder is a `Theme` method. It is controlled by the app and returns
-`None` for the same invalid input as HTML. Options take
+`None` for the same invalid input as HTML. It also returns `None` for a blank
+`id`, and `skeleton` and `description_list` for a width or height that is not
+finite or not above 0. Options take
 `direction: LayoutDirection`, and `density: Option<Density>` where HTML has a
 density table. Public names are only added. Controls have the state layers and
 the ripple of the other canvas controls.
@@ -3357,12 +3363,26 @@ the ripple of the other canvas controls.
 | `tag` | `id`, `label`, `TagTone`, `icon`, `selected_surface: bool`, `disabled: bool` | `Role::Text`; no focus, no action | A canvas row has no CSS context, so the two row states are options. The neutral tag and `ListTrailing::Tag` share one set of values, and the list API does not change ([HTML](material-web/tag.md)) |
 | `breadcrumbs` | `id`, `label`, items with `on_activate`, `current`, `more_label`, `max_items`, `open: bool`, `on_toggle` | `Role::Navigation`; `current_page(true)` on the current item | Items are buttons, because `surface` has no link role. The app owns `open`; the hidden items show in a command menu, with its focus return and Escape ([HTML](material-web/breadcrumbs.md)) |
 | `pagination` | `id`, `label`, `range`, `previous_label`, `next_label`, `on_previous`, `on_next: Option<M>`, `page_size: Option<View>` | `Role::Navigation`; a missing message disables its button | No links and no form. The app passes its own `select`. With `data_table`, place it below the table with the same density and direction ([HTML](material-web/pagination.md)) |
-| `description_list` | `id`, items of `term` and `View` values, `DescriptionLayout`, `DescriptionColumns`, `dividers`, `width` | `Role::List` and `Role::ListItem`; the term is read before the value | No term and definition roles. The app gives the available width, which decides the fold to one column ([HTML](material-web/description-list.md)) |
+| `description_list` | `id`, items of `term` and `View` values, `DescriptionLayout`, `DescriptionColumns`, `dividers`, `available_width` | `Role::List` and `Role::ListItem`; the term is read before the value | No term and definition roles. The app gives the available width, which decides the fold to one column ([HTML](material-web/description-list.md)) |
+
+Of the sizes that other canvas builders take, only `description_list` needs
+`available_width`, which decides its columns. Breadcrumbs and pagination wrap
+with `Style::wrap`, and the tag cuts its label in layout. No builder takes
+`text_scale`: the runtime scales text in layout, and the heights here are
+minimum heights. The avatar circle is the exception with a fixed size; the code
+step checks its initials at 200 % text, and adds the option if they do not fit.
+
+With a coarse pointer or `TargetMode::Touch`, breadcrumbs and pagination use
+the same gaps between targets as HTML. The tag values come from
+`surface-material-tokens` ([HTML](material-web/tag.md#shared-values)).
 
 The keyboard behavior equals HTML: only controls take focus, in their order.
 In forced colors the builders take the host's system colors, as other canvas
 components do. Each gets a Gallery demo, tests of its DOM export and keyboard,
-and headless captures in light and dark that are compared with the boards.
+and headless captures in light and dark that are compared with the boards. One
+test shows that `pagination` sits below `data_table` with the same density and
+direction. Each component gets its record in
+[`material-coverage.json`](material-coverage.json).
 
 ## Gallery and evidence
 

@@ -1,7 +1,9 @@
 # HTML Avatar
 
-Status: planned, not implemented. Ported from the avatar of MD3 lists and chips
-(**to confirm** the colors and the large size against Google). Read the
+Status: planned, not implemented. Ported from the avatar of MD3 lists and
+chips. Only the sizes 24 and 40 come from tokens of this repository. The
+colors, the initials, the icon sizes and the size 56 are a design of Surface,
+not a specification of Google. Read the
 [shared design](../material-web.md) and the [plan](../component-expansion.md)
 first.
 
@@ -12,7 +14,7 @@ An avatar shows a person or a thing as a small circle. It is passive.
 - `avatar<H: Host>(options: AvatarOptions<'_>) -> Option<Node<H>>`
 - No custom element.
 - `AvatarSize`: `Small` (24, the chip avatar), `Medium` (default, 40, the list
-  avatar), `Large` (56, a design of Surface)
+  avatar), `Large` (56, for the head of a detail page)
 
 | `AvatarOptions` | Default | Notes |
 | --- | --- | --- |

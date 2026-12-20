@@ -19,11 +19,11 @@ An empty state says that a place has no content, and what the user can do.
 | `heading_level` | `None` | `None` writes `<p>`. `1` to `6` writes `<h1>` to `<h6>`. The app knows the outline of its page |
 | `body` | `None` | Supporting text |
 | `icon` | `None` | `IconSource`, decorative |
-| `actions` | `[]` | `H::Slot`, at most two buttons. The app chooses their appearance |
+| `actions` | `[]` | `H::Slot`, at most two slots, meant for buttons. The app chooses their appearance |
 | `data_attrs` | `[]` | Validated `data-*` attributes |
 
 Returns `None` for a blank `headline`, a blank `body`, a `heading_level`
-outside 1 to 6, more than two actions, or invalid `data-*` attributes.
+outside 1 to 6, more than two action slots, or invalid `data-*` attributes.
 
 ## HTML structure
 

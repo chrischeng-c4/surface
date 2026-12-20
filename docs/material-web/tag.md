@@ -14,7 +14,8 @@ count on another control.
 
 - `tag<H: Host>(options: TagOptions<'_>) -> Option<Node<H>>`
 - No custom element.
-- `TagTone`: `Neutral` (default), `Primary`, `Tertiary`, `Error`
+- `TagTone`: `Neutral` (default), `Tertiary` (something that waits, for example
+  "Invited"), `Error`
 
 | `TagOptions` | Default | Notes |
 | --- | --- | --- |
@@ -25,7 +26,10 @@ count on another control.
 
 Returns `None` for a blank `label` or invalid `data-*` attributes.
 
-There is no success or warning tone: MD3 has no such color role.
+There is no success or warning tone: MD3 has no such color role (**to
+confirm**; the token files of this repository have none). There is no primary
+tone: in the light scheme it looks almost the same as the neutral one, and it
+has no use.
 
 ## HTML structure
 
@@ -41,11 +45,11 @@ There is no success or warning tone: MD3 has no such color role.
 | Part or state | Fill | Text and icon |
 | --- | --- | --- |
 | `Neutral` | `secondary-container` | `on-secondary-container` |
-| `Primary` | `primary-container` | `on-primary-container` |
 | `Tertiary` | `tertiary-container` | `on-tertiary-container` |
 | `Error` | `error-container` | `on-error-container` |
 | `Neutral` in a selected list row | `surface` | `on-surface` |
-| In a disabled list row | `on-surface` at 12 % | `on-surface` |
+| `Tertiary`, `Error` in a selected list row | No change | No change |
+| Every tone in a disabled list row | `on-surface` at 12 % | `on-surface` |
 
 A disabled HTML list row already has opacity 0.38 as a whole, so the text ends
 at 38 %, as on the canvas. The fill ends lighter than on the canvas.
@@ -53,6 +57,13 @@ at 38 %, as on the canvas. The fill ends lighter than on the canvas.
 Type `label-small`. Corner extra small (4). Padding 8 at the sides, 2 above and
 below, 20 high at the default text size. Icon 16, gap 4. No state layer, ripple
 or elevation.
+
+## Shared values
+
+The padding and the other tag values of the canvas are private constants in
+`surface-material` today. The code step moves them into
+`surface-material-tokens`. `ListTrailing::Tag` and both tag builders read them
+from there.
 
 ## Density
 
@@ -91,4 +102,5 @@ See [material.md](../material.md#planned-batch-a-of-523).
 - Computed style: each tone in light and dark, the selected and disabled row,
   forced colors, ellipsis at 390, right-to-left.
 - Contrast of each tone is at least 4.5:1.
-- A parity test: the neutral tag and `ListTrailing::Tag` use the same values.
+- A parity test in the canvas crate (`surface-material`): `Theme::tag` in the
+  neutral tone and `ListTrailing::Tag` use the token values.

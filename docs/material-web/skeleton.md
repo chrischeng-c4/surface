@@ -32,7 +32,11 @@ returns `None` for a blank `label`, no child, or invalid `data-*` attributes.
 
 There is no width or height option, because a component writes no `style`
 attribute. The app sizes the parent with its own class. A `Block` fills the
-parent and is at least 48 high.
+parent and is at least 48 high (a design of Surface).
+
+This differs from [issue 440](https://github.com/chrischeng-c4/surface/issues/440),
+which asks for a width and a height: there is no such option, because a
+component writes no `style` attribute.
 
 ## HTML structure
 
@@ -54,7 +58,7 @@ The component keeps no state.
 | Part or state | Token |
 | --- | --- |
 | Fill | `surface-container-highest` |
-| Text line | Height 1 em of `body-large`, the box of one `body-large` line; corner extra small (4). The last of several lines is 60 % wide |
+| Text line | A bar 16 high in a line box of 24, the line height of `body-large`, so two bars are 8 apart; corner extra small (4). One line is 100 % wide; the last of several is 60 % |
 | Block | Corner medium (12) |
 | Circle | Corner full; the sizes of [Avatar](avatar.md) |
 | Motion | Opacity 1 to 0.5 and back. Each half takes `--md-sys-motion-duration-long4` |

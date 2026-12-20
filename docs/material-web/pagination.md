@@ -13,7 +13,13 @@ number and the data. Put it below the list or table that it controls; the
 ## Types and builder
 
 - `pagination<H: Host>(options: PaginationOptions<'_, H>) -> Option<Node<H>>`
-- No custom element.
+- No custom element, and no `<surface-icon-button>` wrapper.
+
+The component writes its own buttons with the classes of the
+[icon button](actions-extended.md). It does not call the `icon_button` builder:
+that builder needs an action, so it cannot write a button with none, and it
+writes a disabled link as `<a role="link" aria-disabled="true">`. The style
+sheets `icon-button.css` and `button.css` are needed with `pagination.css`.
 
 | `PaginationOptions` | Default | Notes |
 | --- | --- | --- |
@@ -59,14 +65,20 @@ Returns `None` for an invalid `id`, any blank text, invalid sizes or
   </form>
   <span class="sm-pagination__range">1–25 of 142</span>
   <span class="sm-pagination__controls">
-    <button id="orders-pages-previous" type="button" class="sm-icon-button" aria-label="Previous page" disabled>...</button>
-    <a id="orders-pages-next" class="sm-icon-button" href="/orders?page=2" aria-label="Next page">...</a>
+    <button id="orders-pages-previous" type="button" class="sm-icon-button sm-icon-button--standard sm-icon-button--small sm-icon-button--round" aria-label="Previous page" disabled>...</button>
+    <a id="orders-pages-next" class="sm-icon-button sm-icon-button--standard sm-icon-button--small sm-icon-button--round" href="/orders?page=2" aria-label="Next page">...</a>
   </span>
 </nav>
 ```
 
-The buttons use the markup and classes of the icon button builder. A disabled
-control is always a `<button disabled>`, never a link.
+Previous and next are one of these:
+
+| Action | Element |
+| --- | --- |
+| Link | `<a href>` |
+| Submit | `<button type="submit">` with the name, value and form of the action |
+| Handler | `<button type="button">` |
+| None | `<button type="button" disabled>` |
 
 ## MD3 tokens
 
@@ -88,7 +100,13 @@ There is no selected state.
 | Minimum row height | 56 | 52 | 48 | 44 |
 | Buttons and select | 40 | 36 | 32 | 28 |
 
-On a coarse pointer each control has a 48 × 48 target.
+On a coarse pointer, and with `data-sm-target="touch"` (`TargetMode::Touch`),
+each control has a 48 × 48 target. So that targets do not overlap, the gap
+between neighboring controls, and between wrapped rows, is then at least:
+
+| Density | 0 | -1 | -2 | -3 |
+| --- | --- | --- | --- | --- |
+| Gap | 8 | 12 | 16 | 20 |
 
 ## Keyboard
 

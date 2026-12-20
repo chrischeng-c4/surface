@@ -11,7 +11,8 @@ Breadcrumbs show the path to the current page.
 
 - `breadcrumbs<H: Host>(options: BreadcrumbsOptions<'_, H>) -> Option<Node<H>>`
 - Host wrapper: `<surface-breadcrumbs>`, only when the path collapses
-- `BreadcrumbAction<H>`: `Link(Href)`, `Command(H::Handler)`
+- `BreadcrumbAction<H>`: `Link(Href)`, `Command(H::Handler)`. It is not
+  `ButtonAction`, because a path item moves to a page and never submits a form
 
 | `BreadcrumbsOptions` | Default | Notes |
 | --- | --- | --- |
@@ -29,7 +30,12 @@ result shows the current page only.
 
 ## HTML structure
 
-A collapsed path keeps the first item, the parent and the current page.
+A collapsed path keeps the first item, the parent and the current page. With
+`max_items` 3 and four entries, only one item is hidden; that is accepted.
+
+The open list floats over the page (elevation level 2), also without
+JavaScript. It is placed against the `<nav>` and is never wider than it, also
+at 390.
 
 ```html
 <surface-breadcrumbs>
@@ -76,7 +82,15 @@ There is no selected and no disabled state.
 | Link height | 40 | 36 | 32 | 28 |
 | Menu row height | 48 | 44 | 40 | 36 |
 
-On a coarse pointer each link and the toggle have a 48 × 48 target.
+On a coarse pointer, and with `data-sm-target="touch"` (`TargetMode::Touch`),
+each link and the toggle have a 48 × 48 target, and each menu row is at least
+48 high. So that targets do not overlap, the gap between neighboring controls
+(the separator is part of it), and the row gap of a wrapped path, is then at
+least:
+
+| Density | 0 | -1 | -2 | -3 |
+| --- | --- | --- | --- | --- |
+| Gap | 8 | 12 | 16 | 20 |
 
 ## Keyboard
 
@@ -101,7 +115,7 @@ The menu has no motion.
 
 The list wraps to a new line. Each ancestor label is one line with an ellipsis
 and at most 160 wide. The current page label wraps and stays complete. The open
-list stays inside the `nav` box. No sideways scroll.
+list floats inside the width of the `nav`. No sideways scroll.
 
 ## JavaScript off
 
