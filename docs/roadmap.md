@@ -25,6 +25,14 @@ claim support. Existing Core issue acceptance remains independent.
 
 `surface-app` takes only bug fixes and what components need.
 
+## Component expansion
+
+Planned: 22 more components, ported with Material 3, in four batches, HTML
+first, then the desktop and browser canvas. See
+[component expansion](component-expansion.md) and
+[issue 523](https://github.com/chrischeng-c4/surface/issues/523). Code starts
+after [issue 504](https://github.com/chrischeng-c4/surface/issues/504).
+
 ## Observability track
 
 Decision: [0002-devtools-protocol](decisions/0002-devtools-protocol.md).
