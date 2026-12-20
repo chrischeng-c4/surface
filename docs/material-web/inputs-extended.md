@@ -107,6 +107,10 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 
 #### Behavior and keyboard (issue 509)
 
+The board is `project/html-behavior.dc.html` on the canvas
+[Surface Design](https://claude.ai/artifact/9KWLe6EAppxzNHexgVgeTZ). The owner
+has not confirmed it yet.
+
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
 | Bubble place | Centered over the handle at each value, held inside the control at both ends. No sideways scroll | Surface rule | Planned |
@@ -180,6 +184,10 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | Error, forced colors | The error text carries the state | Platform | Stays: the system palette has no error color |
 
 ### Behavior and keyboard (issue 509)
+
+The board is `project/html-behavior.dc.html` on the canvas
+[Surface Design](https://claude.ai/artifact/9KWLe6EAppxzNHexgVgeTZ). The owner
+has not confirmed it yet.
 
 The [shared rules](../md3-ux-contract.md#behavior-and-keyboard-issue-509)
 apply. The native input or select stays the one control and the form value. The

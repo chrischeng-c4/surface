@@ -93,6 +93,10 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 
 ### Behavior and keyboard (issue 509)
 
+The board is `project/html-pickers-behavior.dc.html` on the canvas
+[Surface Design](https://claude.ai/artifact/9KWLe6EAppxzNHexgVgeTZ). The owner
+has not confirmed it yet.
+
 The [shared rules](../md3-ux-contract.md#behavior-and-keyboard-issue-509)
 apply. "Modal" means the modal and the range picker. Material 3 modal pickers
 confirm with OK. That changes when an application gets `change`, so it is an
@@ -104,7 +108,7 @@ does.
 | --- | --- | --- | --- |
 | Today | A 1 px `primary` outline and `primary` number, and `aria-current="date"`. A selected day keeps its fill | `DatePickerModalTokens` DateTodayContainerOutline | Planned |
 | Which day is today | With the script, the browser's local date. New option `today(CalendarDate)` on all three builders, default none, writes `data-sm-today` and draws the mark in the server HTML, for the first paint and for pages without JavaScript; the application sets it in the user's time zone. The script replaces it. A cached page shows the date of its render until the script runs, and keeps it without JavaScript | Canvas `today`; Surface rule | Planned |
-| Month with no value | Without a value and `display_month`, the month shown is the month of today, not a constant. With the script: the browser's. In the server HTML: the month of `today`, else the UTC date of the system clock. `wasm32-unknown-unknown` has no clock: there, without `today`, the constant stays | Surface rule | Planned |
+| Month with no value | Without a value and `display_month`, the month shown is the month of today, not a constant. With the script: the browser's. In the server HTML: the month of `today`, else the UTC date of the system clock. `wasm32-unknown-unknown` has no clock: there, without `today`, the constant stays. A snapshot test of an application that sets neither changes from December 2026 to the present month. `display_month` keeps the month fixed; `today` keeps the server HTML fixed, but the script uses the browser's date | Surface rule | Planned |
 | Modal OK and Cancel | New option `confirm(bool)` on the modal and range builders, default `false`: a day press commits and closes, as today. With `true` the footer has Cancel and OK, and a day press marks a draft. OK writes the inputs, fires one `change`, closes. Cancel, Escape and the backdrop close and leave the inputs as they were. A range enables OK when both ends are set | [Material 3 date picker guidelines](https://m3.material.io/components/date-pickers/guidelines): OK confirms, Cancel and outside dismiss; canvas | Planned |
 | Button names | New options `confirm_label`, default `"OK"`, and `cancel_label`, default `"Cancel"`, used with `confirm(true)`. Cancel keeps `data-sm-date-close`; OK has `data-sm-date-confirm` | Canvas labels | Planned |
 | Year selection | The month title is a button with `aria-expanded`. It shows a grid of years, 3 in a row: the years of `min` to `max`, else 1900 to 2100. Arrows move by 1 and 3, Home and End go to the first and last, Enter picks and returns to the days. Escape leaves the year grid before it closes the picker | Compose `DatePicker` `YearRange`; canvas year mode; APG grid | Planned |
@@ -114,7 +118,7 @@ does.
 | Page behind | A modal picker does not let the page scroll | [Page lock](../md3-ux-contract.md#page-lock-behind-a-modal) | Planned |
 | Server-open | A modal picker that the server rendered open becomes modal when the element upgrades. Today it does not | [APG modal dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/) | Planned |
 | Range, first press | Without `confirm`, as today: the first day writes the start input and empties the end, with no `change`, and Escape keeps that (measured). With `confirm(true)` it only marks the draft, and Escape leaves both inputs | Surface rule | Planned |
-| Without the script | The native inputs; the calendar toggle is not shown. A picker with `open(true)` still shows its calendar in place, with the server's mark, to read: its buttons do nothing | [Shared rule](../md3-ux-contract.md#parts-that-need-the-script) | Planned |
+| Without the script | The native inputs; the calendar toggle is not shown. A picker with `open(true)` still shows its calendar in place, with the server's mark, to read: its buttons have no effect. This is an exception to "Tab reaches each control that does something": hiding the buttons would hide the calendar that the application asked to show | [Shared rule](../md3-ux-contract.md#parts-that-need-the-script) | Planned |
 | Right-to-left | Year grid and its arrows mirror; the input fields follow the page | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Planned |
 | Forced colors | Today has a 1 px `ButtonText` edge; the selected year is `Highlight` with `HighlightText` | Platform | Planned |
 
@@ -179,6 +183,10 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 
 ### Behavior and keyboard (issue 509)
 
+The board is `project/html-pickers-behavior.dc.html` on the canvas
+[Surface Design](https://claude.ai/artifact/9KWLe6EAppxzNHexgVgeTZ). The owner
+has not confirmed it yet.
+
 The [shared rules](../md3-ux-contract.md#behavior-and-keyboard-issue-509)
 apply. The dial and scroll mode are large and get a sub-issue of their own. The
 form value stays the native input's `HH:MM`, with `input` while a pointer drags
@@ -192,8 +200,8 @@ and one `change` for each commit.
 | 24 hour values | Outer ring 00, 1 to 11; inner ring 12 to 23; no AM and PM | [Material 3 time picker guidelines](https://m3.material.io/components/time-pickers/guidelines); canvas | Planned |
 | Minutes | Labels each 5; a pointer picks any minute | Canvas `time_dial` | Planned |
 | Pointer | Press, drag and release pick. Releasing an hour shows minutes. Keys do not switch | Compose `autoSwitchToMinute`, off for keyboard and assistive use | Planned |
-| Dial keys | One Tab stop. Right and Down add one (clockwise), Left and Up subtract, and they wrap. Home and End set the lowest and highest. PageUp adds and PageDown subtracts 5 minutes | [Material 3](https://m3.material.io/components/time-pickers/accessibility) and canvas for the clockwise arrows, which APG slider allows to reverse; APG slider for the rest | Planned |
-| Field keys | Home and End set the lowest and highest. ArrowLeft and ArrowRight go hour, minute, AM and PM. Up and Down change AM and PM there | Contract, pillar 4 | Planned (arrows between hour and minute are met) |
+| Dial keys | One Tab stop. Right and Down add one (clockwise), Left and Up subtract, and they wrap. Home gives 12 in the 12 hour form and 0 in the 24 hour form; End gives 11 and 23; for minutes 0 and 59. PageUp adds and PageDown subtracts 5 minutes | [Material 3](https://m3.material.io/components/time-pickers/accessibility) and canvas for the clockwise arrows, which APG slider allows to reverse; APG slider for the rest | Planned |
+| Field keys | Home and End set the lowest and highest. ArrowLeft and ArrowRight go hour, minute, AM and PM. ArrowUp in the hour or minute field adds one, while on the dial it subtracts one: on purpose, the field is a number and the dial runs clockwise. Up and Down change AM and PM there | Contract, pillar 4 | Planned (arrows between hour and minute are met) |
 | Scroll mode | An hour and a minute column, and a period column in 12 hour form, with the column rules of the [scroll field](inputs-extended.md#scroll-field-surface-scroll-field). The fields above stay for typing | Canvas `time_scroll`; [Material 3](https://m3.material.io/components/time-pickers/accessibility): text input beside the scroll selector | Planned |
 | Native input | With the script it stays in the form and is hidden to the eye only: not `display: none`, not `hidden`. It has `tabindex="-1"` and `aria-hidden="true"`, so there is no second Tab stop or screen reader field. On `invalid` the script calls `preventDefault()`, focuses the hour field if this is the first invalid control of the form, sets `aria-invalid` there and shows `validationMessage` in the picker's error text, until the value is valid | Owner, 2026-12-20; measured below | Planned |
 | Without the script | The native input only | [Shared rule](../md3-ux-contract.md#parts-that-need-the-script) | Planned |
@@ -201,10 +209,11 @@ and one `change` for each commit.
 | Forced colors | Face edge `CanvasText`; hand and handle `Highlight`; the number under the handle `HighlightText` | Platform | Planned |
 
 Measured with an empty `required` time input in a form, on a click and on Enter:
-every form of hiding blocks the submit. With `display: none` or `hidden` a click
-leaves the focus on the button and nothing shows. Hidden to the eye, Chrome
-focuses the invisible input; with the `invalid` handling the hour field gets the
-focus.
+every form of hiding blocks the submit, and with the `invalid` handler the hour
+field gets the focus, also with `display: none`. So the handler does the work.
+The clipped form is still the choice: if the handler does not run, Chrome can
+focus the input, while with `display: none` a click leaves the focus on the
+button and nothing shows.
 
 The dial changes role, from `listbox` with `option` buttons to `slider`. Class
 names and `data-sm-dial-value` stay. There is no modal time picker, so the

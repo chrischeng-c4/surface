@@ -62,6 +62,10 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 
 #### Behavior and keyboard (issue 509)
 
+The board is `project/html-behavior.dc.html` on the canvas
+[Surface Design](https://claude.ai/artifact/9KWLe6EAppxzNHexgVgeTZ). The owner
+has not confirmed it yet.
+
 The [shared rules](../md3-ux-contract.md#behavior-and-keyboard-issue-509)
 apply. Today the handle looks draggable and does nothing: a drag of 300 px
 leaves the sheet open, and it is not focusable. A standard bottom sheet sits in
@@ -75,9 +79,9 @@ the flow of the page.
 | Drag | Dragging the handle down moves the surface with the pointer. A release more than 56 px down closes it, else it goes back. A drag up does nothing. `touch-action: none` is on the handle only. It applies to every sheet that closes by its scrim, with no option | Compose `SheetDefaults.PositionalThreshold` 56 dp; owner, 2026-12-20 | Planned |
 | Name | `aria-label` from the new option `BottomSheetOptions::handle_label(&str)`, default `"Dismiss sheet"` | Canvas `handle_label` | Planned |
 | Events | `returnValue` is `dismiss` for the button and `drag` for a drag. One `close` event | Platform | Planned |
-| Focus | First focus stays on `autofocus`, else the close button. The handle is in the Tab order with a ring. Closing returns focus to the trigger | Material 3 bottom sheet accessibility; contract pillar 5 | Planned |
-| No handle | A standard sheet, and a modal sheet with `close_on_backdrop(false)`, draw no handle: there is nothing for it to do | Surface rule | Planned |
-| Without JavaScript | The handle is not shown | Shared rule | Planned |
+| Focus | First focus stays on `autofocus`, else the close button. The handle is in the Tab order. Its ring is drawn inside (offset -3 px), because the surface cuts what stands outside its corners. Closing returns focus to the trigger | Material 3 bottom sheet accessibility; contract pillar 5 | Planned |
+| Other sheets | A standard sheet, and a modal sheet with `close_on_backdrop(false)`, keep today's handle: an `aria-hidden` strip with no action. `show_drag_handle(false)` removes it, as today | Owner, 2026-12-20: sheets that do not close by their scrim do not change | Met |
+| Without JavaScript | The handle button is not shown. The strip of a sheet that does not close by its scrim stays | Shared rule | Planned |
 | Forced colors | The handle keeps its `CanvasText` fill and gets a system color focus ring | Platform | Planned |
 | Right-to-left | The handle is centered; nothing mirrors | Surface rule | Met |
 
@@ -288,6 +292,10 @@ Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The
 Markup does not change. Moving a wide tooltip away from the side edge of the window is not part of issue 505.
 
 #### Behavior and keyboard (issue 509)
+
+The board is `project/html-behavior.dc.html` on the canvas
+[Surface Design](https://claude.ai/artifact/9KWLe6EAppxzNHexgVgeTZ). The owner
+has not confirmed it yet.
 
 Today a popup is centered on its trigger also at the side edge of the window. A
 303 px popup leaves the window at either edge, at 1280 and 390, left to right

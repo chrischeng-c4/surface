@@ -120,6 +120,10 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 
 ## Behavior and keyboard rules (issue 509)
 
+The board is `project/html-behavior.dc.html` on the canvas
+[Surface Design](https://claude.ai/artifact/9KWLe6EAppxzNHexgVgeTZ). The owner
+has not confirmed it yet.
+
 The [shared rules](../md3-ux-contract.md#behavior-and-keyboard-issue-509)
 apply. A plain table has no arrow keys in the APG; a grid has. So the default
 adds keys for row selection only, and the grid is an option.
@@ -129,7 +133,7 @@ adds keys for row selection only, and the grid is an option.
 | Row selection keys | With focus on a row's selection checkbox, ArrowUp and ArrowDown go to the previous and next row, Home and End to the first and last. Tab order does not change | Contract, pillar 4 | Planned |
 | Grid option | New `TableOptions::grid(bool)`, default `false`, writes `data-sm-grid` on `.sm-table`. The element sets `role="grid"` on the `<table>` when it upgrades, so the server HTML stays a native table | [APG grid](https://www.w3.org/WAI/ARIA/apg/patterns/grid/) | Planned |
 | Grid Tab stop | One for the table: the first enabled header or cell control, else the first cell. The element removes the wrapper's `tabindex` | APG grid | Planned |
-| Scroll by key | The wrapper no longer scrolls from its own stop: a cell that gets focus is scrolled into view, and cells without a control take focus, so each column can be reached | APG grid; Surface rule | Planned |
+| Scroll by key | The wrapper no longer scrolls from its own stop: a cell that gets focus is scrolled into view, and after the upgrade the element gives cells without a control `tabindex="-1"`, so they can take focus and each column can be reached. Before the upgrade they cannot take focus | APG grid; Surface rule | Planned |
 | Grid keys | Arrows move between cells; Home and End in the row; Ctrl+Home and Ctrl+End in the table. Enter goes into a cell with more than one control, Escape comes back. Space toggles row selection | APG grid; contract | Planned |
 | Events | Selection fires `change` as today | Platform | Met |
 | Without the script | A native table without `role="grid"`: each control is a Tab stop and the region keeps its stop and scrolls with keys | [Shared rule](../md3-ux-contract.md#parts-that-need-the-script) | Planned |

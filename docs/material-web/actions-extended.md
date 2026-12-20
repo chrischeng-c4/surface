@@ -296,6 +296,10 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 
 ### FAB menu behavior and keyboard (issue 509)
 
+The board is `project/html-behavior.dc.html` on the canvas
+[Surface Design](https://claude.ai/artifact/9KWLe6EAppxzNHexgVgeTZ). The owner
+has not confirmed it yet.
+
 The [shared rules](../md3-ux-contract.md#behavior-and-keyboard-issue-509)
 apply. Today an open toggle swaps its icon and name, and keeps the FAB's shape
 and color: 56 px, corner 16.

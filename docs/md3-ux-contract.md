@@ -535,7 +535,7 @@ Source names: **APG** is the
 
 | Topic | Rule | Source | State |
 | --- | --- | --- | --- |
-| Tab order without the script | Tab reaches each enabled link and button that does something. The server writes no `tabindex="-1"` on it | Pillar 6 | Planned |
+| Tab order without the script | Tab reaches each enabled link and button that does something. The server writes no `tabindex="-1"` on it. One exception: the calendar of a date picker with `open(true)` keeps its buttons as Tab stops though they do nothing, because hiding them would hide the calendar that the application asked to show | Pillar 6 | Planned |
 | Before the script runs | Tab stops are the native ones. When the element upgrades, a focused row or item keeps its focus and becomes the one stop | Surface rule | Planned |
 | One Tab stop with the script | Each list, menu, segmented button and button group has one. The script sets it when the element upgrades | Pillar 4; [APG listbox](https://www.w3.org/WAI/ARIA/apg/patterns/listbox/), [APG menu](https://www.w3.org/WAI/ARIA/apg/patterns/menubar/). For a button group without selection it is a Surface rule | Met |
 | Items added later | Each of those elements watches its own subtree with a `MutationObserver` (children, `disabled`, `hidden`, `aria-disabled`, `aria-selected`) and sets `tabindex` again. The current stop stays if it is still there and enabled | Surface rule | Planned |
@@ -610,7 +610,9 @@ touch drag on the scrim.
 | Nested modals, outer closed first; open modal removed from the document | - | Locked while one is open, then free |
 
 Without the gutter the content width went from 985 to 1000; with it, it stayed
-985, also when the lock was on `<body>`.
+985, also when the lock was on `<body>`. A test measures the width with
+`document.body.getBoundingClientRect()`: the `clientWidth` of the root changes
+with `scrollbar-gutter`.
 
 What stays:
 
@@ -621,8 +623,9 @@ What stays:
 - A page that styles its scrollbar with `::-webkit-scrollbar` shifts by the
   scrollbar width. Chrome ignores `scrollbar-gutter` there.
 - A browser without `:has()` does not lock.
-- A modal that the application opens with its own `showModal()` call is locked,
-  but the scrollbar is not measured for it.
+- The target element and the scrollbar are read when the element upgrades and
+  before each `showModal()` of the element, not before the application's own
+  `showModal()` call. Such a modal is locked with what was read last.
 - Safari, Firefox and touch hardware were not measured.
 
 The canvas track has its own rule: see
