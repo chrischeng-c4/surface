@@ -194,13 +194,13 @@ async function main() {
   const noScroll = () => js(`document.documentElement.scrollWidth <= document.documentElement.clientWidth`);
 
   // Every page, both widths.
-  const paths = ["index.html", "components/index.html", "components/buttons.html", "components/checkbox.html", "components/switch.html", "components/tabs.html", "components/progress-indicators.html"];
+  const paths = ["index.html", "components/index.html", "components/buttons.html", "components/checkbox.html", "components/switch.html", "components/tabs.html", "components/text-fields.html", "components/progress-indicators.html"];
   for (const width of [1280, 390]) {
     for (const path of paths) {
       await size(width);
       errors.length = 0;
       await open(path);
-      if (path.endsWith("buttons.html") || path.endsWith("checkbox.html") || path.endsWith("switch.html") || path.endsWith("tabs.html") || path === "index.html") await until(`document.querySelector('[data-gpu]').dataset.gpu !== 'loading'`);
+      if (path.endsWith("buttons.html") || path.endsWith("checkbox.html") || path.endsWith("switch.html") || path.endsWith("tabs.html") || path.endsWith("text-fields.html") || path === "index.html") await until(`document.querySelector('[data-gpu]').dataset.gpu !== 'loading'`);
       check(`${path} at ${width}: no horizontal scroll`, await noScroll(), await js(`document.documentElement.scrollWidth + ' px: ' + [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > innerWidth + 1 && e.parentElement.getBoundingClientRect().right <= innerWidth + 1).slice(0, 6).map((e) => e.tagName + '.' + e.className + ' ' + Math.round(e.getBoundingClientRect().width)).join(', ')`));
       check(`${path} at ${width}: no script error`, errors.length === 0, errors.join("; "));
     }
@@ -568,6 +568,88 @@ async function main() {
     check(`tabs at ${width}: no script error`, errors.length === 0, errors.join("; "));
   }
 
+  // Text fields page: real mouse, keys and an input method on both versions.
+  for (const width of [1280, 390]) {
+    await size(width);
+    await open("components/text-fields.html");
+    errors.length = 0;
+    const ready = () => until(`document.querySelector('[data-gpu]').dataset.gpu === 'ready'`);
+    check(`text fields at ${width}: WebGPU preview starts`, await ready());
+    const view = () => js(`(() => { const host = document.querySelector('#html-preview'); const root = host.querySelector('.sm-text-field'); return [root.outerHTML, host.querySelector('.sm-text-field__face').getBoundingClientRect().height, getComputedStyle(host.querySelector('input')).color, getComputedStyle(host).backgroundColor].join(); })()`);
+    for (const [control, value, canvasChanges] of [
+      ["density", "-3", true],
+      ["appearance", "filled", true],
+      ["supporting", "on", true],
+      ["error", "on", true],
+      ["required", "on", false],
+      ["editing", "read-only", false],
+      ["theme", "dark", true],
+      ["editing", "disabled", true],
+    ]) {
+      const [a, c, t] = [await view(), await shot("#gpu-canvas"), await code()];
+      await click(`[data-control="${control}"][data-value="${value}"]`);
+      await sleep(600);
+      check(`text fields at ${width}: ${control} ${value} changes the HTML version`, (await view()) !== a);
+      // An empty read-only field looks as an editable one until it has focus.
+      check(`text fields at ${width}: ${control} ${value} ${canvasChanges ? "changes" : "keeps"} the canvas`, ((await shot("#gpu-canvas")) !== c) === canvasChanges);
+      check(`text fields at ${width}: ${control} ${value} changes the code`, await until(`[document.querySelector('#code-html').textContent, document.querySelector('#code-canvas').textContent].join('\\n') !== ${JSON.stringify(t)}`, 5000));
+    }
+    check(`text fields at ${width}: no horizontal scroll with all controls on`, await noScroll());
+
+    await open("components/text-fields.html");
+    await ready();
+    await sleep(500);
+    const html = () => js(`document.querySelector('#html-preview input').value`);
+    await click("#html-preview input");
+    for (const c of "ann") await press(c, `Key${c.toUpperCase()}`, c.toUpperCase().charCodeAt(0), c);
+    check(`text fields at ${width}: keys type into the HTML field`, (await html()) === "ann", await html());
+    // The live canvas field is first in the canvas, 16 px from its top.
+    const tap = async () => {
+      const at = await js(`(() => { const c = document.querySelector('#gpu-canvas'); c.scrollIntoView({block:'center'}); const r = c.getBoundingClientRect(); return [r.x + r.width / 2, r.y + 44]; })()`);
+      for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: at[0], y: at[1], button: "left", clickCount: 1 });
+      await sleep(600);
+    };
+    // The web host edits canvas text in a hidden element that it names.
+    const canvas = () => js(`document.activeElement.getAttribute('aria-label') === 'Email' && !document.activeElement.closest('#html-preview') ? document.activeElement.value : 'not on the canvas'`);
+    const empty = await shot("#gpu-canvas");
+    await tap();
+    for (const c of "bob") await press(c, `Key${c.toUpperCase()}`, c.toUpperCase().charCodeAt(0), c);
+    await sleep(400);
+    check(`text fields at ${width}: keys type into the canvas field`, (await canvas()) === "bob", await canvas());
+    check(`text fields at ${width}: the canvas draws the typed text`, (await shot("#gpu-canvas")) !== empty);
+    await tap();
+    await press("End", "End", 35);
+    const before = await shot("#gpu-canvas");
+    await send("Input.imeSetComposition", { text: "ㄊㄞ", selectionStart: 2, selectionEnd: 2 });
+    await sleep(600);
+    check(`text fields at ${width}: the canvas draws a composition`, (await shot("#gpu-canvas")) !== before);
+    await send("Input.insertText", { text: "台" });
+    await sleep(600);
+    check(`text fields at ${width}: the composition commits its text`, (await canvas()) === "bob台", await canvas());
+    for (const [control, value] of [["appearance", "filled"], ["error", "on"], ["supporting", "on"], ["density", "-3"], ["theme", "dark"], ["editing", "read-only"]]) {
+      await click(`[data-control="${control}"][data-value="${value}"]`);
+      await sleep(500);
+      check(`text fields at ${width}: ${control} ${value} keeps the HTML text`, (await html()) === "ann", await html());
+      await tap();
+      check(`text fields at ${width}: ${control} ${value} keeps the canvas text`, (await canvas()) === "bob台", await canvas());
+    }
+    await press("x", "KeyX", 88, "x");
+    await sleep(400);
+    check(`text fields at ${width}: a read-only canvas field takes no key`, (await canvas()) === "bob台", await canvas());
+    await click('[data-control="editing"][data-value="editable"]');
+    await sleep(500);
+    await tap();
+    check(`text fields at ${width}: the text is there again when editable`, (await canvas()) === "bob台", await canvas());
+
+    check(`text fields at ${width}: four state cards`, (await js(`document.querySelectorAll('.stc').length`)) === 4);
+    check(`text fields at ${width}: the cards hold text`, (await js(`[...document.querySelectorAll('.stc input')].map((i) => i.value).join()`)) === Array(4).fill("jo@example.com").join());
+    check(`text fields at ${width}: the cards show the four states`, (await js(`[...document.querySelectorAll('.stc input')].map((i) => [i.readOnly, i.disabled, i.hasAttribute('aria-invalid')].map(Number).join('')).join()`)) === "000,100,010,001");
+    check(`text fields at ${width}: the cards follow Appearance`, (await js(`document.querySelectorAll('.stc .sm-text-field--filled').length`)) === 4);
+    check(`text fields at ${width}: the state cards are out of the Tab order`, await js(`[...document.querySelectorAll('.stc input')].every((i) => i.tabIndex === -1)`));
+    check(`text fields at ${width}: the cards have their own IDs and references`, await js(`(() => { const ids = [...document.querySelectorAll('[id]')].map((e) => e.id); const named = [...document.querySelectorAll('.stc [for], .stc [aria-describedby], #html-preview [for], #html-preview [aria-describedby]')].flatMap((e) => (e.getAttribute('for') || e.getAttribute('aria-describedby')).split(' ')); return ids.length === new Set(ids).size && named.every((id) => ids.includes(id)); })()`));
+    check(`text fields at ${width}: no script error`, errors.length === 0, errors.join("; "));
+  }
+
   // The fixture page: typed text, the trigger of an overlay, state cards.
   for (const width of [1280, 390]) {
     await size(width);
@@ -679,6 +761,11 @@ async function main() {
     await js(`document.querySelector('#html-preview input').focus(); true`);
     await press(" ", "Space", 32, " ");
     check(`no JavaScript at ${width}: the HTML switch works with a click and Space`, first === true && (await wifi()) === false, `${first}`);
+    await open("components/text-fields.html");
+    const email = () => js(`document.querySelector('#html-preview surface-text-field input').value`);
+    await click("#html-preview input");
+    for (const c of "ann") await press(c, `Key${c.toUpperCase()}`, c.toUpperCase().charCodeAt(0), c);
+    check(`no JavaScript at ${width}: the HTML text field takes keys`, (await email()) === "ann", await email());
     await open("fixture/dialog.html");
     const dialog = await js(`(() => { const d = document.querySelector('dialog'); const [a, b] = d.querySelectorAll('button'); return [Math.round(d.getBoundingClientRect().width), a.getBoundingClientRect().top === b.getBoundingClientRect().top].join(); })()`);
     check(`no JavaScript at ${width}: an open dialog is 280 wide with its actions in a row`, Number(dialog.split(",")[0]) >= 280 && dialog.endsWith("true"), dialog);
@@ -707,7 +794,7 @@ async function main() {
 
   if (process.env.SHOTS) {
     mkdirSync(process.env.SHOTS, { recursive: true });
-    const names = { "index.html": "home", "components/index.html": "components", "components/buttons.html": "button", "components/checkbox.html": "checkbox", "components/switch.html": "switch", "components/tabs.html": "tabs" };
+    const names = { "index.html": "home", "components/index.html": "components", "components/buttons.html": "button", "components/checkbox.html": "checkbox", "components/switch.html": "switch", "components/tabs.html": "tabs", "components/text-fields.html": "text-fields" };
     for (const width of [1280, 390]) {
       for (const theme of ["light", "dark"]) {
         for (const [path, name] of Object.entries(names)) {
@@ -715,7 +802,7 @@ async function main() {
           await open(path);
           if (name !== "components") await until(`document.querySelector('[data-gpu]').dataset.gpu === 'ready'`);
           // "Dark" is the theme of the previews: the site chrome is light only.
-          if (["button", "checkbox", "switch", "tabs"].includes(name) && theme === "dark") await click(`[data-control="theme"][data-value="dark"]`);
+          if (["button", "checkbox", "switch", "tabs", "text-fields"].includes(name) && theme === "dark") await click(`[data-control="theme"][data-value="dark"]`);
           const height = await js(`document.documentElement.scrollHeight`);
           await size(width, height, theme);
           await js(`scrollTo(0, 0); document.activeElement?.blur(); true`);
