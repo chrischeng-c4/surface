@@ -372,6 +372,35 @@ await evaluate(`document.getElementById("l1-a").focus(); true`);
 await press("Tab");
 check("505 the larger hit area adds no Tab stop", (await evaluate(`document.activeElement.id`)) === "l1-more");
 
+// Issue 508, list keys: ArrowLeft opens a row in right-to-left, ArrowRight closes
+// it. The direction of the row counts, not that of the page.
+const tree = (id) => `<surface-list data-sm-selection="none"><ul class="sm-list"><li class="sm-list__item"><details class="sm-list__disclosure" id="${id}-d"><summary class="sm-list__summary"><div class="sm-list__row"><button type="button" class="sm-list__action" id="${id}" tabindex="0">Row</button></div></summary><div class="sm-list__children">Child</div></details></li></ul></surface-list>`;
+await load(`<div dir="rtl">${tree("kr")}<div dir="ltr">${tree("kl")}</div></div>${tree("pl")}<div dir="rtl">${tree("pr")}</div>`);
+const openAfter = async (id, key) => {
+  await evaluate(`document.getElementById("${id}").focus(); true`);
+  await press(key);
+  return evaluate(`document.getElementById("${id}-d").open`);
+};
+for (const [id, expand, collapse, where] of [
+  ["kr", "ArrowLeft", "ArrowRight", "a right-to-left page"],
+  ["kl", "ArrowRight", "ArrowLeft", "a left-to-right part of a right-to-left page"],
+  ["pl", "ArrowRight", "ArrowLeft", "a left-to-right page"],
+  ["pr", "ArrowLeft", "ArrowRight", "a right-to-left part of a left-to-right page"],
+]) {
+  check(`508 ${expand} expands a row in ${where}`, await openAfter(id, expand));
+  check(`508 ${expand} keeps it open in ${where}`, await openAfter(id, expand));
+  check(`508 ${collapse} collapses it in ${where}`, !(await openAfter(id, collapse)));
+}
+
+// Issue 508, time picker: the fields stay left-to-right, so ArrowRight still
+// goes from the hour to the minute.
+await load(`<div dir="rtl"><surface-time-picker><div class="sm-time-picker" data-sm-hour="9" data-sm-minute="30">
+<input type="time" data-sm-time-native name="t" value="09:30"><div class="sm-time-picker__segments"><input data-sm-time-hour id="rh" value="09"><input data-sm-time-minute id="rm" value="30"></div></div></surface-time-picker></div>`);
+await evaluate(`document.getElementById("rh").focus(); true`);
+await press("ArrowRight");
+check("508 ArrowRight goes from hour to minute in right-to-left", (await evaluate(`document.activeElement.id`)) === "rm");
+check("508 the minute field is right of the hour field", await evaluate(`document.getElementById("rm").getBoundingClientRect().left > document.getElementById("rh").getBoundingClientRect().left`));
+
 console.log(results.join("\n"));
 await close();
 process.exit(results.some((r) => r.startsWith("FAIL")) ? 1 : 0);

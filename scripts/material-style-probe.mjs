@@ -230,6 +230,7 @@ const measure = (c) => {
     const before = a.right <= b.left + 1;
     const behind = a.left >= b.right - 1;
     const tests = {
+      "left-of": () => a.right <= b.left + 1,
       "past-center": () => a.left >= (b.left + b.right) / 2 + 5,
       inside: () => a.left >= b.left - 1 && a.right <= b.right + 1 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1,
       start: () => (rtl ? behind : before),
@@ -282,6 +283,32 @@ const measure = (c) => {
       want: [paint(base, fill), paint(base, ink)],
     };
   }
+  if (e.kind === "text-in-order") {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let text = walker.nextNode();
+    while (text && text.textContent.trim().length < 2) text = walker.nextNode();
+    if (!text) return miss("no text of two characters");
+    const at = (i) => {
+      const range = document.createRange();
+      range.setStart(text, i);
+      range.setEnd(text, i + 1);
+      return range.getBoundingClientRect();
+    };
+    const [first, last] = [at(0), at(text.textContent.length - 1)];
+    if (!first.width || !last.width) return miss("an empty rectangle");
+    return { ok: first.left < last.left, got: `first ${Math.round(first.left)}, last ${Math.round(last.left)}`, want: "first character left of the last" };
+  }
+  if (e.kind === "facing") {
+    const path = el.querySelector("path");
+    if (!path) return miss(`no path in ${c.selector}`);
+    el.scrollIntoView({ block: "nearest" });
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return miss("an empty rectangle");
+    return {
+      clip: { x: r.x + window.scrollX, y: r.y + window.scrollY, width: r.width, height: r.height },
+      want: path.getAttribute("d"),
+    };
+  }
   if (e.kind === "pixels") {
     const want = resolve(e.value);
     if (want === null) return miss(`${e.value} is not a color here`);
@@ -306,6 +333,27 @@ const samplePixels = async (e, clip, want) => {
     canvas.width = image.width; canvas.height = image.height;
     const ctx = canvas.getContext("2d");
     ctx.drawImage(image, 0, 0);
+    if (${q(e.kind)} === "facing") {
+      const [w, h] = [image.width, image.height];
+      const shot = ctx.getImageData(0, 0, w, h).data;
+      // The corner of a symbol box is empty, so it gives the background.
+      const ink = (i) => Math.abs(shot[i] - shot[0]) + Math.abs(shot[i + 1] - shot[1]) + Math.abs(shot[i + 2] - shot[2]) > 96;
+      const draw = (flip) => {
+        const c = document.createElement("canvas");
+        c.width = w; c.height = h;
+        const d = c.getContext("2d", { willReadFrequently: true });
+        if (flip) { d.translate(w, 0); d.scale(-1, 1); }
+        d.scale(w / 960, h / 960);
+        d.translate(0, 960);
+        d.fill(new Path2D(${q(want)}));
+        return d.getImageData(0, 0, w, h).data;
+      };
+      return [draw(false), draw(true)].map((ref) => {
+        let differ = 0;
+        for (let i = 0; i < shot.length; i += 4) if (ink(i) !== ref[i + 3] > 127) differ += 1;
+        return differ;
+      });
+    }
     if (${q(e.kind)} === "glyphs") {
       const data = ctx.getImageData(0, 0, image.width, image.height).data;
       const share = (want, tolerance) => {
@@ -322,6 +370,15 @@ const samplePixels = async (e, clip, want) => {
       Math.min(image.width - 1, Math.floor(fx * image.width)),
       Math.min(image.height - 1, Math.floor(fy * image.height)), 1, 1).data].slice(0, 3));
   })()`);
+  if (e.kind === "facing") {
+    const [plain, flipped] = got;
+    const [near, far] = e.mirrored ? [flipped, plain] : [plain, flipped];
+    return {
+      ok: near < (far * 2) / 3,
+      got: `${plain} pixels off as drawn, ${flipped} off flipped`,
+      want: e.mirrored ? "mirrored" : "not mirrored",
+    };
+  }
   if (e.kind === "glyphs") {
     const percent = (v) => `${Math.round(v * 100)}%`;
     return {
