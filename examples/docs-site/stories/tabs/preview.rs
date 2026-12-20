@@ -247,6 +247,11 @@ fn facts(selection: &Selection) -> Facts {
         "Tabs {height} dp high at density {}.",
         -(selection.density as i32)
     );
+    // Such a label can wrap on the canvas, and the number is then too low.
+    if selection.chosen(PAGE, "appearance") == 1 && selection.chosen(PAGE, "icons") == 1 {
+        text.pop();
+        text += " in the HTML version. On the canvas, a label that wraps makes the bar higher.";
+    }
     if selection.chosen(PAGE, "badge") == 1 {
         text += " The badge shows in the HTML version only.";
     }
@@ -266,7 +271,7 @@ const STATES: [State; 2] = [
 ];
 
 pub static TEXT: PageText = PageText {
-    element: "",
+    html_note: "Arrow keys move and select at once. With JavaScript off the chosen tab and its panel show; the other tabs do not switch. Use links for tabs that must switch then.",
     canvas_note: "Click a tab, or move to the tabs with Tab and use the arrow keys. With Manual activation, Enter or Space selects. The canvas draws badges only with <span class=\"mono\">tab_bar_with_badges</span>. Its Scrollable layout is not shown here.",
     canvas_label: "Live settings tabs with a panel, then an enabled tab bar and one with a disabled tab",
     code_intro: "Follows the controls above. The selected tab of a canvas tab bar belongs to the application.",
