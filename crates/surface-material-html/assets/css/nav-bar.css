@@ -136,6 +136,11 @@
   }
 
   @media (forced-colors: active) {
+    /* GrayText is the disabled look; a fade would dim it twice. */
+    .sm-nav-bar__link--disabled {
+      opacity: 1;
+    }
+
     .sm-nav-bar {
       border-block-start: 1px solid CanvasText;
     }

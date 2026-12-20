@@ -460,6 +460,12 @@ rules above apply.
   `forced-color-adjust: none`. Icons inside it then need `HighlightText` too,
   and its focus ring names a system color. One rule in `base.css` does this for
   every family. A test checks the computed values and the pixels.
+- **Selected and disabled.** No `Highlight` fill: text and icons are
+  `GrayText`, and `forced-color-adjust` stays `auto`. A check mark or a shape
+  tells the selected one apart where the family has one. Other parts have a
+  1 px `GrayText` edge. One rule in `base.css` does this for every family.
+- **Slots of a selected row.** Buttons, fields, labels and links keep the
+  system colors, with all that they hold. Other content is `HighlightText`.
 - **Errors.** The palette has no error color, so the error text carries the
   state.
 - **Disabled in normal colors** follows the table of

@@ -244,6 +244,11 @@
   }
 
   @media (forced-colors: active) {
+    /* GrayText is the disabled look; a fade would dim it twice. */
+    .sm-date-picker__day:disabled {
+      opacity: 1;
+    }
+
     .sm-date-picker__surface,
     .sm-date-picker__control {
       border: 1px solid CanvasText;

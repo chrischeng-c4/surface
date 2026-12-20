@@ -697,23 +697,90 @@
         color: HighlightText;
       }
 
-      /* A control in a slot of a selected row keeps the system colors. */
-      .sm-list__row > :is(.sm-list__leading, .sm-list__trailing) :is(button, input, select, textarea) {
-        forced-color-adjust: auto;
-        color: ButtonText;
+      /* A control or a link in a slot of a selected row keeps the system
+         colors, and so does all that it holds. */
+      .sm-list__row > :is(.sm-list__leading, .sm-list__trailing) {
+        :is(button, input, select, textarea, label, a) {
+          forced-color-adjust: auto;
+
+          * {
+            color: inherit;
+          }
+        }
+
+        :is(button, input, select, textarea) {
+          color: ButtonText;
+        }
+
+        label {
+          color: CanvasText;
+        }
+
+        a {
+          color: LinkText;
+        }
       }
 
       /* Author colors apply now, the ring too. */
       &:focus-visible {
         outline-color: CanvasText;
       }
+
+      /* A list row draws its ring inside the fill. */
+      &.sm-list__item--selected:focus-visible,
+      &.sm-list__item--selected :focus-visible,
+      &.sm-list__item--selected :focus-visible::after,
+      &.sm-list__item--selected > .sm-list__row > .sm-list__action:focus-visible::after {
+        outline-color: HighlightText;
+      }
     }
 
-    /* A list row draws its ring inside the fill. */
-    :root .sm-list__item--selected:focus-visible,
-    :root .sm-list__item--selected :focus-visible,
-    :root .sm-list__item--selected :focus-visible::after {
-      outline-color: HighlightText;
+    /* Selected and disabled: no Highlight fill, text and icons GrayText. */
+    :root
+      :is(
+        .sm-button[aria-pressed="true"],
+        .sm-icon-button[aria-pressed="true"],
+        .sm-segmented__item--selected,
+        .sm-segmented__item[aria-checked="true"],
+        .sm-segmented__item[aria-pressed="true"],
+        .sm-button-group__item--selected,
+        .sm-button-group__item[aria-pressed="true"],
+        .sm-list__item--selected,
+        .sm-search__option--active,
+        .sm-scroll-field__option--active,
+        .sm-date-picker__day--selected,
+        .sm-time-picker__period-btn--active,
+        .sm-time-picker__dial-mark--active
+      ):is(:disabled, [aria-disabled="true"], .sm-list__item--disabled, .sm-scroll-field--disabled *) {
+      background-color: Canvas;
+      box-shadow: none;
+
+      &,
+      * {
+        border-color: GrayText;
+        color: GrayText;
+      }
+    }
+
+    /* A check mark or a shape tells the selected one apart. A part without one
+       has an edge. The scroll field draws its own. */
+    :root
+      :is(
+        .sm-segmented__item:is(
+            .sm-segmented__item--selected,
+            [aria-checked="true"],
+            [aria-pressed="true"]
+          ):not(:has(> .sm-segmented__check-wrap:not([hidden]))),
+        .sm-button-group__item--selected,
+        .sm-button-group__item[aria-pressed="true"],
+        .sm-list__item--selected,
+        .sm-search__option--active,
+        .sm-date-picker__day--selected,
+        .sm-time-picker__period-btn--active,
+        .sm-time-picker__dial-mark--active
+      ):is(:disabled, [aria-disabled="true"], .sm-list__item--disabled):not(:focus-visible) {
+      outline: 1px solid GrayText;
+      outline-offset: -1px;
     }
 
     /* Disabled: GrayText for text, icons and edges. */
@@ -7089,6 +7156,11 @@
   }
 
   @media (forced-colors: active) {
+    /* GrayText is the disabled look; a fade would dim it twice. */
+    .sm-nav-bar__link--disabled {
+      opacity: 1;
+    }
+
     .sm-nav-bar {
       border-block-start: 1px solid CanvasText;
     }
@@ -7654,6 +7726,11 @@
   }
 
   @media (forced-colors: active) {
+    /* GrayText is the disabled look; a fade would dim it twice. */
+    .sm-date-picker__day:disabled {
+      opacity: 1;
+    }
+
     .sm-date-picker__surface,
     .sm-date-picker__control {
       border: 1px solid CanvasText;
