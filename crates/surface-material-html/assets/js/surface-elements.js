@@ -2598,7 +2598,7 @@ export class SurfaceListElement extends SurfaceElement {
           const details = li ? li.querySelector("details.sm-list__disclosure") : null;
           if (details instanceof HTMLDetailsElement) {
             event.preventDefault();
-            details.open = event.key === "ArrowRight";
+            details.open = event.key === (isRtl(current) ? "ArrowLeft" : "ArrowRight");
           }
         }
       },
