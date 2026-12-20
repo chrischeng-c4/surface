@@ -27,7 +27,10 @@ if [ -x "$chrome" ]; then
   CHROME="$chrome" node scripts/elements-js-probe.mjs
   CHROME="$chrome" node --test scripts/material-style-probe.test.mjs
   cap cargo run --locked -p surface-material-html --example style_check -- artifacts/material-style
-  CHROME="$chrome" node scripts/material-style-probe.mjs artifacts/material-style
+  # Two steps, each inside the time limit of one run of the runner.
+  CHROME="$chrome" node scripts/material-style-probe.mjs artifacts/material-style --skip-family forced-colors
+  cap cargo run --locked -p surface-material-html --example style_check -- artifacts/material-style-forced-colors
+  CHROME="$chrome" node scripts/material-style-probe.mjs artifacts/material-style-forced-colors --family forced-colors
 else
   echo "elements-js-probe: did not run (no Chrome; set CHROME)"
   echo "material-style-probe: did not run (no Chrome; set CHROME)"

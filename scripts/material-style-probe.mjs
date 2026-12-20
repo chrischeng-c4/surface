@@ -3,7 +3,8 @@
 // headless Chrome, and runs each case of cases.json.
 //
 // Usage: node scripts/material-style-probe.mjs <dir> [surface-material.css]
-//        [surface-elements.js] [--family <name>]... [--no-reuse] [--values]
+//        [surface-elements.js] [--family <name>]... [--skip-family <name>]...
+//        [--no-reuse] [--values]
 //
 // Cases that only read, on the same page in the same mode at rest, share one
 // load. --no-reuse loads the page for each case. --values prints what a passing
@@ -21,9 +22,11 @@ const started = Date.now();
 
 const positional = [];
 const only = new Set();
+const skipped = new Set();
 const flags = new Set();
 for (let i = 2; i < process.argv.length; i += 1) {
   if (process.argv[i] === "--family") only.add(process.argv[(i += 1)]);
+  else if (process.argv[i] === "--skip-family") skipped.add(process.argv[(i += 1)]);
   else if (["--no-reuse", "--values"].includes(process.argv[i])) flags.add(process.argv[i]);
   else positional.push(process.argv[i]);
 }
@@ -34,17 +37,17 @@ const [
   jsPath = new URL("js/surface-elements.js", root),
 ] = positional;
 if (!dir) {
-  console.error("usage: node scripts/material-style-probe.mjs <dir> [css] [js] [--family <name>]");
+  console.error("usage: node scripts/material-style-probe.mjs <dir> [css] [js] [--family <name>] [--skip-family <name>]");
   process.exit(2);
 }
 
 const { pages, families: all } = JSON.parse(readFileSync(join(dir, "cases.json"), "utf8"));
-const unknown = [...only].filter((name) => !all.some((f) => f.name === name));
+const unknown = [...only, ...skipped].filter((name) => !all.some((f) => f.name === name));
 if (unknown.length) {
   console.error(`no such family: ${unknown.join(", ")}`);
   process.exit(2);
 }
-const families = only.size ? all.filter((f) => only.has(f.name)) : all;
+const families = all.filter((f) => (!only.size || only.has(f.name)) && !skipped.has(f.name));
 if (families.every((f) => f.cases.length === 0)) {
   for (const f of families) console.log(`${f.name}: no cases yet`);
   console.log("FAIL no case ran");

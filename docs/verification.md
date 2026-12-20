@@ -623,17 +623,20 @@ medium and large extended FAB.
 ### Where it runs
 
 - CI: the `browser-e2e` job, which is already required, after the
-  `surface-elements.js` probe: the runner tests, the example and the runner.
-  `surface-e2e` still runs when this step fails. The artifacts upload keeps the
-  pages of a failed run.
+  `surface-elements.js` probe: the runner tests, then the check in two steps.
+  `surface-e2e` still runs when a step fails. The artifacts upload keeps the
+  pages of both steps.
 - Local: `scripts/check.sh`, when Chrome is found.
-- Time limit: the runner fails if it takes more than 3 minutes. On 2026-12-20,
-  698 cases took 80 s inside `scripts/check.sh` on a macOS arm64 machine; with
-  the cases of issue 508, 1138 cases took 115 s there on a busy machine. On the
-  Linux CI runner 663 cases took 70 s. When 663 cases were compared, a
-  busy machine (load average 80 to 210) took 89 s with shared loads and 115 s
-  with `--no-reuse`, with the same result and the same measured value for each
-  case. The runner tests took about 60 s.
+- Two steps: all families but `forced-colors` (`--skip-family`), then
+  `forced-colors` (`--family`). Each writes its pages to its own folder under
+  `artifacts/`. Together they run every case of `cases.json`.
+- Time limit: the runner fails if one run takes more than 3 minutes. On
+  2026-12-20 on a busy macOS arm64 machine, the first step ran 698 cases in
+  102 s and the second 608 cases in 56 s. Before the split, 663 cases took 70 s
+  on the Linux CI runner. When 663 cases were compared, a busy machine (load
+  average 80 to 210) took 89 s with shared loads and 115 s with `--no-reuse`,
+  with the same result and the same measured value for each case. The runner
+  tests took about 60 s.
 - Cases that only read, on the same page in the same mode at rest, share one
   load. A new kind of check that changes the page must stay out of that list
   (`shared` in the runner).
