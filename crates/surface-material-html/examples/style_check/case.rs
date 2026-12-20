@@ -254,6 +254,9 @@ pub enum Relation {
     /// They do not overlap.
     Apart,
     CenteredInline,
+    /// It starts at least 6 px past the center of the other, left to right:
+    /// a badge that leaves the middle of its icon free.
+    PastCenter,
 }
 
 impl Relation {
@@ -264,6 +267,7 @@ impl Relation {
             Self::End => "end",
             Self::Apart => "apart",
             Self::CenteredInline => "centered-inline",
+            Self::PastCenter => "past-center",
         }
     }
 }
@@ -304,6 +308,13 @@ pub enum Expect {
         points: &'static [(f32, f32)],
         value: String,
         differs: bool,
+    },
+    /// The pixels of the text of the element: mostly `fill`, with some `ink`.
+    /// Chrome paints a backplate behind text in forced colors, which computed
+    /// styles do not show.
+    Glyphs {
+        fill: &'static str,
+        ink: &'static str,
     },
     /// The exact computed value of a property, for example an opacity.
     Style {
@@ -362,6 +373,9 @@ impl Expect {
                 differs,
             } => {
                 json!({ "kind": "pixels", "points": points, "value": value, "differs": differs })
+            }
+            Self::Glyphs { fill, ink } => {
+                json!({ "kind": "glyphs", "fill": fill, "ink": ink })
             }
             Self::Style { prop, equals } => {
                 json!({ "kind": "style", "prop": prop, "equals": equals })

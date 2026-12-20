@@ -153,6 +153,7 @@ test("position", async () => {
   await passes({ kind: "position", relation: "no-sideways-scroll" }, { selector: "html" });
   await fails({ kind: "position", relation: "inside", other: "#next" }, {}, /FAIL/);
   await fails({ kind: "position", relation: "start", other: "#pale" }, {}, /FAIL/);
+  await fails({ kind: "position", relation: "past-center", other: "#box" }, {}, /FAIL/);
 });
 
 test("not clipped", async () => {
@@ -191,6 +192,15 @@ test("painted pixels", async () => {
   await passes({ kind: "pixels", points: at, value: "#65558f" });
   await passes({ kind: "pixels", points: at, value: "#ffffff", differs: true });
   await fails({ kind: "pixels", points: at, value: "#ffffff" }, {}, /FAIL/);
+});
+
+test("glyphs: the text must be painted on its fill", async () => {
+  const glyphs = (fill, ink) => ({ kind: "glyphs", fill, ink });
+  await passes(glyphs("#65558f", "#ffffff"));
+  // A block behind the text, as the backplate of forced colors paints it.
+  await fails(glyphs("#ffffff", "#65558f"), {}, /FAIL/);
+  await fails(glyphs("#65558f", "#00ff00"), {}, /FAIL/);
+  await fails(glyphs("#65558f", "#ffffff"), { selector: "#filled" }, /not measured: no text/);
 });
 
 test("style, selector state and actions before the check", async () => {
