@@ -7802,6 +7802,16 @@
     gap: 8px;
   }
 
+  /* A time reads hour first in every language. The period stays on the left. */
+  .sm-time-picker__segments:dir(rtl) {
+    direction: ltr;
+    justify-content: flex-end;
+  }
+
+  .sm-time-picker__segments:dir(rtl) > .sm-time-picker__period {
+    order: -1;
+  }
+
   .sm-time-picker__field {
     display: flex;
     flex-direction: column;
@@ -7894,6 +7904,10 @@
     padding: 16px;
     border-radius: var(--md-sys-shape-corner-extra-large, 28px);
     background-color: var(--md-sys-color-surface-container-highest);
+  }
+
+  .sm-time-picker__dial:dir(rtl) {
+    direction: ltr;
   }
 
   .sm-time-picker__dial-hand {
