@@ -277,6 +277,37 @@ fn the_overview_shows_the_legend_the_filters_and_what_has_not_run() {
     assert!(overview.contains("No family matches"));
 }
 
+/// `html` without the block of the HTML output view.
+fn without_markup_block(html: &str) -> String {
+    let Some(at) = html.find("<code id=\"code-markup\">") else {
+        return html.to_owned();
+    };
+    let start = html[..at].rfind("<pre").unwrap();
+    let end = at + html[at..].find("</pre>").unwrap() + "</pre>".len();
+    format!("{}{}", &html[..start], &html[end..])
+}
+
+#[test]
+fn each_page_with_an_html_demo_has_one_markup_block() {
+    let demos: BTreeSet<String> = surface_docs_site::demos::DEMOS
+        .iter()
+        .filter(|demo| demo.node.is_some())
+        .map(|demo| format!("components/{}.html", demo.story.family))
+        .collect();
+    let site = site();
+    for (path, html) in site.iter().filter(|(p, _)| p.ends_with(".html")) {
+        let wanted = usize::from(demos.contains(path));
+        assert_eq!(html.matches("id=\"code-markup\"").count(), wanted, "{path}");
+    }
+    let button = page(&site, "components/buttons.html");
+    let block =
+        code_blocks(&button[button.find("<details class=\"htmlout\">").unwrap()..]).remove(0);
+    let data: serde_json::Value =
+        serde_json::from_str(page(&site, "assets/buttons-code.json")).unwrap();
+    let key = format!("{}|0", Controls::default().preview_key());
+    assert_eq!(data["html"][key], block);
+}
+
 #[test]
 fn every_code_block_is_the_text_of_a_sample_file() {
     let toml = std::fs::read_to_string(
@@ -298,7 +329,9 @@ fn every_code_block_is_the_text_of_a_sample_file() {
     }
     let mut found = Vec::new();
     for (path, html) in site().iter().filter(|(p, _)| p.ends_with(".html")) {
-        for block in code_blocks(html) {
+        // The HTML output view is not a sample file; `markup.rs` checks it.
+        let html = without_markup_block(html);
+        for block in code_blocks(&html) {
             assert!(!block.trim().is_empty(), "{path}");
             assert!(allowed.contains(&block), "{path}: {block}");
             found.push(block);
@@ -314,7 +347,9 @@ fn the_code_of_every_combination_is_a_compiled_sample() {
     let site = site();
     let data: serde_json::Value =
         serde_json::from_str(page(&site, "assets/buttons-code.json")).unwrap();
-    assert_eq!(data.as_object().unwrap().len(), 800);
+    let mut entries = data.as_object().unwrap().clone();
+    entries.remove("html");
+    assert_eq!(entries.len(), 800);
     for controls in Controls::all() {
         let entry = &data[controls.key()];
         assert_eq!(entry["html"], samples::html(controls), "{}", controls.key());

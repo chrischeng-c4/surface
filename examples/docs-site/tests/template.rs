@@ -96,7 +96,8 @@ fn the_checkbox_code_file_holds_every_combination() {
     let data: serde_json::Value =
         serde_json::from_str(page(&site, "assets/checkbox-code.json")).unwrap();
     // Value 3, error 2, supporting text 2, disabled 2, density 4, theme 2.
-    let data = data.as_object().unwrap();
+    let mut data = data.as_object().unwrap().clone();
+    data.remove("html");
     assert_eq!(data.len(), 192);
     let all: Vec<(&str, &str)> = data
         .values()

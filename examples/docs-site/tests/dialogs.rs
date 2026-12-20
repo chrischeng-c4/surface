@@ -48,7 +48,11 @@ fn attributes<'a>(html: &'a str, name: &str) -> Vec<&'a str> {
 }
 
 fn code(site: &BTreeMap<String, String>) -> BTreeMap<String, serde_json::Value> {
-    serde_json::from_str(site.get("assets/dialogs-code.json").unwrap()).unwrap()
+    let mut all: BTreeMap<String, serde_json::Value> =
+        serde_json::from_str(site.get("assets/dialogs-code.json").unwrap()).unwrap();
+    // The texts of the HTML output view; `markup.rs` checks them.
+    all.remove("html");
+    all
 }
 
 #[test]
