@@ -194,13 +194,13 @@ async function main() {
   const noScroll = () => js(`document.documentElement.scrollWidth <= document.documentElement.clientWidth`);
 
   // Every page, both widths.
-  const paths = ["index.html", "components/index.html", "components/buttons.html", "components/checkbox.html", "components/progress-indicators.html"];
+  const paths = ["index.html", "components/index.html", "components/buttons.html", "components/checkbox.html", "components/switch.html", "components/progress-indicators.html"];
   for (const width of [1280, 390]) {
     for (const path of paths) {
       await size(width);
       errors.length = 0;
       await open(path);
-      if (path.endsWith("buttons.html") || path.endsWith("checkbox.html") || path === "index.html") await until(`document.querySelector('[data-gpu]').dataset.gpu !== 'loading'`);
+      if (path.endsWith("buttons.html") || path.endsWith("checkbox.html") || path.endsWith("switch.html") || path === "index.html") await until(`document.querySelector('[data-gpu]').dataset.gpu !== 'loading'`);
       check(`${path} at ${width}: no horizontal scroll`, await noScroll(), await js(`document.documentElement.scrollWidth + ' px: ' + [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > innerWidth + 1 && e.parentElement.getBoundingClientRect().right <= innerWidth + 1).slice(0, 6).map((e) => e.tagName + '.' + e.className + ' ' + Math.round(e.getBoundingClientRect().width)).join(', ')`));
       check(`${path} at ${width}: no script error`, errors.length === 0, errors.join("; "));
     }
@@ -408,6 +408,79 @@ async function main() {
   check("checkbox: the error text of the preview is the error color", own === wanted, `${own} ${wanted}`);
   check("checkbox: no script error", errors.length === 0, errors.join("; "));
 
+  // Switch page: real mouse and keys on both versions.
+  for (const width of [1280, 390]) {
+    await size(width);
+    await open("components/switch.html");
+    errors.length = 0;
+    check(`switch at ${width}: WebGPU preview starts`, await until(`document.querySelector('[data-gpu]').dataset.gpu === 'ready'`));
+    const view = () => js(`(() => { const host = document.querySelector('#html-preview'); const root = host.querySelector('.sm-switch'); const q = (s) => getComputedStyle(host.querySelector(s)); return [root.outerHTML, q('.sm-switch__track').backgroundColor, q('.sm-switch__thumb').width, root.getBoundingClientRect().height, getComputedStyle(host).backgroundColor].join(); })()`);
+    for (const [control, value, canvasChanges] of [
+      ["value", "on", true],
+      ["icons", "on", true],
+      ["supporting", "on", false],
+      ["density", "-3", true],
+      ["theme", "dark", true],
+      ["disabled", "on", true],
+    ]) {
+      const [a, c, t] = [await view(), await shot("#gpu-canvas"), await code()];
+      await click(`[data-control="${control}"][data-value="${value}"]`);
+      await sleep(500);
+      check(`switch at ${width}: ${control} ${value} changes the HTML version`, (await view()) !== a);
+      check(`switch at ${width}: ${control} ${value} ${canvasChanges ? "changes" : "keeps"} the canvas`, ((await shot("#gpu-canvas")) !== c) === canvasChanges);
+      check(`switch at ${width}: ${control} ${value} changes the code`, await until(`[document.querySelector('#code-html').textContent, document.querySelector('#code-canvas').textContent].join('\\n') !== ${JSON.stringify(t)}`, 5000));
+    }
+    check(`switch at ${width}: the facts follow the controls`, (await js(`document.querySelector('#facts').textContent`)).includes("thumb 24 dp, row 32 dp at density -3"), await js(`document.querySelector('#facts').textContent`));
+
+    await open("components/switch.html");
+    await until(`document.querySelector('[data-gpu]').dataset.gpu === 'ready'`);
+    const checked = () => js(`document.querySelector('#html-preview input').checked`);
+    await click("#html-preview input");
+    check(`switch at ${width}: a click turns the HTML switch on`, await checked());
+    await click("#html-preview label");
+    check(`switch at ${width}: a click on the label turns it off`, !(await checked()));
+    await js(`document.querySelector('#html-preview input').focus(); true`);
+    await press(" ", "Space", 32, " ");
+    check(`switch at ${width}: Space turns the HTML switch on`, await checked());
+    await sleep(500);
+    const off = await shot("#gpu-canvas");
+    // The live switch is the first thing in the canvas, 16 px from its top.
+    const tap = async () => {
+      const at = await js(`(() => { const c = document.querySelector('#gpu-canvas'); c.scrollIntoView({block:'center'}); const r = c.getBoundingClientRect(); return [r.x + r.width / 2, r.y + 40]; })()`);
+      for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: at[0], y: at[1], button: "left", clickCount: 1 });
+      await sleep(600);
+    };
+    await tap();
+    const on = await shot("#gpu-canvas");
+    check(`switch at ${width}: a click turns the canvas switch on`, on !== off);
+    await js(`document.querySelector('#html-preview input').focus(); true`);
+    let onCanvas = false;
+    for (let i = 0; i < 4 && !onCanvas; i += 1) {
+      await press("Tab", "Tab", 9);
+      onCanvas = await js(`document.querySelector('#gpu-pane').contains(document.activeElement)`);
+    }
+    await sleep(600);
+    const focused = await shot("#gpu-canvas");
+    await press(" ", "Space", 32, " ");
+    await sleep(600);
+    check(`switch at ${width}: Tab reaches the canvas switch and Space toggles it`, onCanvas && (await shot("#gpu-canvas")) !== focused);
+    await click('[data-control="disabled"][data-value="on"]');
+    await sleep(600);
+    const disabled = await shot("#gpu-canvas");
+    await tap();
+    check(`switch at ${width}: a disabled canvas switch ignores a click`, (await shot("#gpu-canvas")) === disabled);
+
+    check(`switch at ${width}: four state cards`, (await js(`document.querySelectorAll('.stc').length`)) === 4);
+    check(`switch at ${width}: the state cards are out of the Tab order`, await js(`[...document.querySelectorAll('.stc input')].every((i) => i.tabIndex === -1)`));
+    const cards = () => js(`[...document.querySelectorAll('.stc input')].map((i) => [i.checked, i.disabled].join()).join(' ')`);
+    check(`switch at ${width}: the cards show the four states`, (await cards()) === "false,false true,false false,true true,true", await cards());
+    await click('[data-control="icons"][data-value="on"]');
+    await sleep(300);
+    check(`switch at ${width}: the cards follow Icons`, (await js(`document.querySelectorAll('.stc .sm-switch--with-icons').length`)) === 4);
+    check(`switch at ${width}: no horizontal scroll with all controls on`, await noScroll());
+    check(`switch at ${width}: no script error`, errors.length === 0, errors.join("; "));
+  }
+
   // The fixture page: typed text, the trigger of an overlay, state cards.
   for (const width of [1280, 390]) {
     await size(width);
@@ -512,6 +585,13 @@ async function main() {
     const checkboxDom = await send("DOM.getDocument", { depth: -1 });
     const found = (await send("DOM.querySelectorAll", { nodeId: checkboxDom.result.root.nodeId, selector: "#html-preview surface-checkbox input" })).result.nodeIds.length;
     check(`no JavaScript at ${width}: the HTML checkbox is there`, found === 1);
+    await open("components/switch.html");
+    const wifi = () => js(`document.querySelector('#html-preview surface-switch input[role="switch"]').checked`);
+    await click("#html-preview input");
+    const first = await wifi();
+    await js(`document.querySelector('#html-preview input').focus(); true`);
+    await press(" ", "Space", 32, " ");
+    check(`no JavaScript at ${width}: the HTML switch works with a click and Space`, first === true && (await wifi()) === false, `${first}`);
     await open("fixture/dialog.html");
     const dialog = await js(`(() => { const d = document.querySelector('dialog'); const [a, b] = d.querySelectorAll('button'); return [Math.round(d.getBoundingClientRect().width), a.getBoundingClientRect().top === b.getBoundingClientRect().top].join(); })()`);
     check(`no JavaScript at ${width}: an open dialog is 280 wide with its actions in a row`, Number(dialog.split(",")[0]) >= 280 && dialog.endsWith("true"), dialog);
@@ -533,7 +613,7 @@ async function main() {
 
   if (process.env.SHOTS) {
     mkdirSync(process.env.SHOTS, { recursive: true });
-    const names = { "index.html": "home", "components/index.html": "components", "components/buttons.html": "button", "components/checkbox.html": "checkbox" };
+    const names = { "index.html": "home", "components/index.html": "components", "components/buttons.html": "button", "components/checkbox.html": "checkbox", "components/switch.html": "switch" };
     for (const width of [1280, 390]) {
       for (const theme of ["light", "dark"]) {
         for (const [path, name] of Object.entries(names)) {
@@ -541,7 +621,7 @@ async function main() {
           await open(path);
           if (name !== "components") await until(`document.querySelector('[data-gpu]').dataset.gpu === 'ready'`);
           // "Dark" is the theme of the previews: the site chrome is light only.
-          if ((name === "button" || name === "checkbox") && theme === "dark") await click(`[data-control="theme"][data-value="dark"]`);
+          if (["button", "checkbox", "switch"].includes(name) && theme === "dark") await click(`[data-control="theme"][data-value="dark"]`);
           const height = await js(`document.documentElement.scrollHeight`);
           await size(width, height, theme);
           await js(`scrollTo(0, 0); document.activeElement?.blur(); true`);

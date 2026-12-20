@@ -2,7 +2,7 @@
 
 Status: **built in part** (2026-12-19). Tracked in
 [issue 474](https://github.com/chrischeng-c4/surface/issues/474). Not built:
-demos of families other than Button and Checkbox. The owner approved the choices
+demos of families other than Button, Checkbox and Switch. The owner approved the choices
 below on 2026-12-19.
 
 ## Goal and reader
@@ -19,7 +19,7 @@ The site shows what the code does now. It does not show planned behavior.
 | --- | --- | --- |
 | Home | What Surface is, the HTML and WebGPU forms of a component, how to add the crates | Text written for the site, checked against the [README](../README.md) and [consuming](consuming.md) |
 | Component overview | All families in groups, with the status of each track | [`material-coverage.json`](material-coverage.json) for the families and the status |
-| Component page | One for each family; Button and Checkbox have demos | See below |
+| Component page | One for each family; Button, Checkbox and Switch have demos | See below |
 
 The status on a page comes from the three tracks in the JSON file:
 `canvas_native`, `canvas_web` and `html`. The page also shows what the status
@@ -553,9 +553,8 @@ pub fn terms_checkbox<M>(
 
 ### Batch 1 pages
 
-Status: planned
-([issue 488](https://github.com/chrischeng-c4/surface/issues/488)). No story of
-these five exists yet. Each page also has the Density and Theme controls. A
+Status: **built** for Switch; planned for the other four
+([issue 488](https://github.com/chrischeng-c4/surface/issues/488)). Each page also has the Density and Theme controls. A
 control with no mark changes both forms.
 
 **Owner** (2026-12-19): a dialog and a menu open when a trigger button is
@@ -589,10 +588,10 @@ The typed text stays when a control changes, in both forms.
 | --- | --- |
 | Example | A "Wi-Fi" switch |
 | Builders | `switch`, `switch_with_options` |
-| Controls | Value: Off, On. Icons: off, on. Supporting text (HTML only): off, on. Disabled: off, on |
+| Controls | Selected: off, on. Icons: off, on. Supporting text (HTML only): off, on. Disabled: off, on |
 | HTML previews | 2 × 2 × 2 × 2 = 16 |
-| States | Off, On, Disabled off, Disabled on |
-| Sizes | Fixed. Both forms: track 52 × 32. Thumb, canvas: 16 off, 24 on or with an icon, 28 pressed. Thumb, HTML: 16 off, 24 on or with icons, no pressed size. Row: 40 in both forms, where no touch target applies. Touch target 48: HTML on a coarse pointer, with no pointer or with `data-sm-target="touch"`; canvas by the target mode of the theme (by default on a coarse pointer, or at standard density when the host does not say) |
+| States | Off, On, Disabled off, Disabled on. The cards follow Icons |
+| Sizes | Fixed. Both forms: track 52 × 32. Thumb, canvas: 16 off, 24 on or with an icon, 28 pressed. Thumb, HTML: 16 off, 24 on or with icons, 28 pressed. Row: 40 in both forms, where no touch target applies. Touch target 48: HTML on a coarse pointer, with no pointer or with `data-sm-target="touch"`; canvas by the target mode of the theme (by default on a coarse pointer, or at standard density when the host does not say) |
 | Canvas | The live switch, then an enabled and a disabled one. The application keeps the value |
 | Missing | The canvas has no supporting text. It has no `required` and no form value |
 
