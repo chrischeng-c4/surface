@@ -1229,6 +1229,28 @@ async function main() {
       }
     }
   }
+  // Without JavaScript every Copy button is off, looks so and ignores hover.
+  for (const width of [1280, 390]) {
+    await size(width);
+    for (const path of ["index.html", ...views.map((family) => `components/${family}.html`)]) {
+      await open(path);
+      if (await js(`!!document.querySelector('details.htmlout')`)) await click("details.htmlout summary");
+      const look = (at) => js(`(() => { const b = document.querySelectorAll('.copy')[${at}]; const s = getComputedStyle(b); return [b.disabled, s.color, s.opacity, s.cursor, s.backgroundColor].join(' '); })()`);
+      const count = await js(`document.querySelectorAll('.copy').length`);
+      const wrong = [];
+      for (let at = 0; at < count; at += 1) {
+        await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1, y: 1 });
+        const rest = await look(at);
+        const [x, y] = await js(`(() => { const b = document.querySelectorAll('.copy')[${at}]; b.scrollIntoView({block:'center'}); const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+        await send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+        await sleep(60);
+        const over = await look(at);
+        const hovered = await js(`document.querySelectorAll('.copy')[${at}].matches(':hover')`);
+        if (rest !== "true rgb(83, 79, 88) 0.62 default rgb(244, 242, 246)" || over !== rest || !hovered) wrong.push(`${at}: ${rest} / ${over} ${hovered}`);
+      }
+      check(`no JavaScript at ${width}: the ${count} Copy buttons of ${path} look off, also under the pointer`, count > 0 && wrong.length === 0, wrong.join("; "));
+    }
+  }
   await send("Emulation.setScriptExecutionDisabled", { value: false });
 
   // No WebGPU.
