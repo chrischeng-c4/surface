@@ -722,6 +722,16 @@
       display: none;
     }
 
+    .sm-radio--disabled .sm-radio__input + .sm-radio__circle,
+    .sm-radio--disabled .sm-radio__input:checked + .sm-radio__circle {
+      border-color: GrayText;
+    }
+
+    .sm-radio--disabled .sm-radio__input + .sm-radio__circle .sm-radio__dot,
+    .sm-radio--disabled .sm-radio__input:checked + .sm-radio__circle .sm-radio__dot {
+      background-color: GrayText;
+    }
+
     .sm-switch--disabled .sm-switch__input + .sm-switch__track,
     .sm-switch--disabled .sm-switch__input:checked + .sm-switch__track {
       border-color: GrayText;
