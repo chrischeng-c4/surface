@@ -172,8 +172,10 @@ fn there_is_a_preview_and_code_for_each_value_of_each_control() {
     let site = site();
     let page = page(&site, PAGE);
     assert_eq!(page.matches("<template data-preview=").count(), 48);
-    let all: BTreeMap<String, serde_json::Value> =
+    let mut all: BTreeMap<String, serde_json::Value> =
         serde_json::from_str(site.get("assets/text-fields-code.json").unwrap()).unwrap();
+    // The texts of the HTML output view; `markup.rs` checks them.
+    all.remove("html");
     assert_eq!(all.len(), 48 * 4 * 2);
     // Appearance, Editing, Error, Supporting text, Required, density, theme.
     let code = |key: &str, form: &str| all[key][form].as_str().unwrap();

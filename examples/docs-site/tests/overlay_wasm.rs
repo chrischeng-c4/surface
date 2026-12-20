@@ -17,6 +17,7 @@ pub static TEXT: PageText = PageText {
     overlay: Some(Overlay {
         open: node,
         trigger: Some(trigger),
+        trigger_note: "",
     }),
     ..PageText::new("Demo")
 };

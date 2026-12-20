@@ -147,6 +147,7 @@ pub static TEXT: PageText = PageText {
     overlay: Some(Overlay {
         open: code::open_node,
         trigger: None,
+        trigger_note: "",
     }),
     ..PageText::new("Menus")
 };
