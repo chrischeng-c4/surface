@@ -6,9 +6,9 @@ use surface::{ExtendedDisplayList, TextMeasurer};
 use surface_app::{Event, Runtime};
 use surface_docs_site::{
     coverage::{Coverage, JSON},
-    demos::dialogs::{layout, DialogsScene},
+    demos::dialogs::{layout, DialogsScene, Message},
     pages::{self, Build},
-    scene::StoryApp,
+    scene::{Scene, StoryApp},
     stories,
     template::Selection,
 };
@@ -281,8 +281,13 @@ struct Canvas {
 
 impl Canvas {
     fn new(selection: Selection, width: f32) -> Self {
+        let stacked = layout(&selection, width).stacked;
+        let app = StoryApp::<DialogsScene>::new(selection.clone(), stacked);
+        Self::of(app, selection, width)
+    }
+
+    fn of(app: StoryApp<DialogsScene>, selection: Selection, width: f32) -> Self {
         let size = layout(&selection, width);
-        let app = StoryApp::<DialogsScene>::new(selection, size.stacked);
         let mut runtime = Runtime::new(app).unwrap();
         runtime.set_reduced_motion(true);
         let mut canvas = Self {
@@ -476,4 +481,26 @@ fn each_control_of_the_canvas_form_changes_the_open_dialog() {
     ] {
         assert_ne!(paint(changed.clone()), before, "{changed:?}");
     }
+}
+
+/// A click on the trigger leaves the focus there, so the runtime gives it back
+/// by itself. A dialog that is open from the start has no earlier focus: only
+/// `restore_focus_to` of the sample names the trigger then.
+#[test]
+fn the_canvas_code_names_the_trigger_for_the_returning_focus() {
+    let all = code(&site());
+    for (key, entry) in &all {
+        let shown = entry["canvas"].as_str().unwrap();
+        assert!(
+            shown.contains("restore_focus_to: Some(\"delete-trigger\"),"),
+            "{key}: {shown}"
+        );
+    }
+    let mut app = StoryApp::<DialogsScene>::new(base(), false);
+    app.scene.update(Message::Open);
+    let mut canvas = Canvas::of(app, base(), 460.);
+    assert!(canvas.open());
+    canvas.event(Event::Cancel);
+    assert!(!canvas.open());
+    assert_eq!(canvas.runtime.focused(), Some(TRIGGER));
 }
