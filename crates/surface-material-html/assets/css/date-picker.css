@@ -254,5 +254,10 @@
       background-color: Highlight;
       color: HighlightText;
     }
+
+    .sm-date-picker__cell:has(> .sm-date-picker__day--in-range) {
+      padding-block: 1px;
+      border-block: 1px solid Highlight;
+    }
   }
 }
