@@ -347,7 +347,7 @@ function keepOneTabStop(root, getItems, signal, fallback) {
     subtree: true,
     childList: true,
     attributes: true,
-    attributeFilter: ["disabled", "hidden", "aria-disabled", "aria-selected", "open"],
+    attributeFilter: ["disabled", "hidden", "aria-disabled", "open"],
   });
   signal.addEventListener("abort", () => observer.disconnect(), { once: true });
 }
@@ -1110,15 +1110,25 @@ export class SurfaceDialogElement extends SurfaceElement {
     );
 
     // A dialog that the server renders open becomes modal. Removing the
-    // attribute first fires no `close` event.
-    if (
-      dialog.open &&
-      typeof dialog.showModal === "function" &&
-      dialog.isConnected &&
-      !dialog.matches(":modal")
-    ) {
-      dialog.removeAttribute("open");
-      showModal();
+    // attribute first fires no `close` event. It waits for a microtask: in an
+    // inserted dialog the groups inside upgrade after it, and `showModal` would
+    // focus their first item before they chose their Tab stop.
+    if (dialog.open && typeof dialog.showModal === "function") {
+      queueMicrotask(() => {
+        // It left the page, was closed, or became modal meanwhile.
+        if (signal.aborted || !dialog.isConnected) return;
+        if (!dialog.open || dialog.matches(":modal")) return;
+        const focused = document.activeElement;
+        dialog.removeAttribute("open");
+        if (focused instanceof HTMLElement && dialog.contains(focused)) {
+          // The application, or the user, put the focus there.
+          dialog.showModal();
+          focused.focus({ preventScroll: true });
+          syncFits();
+        } else {
+          showModal();
+        }
+      });
     }
 
     dialog.addEventListener(
@@ -2096,6 +2106,20 @@ export class SurfaceSearchElement extends SurfaceElement {
     let activeIdx = -1;
     let suppressOpenOnFocus = false;
 
+    // The input is the one Tab stop of the combobox. Without the script, Tab
+    // reaches the link or button of each suggestion.
+    if (list) {
+      const skipSuggestions = () => {
+        for (const el of list.querySelectorAll('[role="option"] :is(a, button)')) {
+          if (el.getAttribute("tabindex") !== "-1") el.setAttribute("tabindex", "-1");
+        }
+      };
+      skipSuggestions();
+      const observer = new MutationObserver(skipSuggestions);
+      observer.observe(list, { subtree: true, childList: true });
+      signal.addEventListener("abort", () => observer.disconnect(), { once: true });
+    }
+
     const visibleOptions = () =>
       list
         ? /** @type {HTMLElement[]} */ (
@@ -2585,7 +2609,7 @@ export class SurfaceListElement extends SurfaceElement {
     const ROW_SELECTOR = ".sm-list__item[tabindex], .sm-list__action";
     const allRows = () =>
       /** @type {HTMLElement[]} */ (Array.from(ul.querySelectorAll(ROW_SELECTOR)));
-    const focusableRows = () => allRows().filter((el) => !isDisabledEl(el));
+    const focusableRows = () => allRows().filter((el) => canTakeStop(el, ul));
     // A list inside a row of another list shares the stop of that list.
     if (!this.parentElement?.closest(".sm-list")) {
       keepOneTabStop(ul, allRows, signal, (usable) =>
@@ -3551,6 +3575,7 @@ export function defineSurfaceElements() {
   registerSurfaceElement("surface-text-field", SurfaceTextFieldElement);
   registerSurfaceElement("surface-card", SurfaceCardElement);
   registerSurfaceElement("surface-checkbox", SurfaceCheckboxElement);
+  registerSurfaceElement("surface-dialog", SurfaceDialogElement);
   registerSurfaceElement("surface-menu", SurfaceMenuElement);
   registerSurfaceElement("surface-tabs", SurfaceTabsElement);
   registerSurfaceElement("surface-table", SurfaceTableElement);
@@ -3569,8 +3594,6 @@ export function defineSurfaceElements() {
   registerSurfaceElement("surface-list", SurfaceListElement);
   registerSurfaceElement("surface-tooltip", SurfaceTooltipElement);
   registerSurfaceElement("surface-toolbar", SurfaceToolbarElement);
-  // After the groups: a server-open dialog focuses the first Tab stop.
-  registerSurfaceElement("surface-dialog", SurfaceDialogElement);
   registerSurfaceElement("surface-date-picker", SurfaceDatePickerElement);
   registerSurfaceElement("surface-time-picker", SurfaceTimePickerElement);
 }

@@ -331,8 +331,10 @@ pub fn search<H: Host>(options: SearchOptions<'_, H>) -> Option<Node<H>> {
                     li.push_attr("data-sm-search-value", sugg.label.to_owned());
                     let mut a = Element::new("a")
                         .attr("class", "sm-search__option-link")
-                        .attr("href", href.into_string())
-                        .attr("tabindex", "-1");
+                        .attr("href", href.into_string());
+                    if options.disabled {
+                        a.push_attr("tabindex", "-1");
+                    }
                     append_suggestion_inner(
                         &mut a,
                         sugg.leading_icon,
@@ -345,8 +347,10 @@ pub fn search<H: Host>(options: SearchOptions<'_, H>) -> Option<Node<H>> {
                     li.push_attr("data-sm-search-value", sugg.label.to_owned());
                     let mut btn = Element::new("button")
                         .attr("type", "submit")
-                        .attr("class", "sm-search__option-action")
-                        .attr("tabindex", "-1");
+                        .attr("class", "sm-search__option-action");
+                    if options.disabled {
+                        btn.push_attr("tabindex", "-1");
+                    }
                     apply_submit_attrs(&mut btn, submit)?;
                     append_suggestion_inner(
                         &mut btn,
@@ -361,8 +365,10 @@ pub fn search<H: Host>(options: SearchOptions<'_, H>) -> Option<Node<H>> {
                     let mut btn = Element::new("button")
                         .attr("type", "button")
                         .attr("class", "sm-search__option-action")
-                        .attr("tabindex", "-1")
                         .event(Event::Click, handler);
+                    if options.disabled {
+                        btn.push_attr("tabindex", "-1");
+                    }
                     append_suggestion_inner(
                         &mut btn,
                         sugg.leading_icon,

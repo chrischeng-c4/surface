@@ -539,7 +539,7 @@ Source names: **APG** is the
 | Tab order without the script | Tab reaches each enabled link and button that does something. The server writes no `tabindex="-1"` on it. One exception: the calendar of a date picker with `open(true)` keeps its buttons as Tab stops though they do nothing, because hiding them would hide the calendar that the application asked to show | Pillar 6 | Met for lists, menus, split buttons, FAB menus, segmented buttons and button groups |
 | Before the script runs | Tab stops are the native ones. When the element upgrades, a focused row or item keeps its focus and becomes the one stop | Surface rule | Met for lists, menus, split buttons, FAB menus, segmented buttons and button groups |
 | One Tab stop with the script | Each list, menu, segmented button and button group has one. The script sets it when the element upgrades | Pillar 4; [APG listbox](https://www.w3.org/WAI/ARIA/apg/patterns/listbox/), [APG menu](https://www.w3.org/WAI/ARIA/apg/patterns/menubar/). For a button group without selection it is a Surface rule | Met |
-| Items added later | Each of those elements watches its own subtree with a `MutationObserver` (children, `disabled`, `hidden`, `aria-disabled`, `aria-selected`, and `open` for a disclosure) and sets `tabindex` again. The stop is the focused item, else the current one if it is still there, enabled and shown, else the selected one, else the first | Surface rule | Met for lists, menus, split buttons, FAB menus, segmented buttons and button groups; also the toolbar |
+| Items added later | Each of those elements watches its own subtree with a `MutationObserver` (children, `disabled`, `hidden`, `aria-disabled`, and `open` for a disclosure) and sets `tabindex` again. The stop is the focused item, else the current one if it is still there, enabled and shown, else the selected one, else the first | Surface rule | Met for lists, menus, split buttons, FAB menus, segmented buttons and button groups; also the toolbar |
 | Parts that need the script | A part that does nothing without the script has `display: none` until its custom element is defined (`:not(:defined)`). See [parts that need the script](#parts-that-need-the-script) | Surface rule | Planned |
 | Server-open modals | A modal sheet, drawer or date picker that the server rendered open becomes modal when its element upgrades, as a dialog does. Today only the dialog does (`:modal` is false for the sheets and the date picker) | [APG modal dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/) | Planned |
 | Server changes | An element that the application re-renders in place follows the new open state and value | Pillar 6 | Planned |
@@ -558,13 +558,20 @@ leaves the page.
 - A segmented button or button group inside a `<surface-toolbar>` has no stop
   of its own. The toolbar has one for all its controls.
 - A list in a row of another list shares the stop of the outer list.
+- The `<summary>` of a disclosure row is a native Tab stop of its own, so a list
+  with disclosure rows has more than one Tab stop. The rows of a closed
+  disclosure take no stop, and the arrow keys skip them.
+- The combobox of a search has one stop, its input. Without the script, Tab
+  reaches the link or button of each suggestion of an open search.
 - The elements watch the list, menu or group inside them. An application that
   replaces that whole container, and not its items, gets no upgrade of the new
   one: the server markup then keeps each control a Tab stop.
 - An application that replaces the focused item loses its focus, as with any
   DOM change. The group keeps one stop.
-- `surface-dialog` is defined after these groups, so a dialog that the server
-  rendered open focuses the stop of a group.
+- A dialog that the server rendered open becomes modal in a microtask, after the
+  groups inside it upgraded, so it focuses the stop of a group. That also holds
+  for a dialog that the application inserts later. Focus that the application
+  put inside it stays.
 
 ### Parts that need the script
 

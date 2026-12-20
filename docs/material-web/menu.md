@@ -103,7 +103,7 @@ a link, a form submit button or a command.
 | `Tab` | Closes the menu and moves on |
 
 - List uses `role="menu"` and `aria-label` (default `"Menu"`).
-- Items use `role="menuitem"` (or `menuitemradio` / `menuitemcheckbox` for choice menus) and **roving `tabindex`**: the active focused item has `tabindex="0"` while sibling items hold `tabindex="-1"`.
+- Items use `role="menuitem"` (or `menuitemradio` / `menuitemcheckbox` for choice menus) and **roving `tabindex`**: with the script, the active focused item has `tabindex="0"` while sibling items hold `tabindex="-1"`. Without it, the server writes no `tabindex`.
 - Dividers use `<hr role="separator">`.
 - When upgraded by `<surface-menu>`, the trigger control receives `aria-haspopup="menu"`, `aria-controls="{id}-list"`, and synced `aria-expanded="true"|"false"`.
 
