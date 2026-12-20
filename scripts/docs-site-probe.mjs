@@ -772,6 +772,8 @@ async function main() {
       for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
       await sleep(300);
     };
+    const paneHeights = await js(`[...document.querySelectorAll('.pbody.ov')].map((p) => Math.round(p.getBoundingClientRect().height)).join()`);
+    check(`dialogs at ${width}: both panes are 420 high`, paneHeights === "420,420", paneHeights);
     check(`dialogs at ${width}: nothing opens by itself`, !(await shown()) && (await js(`[...document.querySelectorAll('[role="dialog"]')].length`)) === 0);
     check(`dialogs at ${width}: the trigger is in the middle of its pane`, await isCentered(), `${await centered()}`);
     await js(`document.querySelector('#html-preview #delete-trigger').scrollIntoView({block:'center'}); true`);
@@ -1005,6 +1007,9 @@ async function main() {
     await open("components/dialogs.html");
     const offDialog = await js(`(() => { const d = [...document.querySelectorAll('#html-preview dialog')].find((d) => d.open); if (!d) return 'no dialog'; const p = document.querySelector('#html-preview').getBoundingClientRect(); const r = d.getBoundingClientRect(); const t = document.querySelector('#html-preview #delete-trigger'); return [d.innerText.replace(/\\s+/g, ' ').trim(), r.left >= p.left && r.right <= p.right && r.top >= p.top && r.bottom <= p.bottom, d.matches(':modal'), !!t?.offsetParent].join('|'); })()`);
     check(`no JavaScript at ${width}: the dialog is open with its text, in its pane, without a trigger`, offDialog === "Delete item? This cannot be undone. Cancel Delete|true|false|false", offDialog);
+    const sides = await js(`(() => { const p = document.querySelector('#html-preview').getBoundingClientRect(); const d = [...document.querySelectorAll('#html-preview dialog')].find((d) => d.open); if (!d) return 'no dialog'; const r = d.getBoundingClientRect(); return [r.left - p.left, p.right - r.right].map(Math.round).join(); })()`);
+    const [left, right] = sides.split(",").map(Number);
+    check(`no JavaScript at ${width}: the open dialog is in the middle of its pane`, left >= 16 && Math.abs(left - right) <= 1, sides);
     await open("fixture/dialog.html");
     const dialog = await js(`(() => { const d = document.querySelector('dialog'); const [a, b] = d.querySelectorAll('button'); return [Math.round(d.getBoundingClientRect().width), a.getBoundingClientRect().top === b.getBoundingClientRect().top].join(); })()`);
     check(`no JavaScript at ${width}: an open dialog is 280 wide with its actions in a row`, Number(dialog.split(",")[0]) >= 280 && dialog.endsWith("true"), dialog);
