@@ -667,6 +667,96 @@
       scroll-behavior: auto !important;
     }
   }
+
+  /* Forced colors, shared by the families (issue 508). `:root` puts these above
+     the hover and selected rules of the family sheets, which load later. */
+  @media (forced-colors: active) {
+    /* Selected: Highlight with HighlightText. Chrome paints a backplate behind
+       text, which hides it on Highlight, so the part opts out. */
+    :root
+      :is(
+        .sm-button[aria-pressed="true"],
+        .sm-segmented__item--selected,
+        .sm-segmented__item[aria-checked="true"],
+        .sm-segmented__item[aria-pressed="true"],
+        .sm-button-group__item--selected,
+        .sm-button-group__item[aria-pressed="true"],
+        .sm-list__item--selected,
+        .sm-search__option--active,
+        .sm-scroll-field__option--active,
+        .sm-date-picker__day--selected,
+        .sm-time-picker__period-btn--active,
+        .sm-time-picker__dial-mark--active
+      ):not(:disabled, [aria-disabled="true"], .sm-list__item--disabled, .sm-scroll-field--disabled *) {
+      forced-color-adjust: none;
+      background-color: Highlight;
+      color: HighlightText;
+      box-shadow: none;
+
+      * {
+        color: HighlightText;
+      }
+
+      /* A control in a slot of a selected row keeps the system colors. */
+      .sm-list__row > :is(.sm-list__leading, .sm-list__trailing) :is(button, input, select, textarea) {
+        forced-color-adjust: auto;
+        color: ButtonText;
+      }
+
+      /* Author colors apply now, the ring too. */
+      &:focus-visible {
+        outline-color: CanvasText;
+      }
+    }
+
+    /* A list row draws its ring inside the fill. */
+    :root .sm-list__item--selected:focus-visible,
+    :root .sm-list__item--selected :focus-visible,
+    :root .sm-list__item--selected :focus-visible::after {
+      outline-color: HighlightText;
+    }
+
+    /* Disabled: GrayText for text, icons and edges. */
+    :root
+      :is(
+        .sm-button-group__item:disabled,
+        .sm-button-group__item[aria-disabled="true"],
+        .sm-split-button__leading:disabled,
+        .sm-split-button__leading[aria-disabled="true"],
+        .sm-split-button__trailing:disabled,
+        .sm-fab:disabled,
+        .sm-fab[aria-disabled="true"],
+        .sm-fab-menu__action:disabled,
+        .sm-fab-menu__action[aria-disabled="true"],
+        .sm-chip--disabled,
+        .sm-chip:disabled,
+        .sm-chip[aria-disabled="true"],
+        .sm-nav-bar__link--disabled,
+        .sm-nav-rail__link--disabled,
+        .sm-drawer__link--disabled,
+        .sm-radio--disabled,
+        .sm-select--disabled,
+        .sm-search--disabled,
+        .sm-scroll-field--disabled
+      ) {
+      &,
+      * {
+        border-color: GrayText;
+        color: GrayText;
+      }
+    }
+
+    /* The badge of a destination: an edge and no backplate, past the middle of
+       the icon. */
+    :root :is(.sm-nav-bar__badge--label, .sm-nav-rail__badge--label) {
+      forced-color-adjust: none;
+      box-sizing: border-box;
+      inset-inline: calc(50% + 6px) auto;
+      border: 1px solid CanvasText;
+      background-color: Canvas;
+      color: CanvasText;
+    }
+  }
 }
 
 /* Material 3 Button (Expressive & Baseline) */
@@ -2837,6 +2927,16 @@
       display: none;
     }
 
+    .sm-radio--disabled .sm-radio__input + .sm-radio__circle,
+    .sm-radio--disabled .sm-radio__input:checked + .sm-radio__circle {
+      border-color: GrayText;
+    }
+
+    .sm-radio--disabled .sm-radio__input + .sm-radio__circle .sm-radio__dot,
+    .sm-radio--disabled .sm-radio__input:checked + .sm-radio__circle .sm-radio__dot {
+      background-color: GrayText;
+    }
+
     .sm-switch--disabled .sm-switch__input + .sm-switch__track,
     .sm-switch--disabled .sm-switch__input:checked + .sm-switch__track {
       border-color: GrayText;
@@ -4136,6 +4236,11 @@
     .sm-drawer__link--active {
       outline: 2px solid Highlight;
     }
+
+    /* The modal drawer drops its edge above; here it needs one. */
+    .sm-drawer--modal .sm-drawer__panel {
+      border-inline-end: 1px solid CanvasText;
+    }
   }
 }
 
@@ -5056,6 +5161,12 @@
       background-color: Highlight;
       color: HighlightText;
     }
+
+    /* A disabled item that is selected has no fill. */
+    .sm-button-group__item:disabled,
+    .sm-button-group__item[aria-disabled="true"] {
+      background-color: ButtonFace;
+    }
   }
 }
 
@@ -5512,6 +5623,14 @@
     outline-offset: var(--md-sys-state-focus-ring-gap, 2px);
   }
 
+  .sm-fab-menu__action:disabled,
+  .sm-fab-menu__action[aria-disabled="true"] {
+    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 12%, transparent);
+    color: color-mix(in srgb, var(--md-sys-color-on-surface) 38%, transparent);
+    box-shadow: none;
+    cursor: default;
+  }
+
   .sm-fab-menu__action-icon {
     inline-size: 24px;
     block-size: 24px;
@@ -5677,12 +5796,46 @@
   }
 
   @media (forced-colors: active) {
+    .sm-slider__input {
+      --sm-slider-forced-active: Highlight;
+      --sm-slider-forced-edge: CanvasText;
+
+      forced-color-adjust: none;
+    }
+
+    .sm-slider__input:disabled {
+      --sm-slider-forced-active: GrayText;
+      --sm-slider-forced-edge: GrayText;
+
+      opacity: 1;
+    }
+
+    .sm-slider__input:focus-visible {
+      outline-color: CanvasText;
+    }
+
     .sm-slider__input::-webkit-slider-thumb {
-      background-color: Highlight;
+      background-color: var(--sm-slider-forced-active);
     }
 
     .sm-slider__input::-webkit-slider-runnable-track {
-      border: 1px solid CanvasText;
+      border: 1px solid var(--sm-slider-forced-edge);
+      background: linear-gradient(
+        to right,
+        var(--sm-slider-forced-active) 0,
+        var(--sm-slider-forced-active) calc(var(--sm-slider-fill) - 8px),
+        Canvas calc(var(--sm-slider-fill) - 8px)
+      );
+    }
+
+    .sm-slider__input::-moz-range-track {
+      border: 1px solid var(--sm-slider-forced-edge);
+      background: Canvas;
+    }
+
+    .sm-slider__input::-moz-range-progress,
+    .sm-slider__input::-moz-range-thumb {
+      background: var(--sm-slider-forced-active);
     }
   }
 
@@ -5743,6 +5896,16 @@
   }
 
   @media (forced-colors: active) {
+    .sm-slider__stop {
+      forced-color-adjust: none;
+      background-color: CanvasText;
+      opacity: 1;
+    }
+
+    .sm-slider__stop--active {
+      background-color: HighlightText;
+    }
+
     .sm-slider__bubble {
       border: 1px solid CanvasText;
       background-color: Canvas;
@@ -5873,6 +6036,35 @@
     color: var(--md-sys-color-error);
   }
 
+  /* Disabled (contract, pillar 3). */
+  .sm-scroll-field--disabled
+    :is(
+      .sm-scroll-field__label,
+      .sm-scroll-field__input,
+      .sm-scroll-field__select,
+      .sm-scroll-field__step,
+      .sm-scroll-field__unit,
+      .sm-scroll-field__option,
+      .sm-scroll-field__support
+    ) {
+    color: color-mix(in srgb, var(--md-sys-color-on-surface) 38%, transparent);
+    cursor: default;
+  }
+
+  /* The browser fades a disabled select; the color already says it. */
+  .sm-scroll-field--disabled .sm-scroll-field__select {
+    opacity: 1;
+  }
+
+  .sm-scroll-field--disabled :is(.sm-scroll-field__body, .sm-scroll-field__wheel) {
+    border-color: color-mix(in srgb, var(--md-sys-color-on-surface) 38%, transparent);
+    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 12%, transparent);
+  }
+
+  .sm-scroll-field--disabled .sm-scroll-field__option--active {
+    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 12%, transparent);
+  }
+
   @media (forced-colors: active) {
     .sm-scroll-field__body,
     .sm-scroll-field__wheel {
@@ -5882,6 +6074,11 @@
     .sm-scroll-field__option--active {
       background-color: Highlight;
       color: HighlightText;
+    }
+
+    .sm-scroll-field--disabled .sm-scroll-field__option--active {
+      border: 1px solid GrayText;
+      background-color: Canvas;
     }
   }
 }
@@ -6050,6 +6247,16 @@
     font-size: var(--md-sys-typescale-body-medium-size);
   }
 
+  .sm-search--disabled .sm-search__bar {
+    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 12%, transparent);
+  }
+
+  .sm-search--disabled :is(.sm-search__leading, .sm-search__input, .sm-search__clear),
+  .sm-search--disabled .sm-search__input::placeholder {
+    color: color-mix(in srgb, var(--md-sys-color-on-surface) 38%, transparent);
+    cursor: default;
+  }
+
   @media (forced-colors: active) {
     .sm-search__bar,
     .sm-search__list {
@@ -6060,6 +6267,10 @@
     .sm-search__option--active {
       background-color: Highlight;
       color: HighlightText;
+    }
+
+    .sm-search--disabled .sm-search__input::placeholder {
+      color: GrayText;
     }
   }
 }
@@ -6215,6 +6426,12 @@
     .sm-sheet__surface {
       border: 1px solid CanvasText;
       box-shadow: none;
+    }
+
+    .sm-sheet__handle {
+      forced-color-adjust: none;
+      background-color: CanvasText;
+      opacity: 1;
     }
   }
 
@@ -7179,8 +7396,14 @@
       stroke: Highlight;
     }
 
+    /* A track ring would hide the value. */
     .sm-progress__track-circle {
-      stroke: GrayText;
+      stroke: none;
+    }
+
+    .sm-loading--contained {
+      box-sizing: border-box;
+      border: 1px solid CanvasText;
     }
   }
 }
@@ -7440,6 +7663,11 @@
     .sm-date-picker__day--selected {
       background-color: Highlight;
       color: HighlightText;
+    }
+
+    .sm-date-picker__cell:has(> .sm-date-picker__day--in-range) {
+      padding-block: 1px;
+      border-block: 1px solid Highlight;
     }
   }
 }
