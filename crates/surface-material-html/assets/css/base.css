@@ -157,4 +157,94 @@
       scroll-behavior: auto !important;
     }
   }
+
+  /* Forced colors, shared by the families (issue 508). `:root` puts these above
+     the hover and selected rules of the family sheets, which load later. */
+  @media (forced-colors: active) {
+    /* Selected: Highlight with HighlightText. Chrome paints a backplate behind
+       text, which hides it on Highlight, so the part opts out. */
+    :root
+      :is(
+        .sm-button[aria-pressed="true"],
+        .sm-segmented__item--selected,
+        .sm-segmented__item[aria-checked="true"],
+        .sm-segmented__item[aria-pressed="true"],
+        .sm-button-group__item--selected,
+        .sm-button-group__item[aria-pressed="true"],
+        .sm-list__item--selected,
+        .sm-search__option--active,
+        .sm-scroll-field__option--active,
+        .sm-date-picker__day--selected,
+        .sm-time-picker__period-btn--active,
+        .sm-time-picker__dial-mark--active
+      ):not(:disabled, [aria-disabled="true"], .sm-list__item--disabled, .sm-scroll-field--disabled *) {
+      forced-color-adjust: none;
+      background-color: Highlight;
+      color: HighlightText;
+      box-shadow: none;
+
+      * {
+        color: HighlightText;
+      }
+
+      /* A control in a slot of a selected row keeps the system colors. */
+      .sm-list__row > :is(.sm-list__leading, .sm-list__trailing) :is(button, input, select, textarea) {
+        forced-color-adjust: auto;
+        color: ButtonText;
+      }
+
+      /* Author colors apply now, the ring too. */
+      &:focus-visible {
+        outline-color: CanvasText;
+      }
+    }
+
+    /* A list row draws its ring inside the fill. */
+    :root .sm-list__item--selected:focus-visible,
+    :root .sm-list__item--selected :focus-visible,
+    :root .sm-list__item--selected :focus-visible::after {
+      outline-color: HighlightText;
+    }
+
+    /* Disabled: GrayText for text, icons and edges. */
+    :root
+      :is(
+        .sm-button-group__item:disabled,
+        .sm-button-group__item[aria-disabled="true"],
+        .sm-split-button__leading:disabled,
+        .sm-split-button__leading[aria-disabled="true"],
+        .sm-split-button__trailing:disabled,
+        .sm-fab:disabled,
+        .sm-fab[aria-disabled="true"],
+        .sm-fab-menu__action:disabled,
+        .sm-fab-menu__action[aria-disabled="true"],
+        .sm-chip--disabled,
+        .sm-chip:disabled,
+        .sm-chip[aria-disabled="true"],
+        .sm-nav-bar__link--disabled,
+        .sm-nav-rail__link--disabled,
+        .sm-drawer__link--disabled,
+        .sm-radio--disabled,
+        .sm-select--disabled,
+        .sm-search--disabled,
+        .sm-scroll-field--disabled
+      ) {
+      &,
+      * {
+        border-color: GrayText;
+        color: GrayText;
+      }
+    }
+
+    /* The badge of a destination: an edge and no backplate, past the middle of
+       the icon. */
+    :root :is(.sm-nav-bar__badge--label, .sm-nav-rail__badge--label) {
+      forced-color-adjust: none;
+      box-sizing: border-box;
+      inset-inline: calc(50% + 6px) auto;
+      border: 1px solid CanvasText;
+      background-color: Canvas;
+      color: CanvasText;
+    }
+  }
 }

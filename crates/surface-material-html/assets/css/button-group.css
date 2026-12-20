@@ -153,5 +153,11 @@
       background-color: Highlight;
       color: HighlightText;
     }
+
+    /* A disabled item that is selected has no fill. */
+    .sm-button-group__item:disabled,
+    .sm-button-group__item[aria-disabled="true"] {
+      background-color: ButtonFace;
+    }
   }
 }
