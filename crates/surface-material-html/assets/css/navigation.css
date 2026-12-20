@@ -173,6 +173,7 @@
   }
 
   .sm-nav-rail__badge--label {
+    unicode-bidi: plaintext;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -366,6 +367,7 @@
   }
 
   .sm-drawer__badge {
+    unicode-bidi: plaintext;
     flex: none;
     color: var(--md-sys-color-on-surface-variant);
     font-family: var(--md-sys-typescale-label-large-font);

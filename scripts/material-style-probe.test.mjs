@@ -36,7 +36,8 @@ body { margin: 0; padding: 16px; background: #fff; color: #000; }
 `;
 const PAGE = `<!doctype html><html><head></head><body>
 <div id="box">Text</div><p id="pale">Pale</p><button id="next">b</button><input id="filled">
-<svg id="icon" viewBox="0 0 2 2" width="24" height="24"><path d="M0 0h1v2H0z" fill="#ffffff"/></svg>
+<svg id="icon" viewBox="0 -960 960 960" width="24" height="24"><path d="M120-840h360v720H120z" fill="#ffffff"/></svg>
+<bdo id="back" dir="rtl">abc</bdo>
 <div id="clip"><div id="cut">cut</div></div>
 <div id="cover"><button id="covered">c</button><div></div></div></body></html>`;
 
@@ -172,6 +173,23 @@ test("position", async () => {
   await fails({ kind: "position", relation: "inside", other: "#next" }, {}, /FAIL/);
   await fails({ kind: "position", relation: "start", other: "#pale" }, {}, /FAIL/);
   await fails({ kind: "position", relation: "past-center", other: "#box" }, {}, /FAIL/);
+});
+
+test("left of, in every direction", async () => {
+  const left = { kind: "position", relation: "left-of", other: "#covered" };
+  await passes({ ...left, other: "#filled" }, { selector: "#next" });
+  await fails({ ...left, other: "#next" }, { selector: "#filled" }, /FAIL/);
+});
+
+test("facing of a symbol", async () => {
+  await passes({ kind: "facing", mirrored: false }, { selector: "#icon" });
+  await fails({ kind: "facing", mirrored: true }, { selector: "#icon" }, /FAIL/);
+  await fails({ kind: "facing", mirrored: false }, {}, /no path/);
+});
+
+test("text in order", async () => {
+  await passes({ kind: "text-in-order" });
+  await fails({ kind: "text-in-order" }, { selector: "#back" }, /FAIL/);
 });
 
 test("not clipped", async () => {

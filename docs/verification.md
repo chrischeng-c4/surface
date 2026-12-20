@@ -552,7 +552,8 @@ Status: in place, issues 505 and 508. All families of issue 505 have cases: text
 switch, dialog, menu, tabs, snackbar, progress, list, tooltip and extended FAB,
 and `shared.rs` for the shared rules that need one check in many families.
 `forced_colors.rs` has the forced colors rows of issue 508 for the other
-families, and the disabled look of FAB menu, search and scroll field. All
+families, and the disabled look of FAB menu, search and scroll field.
+`rtl.rs` has the right-to-left rows of issue 508 and the mirrored symbols. All
 pass. It guards the "Material rules" tables in
 [`material-web/`](material-web.md). It extends the two checks that exist:
 `tests/html_parity_446.rs` (CSS text) and `scripts/elements-js-probe.mjs`
@@ -593,9 +594,11 @@ A case names a selector, a state, a mode, an optional pseudo element
 | Type role | Font size, line height, weight and tracking, compared with a probe element that uses `var(--md-sys-typescale-…)` | exact |
 | Color role | The computed color and `var(--md-sys-color-…)` (with its opacity), both painted on a 1 px canvas | 1 of 255 per channel |
 | Contrast | Text color over the composited background of its ancestors | at least 4.5:1 |
-| Position | Rectangles compared with each other: inside the box, start or end side, past the center of the other, no overlap, not clipped by an ancestor or the window, no sideways scroll | 1 px |
+| Position | Rectangles compared with each other: inside the box, start or end side, past the center of the other, physically left of the other, no overlap, not clipped by an ancestor or the window, no sideways scroll | 1 px |
 | Hit area | `elementFromPoint` at the corners and center of the row or the 48 px box returns the control; one trusted click runs it once | none |
 | Painted text | The share of fill and text color pixels in the box of the text. It shows the backplate that Chrome paints behind text in forced colors, which computed styles do not | fill 2 of 255 and at least 40 %; text color 60 of 255 and at least 4 % |
+| Symbol facing | The pixels of an `<svg>` symbol against its own path, drawn as it is and flipped. It passes only when the expected one differs much less | under 2/3 of the other |
+| Text order | The first character of a text is painted left of the last one | none |
 | Exact value | A computed value as a string (opacity, display), or `element.matches` (`:modal`) | none |
 | Painted pixels | A clipped `Page.captureScreenshot`, decoded on a canvas in the page. Used where Chrome gives no computed style (`::-webkit-progress-value`) and for a line behind a label | 2 of 255 |
 

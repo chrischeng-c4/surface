@@ -177,6 +177,8 @@
   }
 
   .sm-badge--label {
+    /* The label sets its own direction: "999+" stays in order. */
+    unicode-bidi: plaintext;
     min-inline-size: 16px;
     block-size: 16px;
     padding-inline: 4px;
@@ -270,7 +272,7 @@
     translate: -50% -50%;
   }
 
-  [dir="rtl"] .sm-snackbar__dismiss::after {
+  .sm-snackbar__dismiss:dir(rtl)::after {
     translate: 50% -50%;
   }
 

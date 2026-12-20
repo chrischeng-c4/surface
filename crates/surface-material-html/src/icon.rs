@@ -50,13 +50,42 @@ impl From<MaterialSymbol> for IconSource {
     }
 }
 
+/// Whether a symbol has a direction, so that it mirrors in right-to-left. The
+/// list is in `docs/md3-ux-contract.md`, "Mirrored symbols".
+fn mirrors(source: &IconSource) -> bool {
+    use MaterialSymbol as S;
+    matches!(
+        source,
+        IconSource::Symbol(symbol) | IconSource::SymbolFilled(symbol)
+            if matches!(
+                symbol,
+                S::ArrowBack
+                    | S::ArrowForward
+                    | S::ChevronLeft
+                    | S::ChevronRight
+                    | S::Send
+                    | S::Undo
+                    | S::Redo
+                    | S::OpenInNew
+                    | S::List
+                    | S::Sort
+                    | S::Label
+            )
+    )
+}
+
 /// Build an inline decorative `<svg>` [`Element`] for an [`IconSource`].
 ///
 /// Emits `viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true" focusable="false"`.
+/// A symbol with a direction also gets the class `sm-icon--mirror`.
 pub fn icon_element<H: Host>(source: &IconSource, class: Option<&'static str>) -> Element<H> {
     let mut svg = Element::new("svg");
-    if let Some(class) = class {
-        svg.push_attr("class", class);
+    // `base.css` flips this class in right-to-left.
+    match (class, mirrors(source)) {
+        (None, false) => {}
+        (Some(class), false) => svg.push_attr("class", class),
+        (None, true) => svg.push_attr("class", "sm-icon--mirror"),
+        (Some(class), true) => svg.push_attr("class", format!("{class} sm-icon--mirror")),
     }
     svg.push_attr("viewBox", VIEW_BOX_STR);
     svg.push_attr("fill", "currentColor");
@@ -73,4 +102,48 @@ pub fn icon_element<H: Host>(source: &IconSource, class: Option<&'static str>) -
 /// Build an inline decorative `<svg>` [`Node`] for an [`IconSource`].
 pub fn icon_node<H: Host>(source: &IconSource, class: Option<&'static str>) -> Node<H> {
     icon_element(source, class).into_node()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{render_node, Plain};
+
+    fn marked(source: IconSource, class: Option<&'static str>) -> String {
+        render_node(&icon_node::<Plain>(&source, class))
+    }
+
+    /// The list of `docs/md3-ux-contract.md`, "Mirrored symbols".
+    #[test]
+    fn only_the_listed_symbols_get_the_mirror_class() {
+        let listed: Vec<&str> = MaterialSymbol::ALL
+            .into_iter()
+            .filter(|&symbol| marked(symbol.into(), None).contains("class=\"sm-icon--mirror\""))
+            .map(MaterialSymbol::name)
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                "arrow_back",
+                "arrow_forward",
+                "chevron_left",
+                "chevron_right",
+                "label",
+                "list",
+                "open_in_new",
+                "redo",
+                "send",
+                "sort",
+                "undo",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_mirror_class_joins_a_class_and_skips_custom_paths() {
+        let filled = IconSource::SymbolFilled(MaterialSymbol::Label);
+        assert!(marked(filled, Some("sm-x")).contains("class=\"sm-x sm-icon--mirror\""));
+        let custom = IconSource::custom_path(MaterialSymbol::ArrowBack.outlined_path());
+        assert!(!marked(custom, None).contains("class="));
+    }
 }

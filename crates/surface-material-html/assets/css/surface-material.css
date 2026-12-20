@@ -510,6 +510,12 @@
 
 /* Shared base layer for Surface Material HTML components. */
 @layer surface-material {
+  /* A symbol with a direction. `scale`, not `transform`, so that a rotation or
+     motion of the part stays. `:dir()` follows the nearest `dir`. */
+  .sm-icon--mirror:dir(rtl) {
+    scale: -1 1;
+  }
+
   surface-button,
   surface-icon-button,
   surface-segmented-button,
@@ -2393,15 +2399,15 @@
     transform: translateX(20px);
   }
 
-  [dir="rtl"] .sm-switch__thumb {
+  .sm-switch__thumb:dir(rtl) {
     transform: translateX(-4px);
   }
 
-  [dir="rtl"] .sm-switch--with-icons .sm-switch__thumb {
+  .sm-switch--with-icons .sm-switch__thumb:dir(rtl) {
     transform: translateX(0);
   }
 
-  [dir="rtl"] .sm-switch__input:checked + .sm-switch__track .sm-switch__thumb {
+  .sm-switch__input:checked + .sm-switch__track .sm-switch__thumb:dir(rtl) {
     transform: translateX(-20px);
   }
 
@@ -2461,11 +2467,11 @@
     transform: translateX(18px);
   }
 
-  [dir="rtl"] .sm-switch__input:not(:disabled):active + .sm-switch__track .sm-switch__thumb {
+  .sm-switch__input:not(:disabled):active + .sm-switch__track .sm-switch__thumb:dir(rtl) {
     transform: translateX(2px);
   }
 
-  [dir="rtl"] .sm-switch__input:checked:not(:disabled):active + .sm-switch__track .sm-switch__thumb {
+  .sm-switch__input:checked:not(:disabled):active + .sm-switch__track .sm-switch__thumb:dir(rtl) {
     transform: translateX(-18px);
   }
 
@@ -3997,6 +4003,7 @@
   }
 
   .sm-nav-rail__badge--label {
+    unicode-bidi: plaintext;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -4190,6 +4197,7 @@
   }
 
   .sm-drawer__badge {
+    unicode-bidi: plaintext;
     flex: none;
     color: var(--md-sys-color-on-surface-variant);
     font-family: var(--md-sys-typescale-label-large-font);
@@ -4490,6 +4498,8 @@
   }
 
   .sm-badge--label {
+    /* The label sets its own direction: "999+" stays in order. */
+    unicode-bidi: plaintext;
     min-inline-size: 16px;
     block-size: 16px;
     padding-inline: 4px;
@@ -4583,7 +4593,7 @@
     translate: -50% -50%;
   }
 
-  [dir="rtl"] .sm-snackbar__dismiss::after {
+  .sm-snackbar__dismiss:dir(rtl)::after {
     translate: 50% -50%;
   }
 
@@ -5796,12 +5806,17 @@
     cursor: pointer;
   }
 
+  /* The native thumb mirrors by itself; the painted track follows it. */
+  .sm-slider__input:dir(rtl) {
+    --sm-slider-direction: to left;
+  }
+
   /* Active part ends 6px before the 4px handle, inactive starts 6px after it. */
   .sm-slider__input::-webkit-slider-runnable-track {
     block-size: var(--sm-slider-track-h);
     border-radius: var(--sm-slider-radius);
     background: linear-gradient(
-      to right,
+      var(--sm-slider-direction, to right),
       var(--md-sys-color-primary) 0,
       var(--md-sys-color-primary) calc(var(--sm-slider-fill) - 8px),
       transparent calc(var(--sm-slider-fill) - 8px),
@@ -5882,7 +5897,7 @@
     .sm-slider__input::-webkit-slider-runnable-track {
       border: 1px solid var(--sm-slider-forced-edge);
       background: linear-gradient(
-        to right,
+        var(--sm-slider-direction, to right),
         var(--sm-slider-forced-active) 0,
         var(--sm-slider-forced-active) calc(var(--sm-slider-fill) - 8px),
         Canvas calc(var(--sm-slider-fill) - 8px)
@@ -6366,13 +6381,14 @@
   }
 
   .sm-sheet--side {
-    margin: 0 0 0 auto;
+    margin-block: 0;
+    margin-inline: auto 0;
     inline-size: min(400px, 90vw);
     block-size: 100vh;
   }
 
   .sm-sheet--side.sm-sheet--edge-start {
-    margin: 0 auto 0 0;
+    margin-inline: 0 auto;
   }
 
   .sm-sheet__surface {
@@ -7139,6 +7155,7 @@
   }
 
   .sm-nav-bar__badge--label {
+    unicode-bidi: plaintext;
     min-inline-size: 16px;
     block-size: 16px;
     padding-inline: 4px;
@@ -7289,7 +7306,7 @@
     }
   }
 
-  [dir="rtl"] .sm-progress__bar {
+  .sm-progress__bar:dir(rtl) {
     animation-name: sm-linear-indeterminate-rtl;
   }
 
@@ -7423,9 +7440,13 @@
   @media (prefers-reduced-motion: reduce) {
     .sm-progress--linear.sm-progress--wavy,
     .sm-progress__bar,
-    [dir="rtl"] .sm-progress__bar,
     .sm-progress--circular.sm-progress--indeterminate .sm-progress__svg,
     .sm-loading__svg {
+      animation: none;
+    }
+
+    /* On its own: a browser without `:dir()` drops the whole selector list. */
+    .sm-progress__bar:dir(rtl) {
       animation: none;
     }
 
@@ -7785,6 +7806,16 @@
     gap: 8px;
   }
 
+  /* A time reads hour first in every language. The period stays on the left. */
+  .sm-time-picker__segments:dir(rtl) {
+    direction: ltr;
+    justify-content: flex-end;
+  }
+
+  .sm-time-picker__segments:dir(rtl) > .sm-time-picker__period {
+    order: -1;
+  }
+
   .sm-time-picker__field {
     display: flex;
     flex-direction: column;
@@ -7877,6 +7908,10 @@
     padding: 16px;
     border-radius: var(--md-sys-shape-corner-extra-large, 28px);
     background-color: var(--md-sys-color-surface-container-highest);
+  }
+
+  .sm-time-picker__dial:dir(rtl) {
+    direction: ltr;
   }
 
   .sm-time-picker__dial-hand {

@@ -437,7 +437,7 @@ follows the canvas, and the rule says so.
 | Focus with hover | A keyboard-focused control shows its focus color and ring under the pointer too. A hover rule must not override a focus rule | Met for the families of issue 505 |
 | Contrast | Each label and action is at least 4.5:1 against what is behind it, in light and dark. Disabled parts are left out | Met for the families of issue 505 |
 | Forced colors | Text and edges use system colors. Selected uses `Highlight`, disabled uses `GrayText`, focus stays visible. A state is never shown by a fill alone | Met for the families of issues 505 and 508; the tables on the component pages say what stays |
-| Right-to-left | Layout, motion and fills mirror under `dir="rtl"`. Clocks, circular progress and media controls do not ([Material 3](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl)) | Met for the families of issue 505, except the list keys; see each family table for issue 508 |
+| Right-to-left | Layout, motion and fills mirror under `dir="rtl"`. Clocks, circular progress and media controls do not ([Material 3](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl)) | Met; see each family table |
 | Long text | Text wraps or ends in an ellipsis inside its component. It never leaves its box, and the page has no sideways scroll at 390 wide. Each family table says which | Met for the families of issue 505 |
 | Hit area | What looks like one target is one target. On a coarse pointer or `data-sm-target="touch"` it is at least 48 × 48 | Met for the families of issue 505 |
 
@@ -447,11 +447,17 @@ Each component page has a table for
 [issue 508](https://github.com/chrischeng-c4/surface/issues/508). The shared
 rules above apply.
 
-- **States.** "Met" forced colors and disabled rows are met by the code, and the
+- **States.** "Met" rows are met by the code. The
   [computed style check](verification.md#html-computed-style-check) has cases
-  for them. "Met" right-to-left rows were seen in headless Chrome on
-  2026-12-20; no case guards them yet. "Planned" rows are not met by the code
-  yet.
+  for the forced colors and disabled rows, and for the right-to-left rows that
+  issue 508 changed. The list keys are checked in
+  `scripts/elements-js-probe.mjs`. Some right-to-left rows that needed no
+  change were only seen in headless Chrome on 2026-12-20 and have no case.
+- **Direction** comes from the nearest `dir` attribute, read with `:dir()`, also
+  `dir="auto"`. It does not come from the CSS property `direction`. A part with
+  its own `dir` in a page of the other direction follows its own. The arrow keys
+  of `surface-elements.js` read the computed direction, so set `dir` and do not
+  set `direction` alone.
 - **Platform** as a source means the forced colors palette: selected is a
   `Highlight` fill with `HighlightText`, or a `Highlight` edge; disabled is
   `GrayText`; links are `LinkText`; edges are `CanvasText` or `ButtonText`.
@@ -475,7 +481,8 @@ rules above apply.
 
 **Mirrored symbols.** A directional `MaterialSymbol` mirrors in right-to-left,
 whether the component draws it or the caller passes it. A custom SVG is the
-app's job. This is planned. The list starts from the symbols, of the 109 in
+app's job. The icon markup of a listed symbol has the class `sm-icon--mirror`,
+and one rule in `base.css` flips it. The list starts from the symbols, of the 109 in
 the token crate, that Google marks `matchTextDirection` in
 [Flutter's icon list](https://github.com/flutter/flutter/blob/493b58a7f990b9f69491a0116208c713946ece77/packages/flutter/lib/src/material/icons.dart).
 

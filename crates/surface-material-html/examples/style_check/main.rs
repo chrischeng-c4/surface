@@ -12,6 +12,7 @@ mod forced_colors;
 mod list;
 mod menu;
 mod progress;
+mod rtl;
 mod shared;
 mod snackbar;
 mod switch;
@@ -40,6 +41,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         tooltip::family(),
         extended_fab::family(),
         forced_colors::family(),
+        rtl::family(),
         // Uses the pages above.
         shared::family(),
     ];

@@ -158,7 +158,7 @@ fn icon_renders_inline_svg_with_expected_attributes() {
     );
     let html = render_node(&svg);
     assert!(html.starts_with(
-        "<svg class=\"sm-button__icon\" viewBox=\"0 -960 960 960\" fill=\"currentColor\" aria-hidden=\"true\" focusable=\"false\"><path d=\""
+        "<svg class=\"sm-button__icon sm-icon--mirror\" viewBox=\"0 -960 960 960\" fill=\"currentColor\" aria-hidden=\"true\" focusable=\"false\"><path d=\""
     ));
     assert!(html.ends_with("\"/></svg>"));
     assert!(html.contains(MaterialSymbol::Send.outlined_path()));

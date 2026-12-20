@@ -56,9 +56,9 @@ sets the CSS custom property `--sm-slider-fill` (a percentage) with
 it. With JavaScript off the fill stays at 0% and the native thumb position
 still shows the value.
 
-The track does not mirror yet. In right-to-left the handle mirrors, but the fill
-still starts at the left, so it is on the wrong side of the handle. The rule is
-in the table below.
+In right-to-left the handle, the painted track and the stops mirror. The
+direction is that of the nearest `dir`, so `dir="ltr"` around the slider keeps
+it left-to-right.
 
 ### Out of scope: range, vertical and centered modes
 
@@ -96,7 +96,7 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
-| Right-to-left, track | The active part starts at the right and ends at the handle; the stop colors follow it | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Planned |
+| Right-to-left, track | The active part starts at the right and ends at the handle; the stop colors follow it | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Right-to-left, input | Handle, end icons and native arrow keys mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Active part, forced colors | `Highlight`; the inactive part keeps a `CanvasText` edge | Platform | Met |
 | Disabled, forced colors | Handle, edge and active part differ from enabled, in `GrayText` | Platform | Met |

@@ -257,6 +257,8 @@ pub enum Relation {
     /// It starts at least 6 px past the center of the other, left to right:
     /// a badge that leaves the middle of its icon free.
     PastCenter,
+    /// Physically left of the other, in every direction.
+    LeftOf,
 }
 
 impl Relation {
@@ -268,6 +270,7 @@ impl Relation {
             Self::Apart => "apart",
             Self::CenteredInline => "centered-inline",
             Self::PastCenter => "past-center",
+            Self::LeftOf => "left-of",
         }
     }
 }
@@ -316,6 +319,11 @@ pub enum Expect {
         fill: &'static str,
         ink: &'static str,
     },
+    /// Which way the symbol of an `<svg>` is painted: its pixels are compared
+    /// with its path, as it is and flipped.
+    Facing { mirrored: bool },
+    /// The first character of the text is painted left of the last one.
+    TextInOrder,
     /// The exact computed value of a property, for example an opacity.
     Style {
         prop: &'static str,
@@ -380,6 +388,8 @@ impl Expect {
             Self::Style { prop, equals } => {
                 json!({ "kind": "style", "prop": prop, "equals": equals })
             }
+            Self::Facing { mirrored } => json!({ "kind": "facing", "mirrored": mirrored }),
+            Self::TextInOrder => json!({ "kind": "text-in-order" }),
             Self::Matches(selector) => json!({ "kind": "matches", "selector": selector }),
         }
     }
