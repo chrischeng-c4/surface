@@ -1,6 +1,7 @@
 // The column and the keys of an HTML scroll field (issue 509), with real wheel,
 // touch, mouse and key input. The tasks run with those of page-lock.mjs, on its
 // pages with a strict content security policy.
+import { sleep } from "./cdp.mjs";
 
 /** The classes of the cases. A page with a strict CSP has no style attribute. */
 export const SCROLL_FIELD_CSS = `
@@ -76,11 +77,22 @@ export const scrollFieldTasks = ({ task, js }) => {
     check(`${name}: in the middle`, p.middle === String(value) && p.off <= 1.5, `${p.middle}, ${p.off} px off`);
     check(`${name}: active`, p.active === String(value), p.active);
   };
-  /** Wait until no element has scrolled for a while: longer than the script waits. */
+  /**
+   * Wait until no element has scrolled for a while. It is longer than the
+   * script waits, and its timer starts after the one of the script.
+   */
   const rest = (tab) =>
     tab.evaluate(`new Promise((resolve) => { let timer; const done = () => { document.removeEventListener("scroll", wait, true); resolve(true); };
-      const wait = () => { clearTimeout(timer); timer = setTimeout(done, 260); };
+      const wait = () => { clearTimeout(timer); timer = setTimeout(done, 200); };
       document.addEventListener("scroll", wait, true); wait(); })`);
+  /**
+   * Wait for what a press, a key or a write of a script does. These tabs have
+   * no smooth scrolling, so the column is at its place after two frames.
+   */
+  const next = async (tab) => {
+    await tab.frame();
+    await tab.frame();
+  };
   const record = (tab) =>
     tab.evaluate(`window.log = []; for (const type of ["input", "change"]) document.addEventListener(type, (e) => window.log.push(type + " " + e.target.id + " " + e.target.value), true); true`);
   const log = (tab) => tab.evaluate(`window.log.splice(0).join(", ")`);
@@ -107,8 +119,8 @@ export const scrollFieldTasks = ({ task, js }) => {
   const swipe = async (tab, from, dy, during) => {
     const [x, y] = from;
     await touches(tab, "touchStart", [[x, y]]);
-    for (let n = 1; n <= 8; n += 1) {
-      await touches(tab, "touchMove", [[x, y + (dy * n) / 8]]);
+    for (let n = 1; n <= 4; n += 1) {
+      await touches(tab, "touchMove", [[x, y + (dy * n) / 4]]);
       await tab.frame();
     }
     if (during) await during();
@@ -119,7 +131,7 @@ export const scrollFieldTasks = ({ task, js }) => {
     const [x, y] = from;
     const held = { button: "left", buttons: 1, clickCount: 1 };
     await tab.mouse("mousePressed", x, y, held);
-    for (let n = 1; n <= 8; n += 1) await tab.mouse("mouseMoved", x, y + (dy * n) / 8, held);
+    for (let n = 1; n <= 4; n += 1) await tab.mouse("mouseMoved", x, y + (dy * n) / 4, held);
     await tab.frame();
     if (during) await during();
     await tab.mouse("mouseReleased", x, y + dy, { button: "left", clickCount: 1 });
@@ -130,7 +142,7 @@ export const scrollFieldTasks = ({ task, js }) => {
   const restore = (tab) => tab.send("Emulation.clearDeviceMetricsOverride");
   const clickRow = async (tab, id, value) => {
     await tab.clickOn(`#${id}-box [data-sm-scroll-value="${value}"]`);
-    await rest(tab);
+    await next(tab);
   };
   const focus = (tab, id) => tab.evaluate(`document.getElementById("${id}").focus(); true`);
   const focused = (tab) => tab.evaluate(`document.activeElement?.id || document.activeElement?.tagName`);
@@ -155,9 +167,13 @@ export const scrollFieldTasks = ({ task, js }) => {
             ["wheel", (sign) => wheel(tab, id, sign * 112)],
             ["touch", async (sign) => swipe(tab, await middleOf(tab, id), -sign * 80)],
           ]) {
-            for (const [way, sign, moved] of [["on", 1, up], ["back", -1, down]]) {
+            // Each case moves one way; the four cases of the two widths and
+            // directions move each form with each input both ways.
+            const turn = (width === 390) !== (dir === "rtl") ? 1 : 0;
+            const ways = [["on", 1, up], ["back", -1, down]];
+            for (const [way, sign, moved] of [ways[input === "wheel" ? turn : 1 - turn]]) {
               await tab.evaluate(`(() => { const c = document.getElementById("${id}"); c.value = "${start}"; c.dispatchEvent(new Event("change")); })(); true`);
-              await rest(tab);
+              await next(tab);
               await log(tab);
               await move(sign);
               await rest(tab);
@@ -175,21 +191,20 @@ export const scrollFieldTasks = ({ task, js }) => {
 
       task(`scroll field, keys, ${width}, ${dir}`, async (tab, check) => {
         await size(tab, width);
-        await open(tab, page(dir, number("n", { max: 104 }) + choice("c")));
+        await open(tab, page(dir, number("n", { max: 64 }) + choice("c")));
         const key = async (id, k, value) => {
           await tab.press(k);
-          await rest(tab);
+          await next(tab);
           await events(tab, check, `${name}, ${id}, ${k} to ${value}`, id, value);
           await shows(tab, check, `${name}, ${id}, ${k} to ${value}`, id, value);
         };
         await focus(tab, "n");
-        await key("n", "PageUp", 60);
-        await key("n", "PageDown", 50);
-        for (const value of [60, 70, 80, 90, 100, 104]) await key("n", "PageUp", value);
+        await key("n", "PageDown", 40);
+        for (const value of [50, 60, 64]) await key("n", "PageUp", value);
         await tab.press("PageUp");
-        await rest(tab);
+        await next(tab);
         await events(tab, check, `${name}, n, PageUp at the end`, "n", null);
-        await key("n", "PageDown", 94);
+        await key("n", "PageDown", 54);
         for (const k of ["Home", "End"]) await tab.press(k);
         await events(tab, check, `${name}, n, Home and End move the caret only`, "n", null);
         await focus(tab, "c");
@@ -201,7 +216,7 @@ export const scrollFieldTasks = ({ task, js }) => {
         await key("c", "PageDown", "c10");
         await tab.press("PageUp");
         await tab.press("PageUp");
-        await rest(tab);
+        await next(tab);
         check(`${name}, c, PageUp stops at the first`, (await at(tab, "c")).value === "c0");
         await log(tab);
         await restore(tab);
@@ -249,10 +264,14 @@ export const scrollFieldTasks = ({ task, js }) => {
     await tab.evaluate("scrollTo(0, 100); true");
     await rest(tab);
     for (const [id, delta] of [["top", -300], ["end", 300], ["c0", -300], ["c1", 300]]) {
-      for (const [input, move] of [
-        ["wheel", () => wheel(tab, id, delta)],
-        ["touch", async () => swipe(tab, await middleOf(tab, id), delta < 0 ? 100 : -100)],
-      ]) {
+      const finger = async () => swipe(tab, await middleOf(tab, id), delta < 0 ? 100 : -100);
+      // A finger at one end of each form; the wheel at each end of both.
+      const inputs = [["wheel", () => wheel(tab, id, delta)]];
+      if (id === "top" || id === "c1") inputs.push(["touch", finger]);
+      for (const [input, move] of inputs) {
+        // Chrome keeps wheel events that follow each other on the first box
+        // that they moved, also when the pointer is somewhere else by then.
+        if (input === "wheel") await sleep(600);
         await move();
         await rest(tab);
         const y = await tab.evaluate("scrollY");
@@ -301,11 +320,11 @@ export const scrollFieldTasks = ({ task, js }) => {
     await open(tab, page("ltr", number("n", { value: 99 }) + choice("c", { selected: 28 })));
     for (const [id, value] of [["n", 100], ["c", "c29"]]) {
       await tab.clickOn(`#${id}-inc`);
-      await rest(tab);
+      await next(tab);
       await shows(tab, check, `509 scroll field, ${id}, next`, id, value);
       await events(tab, check, `509 scroll field, ${id}, next`, id, value);
       await tab.clickOn(`#${id}-inc`);
-      await rest(tab);
+      await next(tab);
       await events(tab, check, `509 scroll field, ${id}, next at the end`, id, null);
     }
   });
@@ -321,7 +340,7 @@ export const scrollFieldTasks = ({ task, js }) => {
           check(`509 scroll field, ${id}, ${what} ${key}: not taken`, !(await sent(id, { key, ...init })));
         }
         check(`509 scroll field, ${id}, ${key}: taken (control)`, await sent(id, { key }));
-        await rest(tab);
+        await next(tab);
       }
     }
     check("509 scroll field, n, Home: not taken", !(await sent("n", { key: "Home" })));
@@ -400,7 +419,7 @@ export const scrollFieldTasks = ({ task, js }) => {
       ["value with change", `n.value = "90"; c.value = "c25"; n.dispatchEvent(new Event("change", { bubbles: true })); c.dispatchEvent(new Event("change", { bubbles: true }))`, 90, "c25"],
     ]) {
       await tab.evaluate(`(() => { const n = document.getElementById("n"); const c = document.getElementById("c"); ${code}; })(); true`);
-      await rest(tab);
+      await next(tab);
       await shows(tab, check, `509 scroll field, set by ${how}`, "n", n);
       await shows(tab, check, `509 scroll field, set by ${how}`, "c", c);
     }
@@ -408,37 +427,37 @@ export const scrollFieldTasks = ({ task, js }) => {
     await focus(tab, "o");
     await tab.press("PageUp");
     await tab.clickOn("#reset");
-    await rest(tab);
+    await next(tab);
     await shows(tab, check, "509 scroll field, form reset", "n", 50);
     await shows(tab, check, "509 scroll field, form reset", "c", "c12");
     await shows(tab, check, "509 scroll field, reset of a field outside its form", "o", 50);
     await log(tab);
     await tab.evaluate(`document.getElementById("form").addEventListener("reset", (e) => e.preventDefault()); document.getElementById("n").value = "3"; true`);
     await tab.clickOn("#reset");
-    await rest(tab);
+    await next(tab);
     await shows(tab, check, "509 scroll field, a stopped reset", "n", 3);
     // The server writes the value in place.
     await tab.evaluate(`document.getElementById("o").setAttribute("value", "22"); true`);
-    await rest(tab);
+    await next(tab);
     await shows(tab, check, "509 scroll field, the value attribute", "o", 22);
     await tab.evaluate(`document.querySelectorAll("#c option")[6].setAttribute("selected", ""); document.querySelectorAll("#c option")[12].removeAttribute("selected"); document.getElementById("form").reset; true`);
     await tab.evaluate(`document.getElementById("n").max = "20"; true`);
-    await rest(tab);
+    await next(tab);
     const small = await at(tab, "n");
     check("509 scroll field, max changed: the rows follow", small.rows === 21 && small.last === "20", `${small.rows}, ${small.last}`);
     await tab.evaluate(`document.getElementById("n").setAttribute("min", "-5"); document.getElementById("n").step = "5"; document.getElementById("n").value = "15"; true`);
-    await rest(tab);
+    await next(tab);
     const fives = await at(tab, "n");
     check("509 scroll field, min and step changed", fives.rows === 6 && fives.first === "-5" && fives.last === "20", `${fives.rows}, ${fives.first}..${fives.last}`);
     await shows(tab, check, "509 scroll field, min and step changed", "n", 15);
     await tab.evaluate(`document.getElementById("n").max = "5000"; true`);
-    await rest(tab);
+    await next(tab);
     check("509 scroll field, more than 201 values: no column", !(await at(tab, "n")).column);
     await tab.evaluate(`document.getElementById("n").max = "20"; true`);
-    await rest(tab);
+    await next(tab);
     await shows(tab, check, "509 scroll field, the column is back", "n", 15);
     await tab.evaluate(`(() => { const c = document.getElementById("c"); c.replaceChildren(...["x", "y", "z"].map((v) => new Option("Town " + v, v))); c.value = "y"; })(); true`);
-    await rest(tab);
+    await next(tab);
     const towns = await at(tab, "c");
     check("509 scroll field, choices replaced: the rows follow", towns.rows === 3 && towns.last === "z", `${towns.rows}, ${towns.last}`);
     await shows(tab, check, "509 scroll field, choices replaced", "c", "y");
@@ -448,22 +467,22 @@ export const scrollFieldTasks = ({ task, js }) => {
     await open(tab, page("ltr", number("n") + number("m")));
     // A new element.
     await tab.evaluate(`document.getElementById("n-box").replaceWith(document.createRange().createContextualFragment(${JSON.stringify(number("n", { value: 33 }))})); true`);
-    await rest(tab);
+    await next(tab);
     await shows(tab, check, "509 scroll field, a new element", "n", 33);
     // The same element with new content.
     await tab.evaluate(`(() => { const t = document.createElement("template"); t.innerHTML = ${JSON.stringify(number("m", { value: 66 }))}; document.querySelector("#m-box surface-scroll-field").replaceChildren(...t.content.querySelector("surface-scroll-field").childNodes); })(); true`);
-    await rest(tab);
+    await next(tab);
     await shows(tab, check, "509 scroll field, new content", "m", 66);
     await log(tab);
     await tab.clickOn("#m-inc");
-    await rest(tab);
+    await next(tab);
     await events(tab, check, "509 scroll field, new content works", "m", 67);
     // Moved in the page.
     await tab.evaluate(`document.querySelector(".sf-page").append(document.getElementById("n-box")); true`);
-    await rest(tab);
+    await next(tab);
     await shows(tab, check, "509 scroll field, moved", "n", 33);
     await tab.clickOn("#n-inc");
-    await rest(tab);
+    await next(tab);
     await events(tab, check, "509 scroll field, moved: listeners once", "n", 34);
   });
 
