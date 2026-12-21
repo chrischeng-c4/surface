@@ -162,7 +162,8 @@ impl<'a, H: Host> DatePickerOptions<'a, H> {
     }
 
     /// Today's date in the user's time zone. The server HTML marks it and,
-    /// without a value and `display_month`, shows its month. The script uses
+    /// without a value and `display_month`, shows its month, or the nearest
+    /// month inside `min` and `max`. The script uses
     /// the date of the browser.
     pub fn today(mut self, date: CalendarDate) -> Self {
         self.today = Some(date);
@@ -314,7 +315,8 @@ impl<'a, H: Host> DockedDatePickerOptions<'a, H> {
     }
 
     /// Today's date in the user's time zone. The server HTML marks it and,
-    /// without a value and `display_month`, shows its month. The script uses
+    /// without a value and `display_month`, shows its month, or the nearest
+    /// month inside `min` and `max`. The script uses
     /// the date of the browser.
     pub fn today(mut self, date: CalendarDate) -> Self {
         self.today = Some(date);
@@ -471,7 +473,8 @@ impl<'a, H: Host> DateRangePickerOptions<'a, H> {
     }
 
     /// Today's date in the user's time zone. The server HTML marks it and,
-    /// without a value and `display_month`, shows its month. The script uses
+    /// without a value and `display_month`, shows its month, or the nearest
+    /// month inside `min` and `max`. The script uses
     /// the date of the browser.
     pub fn today(mut self, date: CalendarDate) -> Self {
         self.today = Some(date);
@@ -553,6 +556,7 @@ pub fn date_range_picker<H: Host>(options: DateRangePickerOptions<'_, H>) -> Opt
         options.display_month,
         options.start.or(options.end),
         options.today,
+        (options.min, options.max),
     )?;
     let active_error = if options.disabled {
         None
@@ -721,7 +725,7 @@ fn build_single_date_picker<H: Host>(
         }
     }
 
-    let shown = resolve_display_month(display_month, value, today)?;
+    let shown = resolve_display_month(display_month, value, today, (min, max))?;
     let active_error = if disabled {
         None
     } else {
@@ -855,6 +859,7 @@ fn resolve_display_month(
     explicit: Option<(i32, u8)>,
     value: Option<CalendarDate>,
     today: Option<CalendarDate>,
+    (min, max): (Option<CalendarDate>, Option<CalendarDate>),
 ) -> Option<ShownMonth> {
     let fixed = |(year, month)| ShownMonth {
         year,
@@ -872,6 +877,13 @@ fn resolve_display_month(
         .or_else(|| clock_seconds().map(utc_month))
         // No clock: a constant.
         .unwrap_or((2026, 12));
+    // A month with no day inside `min` and `max` gives the nearest one with.
+    let month_of = |date: CalendarDate| (date.year, date.month);
+    let (year, month) = match (min.map(month_of), max.map(month_of)) {
+        (Some(first), _) if (year, month) < first => first,
+        (_, Some(last)) if (year, month) > last => last,
+        _ => (year, month),
+    };
     Some(ShownMonth {
         year,
         month,
