@@ -170,18 +170,12 @@ A media player keeps its time and volume controls left-to-right ([Material 3 bid
 
 ### HTML, classes, and behavior
 
-Today the column does not show the selected value: it starts at its first row.
-Scrolling it selects nothing. Page Up, Page Down, Home and End in the field
-scroll the page or do nothing. The column lists at most 61 values, so a range
-such as 0 to 100 ends at 60. The column is also a Tab stop, though it is
-`aria-hidden`. At its ends the wheel moves the page.
-
-For `Numeric`, the Light-DOM fallback is a native `<input type="number" role="spinbutton">` paired with step buttons (`.sm-scroll-field__step--dec` / `--inc`) and a snap-scroll wheel list (`.sm-scroll-field__wheel`). For `Choices`, the fallback is a native `<select>` synced with the visible scroll wheel list.
+For `Numeric`, the Light-DOM fallback is a native `<input type="number" role="spinbutton">`. For `Choices`, it is a native `<select>`. With the script, step buttons (`.sm-scroll-field__step--dec` / `--inc`) and a snap-scroll column (`.sm-scroll-field__wheel`) stand beside it.
 
 | Mode | Behavior |
 | --- | --- |
-| JavaScript off | Native `<input type="number">` or `<select>` accepts direct keyboard entry, arrow stepping, validation, and form submission. |
-| JavaScript on (`<surface-scroll-field>`) | A click on a step button (with `looping` support) or on a wheel option selects a value (`.sm-scroll-field__option--active`), and the wheel stays in sync with the native form input. Scrolling the wheel selects nothing, and the script adds no `PageUp`, `PageDown`, `Home` or `End` keys ([issue 509](https://github.com/chrischeng-c4/surface/issues/509)); arrow keys work as the native control does them. |
+| JavaScript off, or before `<surface-scroll-field>` is defined | Native `<input type="number">` or `<select>` only: typing, arrow stepping, validation and form submission. The step buttons and the column have `display: none`. |
+| JavaScript on | A step button, a row of the column, a scroll or a drag of the column, PageUp and PageDown, and Home and End of a choice field select a value. Each value that the user commits fires one `input` and one `change`. The column follows the value from any source. |
 
 ### Material rules
 
@@ -215,19 +209,20 @@ column is a pointer aid, hidden from assistive technology.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
-| Selected row | The column shows the selected value in its middle row: on upgrade and after each change from any source | Canvas `scroll_field` | Planned |
-| Column scroll | Wheel, touch and trackpad move the column and it snaps. The row that settles in the middle becomes the value, with one `change` | Canvas `scroll_field` | Planned |
-| Ends of the column | `overscroll-behavior: contain`: the page does not move. Measured with the wheel: without it the page moved by 200 px at the bottom and 40 px at the top, with it by nothing | Surface rule | Planned |
-| Tab order | The column has `tabindex="-1"`; the input or select is the stop | Surface rule | Planned |
-| Loop | The column stops at its ends. `looping` applies to the step buttons and the arrow keys, as today | Canvas | Planned |
-| All values | The column has each value of the range. A range of more than 201 values draws no column | Surface rule | Planned |
+| Selected row | The column shows the selected value in its middle row: on upgrade and after each change from any source | Canvas `scroll_field` | Met |
+| Column scroll | Wheel, touch and trackpad move the column and it snaps. The row that settles in the middle becomes the value, with one `change` | Canvas `scroll_field` | Met |
+| Mouse drag | A mouse drags the column as a finger does. Under 6 px it is a press on a row | Board, canvas `scroll_field`; the [shared press or drag rule](../md3-ux-contract.md#behavior-and-keyboard-issue-509) | Met |
+| Ends of the column | `overscroll-behavior: contain`: the page does not move. Measured with the wheel: without it the page moved by 200 px at the bottom and 40 px at the top, with it by nothing | Surface rule | Met |
+| Tab order | The column has `tabindex="-1"`; the input or select is the stop | Surface rule | Met |
+| Loop | The column stops at its ends. `looping` applies to the step buttons and the arrow keys, as today | Canvas | Met |
+| All values | The column has each value of the range. A range of more than 201 values draws no column | Surface rule | Met |
 | Home, End, number | They keep moving the caret, as in any editable field (measured). APG lists them as value keys and also asks that the editing keys of a text field work; the field keeps the caret | [APG spinbutton](https://www.w3.org/WAI/ARIA/apg/patterns/spinbutton/), Surface rule | Met |
-| Home, End, choice | First and last choice. The page does not move. Today they change nothing on a closed select in Chrome on macOS | [APG listbox](https://www.w3.org/WAI/ARIA/apg/patterns/listbox/) | Planned |
-| PageUp, PageDown, number | PageUp increases and PageDown decreases by 10 steps, stopping at the ends | APG spinbutton (optional keys); 10 is a Surface rule | Planned |
-| PageUp, PageDown, choice | PageUp goes 10 choices toward the first, PageDown toward the last, stopping at the ends | Surface rule | Planned |
+| Home, End, choice | First and last choice. The page does not move. Today they change nothing on a closed select in Chrome on macOS | [APG listbox](https://www.w3.org/WAI/ARIA/apg/patterns/listbox/) | Met |
+| PageUp, PageDown, number | PageUp increases and PageDown decreases by 10 steps, stopping at the ends | APG spinbutton (optional keys); 10 is a Surface rule | Met |
+| PageUp, PageDown, choice | PageUp goes 10 choices toward the first, PageDown toward the last, stopping at the ends | Surface rule | Met |
 | Arrow keys | As the native control does them: ArrowUp increases a number, and goes toward the first choice in a select | Platform | Met |
-| Without the script | Native input or select only. The column and the step buttons are not shown | [Shared rule](../md3-ux-contract.md#parts-that-need-the-script) | Planned |
-| Disabled | No scroll selection and no keys | Contract, pillar 3 | Planned |
+| Without the script | Native input or select only. The column and the step buttons are not shown | [Shared rule](../md3-ux-contract.md#parts-that-need-the-script) | Met |
+| Disabled | No scroll selection and no keys | Contract, pillar 3 | Met |
 | Right-to-left, forced colors | As the rows above; the middle row is the selected row | Platform | Met |
 
 The column lists the lowest number or the first choice at the top, so ArrowUp
@@ -235,7 +230,47 @@ brings the row below to the middle in the number form and the row above in the
 select form.
 
 Public options and class names stay. A range of 62 to 201 values gets more
-rows.
+rows, and a range of more than 201 values has no `.sm-scroll-field__wheel`.
+
+#### When a scroll picks a value
+
+- A scroll has settled when no scroll event came for 150 ms and no finger or
+  mouse holds the column. The script does not use `scrollend`, which some
+  browsers do not have, so there is one way in all of them.
+- Only a scroll that the user started picks a value: a wheel, a touch or a mouse
+  drag that moved the column. A scroll of a script picks nothing, so a value and
+  its column do not answer each other.
+- A slow scroll with a pause of more than 150 ms picks the value at each pause,
+  each with its own `input` and `change`.
+- The events that the script sends have `isTrusted` `false`.
+- Shift changes nothing: Shift with PageUp or PageDown moves by 10 too.
+- The keys are read on the input or select only, not with Ctrl, Alt or Cmd, and
+  not while an input method composes. A read-only number field takes PageUp and
+  PageDown and does nothing, so the page does not move.
+
+#### When the value changes by a script or the server
+
+The column follows `value`, `valueAsNumber`, `stepUp()` and `stepDown()` of the
+input and `value` and `selectedIndex` of the select, with or without an event.
+It follows once, in a microtask, after all
+writes of a task: read the column after that. It also follows a form reset, the `value`, `min`, `max` and `step` attributes,
+replaced options of a select, and new content in the same element. The rows of a
+number column are built again when the range changes.
+
+#### Limits
+
+- A frozen control, or one with an own `value` that cannot be redefined, is left
+  as it is: the column does not see a write of a script. An event updates it.
+- A framework that defines `value` on the input after the element is defined,
+  as React does, replaces the wrapper of the element: the column does not see
+  later writes of that framework. An event updates it.
+- `option.selected = true` on an option of a select fires nothing and changes no
+  attribute: the column does not see it. Send `change`, or set `select.value`.
+- A number that is out of range or between steps stays in the field. The column
+  shows the nearest row and marks none. An empty field marks none, and the
+  column stays where it is.
+- When the column grows back under 201 values it follows only if the server drew
+  a column.
 
 ---
 

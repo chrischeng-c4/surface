@@ -7,7 +7,8 @@
 //
 // The cases of the modal drawer alone are in drawer.mjs, those of the handle of
 // a bottom sheet in sheet.mjs, those of a tooltip at the edge in tooltip.mjs,
-// those of the value bubble of a slider in slider.mjs.
+// those of the value bubble of a slider in slider.mjs, those of the column and
+// the keys of a scroll field in scroll-field.mjs.
 //
 // Each shape of page is crossed with the dialog, and each kind of modal with
 // the plain page: the page decides what gets the lock, the modal only whether
@@ -21,6 +22,7 @@ import { availableParallelism } from "node:os";
 import { launch, sleep, until } from "./cdp.mjs";
 import { drawerTasks } from "./drawer.mjs";
 import { linkTasks } from "./links.mjs";
+import { SCROLL_FIELD_CSS, scrollFieldTasks } from "./scroll-field.mjs";
 import { sheetTasks } from "./sheet.mjs";
 import { SLIDER_PAGE_CSS, sliderTasks } from "./slider.mjs";
 import { TOOLTIP_CSS, tooltipTasks } from "./tooltip.mjs";
@@ -165,7 +167,7 @@ export const pageLockChecks = async ({ check, js, css }) => {
     await collect();
     const n = (count += 1);
     const { css: shapeCss, shell } = SHAPES[shape];
-    pages.set(`/page-${n}.css`, ["text/css", BASE_PAGE_CSS + TOOLTIP_CSS + SLIDER_PAGE_CSS + shapeCss]);
+    pages.set(`/page-${n}.css`, ["text/css", BASE_PAGE_CSS + TOOLTIP_CSS + SLIDER_PAGE_CSS + SCROLL_FIELD_CSS + shapeCss]);
     const content = `<div class="tall">Page</div>`;
     pages.set(`/page-${n}.html`, [
       "text/html",
@@ -691,6 +693,7 @@ export const pageLockChecks = async ({ check, js, css }) => {
   sheetTasks({ task });
   tooltipTasks({ task, js, drawerMarkup });
   sliderTasks({ task });
+  scrollFieldTasks({ task, js });
 
   // Elements that upgrade together read the page once.
   task("one read at upgrade", async (tab, check) => {
