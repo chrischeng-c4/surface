@@ -153,7 +153,10 @@ fn the_labels_are_options() {
     let mode = tag(&html, "data-sm-date-mode=");
     assert!(mode.contains("aria-label=\"Text\""), "{mode}");
     assert!(mode.contains("data-sm-label-input=\"Text\""), "{mode}");
-    assert!(mode.contains("data-sm-label-calendar=\"Kalender\""), "{mode}");
+    assert!(
+        mode.contains("data-sm-label-calendar=\"Kalender\""),
+        "{mode}"
+    );
     assert!(html.contains(">Datum eingeben</span>"), "{html}");
     let fields = tag(&html, "data-sm-error-empty");
     for text in ["leer", "halb", "ab {date}", "bis {date}"] {
@@ -165,7 +168,10 @@ fn the_labels_are_options() {
 fn the_default_texts_and_a_blank_one() {
     let single = html(date_picker(modal().confirm(true).confirm_label(" ")));
     let pair = html(date_range_picker(range().confirm(true)));
-    assert!(single.contains(">OK</button>"), "a blank label is the default");
+    assert!(
+        single.contains(">OK</button>"),
+        "a blank label is the default"
+    );
     let mode = tag(&single, "data-sm-date-mode=");
     assert!(mode.contains("aria-label=\"Switch to text input\""));
     assert!(mode.contains("data-sm-label-calendar=\"Switch to calendar\""));
@@ -277,7 +283,10 @@ fn fixture() -> String {
             "blank",
             date_range_picker(pair("blank", "a", "b").display_month(2026, 12)),
         ),
-        ("open", date_picker(single("served").value(value).open(true))),
+        (
+            "open",
+            date_picker(single("served").value(value).open(true)),
+        ),
         (
             "german",
             date_picker(

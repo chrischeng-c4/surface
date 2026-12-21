@@ -67,7 +67,7 @@ pub use css::{
 };
 pub use date_picker::{
     date_picker, date_range_picker, days_in_month, docked_date_picker, CalendarDate,
-    DatePickerOptions, DateRangePickerOptions, DockedDatePickerOptions,
+    DatePickerOptions, DatePickerTexts, DateRangePickerOptions, DockedDatePickerOptions,
 };
 pub use dialog::{dialog, DialogOptions};
 pub use divider::{divider, DividerInset, DividerOptions, DividerOrientation, DividerWeight};
