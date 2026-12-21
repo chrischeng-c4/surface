@@ -753,24 +753,17 @@ async fn modal_input(chrome: &Chrome, url: &str) -> Result<()> {
     show(&tab, 1).await?;
     let y = swipe_page(&tab, at, outside, 150.0).await?;
     cases.expect("swipe beside the canvas", y > at);
-    // Two fingers still zoom the page.
-    scroll_to(&tab, at).await?;
-    tab.cdp(
-        "Input.synthesizePinchGesture",
-        json!({ "x": scrim.0 + 200.0, "y": scrim.1, "scaleFactor": 2.0, "gestureSourceType": "touch" }),
-    )
-    .await?;
-    tab.settle().await?;
-    cases.expect(
-        "pinch zoom over an open modal",
-        tab.eval("visualViewport.scale > 1.5").await? == true,
-    );
-    tab.cdp(
-        "Emulation.setPageScaleFactor",
-        json!({ "pageScaleFactor": 1 }),
-    )
-    .await?;
-
+    // Two fingers still zoom the page. Without a modal is the control: only
+    // when that pinch zooms does the other one say something.
+    for (name, layers) in [
+        ("pinch zoom without a modal", 0),
+        ("pinch zoom over an open modal", 1),
+    ] {
+        show(&tab, layers).await?;
+        scroll_to(&tab, at).await?;
+        let (before, after) = pinch(&tab, scrim.0 + 200.0, scrim.1).await?;
+        cases.expect(&format!("{name} (scale {before} to {after})"), after > 1.5);
+    }
     show(&tab, 2).await?;
     let y = swipe_page(&tab, at, scrim, 150.0).await?;
     cases.expect("swipe with a nested modal", y == at);
@@ -885,6 +878,54 @@ async fn swipe(tab: &Tab, x: f64, y: f64, up: f64) -> Result<()> {
     tab.cdp("Input.dispatchTouchEvent", touch("touchEnd", json!([])))
         .await?;
     Ok(())
+}
+
+/// Two fingers that move apart around `(x, y)`. Gives the page scale before
+/// and after, then sets it back to 1. The synthesized gestures of CDP are not
+/// used: they do nothing in some headless Chrome builds.
+async fn pinch(tab: &Tab, x: f64, y: f64) -> Result<(f64, f64)> {
+    let touch = |kind: &str, apart: f64| {
+        let points = if kind == "touchEnd" {
+            json!([])
+        } else {
+            json!([{ "x": x - apart, "y": y, "id": 1 }, { "x": x + apart, "y": y, "id": 2 }])
+        };
+        json!({ "type": kind, "touchPoints": points })
+    };
+    let before = page_scale(tab).await?;
+    tab.cdp("Input.dispatchTouchEvent", touch("touchStart", 30.0))
+        .await?;
+    for step in 1..=10 {
+        let apart = 30.0 + 12.0 * f64::from(step);
+        tab.cdp("Input.dispatchTouchEvent", touch("touchMove", apart))
+            .await?;
+        tab.settle().await?;
+    }
+    tab.cdp("Input.dispatchTouchEvent", touch("touchEnd", 0.0))
+        .await?;
+    let after = page_scale(tab).await?;
+    tab.cdp(
+        "Emulation.setPageScaleFactor",
+        json!({ "pageScaleFactor": 1 }),
+    )
+    .await?;
+    tab.wait_for("visualViewport.scale === 1").await?;
+    Ok((before, after))
+}
+
+/// The page scale, when it has stopped changing.
+async fn page_scale(tab: &Tab) -> Result<f64> {
+    let mut last = f64::NAN;
+    for _ in 0..20 {
+        tab.settle().await?;
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        let scale = tab.eval_f64s("[visualViewport.scale]").await?[0];
+        if scale == last {
+            return Ok(scale);
+        }
+        last = scale;
+    }
+    anyhow::bail!("the page scale did not settle: {last}")
 }
 
 /// Press `key` from one host field until the focus is on the other one. Each
