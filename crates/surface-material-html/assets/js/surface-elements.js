@@ -1109,26 +1109,42 @@ export class SurfaceDialogElement extends SurfaceElement {
       { signal }
     );
 
-    // A dialog that the server renders open becomes modal. Removing the
-    // attribute first fires no `close` event. It waits for a microtask: in an
-    // inserted dialog the groups inside upgrade after it, and `showModal` would
-    // focus their first item before they chose their Tab stop.
-    if (dialog.open && typeof dialog.showModal === "function") {
-      queueMicrotask(() => {
-        // It left the page, was closed, or became modal meanwhile.
-        if (signal.aborted || !dialog.isConnected) return;
-        if (!dialog.open || dialog.matches(":modal")) return;
-        const focused = document.activeElement;
-        dialog.removeAttribute("open");
-        if (focused instanceof HTMLElement && dialog.contains(focused)) {
-          // The application, or the user, put the focus there.
-          dialog.showModal();
-          focused.focus({ preventScroll: true });
-          syncFits();
-        } else {
-          showModal();
+    // A dialog that the server renders open becomes modal at once. Removing the
+    // attribute first fires no `close` event.
+    if (
+      dialog.open &&
+      typeof dialog.showModal === "function" &&
+      dialog.isConnected &&
+      !dialog.matches(":modal")
+    ) {
+      const before = document.activeElement;
+      dialog.removeAttribute("open");
+      showModal();
+      if (before instanceof HTMLElement && dialog.contains(before)) {
+        // The application, or the user, put the focus there.
+        before.focus({ preventScroll: true });
+      } else {
+        // The groups inside an upgrade after the dialog, and would take a
+        // focused item for their Tab stop. A focus on the dialog or on its
+        // scroll box stays.
+        const first = document.activeElement;
+        if (
+          first instanceof HTMLElement &&
+          dialog.contains(first) &&
+          first.matches(`[autofocus], ${FOCUSABLE_SELECTOR}`)
+        ) {
+          first.blur();
         }
-      });
+        queueMicrotask(() => {
+          // It left the page or was closed meanwhile.
+          if (signal.aborted || !dialog.isConnected) return;
+          if (!dialog.matches(":modal")) return;
+          const focused = document.activeElement;
+          if (focused !== dialog && dialog.contains(focused)) return;
+          focusDialogStart(dialog);
+          syncFits();
+        });
+      }
     }
 
     dialog.addEventListener(

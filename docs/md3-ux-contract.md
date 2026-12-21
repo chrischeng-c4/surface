@@ -566,12 +566,15 @@ leaves the page.
 - The elements watch the list, menu or group inside them. An application that
   replaces that whole container, and not its items, gets no upgrade of the new
   one: the server markup then keeps each control a Tab stop.
+- The same limit holds for a search: an application that replaces the whole
+  `listbox` element, and not its options, gets no `tabindex="-1"` on the new
+  suggestions.
 - An application that replaces the focused item loses its focus, as with any
   DOM change. The group keeps one stop.
-- A dialog that the server rendered open becomes modal in a microtask, after the
-  groups inside it upgraded, so it focuses the stop of a group. That also holds
-  for a dialog that the application inserts later. Focus that the application
-  put inside it stays.
+- A dialog that the server rendered open becomes modal at once. Only the focus
+  waits a microtask, until the groups inside it upgraded, so it goes to the stop
+  of a group. That also holds for a dialog that the application inserts later.
+  Focus that the application put inside it stays.
 
 ### Parts that need the script
 
