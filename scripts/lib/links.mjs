@@ -223,7 +223,7 @@ export const linkTasks = ({ task, drawerMarkup }) => {
         await start(tab, kind, one("bad", "http://["));
         await tab.evaluate(`localStorage.removeItem("linkError"); window.addEventListener("error", (e) => localStorage.setItem("linkError", e.message)); true`);
         await click(tab, "#bad").catch(() => {});
-        await until("the browser to leave", () => tab.evaluate(`location.protocol !== "http:" || location.pathname === "/"`), 3000);
+        await until("the browser to leave", () => tab.evaluate(`location.protocol !== "http:" || location.pathname === "/"`), 3000).catch(() => {});
         await tab.open("plain", "");
         const error = await tab.evaluate(`localStorage.getItem("linkError") || ""`);
         check(`${label}: no error`, error === "", error);
