@@ -3,7 +3,7 @@
 //
 // Usage: node scripts/elements-js-probe.mjs [surface-elements.js] [surface-material.css]
 // Set CHROME to the Chrome or Chromium binary (default: the macOS Google Chrome
-// app). Exits 1 when a check fails. CI runs it in the browser-e2e job, and
+// app). Exits 1 when a check fails. CI runs it in the html-checks job, and
 // scripts/check.sh runs it when a Chrome binary is available.
 import { readFileSync } from "node:fs";
 import { checker, launch, sleep } from "./lib/cdp.mjs";
