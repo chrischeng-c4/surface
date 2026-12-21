@@ -744,6 +744,13 @@ export const pageLockChecks = async ({ check, js, css }) => {
           browser = null;
         }
         clearTimeout(timer);
+        // After two emulated fingers, headless Chrome delivers no more touch
+        // input to that browser.
+        if (browser?.tab.spent) {
+          await browser.tab.collect();
+          await browser.cdp.close();
+          browser = null;
+        }
       }
       if (browser) {
         await browser.tab.collect();

@@ -185,6 +185,8 @@ export const sheetTasks = ({ task }) => {
   }
 
   task("sheet handle, a second finger on it while the first is on the text", async (tab, check) => {
+    // Two fingers: see `spent` in page-lock.mjs.
+    tab.spent = true;
     await start(tab);
     const rested = await top(tab);
     const from = await handleAt(tab);
@@ -249,6 +251,8 @@ export const sheetTasks = ({ task }) => {
   });
 
   task("sheet handle, a second finger", async (tab, check) => {
+    // Two fingers: see `spent` in page-lock.mjs.
+    tab.spent = true;
     await start(tab);
     const rested = await top(tab);
     const from = await handleAt(tab);
