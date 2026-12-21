@@ -9,6 +9,7 @@ enum Message {
     Open,
     Nest,
     CloseNested,
+    CloseMenu,
 }
 
 #[derive(Default)]
@@ -20,6 +21,10 @@ struct App {
     popup: bool,
     /// A closing modal that only paints its exit.
     retiring: bool,
+    /// An open menu: a focus scope that Tab also closes.
+    menu: bool,
+    /// An anchored popup that leaves the host page its input.
+    anchored: bool,
 }
 
 fn button(id: &'static str) -> View<Message> {
@@ -43,6 +48,10 @@ impl Application for App {
             Message::Close => self.modal = false,
             Message::Nest => self.nested = true,
             Message::CloseNested => self.nested = false,
+            Message::CloseMenu => {
+                self.menu = false;
+                self.anchored = false;
+            }
         }
     }
 
@@ -89,13 +98,25 @@ impl Application for App {
         let retiring = self
             .retiring
             .then(|| layer("retiring").retiring_modal_overlay());
+        let menu = self.menu.then(|| {
+            layer("menu")
+                .modal(Message::CloseMenu)
+                .dismiss_modal_on_tab()
+        });
+        let anchored = self.anchored.then(|| {
+            layer("anchored")
+                .modal(Message::CloseMenu)
+                .modal_leaves_page_input()
+        });
         root.children(
             [list, button("first"), button("last")]
                 .into_iter()
                 .chain(modal)
                 .chain(nested)
                 .chain(popup)
-                .chain(retiring),
+                .chain(retiring)
+                .chain(menu)
+                .chain(anchored),
         )
     }
 }
@@ -254,4 +275,30 @@ fn a_layer_without_a_focus_scope_is_not_a_modal() {
     ] {
         assert!(!runtime(app).has_open_modal());
     }
+}
+
+#[test]
+fn a_menu_and_an_anchored_popup_leave_input_to_the_page() {
+    for app in [
+        App {
+            menu: true,
+            ..App::default()
+        },
+        App {
+            anchored: true,
+            ..App::default()
+        },
+    ] {
+        assert!(!runtime(app).has_open_modal());
+    }
+}
+
+#[test]
+fn a_menu_over_a_modal_does_not_release_the_page() {
+    let runtime = runtime(App {
+        modal: true,
+        menu: true,
+        ..App::default()
+    });
+    assert!(runtime.has_open_modal());
 }

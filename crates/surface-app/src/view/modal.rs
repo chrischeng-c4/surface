@@ -126,6 +126,12 @@ impl<M> View<M> {
         self.dismiss_on_tab = true;
         self
     }
+    /// This focus scope is an anchored popup. A web host inside another page
+    /// leaves the page its wheel and touch input.
+    #[doc(hidden)]
+    pub fn modal_leaves_page_input(self) -> Self {
+        self
+    }
     /// Preserve focus when this modal closes and its opener is gone. First
     /// try the previously focused control if it still exists in the scope
     /// below the modal, then try the given stable ID in that scope.
