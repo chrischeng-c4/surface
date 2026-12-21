@@ -624,11 +624,13 @@ inside or around the element that has it. A *destination* is a
 - The overlay closes during the click, so the page lock ends before the browser
   scrolls.
 - Focus after a link to a part of the same page (`#section`): the browser moves
-  the position and the start of the Tab order to the target. The focus does not
-  return to the trigger, so neither is undone. It returns when the target is not
-  shown, for example a hash route, and when the application called
-  `preventDefault()`. An empty `#` and `#top` count as shown: the browser goes to
-  the top of the page.
+  the position and the start of the Tab order to the target. The script does not
+  move the focus, so neither is undone. It returns the focus to the trigger when
+  the target is not shown, for example a hash route or a target inside the
+  overlay that closed, and when the application called `preventDefault()`. An
+  empty `#` and `#top` count as shown: the browser goes to the top of the page.
+  In a modal overlay the browser has then already put the focus back on the
+  trigger.
 - In the other cases the focus returns to the trigger, as before. After a link,
   that focus does not scroll the page. If the application moved the focus after
   the overlay closed, it stays there.

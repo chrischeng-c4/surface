@@ -211,6 +211,9 @@ changes for an existing page:
   Put `data-sm-drawer-keep-open` on a link that must not close it, for example
   one that shows more links:
   `.data("data-sm-drawer-keep-open", "")` on a `NavDestination`.
+- A router that stops the propagation of the click before it reaches
+  `<surface-drawer>` leaves the drawer open and the page locked. Close the drawer
+  in that router, for example with `close()` on its dialog.
 - If your code closed the drawer by a click on its toggle, remove that. A
   listener that runs after the drawer's now opens it again. `close()` and
   removing `.sm-drawer--open` stay harmless.

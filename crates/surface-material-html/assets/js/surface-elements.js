@@ -1180,7 +1180,13 @@ function closeByControl(overlay, event, close) {
  * @param {Element} link
  */
 function movesToTarget(link) {
-  const [page, ...rest] = new URL(link.getAttribute("href") || "", document.baseURI).href.split("#");
+  let url;
+  try {
+    url = new URL(link.getAttribute("href") || "", document.baseURI);
+  } catch {
+    return false;
+  }
+  const [page, ...rest] = url.href.split("#");
   if (!rest.length || page !== location.href.split("#")[0]) return false;
   let id = rest.join("#");
   if (!id) return true;
@@ -1192,7 +1198,9 @@ function movesToTarget(link) {
     }
   }
   const target = document.getElementById(id) || document.getElementsByName(id)[0];
-  return target ? target.getClientRects().length > 0 : id.toLowerCase() === "top";
+  if (!target) return id.toLowerCase() === "top";
+  // A closed dialog keeps its boxes while it fades out.
+  return !target.closest("dialog:not([open])") && target.getClientRects().length > 0;
 }
 
 /**
