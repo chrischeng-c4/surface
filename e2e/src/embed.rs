@@ -724,9 +724,15 @@ async fn modal_input(chrome: &Chrome, url: &str) -> Result<()> {
     show(&tab, 1).await?;
     scroll_to(&tab, at).await?;
     swipe(&tab, scrim.0, scrim.1, 0.0).await?;
-    tab.wait_for("host.first.control_bounds('modal').length === 0")
-        .await?;
     tab.settle().await?;
+    tab.settle().await?;
+    cases.expect(
+        "a tap on the scrim closes the dialog",
+        tab.eval("host.first.control_bounds('modal').length === 0")
+            .await?
+            == true,
+    );
+    show(&tab, 0).await?;
     let y = swipe_page(&tab, at, scrim, 150.0).await?;
     cases.expect("swipe right after the close", y > at);
     show(&tab, 3).await?;
