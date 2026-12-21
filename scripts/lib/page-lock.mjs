@@ -69,7 +69,7 @@ export const MODALS = {
 
 /** A modal drawer, as the Rust builder writes it, with `content` in its panel. */
 export function drawerMarkup(open, content) {
-  return `<surface-drawer class="sm-drawer-host" data-sm-drawer-id="nd"><dialog id="nd" class="sm-drawer sm-drawer--modal${open ? " sm-drawer--open" : ""}" data-sm-open="${open}" aria-label="Main"${openFlag(open)}><div class="sm-drawer__scrim" data-sm-drawer-close aria-hidden="true"></div><nav class="sm-drawer__panel" aria-label="Main">${content}</nav></dialog></surface-drawer>`;
+  return `<surface-drawer class="sm-drawer-host" data-sm-drawer-id="nd"><dialog id="nd" class="sm-drawer sm-drawer--modal${open ? " sm-drawer--open" : ""}" data-sm-open="${open}" aria-label="Main"${openFlag(open)}><div class="sm-drawer__scrim" data-sm-drawer-close="true" aria-hidden="true"></div><nav class="sm-drawer__panel">${content}</nav></dialog></surface-drawer>`;
 }
 
 function sheet(id, side) {

@@ -34,7 +34,9 @@ export const drawerTasks = ({ task, js, MODALS, drawerMarkup }) => {
     const at = await evaluate(`(() => { document.getElementById("toggle").click(); return ${STATE}; })()`);
     check("509 drawer: modal at the click", at === OPEN, at);
     await frame();
-    check("509 drawer: named by its label", (await evaluate(`document.getElementById("nd").getAttribute("aria-label")`)) === "Main");
+    const { result } = await tab.send("Accessibility.getFullAXTree");
+    const named = result.nodes.filter((n) => !n.ignored && n.name?.value === "Main").map((n) => n.role.value);
+    check("509 drawer: the dialog has the name, once", named.join() === "dialog", named.join());
     check("509 drawer: the first control takes the focus", (await focused()) === "nd-close", await focused());
     const inert = await evaluate(`(() => { document.getElementById("behind").focus(); return document.activeElement?.id !== "behind"; })()`);
     check("509 drawer: the page behind takes no focus", inert);
@@ -230,6 +232,13 @@ export const drawerTasks = ({ task, js, MODALS, drawerMarkup }) => {
     check("509 drawer without the script: the page scrolls", (await settled("plain")) > 500);
     await open("plain", drawerMarkup(false, PLAIN) + after, { script: false });
     check("509 drawer without the script: a closed one is hidden", await evaluate(`document.getElementById("nd").getClientRects().length === 0`));
+    // An application without surface-elements.js that sets the class itself
+    // keeps the overlay.
+    await open("plain", drawerMarkup(false, PLAIN) + after, { script: false });
+    await evaluate(`document.getElementById("nd").classList.add("sm-drawer--open"); true`);
+    const own = await evaluate(`(() => { const d = document.getElementById("nd"), p = d.querySelector("nav"), s = d.querySelector(".sm-drawer__scrim");
+      return [getComputedStyle(d).position, getComputedStyle(p).position, getComputedStyle(s).display, Math.round(d.getBoundingClientRect().height) === innerHeight].join(); })()`);
+    check("509 drawer without the script, class set by the application: an overlay with its scrim", own === "fixed,fixed,block,true", own);
     // With the script it is out of the flow again.
     await open("plain", drawerMarkup(true, PLAIN) + after, { script: false });
     await evaluate(`(() => { ${js}\n })(); true`);

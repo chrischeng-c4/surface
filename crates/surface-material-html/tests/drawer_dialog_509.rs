@@ -46,7 +46,7 @@ fn scrim_and_panel_stay_inside_and_the_panel_loses_aria_modal() {
     assert!(inside.contains("class=\"sm-drawer__scrim\""), "{html}");
     assert!(inside.contains("data-sm-drawer-close"), "{html}");
     assert!(
-        inside.contains("<nav class=\"sm-drawer__panel\" aria-label=\"Main menu\">"),
+        inside.contains("<nav class=\"sm-drawer__panel\">"),
         "{html}"
     );
     assert!(!html.contains("aria-modal"), "{html}");
@@ -92,4 +92,40 @@ fn a_standard_drawer_does_not_change() {
     );
     assert!(!html.contains("<dialog"), "{html}");
     assert!(!html.contains("sm-drawer__scrim"), "{html}");
+}
+
+#[test]
+fn a_modal_drawer_has_its_name_once() {
+    let html = drawer(NavDrawerOptions::modal("nd", "Main menu"));
+    assert_eq!(html.matches("Main menu").count(), 1, "{html}");
+    let standard = drawer(NavDrawerOptions::new("nd", "Main menu"));
+    assert!(
+        standard.contains("<nav class=\"sm-drawer__panel\" aria-label=\"Main menu\">"),
+        "{standard}"
+    );
+}
+
+/// The elements probe writes the drawer itself. This fails when the builder
+/// drifts away from that copy, around the content of the panel.
+#[test]
+fn the_markup_of_the_elements_probe_is_the_markup_of_the_builder() {
+    let script = include_str!("../../../scripts/lib/page-lock.mjs");
+    let template = script
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("return `<surface-drawer"))
+        .and_then(|rest| rest.strip_suffix("`;"))
+        .expect("the template of drawerMarkup");
+    for open in [false, true] {
+        let copy = format!("<surface-drawer{template}")
+            .replace(
+                "${open ? \" sm-drawer--open\" : \"\"}",
+                if open { " sm-drawer--open" } else { "" },
+            )
+            .replace("${openFlag(open)}", if open { " open" } else { "" })
+            .replace("${open}", &open.to_string());
+        let (start, end) = copy.split_once("${content}").expect("a content place");
+        let built = drawer(NavDrawerOptions::modal("nd", "Main").open(open));
+        assert!(built.starts_with(start), "{built}\n{start}");
+        assert!(built.ends_with(end), "{built}\n{end}");
+    }
 }
