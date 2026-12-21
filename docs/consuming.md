@@ -172,20 +172,33 @@ an existing page:
 - The element with the `id` and `.sm-drawer--modal` is a `dialog`, not a `div`.
   It has `aria-label`, and `open` when the server renders it open. The panel has
   no `aria-modal`. A selector such as `div.sm-drawer` no longer matches it.
-- Markup that you write yourself must use `<dialog>` too. The script gives a
-  `div` no Escape and no focus handling.
-- The open drawer is in the top layer and the page behind is inert. A snackbar
-  or another layer of the page is under its scrim and takes no input, whatever
-  its `z-index`.
+- Markup that you write yourself must use `<dialog>` too.
+- An old `div` fragment, for example from a cache or a server that is not
+  updated yet, still opens as an overlay with the new script, and its toggle,
+  close controls and scrim work. It has no Escape, no focus move into it, no
+  inert page and no page lock. Before, it had Escape, the first focus and a Tab
+  trap. Update the markup, the script and the style sheet together.
+- The open drawer is in the top layer and the page behind is inert. See
+  [modals cover the page layers](#modals-cover-the-page-layers).
+- The panel `<nav>` of a modal drawer has no `aria-label`. The dialog has the
+  name.
 - Tab is no longer wrapped by the script. It does not reach the page, and Chrome
   may give the focus to its own toolbar after the last control.
 - The first focus is `autofocus`, else the current destination, else the first
   control. A drawer that the server renders open takes the focus when its
   element upgrades.
 - `close` fires on the dialog when the drawer closes.
-- Without `surface-elements.js` a server-open modal drawer is in the page flow,
-  without a scrim. That also holds when your own script sets
-  `.sm-drawer--open` and you do not load ours.
+- Without `surface-elements.js` a server-open modal drawer, which has `open`,
+  is in the page flow without a scrim. A closed one that your own script opens
+  with `.sm-drawer--open` is an overlay with its scrim, as before.
+
+## Modals cover the page layers
+
+An open modal dialog, side sheet, bottom sheet, date picker or navigation drawer
+of the HTML track is in the top layer of the browser. Its scrim covers the rest
+of the page, also a snackbar, and the page takes no input, whatever the
+`z-index` of a layer. Put a message that the user must see or act on inside the
+modal, or show it after the modal closes.
 
 ## API stability
 

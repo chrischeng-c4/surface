@@ -82,7 +82,7 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 
 | Option | Default | Notes |
 | --- | --- | --- |
-| `id`, `label` | Required | Valid ID; non-blank `aria-label` on `<nav>` |
+| `id`, `label` | Required | Valid ID; non-blank `aria-label`, on `<nav>` for a standard drawer and on the `<dialog>` for a modal one |
 | `kind` | `Standard` | `NavDrawerOptions::modal(id, label)` creates a closed `Modal` drawer |
 | `open` | `true` (`Standard`), `false` (`modal`) | Adds `.sm-drawer--open` and `data-sm-open="true"|"false"` |
 | `header`, `footer` | `None` | Optional slots in `.sm-drawer__header` / `.sm-drawer__footer` |
@@ -90,7 +90,7 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | `data_attrs` | `[]` | Validated `data-*` on `.sm-drawer` |
 
 - A modal drawer is a `<dialog id="{id}" class="sm-drawer sm-drawer--modal" aria-label="{label}">`, with `open` when the server renders it open. A standard drawer is a `div`.
-- A modal drawer holds `<div class="sm-drawer__scrim" data-sm-drawer-close aria-hidden="true">` and `<nav class="sm-drawer__panel">`.
+- A modal drawer holds `<div class="sm-drawer__scrim" data-sm-drawer-close aria-hidden="true">` and `<nav class="sm-drawer__panel">`, which has no `aria-label`: the name is given once.
 - External toggle buttons use `data-sm-drawer-toggle="{id}"`; close controls inside the drawer use `data-sm-drawer-close`. The script prevents the default action of a close control, so a link with `data-sm-drawer-close` closes the drawer and does not navigate.
 - Drawer links use `.sm-drawer__link` (`--active`, `--disabled`), `.sm-drawer__icon`, `.sm-drawer__label`, and optional non-empty `.sm-drawer__badge`.
 
@@ -124,12 +124,12 @@ apply.
 | Return focus | To the toggle that opened it | Contract, pillar 5 | Met |
 | Escape | An inner overlay closes first | Contract, Escape layers | Met |
 | Page behind | Inert, and it does not scroll. Tab does not reach it. At the last control Chrome may give the focus to its own toolbar; the script no longer wraps Tab | [Page lock](../md3-ux-contract.md#page-lock-behind-a-modal) | Met |
-| Without the script | A server-open modal drawer sits in the page flow without a scrim, as a server-open dialog does; a closed one stays hidden. An open `<dialog>` is `absolute` by default, so this state (`surface-drawer:not(:defined)`) sets `position: static`, no margin, border or own size, and a `relative` panel. Measured: the drawer is 300 wide and the next element follows it | [Dialog](dialog.md) | Met |
+| Without the script | A server-open modal drawer (`[open]`) sits in the page flow without a scrim, as a server-open dialog does; a closed one stays hidden, and `.sm-drawer--open` that a script of the application sets alone gives the overlay. An open `<dialog>` is `absolute` by default, so this state (`surface-drawer:not(:defined)`) sets `position: static`, no margin, border or own size, and a `relative` panel. Measured: the drawer is 300 wide and the next element follows it | [Dialog](dialog.md) | Met |
 | Right-to-left | Opens from the right | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Forced colors | The panel keeps its `CanvasText` edge | Platform | Met |
 
 Markup changes: the outer `div` of a modal drawer is a `dialog` with
-`aria-label`, and the panel has no `aria-modal`. Builder, option and class names
+`aria-label`, and the panel has no `aria-modal` and no `aria-label`. Builder, option and class names
 stay. The standard drawer does not change. The script makes only a `<dialog>`
 modal: hand-written markup with a `div` gets the toggles and close controls, and
 no Escape or focus handling. See [consuming](../consuming.md#modal-drawer).
