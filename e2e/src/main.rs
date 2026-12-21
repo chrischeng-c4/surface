@@ -17,6 +17,7 @@ mod ime;
 mod keys;
 mod material;
 mod server;
+mod shard;
 mod smoke;
 
 use anyhow::{bail, Context, Result};

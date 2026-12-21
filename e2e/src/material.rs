@@ -276,6 +276,14 @@ pub const STEPS: &[&str] = &[
     "M522", "M523", "M524", "M525", "M526", "M527",
 ];
 
+/// The steps that a run with `shard` must reach.
+pub fn steps(shard: Option<u8>) -> Vec<&'static str> {
+    match shard {
+        None => STEPS.to_vec(),
+        Some(_) => Vec::new(),
+    }
+}
+
 const STATE: &str = "JSON.parse(window.gallery.inspect())";
 
 async fn state(tab: &Tab) -> Result<Value> {

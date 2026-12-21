@@ -80,3 +80,58 @@ fn cargo(ws: &Workspace, args: &[&str]) -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    /// The jobs of the workflow: each name and the text of its block.
+    fn jobs(workflow: &str) -> Vec<(String, String)> {
+        let mut jobs: Vec<(String, String)> = Vec::new();
+        let body = workflow.split_once("\njobs:\n").expect("no `jobs:`").1;
+        for line in body.lines() {
+            match line.strip_prefix("  ").and_then(|l| l.strip_suffix(':')) {
+                Some(name) if !name.starts_with([' ', '#']) => {
+                    jobs.push((name.to_string(), String::new()))
+                }
+                _ => {
+                    if let Some((_, block)) = jobs.last_mut() {
+                        block.push_str(line);
+                        block.push('\n');
+                    }
+                }
+            }
+        }
+        jobs
+    }
+
+    /// `browser-e2e` is a required check of `main`. It must fail when any
+    /// other job did not succeed, and a skipped required job counts as passed.
+    #[test]
+    fn the_browser_e2e_job_is_the_gate_of_all_other_jobs() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../.github/workflows/ci.yml");
+        let jobs = jobs(&std::fs::read_to_string(path).unwrap());
+        let (_, gate) = jobs
+            .iter()
+            .find(|(name, _)| name == "browser-e2e")
+            .expect("no job `browser-e2e`");
+        let needs: Vec<&str> = gate
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("needs: ["))
+            .and_then(|l| l.strip_suffix(']'))
+            .expect("`browser-e2e` has no `needs: [..]`")
+            .split(", ")
+            .collect();
+        for (name, _) in &jobs {
+            assert!(
+                name == "browser-e2e" || needs.contains(&name.as_str()),
+                "`browser-e2e` does not need `{name}`"
+            );
+        }
+        assert!(gate.contains("    if: always()\n"), "it can be skipped");
+        assert!(gate.contains("NEEDS: ${{ toJSON(needs) }}"));
+        assert!(gate.contains(r#"all(.[]; .result == "success")"#));
+        assert!(!gate.contains("matrix:"), "a matrix changes the check name");
+        assert!(!gate.contains("continue-on-error"));
+    }
+}
