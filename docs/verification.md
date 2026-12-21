@@ -553,6 +553,7 @@ switch, dialog, menu, tabs, snackbar, progress, list, tooltip and extended FAB,
 and `shared.rs` for the shared rules that need one check in many families.
 `forced_colors.rs` has the forced colors rows of issue 508 for the other
 families, and the disabled look of FAB menu, search and scroll field.
+`drawer.rs` has the modal drawer of issue 509, with and without the script.
 `rtl.rs` has the right-to-left rows of issue 508 and the mirrored symbols. All
 pass. It guards the "Material rules" tables in
 [`material-web/`](material-web.md). It extends the two checks that exist:
