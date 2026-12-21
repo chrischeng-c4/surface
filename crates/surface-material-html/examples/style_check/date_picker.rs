@@ -153,6 +153,12 @@ pub fn family() -> Family {
             .modes(FORCED),
         );
     }
+    for (name, page) in [("today-width", "date-today"), ("today-selected-width", "date-today-selected")] {
+        f.check(
+            Check::new(FORCED_TODAY, name, page, DAY, Expect::px("border-top-width", 1.0))
+                .modes(FORCED),
+        );
+    }
     for (name, prop, value) in [
         ("year-forced-fill", "background-color", "Highlight"),
         ("year-forced-number", "color", "HighlightText"),
