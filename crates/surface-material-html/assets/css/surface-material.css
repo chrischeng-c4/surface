@@ -594,6 +594,22 @@
     --sm-hit-target-min: 0px;
   }
 
+  /* The page does not scroll behind a modal (issue 509). The lock is on the
+     element that gives the viewport its overflow; the script reads which one.
+     `!important` in a layer wins over the unlayered rules of a page. */
+  :root:not([data-sm-scroll-lock="body"]):has(:is(.sm-dialog, .sm-sheet, .sm-date-picker__dialog):modal) {
+    overflow: hidden !important;
+  }
+
+  :root[data-sm-scroll-lock="body"]:has(:is(.sm-dialog, .sm-sheet, .sm-date-picker__dialog):modal) > body {
+    overflow: hidden !important;
+  }
+
+  /* A scrollbar that takes width keeps its room, so the page does not jump. */
+  :root[data-sm-scrollbar]:has(:is(.sm-dialog, .sm-sheet, .sm-date-picker__dialog):modal) {
+    scrollbar-gutter: stable !important;
+  }
+
   .sm-visually-hidden {
     position: absolute;
     inline-size: 1px;
