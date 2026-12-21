@@ -31,7 +31,8 @@ for `surface-material-html`:
 | `id`, `headline` | Required | Valid ID; non-blank accessible heading (`id="{id}-headline"`) |
 | `kind` | `Modal` | Modal uses `<dialog class="sm-sheet ...">` with scrim & focus trap; Standard uses `<aside class="sm-sheet ...">` |
 | `open` | `false` (`Modal`), `true` (`Standard`) | Renders `open` / `.sm-sheet--open` |
-| `show_drag_handle` | `true` (`BottomSheet`) | Decorative drag pill (`.sm-sheet__handle`); 48dp strip on coarse pointer, 32dp on fine pointer |
+| `show_drag_handle` | `true` (`BottomSheet`) | Drag pill (`.sm-sheet__handle`); 48dp high on coarse pointer, 32dp on fine pointer. A button on a modal sheet that closes by its scrim, else a mark with no action |
+| `handle_label` | `"Dismiss sheet"` (`BottomSheet`) | `aria-label` of the handle button. A blank value keeps the default |
 | `edge` | `End` (`SideSheet`) | `.sm-sheet--edge-end` or `.sm-sheet--edge-start`. In right-to-left the side, corners and content mirror |
 | `body` | `None` | Optional `H::Slot` in `.sm-sheet__body` |
 | `actions` | `[]` | Optional action slots in `.sm-sheet__actions` |
@@ -46,7 +47,7 @@ for `surface-material-html`:
 | Mode | Behavior |
 | --- | --- |
 | JavaScript off | Server-rendered `open(true)` modal `<dialog>` or standard `<aside>` displays in place; forms inside submit natively. |
-| JavaScript on (`<surface-sheet>`) | External `[data-sm-sheet-open="{id}"]` triggers open modal sheets via `showModal()` (or toggle `.sm-sheet--open` on standard sheets). Modal sheets trap focus, close on `[data-sm-sheet-close]`, backdrop click (unless disabled), or `Escape` (respecting **Escape layer isolation** when an inner menu/tooltip/select is open), and **restore focus to the invoking trigger** on close. A link with `data-sm-sheet-close` closes a sheet, modal or standard, and is followed: see [links in overlays](../md3-ux-contract.md#links-in-overlays-issue-553). The scrim of a modal sheet covers the other layers of the page, also a snackbar: see [modals cover the page layers](../consuming.md#modals-cover-the-page-layers). |
+| JavaScript on (`<surface-sheet>`) | External `[data-sm-sheet-open="{id}"]` triggers open modal sheets via `showModal()` (or toggle `.sm-sheet--open` on standard sheets). Modal sheets trap focus, close on `[data-sm-sheet-close]`, backdrop click (unless disabled), the handle of a bottom sheet (see below), or `Escape` (respecting **Escape layer isolation** when an inner menu/tooltip/select is open), and **restore focus to the invoking trigger** on close. A link with `data-sm-sheet-close` closes a sheet, modal or standard, and is followed: see [links in overlays](../md3-ux-contract.md#links-in-overlays-issue-553). The scrim of a modal sheet covers the other layers of the page, also a snackbar: see [modals cover the page layers](../consuming.md#modals-cover-the-page-layers). |
 
 ### Material rules
 
@@ -67,29 +68,35 @@ The board is `project/html-behavior.dc.html` on the canvas
 confirmed it on 2026-12-21.
 
 The [shared rules](../md3-ux-contract.md#behavior-and-keyboard-issue-509)
-apply. Today the handle looks draggable and does nothing: a drag of 300 px
-leaves the sheet open, and it is not focusable. A standard bottom sheet sits in
-the flow of the page.
+apply. A standard bottom sheet sits in the flow of the page.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
 | Page behind a modal sheet | It does not scroll | [Page lock](../md3-ux-contract.md#page-lock-behind-a-modal) | Met |
 | Server-open modal sheet | Becomes modal when the element upgrades | [APG modal dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/) | Met |
-| Handle | On a modal bottom sheet with `show_drag_handle` and `close_on_backdrop`, the handle strip is a `<button class="sm-sheet__handle-wrap">` around the same `span.sm-sheet__handle`. Click, Enter and Space close the sheet. The sheet has one height, so there is nothing to cycle | [Material 3 bottom sheet accessibility](https://m3.material.io/components/bottom-sheets/accessibility): the handle is a focusable button; Compose `BottomSheet`: the handle of an expanded sheet dismisses | Planned |
-| Drag | Dragging the handle down moves the surface with the pointer. A release more than 56 px down closes it, else it goes back. A drag up does nothing. `touch-action: none` is on the handle only. It applies to every sheet that closes by its scrim, with no option | Compose `SheetDefaults.PositionalThreshold` 56 dp; owner, 2026-12-20 | Planned |
-| Name | `aria-label` from the new option `BottomSheetOptions::handle_label(&str)`, default `"Dismiss sheet"` | Canvas `handle_label` | Planned |
-| Events | `returnValue` is `dismiss` for the button and `drag` for a drag. One `close` event | Platform | Planned |
-| Focus | First focus stays on `autofocus`, else the close button. The handle is in the Tab order. Its ring is drawn inside (offset -3 px), because the surface cuts what stands outside its corners. Closing returns focus to the trigger | Material 3 bottom sheet accessibility; contract pillar 5 | Met for the first focus of every modal sheet and the return. Planned for the handle |
+| Handle | On a modal bottom sheet with `show_drag_handle` and `close_on_backdrop`, the handle is a `<button class="sm-sheet__handle-wrap">` around the same `span.sm-sheet__handle`, 64 wide and centered, with a full corner. Click, Enter and Space close the sheet. The sheet has one height, so there is nothing to cycle | [Material 3 bottom sheet accessibility](https://m3.material.io/components/bottom-sheets/accessibility): the handle is a focusable button; Compose `BottomSheet`: the handle of an expanded sheet dismisses; the board | Met |
+| States | Hover 8%, press 10% and drag 16% of `on-surface-variant` behind the pill. The class `sm-sheet__handle-wrap--dragging` marks a drag. The pointer is `grab`, then `grabbing` | [State layers](../md3-ux-contract.md#pillar-3-interaction-state-layers--strict-focus-visible); the board | Met |
+| Drag | Dragging the handle down moves the surface with the pointer, for touch, mouse and pen, with pointer capture. A release more than 56 px down closes it, else it goes back. A drag up or sideways does nothing. A pointer that stays within 8 px of its start is a press, not a drag. A cancelled pointer goes back. A second finger or another mouse button does nothing. `touch-action: none` is on the handle only, so the content still scrolls. It applies to every sheet that closes by its scrim, with no option | Compose `SheetDefaults.PositionalThreshold` 56 dp; owner, 2026-12-20 | Met |
+| Name | `aria-label` from the option `BottomSheetOptions::handle_label(&str)`, default `"Dismiss sheet"` | Canvas `handle_label` | Met |
+| Events | `returnValue` is `dismiss` for the button and `drag` for a drag. One `close` event | Platform | Met |
+| Focus | First focus stays on `autofocus`, else the close button. The handle is in the Tab order, before the close button. Its ring is drawn inside (offset -3 px), because the surface cuts what stands outside its corners. Closing returns focus to the trigger | Material 3 bottom sheet accessibility; contract pillar 5 | Met |
 | Other sheets | A standard sheet, and a modal sheet with `close_on_backdrop(false)`, keep today's handle: an `aria-hidden` strip with no action. `show_drag_handle(false)` removes it, as today | Owner, 2026-12-20: sheets that do not close by their scrim do not change | Met |
-| Without JavaScript | The handle button is not shown. The strip of a sheet that does not close by its scrim stays | Shared rule | Planned |
-| Forced colors | The handle keeps its `CanvasText` fill and gets a system color focus ring | Platform | Planned |
+| Without JavaScript | The handle button is not shown (`surface-sheet:not(:defined)`). The strip of a sheet that does not close by its scrim stays. A server-open sheet gets the handle when its element upgrades; the shift for a late script was not measured | Shared rule | Met |
+| Forced colors | The handle keeps its `CanvasText` fill and gets a `CanvasText` focus ring. The hover, press and drag layers are the browser's | Platform | Met |
 | Right-to-left | The handle is centered; nothing mirrors | Surface rule | Met |
 | Links | A close link closes the sheet, modal or standard, and the browser follows it. A click that opens somewhere else leaves it open | [Links in overlays](../md3-ux-contract.md#links-in-overlays-issue-553) | Met |
 
 The script moves the surface with a constructable stylesheet, not an inline
-style. Fling speed does not count. Under reduced motion the surface goes back at
-once. The markup of the strip changes from an `aria-hidden` `div` to a `button` with
-the same class.
+style, so a strict `style-src` policy allows it. During a drag the dialog has
+`overflow: visible`, so it gets no scroll box. A sheet that goes back slides for
+200 ms with a Web Animation; under reduced motion it goes back at once. Fling
+speed does not count. The handle scrolls with the content of a long sheet, as
+before. `scripts/lib/sheet.mjs` covers the drag and the keys with real input in
+headless Chrome; Safari, Firefox and touch hardware were not measured.
+
+Where the board differs: the handle is 32 px high with a fine pointer (48 px
+with a coarse one), and the board draws 48 px. The surface keeps its padding
+above the handle, so that sheets that keep their handle do not change.
 
 ---
 

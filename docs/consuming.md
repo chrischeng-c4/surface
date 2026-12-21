@@ -224,6 +224,29 @@ changes for an existing page:
   focus after the overlay closed.
 - An old `div` fragment of a modal drawer keeps the old behavior.
 
+## Bottom sheet handle
+
+The handle of a modal bottom sheet that closes by its scrim now works
+([issue 509](https://github.com/chrischeng-c4/surface/issues/509)). Take the
+markup, the style sheet and the script from the same revision. See the
+[sheet rules](material-web/containment-extended.md#behavior-and-keyboard-issue-509).
+What changes for an existing page:
+
+- A press on the handle, or a drag of more than 56 px down, closes the sheet.
+  `close` fires once, and `returnValue` is `dismiss` or `drag`. A sheet with
+  `close_on_backdrop(false)` and a standard sheet do not change.
+- The handle is a `<button class="sm-sheet__handle-wrap">`, not an
+  `aria-hidden` `div`. A selector with `div` no longer matches it. It is now the
+  first button of the sheet, before the close button.
+- It is a new Tab stop. The first focus of a sheet that Surface opens stays as
+  it was. A sheet that you open with your own `showModal()` call now focuses the
+  handle, unless a control has `autofocus`.
+- Its name is `"Dismiss sheet"`. Translate it with
+  `BottomSheetOptions::handle_label`.
+- A rule of your application for `button` now also matches the handle.
+- Without the script the button is not shown.
+- If you added your own drag or click handler to the handle, remove it.
+
 ## Modals cover the page layers
 
 An open modal dialog, side sheet, bottom sheet, date picker or navigation drawer
