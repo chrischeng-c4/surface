@@ -35,6 +35,8 @@ export const KEYS = {
   ArrowUp: { code: "ArrowUp", keyCode: 38 },
   ArrowRight: { code: "ArrowRight", keyCode: 39 },
   ArrowDown: { code: "ArrowDown", keyCode: 40 },
+  End: { code: "End", keyCode: 35 },
+  Home: { code: "Home", keyCode: 36 },
   PageUp: { code: "PageUp", keyCode: 33 },
   PageDown: { code: "PageDown", keyCode: 34 },
   d: { code: "KeyD", keyCode: 68, text: "d" },
@@ -51,7 +53,8 @@ export const checker = () => {
   return { results, check };
 };
 
-export const launch = async ({ name = "surface-cdp" } = {}) => {
+/** `args` are more Chrome switches. */
+export const launch = async ({ name = "surface-cdp", args = [] } = {}) => {
   const userDataDir = mkdtempSync(join(tmpdir(), `${name}-`));
   const chrome = spawn(
     process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -64,6 +67,7 @@ export const launch = async ({ name = "surface-cdp" } = {}) => {
       // reports none, and then `(hover: hover)` rules do not apply.
       "--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4",
       "--no-first-run",
+      ...args,
       "about:blank",
     ],
     { stdio: "ignore" }

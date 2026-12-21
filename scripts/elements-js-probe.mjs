@@ -7,6 +7,7 @@
 // scripts/check.sh runs it when a Chrome binary is available.
 import { readFileSync } from "node:fs";
 import { checker, launch, sleep } from "./lib/cdp.mjs";
+import { pageLockChecks } from "./lib/page-lock.mjs";
 
 const root = new URL("../crates/surface-material-html/assets/", import.meta.url);
 const [
@@ -15,7 +16,12 @@ const [
 ] = process.argv.slice(2);
 const js = readFileSync(jsPath, "utf8").replace(/^export /gm, "");
 const css = readFileSync(cssPath, "utf8");
-const { send, evaluate, press, clickOn, close } = await launch({ name: "surface-elements-probe" });
+// Scrollbars that take width, also on a Mac that hides them until a scroll.
+const cdp = await launch({
+  name: "surface-elements-probe",
+  args: ["--disable-features=OverlayScrollbar,OverlayScrollbars"],
+});
+const { send, evaluate, press, clickOn, close } = cdp;
 const load = async (body) => {
   await send("Page.navigate", { url: "about:blank" });
   await sleep(200);
@@ -701,6 +707,9 @@ await noErrors("dialog with text only");
 await insertDialog(`<div class="sm-dialog__content">${"<p>Text</p>".repeat(80)}</div><button id="od-ok">OK</button>`);
 check("509 a server-open dialog with a long text focuses the action", (await focused()) === "od-ok", await focused());
 await noErrors("dialog with a long text");
+
+// The page lock and the server-open modals (issue 509).
+await pageLockChecks({ cdp, check, js, css });
 
 console.log(results.join("\n"));
 await close();
