@@ -336,8 +336,8 @@ export const scrollFieldTasks = ({ task, js }) => {
     await rest(tab);
     await shows(tab, check, "509 scroll field, read-only", "ro", 50);
     await events(tab, check, "509 scroll field, read-only", "ro", null);
-    await tab.evaluate("scrollTo(0, 100); true");
     await focus(tab, "n");
+    await tab.evaluate("scrollTo(0, 100); true");
     for (const key of ["PageUp", "PageDown"]) await tab.press(key);
     await rest(tab);
     check("509 scroll field: PageUp and PageDown do not move the page", (await tab.evaluate("scrollY")) === 100, `${await tab.evaluate("scrollY")}`);
@@ -392,7 +392,7 @@ export const scrollFieldTasks = ({ task, js }) => {
 
   task("scroll field, set by the application", async (tab, check) => {
     const reset = `<input type="reset" id="reset" value="Reset">`;
-    await open(tab, page("ltr", `<form id="form">${number("n")}${choice("c")}${reset}</form>${number("o", { form: "form" })}`));
+    await open(tab, page("ltr", `<form id="form">${reset}${number("n")}${choice("c")}</form>${number("o", { form: "form" })}`));
     for (const [how, code, n, c] of [
       ["value", `n.value = "80"; c.value = "c20"`, 80, "c20"],
       ["valueAsNumber and selectedIndex", `n.valueAsNumber = 7; c.selectedIndex = 3`, 7, "c3"],

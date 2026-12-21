@@ -14,6 +14,7 @@ mod list;
 mod menu;
 mod progress;
 mod rtl;
+mod scroll_field;
 mod shared;
 mod sheet;
 mod slider;
@@ -48,6 +49,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         extended_fab::family(),
         forced_colors::family(),
         rtl::family(),
+        scroll_field::family(),
         // Uses the pages above.
         shared::family(),
     ];
