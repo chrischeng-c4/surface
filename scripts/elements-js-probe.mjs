@@ -8,6 +8,7 @@
 import { readFileSync } from "node:fs";
 import { checker, launch, sleep } from "./lib/cdp.mjs";
 import { pageLockChecks } from "./lib/page-lock.mjs";
+import { datePickerChecks } from "./lib/date-picker.mjs";
 
 const root = new URL("../crates/surface-material-html/assets/", import.meta.url);
 const [
@@ -17,7 +18,7 @@ const [
 const js = readFileSync(jsPath, "utf8").replace(/^export /gm, "");
 const css = readFileSync(cssPath, "utf8");
 const cdp = await launch({ name: "surface-elements-probe" });
-const { send, evaluate, press, clickOn, close } = cdp;
+const { send, evaluate, press, mouse, center, clickAt, clickOn, close } = cdp;
 const load = async (body) => {
   await send("Page.navigate", { url: "about:blank" });
   await sleep(200);
@@ -714,6 +715,9 @@ await noErrors("dialog with text only");
 await insertDialog(`<div class="sm-dialog__content">${"<p>Text</p>".repeat(80)}</div><button id="od-ok">OK</button>`);
 check("509 a server-open dialog with a long text focuses the action", (await focused()) === "od-ok", await focused());
 await noErrors("dialog with a long text");
+
+// Issue 509: today, the month and the year selection of the date picker.
+await datePickerChecks({ check, js, css, send, evaluate, press, mouse, center, clickAt, clickOn });
 
 console.log(results.join("\n"));
 await close();

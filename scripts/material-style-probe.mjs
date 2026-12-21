@@ -61,6 +61,14 @@ const browser = await launch({ name: "surface-style-probe" });
 const { send, evaluate, frame, press, mouse, center, clickAt, clickOn, close } = browser;
 const q = JSON.stringify;
 
+// The date of the browser is set, so no case depends on the day of the run.
+await send("Page.enable");
+await send("Emulation.setTimezoneOverride", { timezoneId: "UTC" });
+await send("Page.addScriptToEvaluateOnNewDocument", {
+  source: `(() => { const Real = Date; const now = Real.parse("2026-12-10T12:00:00Z");
+    window.Date = class extends Real { constructor(...a) { super(...(a.length ? a : [now])); } }; })();`,
+});
+
 const limit = setTimeout(() => {
   console.log(`FAIL the run took more than ${LIMIT_MS / 1000} s`);
   process.exit(1);

@@ -6,6 +6,7 @@
 //! See `docs/verification.md`, "HTML computed style check".
 
 mod case;
+mod date_picker;
 mod dialog;
 mod drawer;
 mod extended_fab;
@@ -50,6 +51,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         forced_colors::family(),
         rtl::family(),
         scroll_field::family(),
+        date_picker::family(),
         // Uses the pages above.
         shared::family(),
     ];
