@@ -84,6 +84,7 @@ the flow of the page.
 | Without JavaScript | The handle button is not shown. The strip of a sheet that does not close by its scrim stays | Shared rule | Planned |
 | Forced colors | The handle keeps its `CanvasText` fill and gets a system color focus ring | Platform | Planned |
 | Right-to-left | The handle is centered; nothing mirrors | Surface rule | Met |
+| Links | A close link closes the sheet, modal or standard, and the browser follows it. A click that opens somewhere else leaves it open | [Links in overlays](../md3-ux-contract.md#links-in-overlays-issue-553) | Planned |
 
 The script moves the surface with a constructable stylesheet, not an inline
 style. Fling speed does not count. Under reduced motion the surface goes back at
