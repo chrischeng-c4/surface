@@ -201,6 +201,20 @@ export const tooltipTasks = ({ task, js }) => {
     await restore(tab);
   });
 
+  // No animation and no resize tells of a container that the application shows.
+  task("tooltip edge, server-open in a container that is shown later", async (tab, check) => {
+    await size(tab, 390);
+    await open(tab, `<div id="later" hidden>${served()}</div>`);
+    await rest(tab);
+    await tab.evaluate(`document.getElementById("later").hidden = false; true`);
+    await rest(tab);
+    for (const id of ["pl", "pr"]) {
+      const p = await at(tab, id);
+      check(`509 tooltip shown later, ${id}: 8 px inside`, inside(p), detail(p));
+    }
+    await restore(tab);
+  });
+
   // Without the script a popup stays centered, also past the window.
   task("tooltip edge, without the script", async (tab, check) => {
     await size(tab, 390);
