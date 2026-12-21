@@ -92,7 +92,14 @@ export const sheetTasks = ({ task }) => {
       if (!from) return;
 
       let during = null;
-      await drag(tab, from, to(0, 40), async () => (during = await top(tab)));
+      let layer = null;
+      const fill = () => tab.evaluate(`getComputedStyle(document.querySelector(${JSON.stringify(SEL)})).backgroundColor`);
+      await drag(tab, from, to(0, 40), async () => {
+        during = await top(tab);
+        layer = await fill();
+      });
+      check(`509 sheet, ${name}: the dragged state layer is 16 percent`, /\/ 0\.16\)$/.test(layer), layer);
+      check(`509 sheet, ${name}: no dragged layer after it`, !(await tab.evaluate(`!!document.querySelector(".sm-sheet__handle-wrap--dragging")`)));
       const seen = await tab.evaluate("window.seen");
       check(`509 sheet, ${name}: control, the input reaches the handle`, seen.includes(seen.find((s) => s.startsWith(`pointermove:${name}:`))), seen.slice(0, 4).join());
       check(`509 sheet, ${name}: the sheet moves with a drag of 40 px`, during === rested + 40, `${rested}->${during}`);
