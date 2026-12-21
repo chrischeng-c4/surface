@@ -347,6 +347,11 @@
   }
 
   /* `confirm`: OK, Cancel and the input mode. */
+  /* The browser's own limit is narrower than the surface on a small screen. */
+  .sm-date-picker--confirm .sm-date-picker__dialog {
+    max-inline-size: calc(100% - 32px);
+  }
+
   .sm-date-picker--confirm .sm-date-picker__nav-group {
     margin-inline-start: auto;
   }

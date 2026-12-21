@@ -4754,7 +4754,8 @@ export class SurfaceDatePickerElement extends SurfaceElement {
           (event) => {
             if (event.key !== "Enter" || event.isComposing) return;
             event.preventDefault();
-            accept();
+            // A held key: the press that opened the fields must not confirm.
+            if (!event.repeat) accept();
           },
           { signal }
         );
