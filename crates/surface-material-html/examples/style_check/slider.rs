@@ -36,16 +36,15 @@ pub fn family() -> Family {
         .modes(&modes),
     );
     for (id, page) in [("high", "slider-high"), ("low", "slider-low")] {
+        // The bubble stands above the control: the probe of the elements checks
+        // that it stays between the ends of the track.
         f.check(
             Check::new(
                 PLACE,
-                format!("{id}-inside"),
+                format!("{id}-unclipped"),
                 page,
                 ".sm-slider__bubble",
-                Expect::Position {
-                    relation: Relation::Inside,
-                    other: ".sm-slider__control",
-                },
+                Expect::Unclipped { margin: 0.0 },
             )
             .modes(&modes),
         );
