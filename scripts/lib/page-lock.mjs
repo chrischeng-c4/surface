@@ -79,14 +79,21 @@ const SHAPES = {
   "body overflow-x hidden": { css: "body { overflow-x: hidden; }" },
   "html and body overflow-x hidden": { css: "html, body { overflow-x: hidden; }" },
   "gutter on both edges": { css: "html { scrollbar-gutter: stable both-edges; }" },
+  "body that scrolls itself": {
+    css: "html { overflow-y: auto; } html, body { height: 100%; margin: 0; } body { overflow: auto; }",
+    scroller: "document.body",
+    inner: true,
+  },
   "app shell": {
     css: "html, body { margin: 0; } .shell { block-size: 100vh; overflow: auto; }",
     shell: true,
+    inner: true,
   },
 };
 
 const BASE_PAGE_CSS = `
 .tall { block-size: 3000px; }
+.page { padding-block-start: 120px; }
 .triggers { position: fixed; inset-block-start: 0; inset-inline-start: 0; display: flex; gap: 8px; }
 `;
 
@@ -147,7 +154,7 @@ export const pageLockChecks = async ({ check, js, css }) => {
   };
 
   const scrollerOf = (shape) =>
-    SHAPES[shape].shell ? `document.querySelector(".shell")` : `document.scrollingElement`;
+    SHAPES[shape].shell ? `document.querySelector(".shell")` : SHAPES[shape].scroller || `document.scrollingElement`;
   const position = (shape) => evaluate(`Math.round(${scrollerOf(shape)}.scrollTop)`);
   const reset = async (shape) => {
     await evaluate(`${scrollerOf(shape)}.scrollTop = ${START}; true`);
@@ -235,8 +242,8 @@ export const pageLockChecks = async ({ check, js, css }) => {
       await run();
       if ((await settled(shape)) === START) still.push(name);
     }
-    // An app shell scrolls with the pointer over it; its keys need the focus.
-    const wanted = SHAPES[shape].shell ? "PageDown" : "";
+    // A box that scrolls moves with the pointer over it; its keys need the focus.
+    const wanted = SHAPES[shape].inner ? "PageDown" : "";
     check(`509 lock, ${shape}: the input moves the page before`, still.join() === wanted, still.join());
     await reset(shape);
   };
@@ -284,7 +291,7 @@ export const pageLockChecks = async ({ check, js, css }) => {
         const { send, evaluate, open, reset, position, width, click, isModal, closeByButton, triggers } = tab;
         await send("Emulation.setScrollbarsHidden", { hidden });
         await open(shape, triggers([kind]));
-        if (!SHAPES[shape].shell && kind === "dialog") {
+        if (!SHAPES[shape].inner && kind === "dialog") {
           const gap = await evaluate(`innerWidth - document.documentElement.clientWidth`);
           check(`509 lock, ${shape}: ${bar}`, hidden ? gap === 0 : gap > 0, `${gap}`);
         }
@@ -553,6 +560,90 @@ export const pageLockChecks = async ({ check, js, css }) => {
     check(`509 server-open ${kind}: closed in the same task stays closed`, !(await isModal(kind)) && !(await locked()));
   });
   }
+
+  // A modal whose `open` attribute a re-render of the server removes closes as
+  // with close(): the page is free again.
+  for (const kind of ALL) {
+    for (const how of ["the server", "a click", "the application"]) {
+      task(async (tab, check) => {
+        const { evaluate, frame, clickOn, open, position, reset, settled, wheel, isModal, focused, click, triggers } = tab;
+        const { id, markup, trigger } = MODALS[kind];
+        const behind = `<button type="button" id="behind">Behind</button>`;
+        const byServer = how === "the server";
+        // The opener of a server-open modal, to open it again.
+        const body = byServer ? `${MODALS[kind].opener}${markup(true)}` : triggers([kind]);
+        await open("plain", `<div class="page">${behind}</div>${body}`);
+        await frame();
+        await evaluate(`window.closes = 0; document.getElementById("${id}").addEventListener("close", () => window.closes++); window.presses = 0; document.getElementById("behind").addEventListener("click", () => window.presses++); true`);
+        if (how === "a click") await click(kind);
+        if (how === "the application") await evaluate(`document.getElementById("${id}").showModal(); true`);
+        const name = `509 ${kind} opened by ${how}, open removed`;
+        const was = await isModal(kind);
+        await evaluate(`document.getElementById("${id}").removeAttribute("open"); true`);
+        await frame();
+        await frame();
+        check(`${name}: not modal`, was && !(await isModal(kind)), `was=${was}`);
+        check(`${name}: one close event`, (await evaluate("window.closes")) === 1, `${await evaluate("window.closes")}`);
+        if (how === "a click") {
+          check(`${name}: focus returns to the trigger`, await evaluate(`document.activeElement === document.querySelector(${JSON.stringify(trigger)})`), await focused());
+        }
+        if (kind === "date-picker") {
+          check(
+            `${name}: the toggle says closed`,
+            await evaluate(`document.getElementById("dp-toggle").getAttribute("aria-expanded") === "false" && !document.querySelector(".sm-date-picker--open")`)
+          );
+        }
+        await reset("plain");
+        await wheel(40, 500);
+        check(`${name}: the page scrolls`, (await settled("plain")) > START, `${await position("plain")}`);
+        await evaluate(`document.scrollingElement.scrollTop = 0; true`);
+        await clickOn("#behind");
+        check(`${name}: the page takes a click`, (await evaluate("window.presses")) === 1);
+        await clickOn(trigger);
+        await frame();
+        check(`${name}: opens again`, await isModal(kind));
+      });
+    }
+    // Removed and written again in one task: it stays open.
+    task(async (tab, check) => {
+      const { evaluate, frame, open, isModal } = tab;
+      const { id, markup } = MODALS[kind];
+      await open("plain", markup(true));
+      await frame();
+      await evaluate(`{ const d = document.getElementById("${id}"); window.closes = 0; d.addEventListener("close", () => window.closes++); d.removeAttribute("open"); d.setAttribute("open", ""); } true`);
+      await frame();
+      check(`509 ${kind}, open written again in the same task: stays modal`, (await isModal(kind)) && (await evaluate("window.closes")) === 0);
+    });
+    // showModal() that throws leaves the modal as the server rendered it.
+    task(async (tab, check) => {
+      const { evaluate, frame, open, clickOn } = tab;
+      const { id, markup, close } = MODALS[kind];
+      await open("plain", markup(true, 1), { script: false });
+      await evaluate(`HTMLDialogElement.prototype.showModal = () => { throw new DOMException("no", "InvalidStateError"); }; true`);
+      await evaluate(`(() => { ${js}\n })(); true`);
+      await frame();
+      const shown = await evaluate(`(() => { const d = document.getElementById("${id}"); return d.open && d.getClientRects().length > 0; })()`);
+      check(`509 ${kind}, showModal() throws: it stays shown`, shown);
+      // The element finished its upgrade: its close control works.
+      await clickOn(close);
+      await frame();
+      check(`509 ${kind}, showModal() throws: its close control works`, !(await evaluate(`document.getElementById("${id}").open`)));
+    });
+  }
+
+  // Elements that upgrade together read the page once.
+  task(async (tab, check) => {
+    const { evaluate, frame, open } = tab;
+    const many = Array.from({ length: 10 }, (_, i) =>
+      ["dialog", "bottom-sheet", "date-picker"].map((k) => MODALS[k].markup(false, 1).replaceAll(`id="`, `id="n${i}-`)).join("")
+    ).join("");
+    await open("plain", many, { script: false });
+    await evaluate(`window.reads = 0; const real = window.getComputedStyle; window.getComputedStyle = (el, ...rest) => { if (el === document.documentElement) window.reads++; return real(el, ...rest); }; true`);
+    await evaluate(`(() => { ${js}\n })(); true`);
+    await frame();
+    const reads = await evaluate("window.reads");
+    check("509 lock: 30 elements that upgrade together read the page once", reads === 1, `reads=${reads}`);
+  });
 
   const workers = Math.max(1, Math.min(4, availableParallelism()));
   const results = tasks.map(() => []);
