@@ -53,7 +53,7 @@ attributes.
 ## Declarative hooks
 
 - **Open trigger:** any enabled control on the page with `data-sm-dialog-open="{id}"`.
-- **Close trigger:** any element inside `<surface-dialog>` with `data-sm-dialog-close` (optional attribute value becomes the dialog `returnValue`, defaulting to `"dismiss"`).
+- **Close trigger:** any element inside `<surface-dialog>` with `data-sm-dialog-close` (optional attribute value becomes the dialog `returnValue`, defaulting to `"dismiss"`). On an `<a href>` the browser also follows the link.
 - **Disable backdrop close:** `close_on_backdrop(false)` writes `data-sm-close-on-backdrop="false"`.
 
 ## Classes
@@ -74,7 +74,7 @@ A dialog presents a modal decision or focused content. It uses the native HTML
 | Mode | Behavior |
 | --- | --- |
 | JavaScript off | A server-rendered `open(true)` dialog displays in place. Forms inside the dialog with `method="dialog"` or normal `action` submit natively. |
-| JavaScript on (`<surface-dialog>`) | A server-rendered `open(true)` dialog becomes modal (`showModal()`), with no `close` event. Clicking `[data-sm-dialog-open="{id}"]` calls `dialog.showModal()` and records the trigger element. Clicking `[data-sm-dialog-close]`, clicking outside `.sm-dialog__surface` (unless `data-sm-close-on-backdrop="false"`), or pressing `Escape` calls `dialog.close(...)`. On the `close` event, focus returns to the opening trigger if still connected. |
+| JavaScript on (`<surface-dialog>`) | A server-rendered `open(true)` dialog becomes modal (`showModal()`), with no `close` event. Clicking `[data-sm-dialog-open="{id}"]` calls `dialog.showModal()` and records the trigger element. Clicking `[data-sm-dialog-close]`, clicking outside `.sm-dialog__surface` (unless `data-sm-close-on-backdrop="false"`), or pressing `Escape` calls `dialog.close(...)`. On the `close` event, focus returns to the opening trigger if still connected. A link that closes the dialog is also followed: see [links in overlays](../md3-ux-contract.md#links-in-overlays-issue-553). |
 
 ## Accessibility
 
@@ -93,6 +93,7 @@ apply.
 | Page behind | It does not scroll while the dialog is modal | [Page lock](../md3-ux-contract.md#page-lock-behind-a-modal) | Met |
 | Layers | The scrim covers the other layers of the page, also a snackbar | [Modals cover the page layers](../consuming.md#modals-cover-the-page-layers) | Met |
 | Trigger | No `aria-haspopup` is added to the application's trigger | ARIA `aria-haspopup` | Met |
+| Links | A close link closes the dialog and the browser follows it. A click that opens somewhere else leaves it open | [Links in overlays](../md3-ux-contract.md#links-in-overlays-issue-553) | Met |
 
 ## Material rules
 

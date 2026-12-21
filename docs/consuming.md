@@ -192,6 +192,38 @@ an existing page:
   is in the page flow without a scrim. A closed one that your own script opens
   with `.sm-drawer--open` is an overlay with its scrim, as before.
 
+## Links in a dialog, sheet or drawer
+
+A link that closes an overlay of the HTML track is now followed
+([issue 553](https://github.com/chrischeng-c4/surface/issues/553)). Take the
+script from this revision; the markup and the style sheet do not change. See
+[links in overlays](md3-ux-contract.md#links-in-overlays-issue-553). What
+changes for an existing page:
+
+- An `<a href>` with `data-sm-dialog-close`, `data-sm-sheet-close` or, in a modal
+  drawer, `data-sm-drawer-close` navigates. Before, it only closed. If such a
+  link is only a close button, for example `href="#"`, make it a
+  `<button type="button">`. A standard drawer does not change.
+- A click with a modifier key, another `target` or `download` on such a link
+  leaves the overlay open. Before, it closed and did nothing else.
+- A destination (`.sm-drawer__link`) of a modal drawer closes the drawer, also
+  for `#section` and when your code calls `preventDefault()` to route by itself.
+  Put `data-sm-drawer-keep-open` on a link that must not close it, for example
+  one that shows more links:
+  `.data("data-sm-drawer-keep-open", "")` on a `NavDestination`.
+- A router that stops the propagation of the click before it reaches
+  `<surface-drawer>` leaves the drawer open and the page locked. Close the drawer
+  in that router, for example with `close()` on its dialog.
+- If your code closed the drawer by a click on its toggle, remove that. A
+  listener that runs after the drawer's now opens it again. `close()` and
+  removing `.sm-drawer--open` stay harmless.
+- If your code calls `preventDefault()` on a close link, the overlay closes, as
+  before, and the browser stays.
+- After a `#section` link the focus does not return to the trigger. After
+  another link it returns without scrolling the page, unless your code moved the
+  focus after the overlay closed.
+- An old `div` fragment of a modal drawer keeps the old behavior.
+
 ## Modals cover the page layers
 
 An open modal dialog, side sheet, bottom sheet, date picker or navigation drawer

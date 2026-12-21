@@ -129,3 +129,24 @@ fn the_markup_of_the_elements_probe_is_the_markup_of_the_builder() {
         assert!(built.ends_with(end), "{built}\n{end}");
     }
 }
+
+#[test]
+fn a_destination_can_ask_to_keep_the_drawer_open() {
+    // Issue 553: the script reads this attribute on the link.
+    let destination = NavDestination::new(
+        "more",
+        "More",
+        Href::new("#more").expect("a safe href"),
+        MaterialSymbol::Home,
+    )
+    .data("data-sm-drawer-keep-open", "");
+    let node = nav_drawer(
+        NavDrawerOptions::modal("nd", "Main menu").section(NavDrawerSection::new([destination])),
+    )
+    .expect("a drawer");
+    let html = render_node(&node);
+    let start = html.find("<a ").expect("a link");
+    let link = &html[start..start + html[start..].find('>').expect("a tag end")];
+    assert!(link.contains("class=\"sm-drawer__link"), "{link}");
+    assert!(link.contains("data-sm-drawer-keep-open"), "{link}");
+}

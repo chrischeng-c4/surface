@@ -1108,6 +1108,126 @@ function showServerOpen(dialog, signal, show, focusStart) {
   });
 }
 
+// Links in a dialog, sheet or modal drawer (issue 553). An overlay keeps the
+// trigger in `_returnFocus` and the link that closed it in `_followed`.
+
+/**
+ * The link that a click activates. `here` is false when the browser sends the
+ * click somewhere else: a modifier key, another button, another `target` or
+ * `download`.
+ * @param {MouseEvent} event
+ * @returns {{ link: Element, here: boolean } | null}
+ */
+function clickedLink(event) {
+  // The nearest control is what the click activates.
+  const link = /** @type {Element} */ (event.target).closest(
+    "a[href], area[href], button, input, select, textarea, summary, label"
+  );
+  if (!link?.matches("a[href], area[href]")) return null;
+  const target = (
+    link.getAttribute("target") ??
+    document.querySelector("base[target]")?.getAttribute("target") ??
+    ""
+  ).toLowerCase();
+  const here =
+    event.button === 0 &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.shiftKey &&
+    !event.altKey &&
+    !link.hasAttribute("download") &&
+    (target === "" ||
+      target === "_self" ||
+      (target === "_top" && window.top === window) ||
+      (target === "_parent" && window.parent === window));
+  return { link, here };
+}
+
+/**
+ * Close for a link. The click goes on, so the browser follows it once the
+ * overlay is closed and the page lock is over.
+ * @param {{ _followed: FollowedLink | null }} overlay
+ * @param {Event} event
+ * @param {Element} link
+ * @param {() => void} close
+ */
+function closeForLink(overlay, event, link, close) {
+  const followed = { event, link, focused: /** @type {Element | null} */ (null) };
+  overlay._followed = followed;
+  close();
+  followed.focused = document.activeElement;
+}
+
+/**
+ * A click on a close control. A link closes and is followed, unless it goes
+ * somewhere else. Anything else only closes: a button submits no form.
+ * @param {{ _followed: FollowedLink | null }} overlay
+ * @param {MouseEvent} event
+ * @param {() => void} close
+ */
+function closeByControl(overlay, event, close) {
+  const clicked = clickedLink(event);
+  if (!clicked) {
+    event.preventDefault();
+    close();
+  } else if (clicked.here) {
+    closeForLink(overlay, event, clicked.link, close);
+  }
+}
+
+/**
+ * True when the link moves the browser to a shown part of this page.
+ * @param {Element} link
+ */
+function movesToTarget(link) {
+  let url;
+  try {
+    url = new URL(link.getAttribute("href") || "", document.baseURI);
+  } catch {
+    return false;
+  }
+  const [page, ...rest] = url.href.split("#");
+  if (!rest.length || page !== location.href.split("#")[0]) return false;
+  let id = rest.join("#");
+  if (!id) return true;
+  if (!document.getElementById(id)) {
+    try {
+      id = decodeURIComponent(id);
+    } catch {
+      return false;
+    }
+  }
+  const target = document.getElementById(id) || document.getElementsByName(id)[0];
+  if (!target) return id.toLowerCase() === "top";
+  // A closed dialog keeps its boxes while it fades out.
+  return !target.closest("dialog:not([open])") && target.getClientRects().length > 0;
+}
+
+/**
+ * Return the focus to the trigger of an overlay that closed. After a link it
+ * does not undo what the browser or the application did meanwhile.
+ * @param {{ _returnFocus: HTMLElement | null, _followed: FollowedLink | null }} overlay
+ */
+function returnFocusOf(overlay) {
+  const trigger = overlay._returnFocus;
+  const followed = overlay._followed;
+  overlay._returnFocus = null;
+  overlay._followed = null;
+  if (!trigger?.isConnected) return;
+  if (!followed) {
+    trigger.focus();
+    return;
+  }
+  // The browser moved the position and the Tab order to the target.
+  if (!followed.event.defaultPrevented && movesToTarget(followed.link)) return;
+  // The application moved the focus after the overlay closed.
+  const now = document.activeElement;
+  if (now && now !== document.body && now !== followed.focused) return;
+  trigger.focus({ preventScroll: true });
+}
+
+/** @typedef {{ event: Event, link: Element, focused: Element | null }} FollowedLink */
+
 /**
  * `<surface-dialog>`: Light-DOM enhancement for native `<dialog class="sm-dialog">`.
  * Includes Escape layer isolation so inner open menus/tooltips/popups close first.
@@ -1117,6 +1237,8 @@ export class SurfaceDialogElement extends SurfaceElement {
     super();
     /** @type {HTMLElement | null} */
     this._returnFocus = null;
+    /** @type {FollowedLink | null} */
+    this._followed = null;
   }
 
   mount(signal) {
@@ -1157,6 +1279,7 @@ export class SurfaceDialogElement extends SurfaceElement {
 
     const openDialog = (trigger) => {
       this._returnFocus = trigger instanceof HTMLElement ? trigger : null;
+      this._followed = null;
       if (dialog.hasAttribute("open")) return;
       if (typeof dialog.showModal === "function") {
         showModal();
@@ -1200,9 +1323,8 @@ export class SurfaceDialogElement extends SurfaceElement {
 
         const closer = target.closest("[data-sm-dialog-close]");
         if (closer && this.contains(closer)) {
-          event.preventDefault();
           const val = closer.getAttribute("data-sm-dialog-close") || "dismiss";
-          closeDialog(val);
+          closeByControl(this, event, () => closeDialog(val));
           return;
         }
 
@@ -1250,16 +1372,7 @@ export class SurfaceDialogElement extends SurfaceElement {
       { signal }
     );
 
-    dialog.addEventListener(
-      "close",
-      () => {
-        if (this._returnFocus && this._returnFocus.isConnected) {
-          this._returnFocus.focus();
-        }
-        this._returnFocus = null;
-      },
-      { signal }
-    );
+    dialog.addEventListener("close", () => returnFocusOf(this), { signal });
   }
 }
 
@@ -1479,6 +1592,8 @@ export class SurfaceDrawerElement extends SurfaceElement {
     super();
     /** @type {HTMLElement | null} */
     this._returnFocus = null;
+    /** @type {FollowedLink | null} */
+    this._followed = null;
   }
 
   mount(signal) {
@@ -1511,12 +1626,7 @@ export class SurfaceDrawerElement extends SurfaceElement {
       syncToggleAttrs(open);
     };
 
-    const returnFocus = () => {
-      if (this._returnFocus && this._returnFocus.isConnected) {
-        this._returnFocus.focus();
-      }
-      this._returnFocus = null;
-    };
+    const returnFocus = () => returnFocusOf(this);
 
     const focusStart = () => {
       if (modal) focusDialogStart(modal, '[aria-current="page"][href]');
@@ -1556,6 +1666,7 @@ export class SurfaceDrawerElement extends SurfaceElement {
     const setOpen = (next, trigger) => {
       if (next && !isOpen()) {
         this._returnFocus = trigger instanceof HTMLElement ? trigger : null;
+        this._followed = null;
       }
       if (modal) {
         follow(next);
@@ -1590,10 +1701,24 @@ export class SurfaceDrawerElement extends SurfaceElement {
       (event) => {
         const target = event.target;
         if (!(target instanceof Element)) return;
+        const close = () => setOpen(false, null);
         const closer = target.closest("[data-sm-drawer-close]");
         if (closer && this.contains(closer)) {
-          event.preventDefault();
-          setOpen(false, null);
+          // A standard drawer keeps a close link as it was: no navigation.
+          if (!modal) {
+            event.preventDefault();
+            close();
+          } else {
+            closeByControl(this, event, close);
+          }
+          return;
+        }
+        // A destination closes the modal drawer, also when the application
+        // routes it and calls preventDefault().
+        if (!modal || !isOpen()) return;
+        const clicked = clickedLink(event);
+        if (clicked?.here && clicked.link.matches(".sm-drawer__link:not([data-sm-drawer-keep-open])")) {
+          closeForLink(this, event, clicked.link, close);
         }
       },
       { signal }
@@ -2521,6 +2646,8 @@ export class SurfaceSheetElement extends SurfaceElement {
     super();
     /** @type {HTMLElement | null} */
     this._returnFocus = null;
+    /** @type {FollowedLink | null} */
+    this._followed = null;
   }
 
   mount(signal) {
@@ -2533,6 +2660,7 @@ export class SurfaceSheetElement extends SurfaceElement {
 
     const openSheet = (trigger) => {
       this._returnFocus = trigger instanceof HTMLElement ? trigger : null;
+      this._followed = null;
       if (isModal) {
         const dlg = /** @type {HTMLDialogElement} */ (sheet);
         if (dlg.hasAttribute("open")) return;
@@ -2567,10 +2695,9 @@ export class SurfaceSheetElement extends SurfaceElement {
         sheet.setAttribute("data-sm-open", "false");
         if (sheet instanceof HTMLElement) sheet.hidden = true;
         sheet.dispatchEvent(new Event("close"));
-        if (this._returnFocus && this._returnFocus.isConnected) {
-          this._returnFocus.focus();
-        }
-        this._returnFocus = null;
+        // After a link: once the click is done, as for a modal sheet.
+        if (this._followed) setTimeout(() => returnFocusOf(this));
+        else returnFocusOf(this);
       }
     };
 
@@ -2598,8 +2725,7 @@ export class SurfaceSheetElement extends SurfaceElement {
         if (!(target instanceof Element)) return;
         const closer = target.closest("[data-sm-sheet-close]");
         if (closer && this.contains(closer)) {
-          event.preventDefault();
-          closeSheet("dismiss");
+          closeByControl(this, event, () => closeSheet("dismiss"));
           return;
         }
         if (
@@ -2657,10 +2783,7 @@ export class SurfaceSheetElement extends SurfaceElement {
         "close",
         () => {
           sheet.classList.remove("sm-sheet--open");
-          if (this._returnFocus && this._returnFocus.isConnected) {
-            this._returnFocus.focus();
-          }
-          this._returnFocus = null;
+          returnFocusOf(this);
         },
         { signal }
       );
