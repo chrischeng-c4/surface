@@ -134,6 +134,13 @@ fn ok_is_disabled_until_the_dates_are_complete_and_allowed() {
 }
 
 #[test]
+fn a_year_over_9999_cannot_be_confirmed() {
+    // A date field of a form and a server take four digits.
+    let html = html(date_picker(modal().confirm(true).value(date(10000, 1, 1))));
+    assert!(ok_is_disabled(&html), "{html}");
+}
+
+#[test]
 fn the_labels_are_options() {
     let html = html(date_picker(
         modal()
@@ -286,6 +293,15 @@ fn fixture() -> String {
         (
             "open",
             date_picker(single("served").value(value).open(true)),
+        ),
+        ("sept", date_picker(single("sept").value(date(2027, 9, 15)))),
+        (
+            "plainpair",
+            date_range_picker(
+                DateRangePickerOptions::<Plain>::new("plainpair", "in", "out", "Stay")
+                    .today(server)
+                    .range(Some(date(2027, 9, 18)), Some(date(2027, 9, 24))),
+            ),
         ),
         (
             "german",

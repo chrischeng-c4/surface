@@ -305,6 +305,100 @@ export const confirmChecks = async (tools) => {
     is("without the script the fields do not stop the form", await evaluate(`[document.getElementById("form").checkValidity(), [...new FormData(document.getElementById("form"))].length]`), [true, 2]);
   });
 
+  const native = (id) => q(id, "input[name]");
+
+  await section("confirm: inputs of another kind", async () => {
+    // A customized built-in element has a longer prototype chain.
+    await start(form("ok").replace('<input id="ok-input"', '<input is="x-date" id="ok-input"'));
+    await evaluate(`customElements.define("x-date", class extends HTMLInputElement {}, { extends: "input" }); true`);
+    is("control: the input is the customized one", await evaluate(`${native("ok")}.constructor !== HTMLInputElement && ${native("ok")} instanceof HTMLInputElement`), true);
+    await toggle("ok");
+    await day("ok", "2027-03-22");
+    await ok("ok");
+    is("a customized input: OK writes it and closes", [await log(), await values("ok"), await open("ok")], [["input:ok", "change:ok"], ["2027-03-22"], false]);
+    await start(form("ok"));
+    await evaluate(`(() => { const frame = document.body.appendChild(document.createElement("iframe")); const old = ${native("ok")};
+      const made = frame.contentDocument.importNode(old, true); old.replaceWith(document.adoptNode(made)); frame.remove(); return true; })()`);
+    is("control: the input is from another window", await evaluate(`${native("ok")} instanceof HTMLInputElement`), false);
+    await toggle("ok");
+    await day("ok", "2027-03-22");
+    await ok("ok");
+    is("an input of another window: OK writes it and closes", [await log(), await values("ok"), await open("ok")], [["input:ok", "change:ok"], ["2027-03-22"], false]);
+  });
+
+  await section("confirm: order, silent writes and long years", async () => {
+    await start(form("pair", "ok"));
+    await toggle("pair");
+    await mode("pair");
+    await fill("pair", "start", "2027-04-10");
+    await leave("pair");
+    is("a start after the end, when only the start was left", [await error("pair"), await okOff("pair")], [["Choose an end date on or after the start date.", ["end"], true], true]);
+    await cancel("pair");
+    await toggle("ok");
+    const shows = async (iso) => {
+      await until(iso, async () => (await chosen("ok"))[0] === iso, 1000).catch(() => {});
+      return chosen("ok");
+    };
+    await evaluate(`Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(${native("ok")}, "2027-04-07"); true`);
+    is("a write past the setter, with no event, shows at once", [await shows("2027-04-07"), await title("ok")], [["2027-04-07"], "April 2027"]);
+    await evaluate(`${native("ok")}.stepUp(); true`);
+    is("stepUp shows at once", await shows("2027-04-08"), ["2027-04-08"]);
+    await cancel("ok");
+    await toggle("ok");
+    await mode("ok");
+    await fill("ok", "date", "12000-05-05");
+    await leave("ok");
+    is("a year over 9999 is an error", [await okOff("ok"), (await error("ok"))[0]], [true, "Choose a date up to April 25, 2027."]);
+    await evaluate(`${native("ok")}.max = ""; true`);
+    await fill("ok", "date", "12000-05-05");
+    await leave("ok");
+    is("without max, the last year is 9999", [await okOff("ok"), (await error("ok"))[0], await evaluate(`${field("ok", "date")}.max`)], [true, "Choose a date up to December 31, 9999.", "9999-12-31"]);
+    await mode("ok");
+    is("the calendar still has its days", await evaluate(`${all("ok", ".sm-date-picker__day")}.length >= 28`), true);
+    await evaluate(`${native("ok")}.value = "12000-01-01"; true`);
+    await until("OK off", () => okOff("ok"), 1000).catch(() => {});
+    is("a written year over 9999: OK is off and the days show", [await okOff("ok"), await evaluate(`${all("ok", ".sm-date-picker__day")}.length >= 28`)], [true, true]);
+  });
+
+  await section("date pickers on a narrow screen", async () => {
+    /** Sideways overflow of the dialog; a day; its touch target; the rows. */
+    const sizes = (id) =>
+      evaluate(`(() => { const dialog = ${q(id, "dialog")}; const days = ${all(id, ".sm-date-picker__day")};
+        const box = days[10].getBoundingClientRect(); const below = days[17].getBoundingClientRect();
+        return { over: dialog.scrollWidth - dialog.clientWidth, width: box.width, height: box.height,
+          target: Number.parseFloat(getComputedStyle(days[10], "::after").minHeight) || 0, pitch: below.top - box.top }; })()`);
+    for (const width of [390, 320]) {
+      await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false });
+      for (const name of ["plain", "sept"]) {
+        await start(form(name));
+        await toggle(name);
+        const got = await sizes(name);
+        is(`${width} px, ${name}: no sideways scroll`, got.over, 0);
+        is(`${width} px, ${name}: the day is a circle, target and rows 40 px or more`, [Math.abs(got.width - got.height) < 0.5, Math.max(got.target, got.height) >= 40, got.pitch >= 39.5], [true, true, true]);
+        is(`${width} px, ${name}: the day is 40 px, narrower at 320`, width === 390 ? Math.round(got.width) === 40 : got.width >= 32 && got.width < 40, true);
+        await clickOn(`#${name} .sm-date-picker__title`);
+        is(`${width} px, ${name}: the years do not scroll sideways`, await evaluate(`(() => { const d = ${q(name, "dialog")}; const y = ${q(name, ".sm-date-picker__years")}; return [d.scrollWidth - d.clientWidth, y.scrollWidth - y.clientWidth]; })()`), [0, 0]);
+      }
+    }
+    await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+    await start(form("sept"));
+    await toggle("sept");
+    is("320 px with a coarse pointer: no sideways scroll", (await sizes("sept")).over, 0);
+    await send("Emulation.setTouchEmulationEnabled", { enabled: false });
+    /** The two labels, the two inputs and the toggle of a range on the page. */
+    const rows = () =>
+      evaluate(`(() => { const box = (e) => e.getBoundingClientRect(); const [a, b] = ${all("plainpair", "input[name]")}.map(box);
+        const [c, d] = ${all("plainpair", ".sm-date-picker__label")}.map(box); const t = box(${q("plainpair", "[data-sm-date-toggle]")});
+        return [Math.abs(a.top - b.top) < 1, Math.abs(c.top - d.top) < 1, c.bottom <= a.top, Math.abs(c.left - a.left) < 1,
+          Math.abs(t.top + t.height / 2 - (a.top + a.height / 2)) < 1, document.documentElement.scrollWidth <= innerWidth]; })()`);
+    for (const width of [320, 1280]) {
+      await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false });
+      await start(form("plainpair"));
+      is(`${width} px: the range inputs are one row under their labels, the toggle centred on them`, await rows(), [true, true, true, true, true, true]);
+    }
+    await send("Emulation.clearDeviceMetricsOverride");
+  });
+
   await section("confirm: phone, low window, touch and right-to-left", async () => {
     await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 420, deviceScaleFactor: 1, mobile: false });
     await start(`<style>body { min-height: 2000px; }</style>` + form("pair"));
