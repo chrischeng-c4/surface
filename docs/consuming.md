@@ -295,8 +295,11 @@ the track before. For an existing application:
 - The script listens on `<surface-slider>` in the capture phase. A listener of
   the application on the input or above reads the new `aria-valuetext`.
 - A value that the application sets by script needs an `input` event, as before.
-- The track of the slider is a size container (`container-type: inline-size`).
-  In a parent that shrinks to its content, it takes the width of a native range.
+- The track of the slider is a size container (`container-type: inline-size`),
+  and `.sm-slider__control` is a grid and not a flex row. A slider gets as
+  narrow as before, and in a parent that shrinks to its content the track takes
+  the width of a native range. Check a rule of your own on the control or on its
+  icons.
 - The right-to-left and narrow cases need no CSS of the application. Remove a
   rule of your own that places `.sm-slider__bubble`.
 - Deploy `surface-material.css` and `surface-elements.js` from one revision.

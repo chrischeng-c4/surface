@@ -101,7 +101,13 @@ SliderOptions::new("disk", "disk", "Disk use").value(40.0).value_format("{value}
 
 `value_format` takes the place of `value_text`. A blank format and one without
 `{value}` are ignored: they would read the same text at each value. The number
-is the value of the input, and the server writes the format too.
+is the value of the input, and the server writes the format too. The server
+takes its value to a step as the browser does, for the text and the fill.
+
+The number has a decimal point, not the decimal comma of a locale. Set the
+direction of a right-to-left slider with `dir`: the CSS `direction: rtl` without
+it puts the bubble outside the track. A listener on the document that stops
+`input` in the capture phase keeps the old text.
 
 A value that the application sets by script, without an event, changes neither
 the fill, the bubble nor `aria-valuetext`. The application dispatches `input`
