@@ -6520,6 +6520,12 @@
     cursor: grabbing;
   }
 
+  /* The dragged state layer of the contract, over hover and press. */
+  button.sm-sheet__handle-wrap.sm-sheet__handle-wrap--dragging {
+    background-color: color-mix(in srgb, var(--md-sys-color-on-surface-variant) 16%, transparent);
+    cursor: grabbing;
+  }
+
   button.sm-sheet__handle-wrap:focus-visible {
     outline: var(--md-sys-state-focus-ring-width, 3px) solid var(--md-sys-color-secondary);
     outline-offset: calc(-1 * var(--md-sys-state-focus-ring-width, 3px));

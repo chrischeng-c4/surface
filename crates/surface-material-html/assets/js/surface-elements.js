@@ -2711,7 +2711,9 @@ function attachSheetDrag(host, dialog, signal, close) {
   // The click that follows a drag is no press of the button.
   let dragged = false;
 
+  const DRAGGING = "sm-sheet__handle-wrap--dragging";
   const reset = () => {
+    drag?.handle.classList.remove(DRAGGING);
     drag = null;
     back?.cancel();
     back = null;
@@ -2767,6 +2769,7 @@ function attachSheetDrag(host, dialog, signal, close) {
       if (drag?.id !== move.pointerId) return;
       drag.moved ||= moved(move, drag);
       if (!drag.moved) return;
+      drag.handle.classList.add(DRAGGING);
       drag.offset = Math.max(0, move.clientY - drag.y);
       shift(drag.offset);
     },
