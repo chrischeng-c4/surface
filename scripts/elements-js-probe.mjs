@@ -30,6 +30,17 @@ const load = async (body) => {
 
 const { results, check } = checker();
 
+// A page that loops answers nothing: print what ran and fail.
+setTimeout(() => {
+  console.log(results.join("\n"));
+  console.log("FAIL the probe did not finish in 5 minutes");
+  process.exit(1);
+}, 300_000).unref();
+
+// The page lock and the server-open modals (issue 509), in browsers of their
+// own. First, so that its results exist when a later case hangs.
+await pageLockChecks({ check, js, css });
+
 // H5 + H6: search inside a modal dialog.
 await load(`
 <surface-dialog data-sm-dialog-id="dlg"><dialog class="sm-dialog" id="dlg"><div class="sm-dialog__surface">
@@ -703,9 +714,6 @@ await noErrors("dialog with text only");
 await insertDialog(`<div class="sm-dialog__content">${"<p>Text</p>".repeat(80)}</div><button id="od-ok">OK</button>`);
 check("509 a server-open dialog with a long text focuses the action", (await focused()) === "od-ok", await focused());
 await noErrors("dialog with a long text");
-
-// The page lock and the server-open modals (issue 509).
-await pageLockChecks({ check, js, css });
 
 console.log(results.join("\n"));
 await close();

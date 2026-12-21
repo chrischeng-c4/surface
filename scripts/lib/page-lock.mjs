@@ -274,9 +274,8 @@ export const pageLockChecks = async ({ check, js, css }) => {
   };
   };
 
-  /** Each task is `[name, async (tab, check)]`. */
   const tasks = [];
-  const task = (run) => tasks.push(run);
+  const task = (name, run) => tasks.push({ name, run });
 
   // Position and width before, during and after, with a scrollbar that takes
   // width and with one that does not.
@@ -287,7 +286,7 @@ export const pageLockChecks = async ({ check, js, css }) => {
   for (const hidden of [false, true]) {
     const bar = hidden ? "overlay scrollbar" : "classic scrollbar";
     for (const [shape, kind] of jumpCases) {
-      task(async (tab, check) => {
+      task(`no jump, ${shape}, ${kind}, ${bar}`, async (tab, check) => {
         const { send, evaluate, open, reset, position, width, click, isModal, closeByButton, triggers } = tab;
         await send("Emulation.setScrollbarsHidden", { hidden });
         await open(shape, triggers([kind]));
@@ -314,7 +313,7 @@ export const pageLockChecks = async ({ check, js, css }) => {
 
   // The input does not move the page.
   for (const [shape, kind] of jumpCases) {
-    task(async (tab, check) => {
+    task(`input, ${shape}, ${kind}`, async (tab, check) => {
       const { evaluate, open, reset, position, settled, click, isModal, focused, moving, control, wheel, touch, panelPoint, closeByButton, triggers } = tab;
       await open(shape, triggers([kind]));
       if (kind === "dialog") await control(shape);
@@ -376,7 +375,7 @@ export const pageLockChecks = async ({ check, js, css }) => {
     check(`509 lock ${name}: ${want ? "locked" : "free"}`, got === want, `locked=${got}`);
   };
   const byId = (id) => `document.getElementById("${id}")`;
-  task(async (tab, check) => {
+  task("lock, two modals", async (tab, check) => {
     const { send, evaluate, frame, press, clickOn, open, reset, position, settled, width, isModal, focused, wheel, click, closeByButton, triggers } = tab;
     const locked = (shape) => lockedIn(tab, shape);
     const follow = followIn(tab, check);
@@ -388,7 +387,7 @@ export const pageLockChecks = async ({ check, js, css }) => {
   await follow("after the outer closed first", `${byId("dlg")}.close()`, true);
   await follow("after the last closed", `${byId("bs")}.close()`, false);
   });
-  task(async (tab, check) => {
+  task("lock, nested and removed", async (tab, check) => {
     const { send, evaluate, frame, press, clickOn, open, reset, position, settled, width, isModal, focused, wheel, click, closeByButton, triggers } = tab;
     const locked = (shape) => lockedIn(tab, shape);
     const follow = followIn(tab, check);
@@ -398,7 +397,7 @@ export const pageLockChecks = async ({ check, js, css }) => {
   await follow("after the inner is removed", `${byId("bs")}.closest("surface-sheet").remove()`, true);
   await follow("after the open modal left the document", `${byId("dlg")}.closest("surface-dialog").remove()`, false);
   });
-  task(async (tab, check) => {
+  task("lock, a moved modal", async (tab, check) => {
     const { send, evaluate, frame, press, clickOn, open, reset, position, settled, width, isModal, focused, wheel, click, closeByButton, triggers } = tab;
     const locked = (shape) => lockedIn(tab, shape);
     const follow = followIn(tab, check);
@@ -409,7 +408,7 @@ export const pageLockChecks = async ({ check, js, css }) => {
   check("509 lock: a moved dialog is still modal", await isModal("dialog"));
   await follow("after the moved modal closed", `${byId("dlg")}.close()`, false);
   });
-  task(async (tab, check) => {
+  task("lock, opened by the application", async (tab, check) => {
     const { send, evaluate, frame, press, clickOn, open, reset, position, settled, width, isModal, focused, wheel, click, closeByButton, triggers } = tab;
     const locked = (shape) => lockedIn(tab, shape);
     const follow = followIn(tab, check);
@@ -428,7 +427,7 @@ export const pageLockChecks = async ({ check, js, css }) => {
   );
   await evaluate(`${byId("dlg")}.close(); true`);
   });
-  task(async (tab, check) => {
+  task("lock, a dialog without its element", async (tab, check) => {
     const { send, evaluate, frame, press, clickOn, open, reset, position, settled, width, isModal, focused, wheel, click, closeByButton, triggers } = tab;
     const locked = (shape) => lockedIn(tab, shape);
     const follow = followIn(tab, check);
@@ -437,7 +436,7 @@ export const pageLockChecks = async ({ check, js, css }) => {
   await follow("with a Surface dialog without its element", `${byId("bare")}.showModal()`, true);
   await follow("after it closed", `${byId("bare")}.close()`, false);
   });
-  task(async (tab, check) => {
+  task("lock, read again before showModal()", async (tab, check) => {
     const { send, evaluate, frame, press, clickOn, open, reset, position, settled, width, isModal, focused, wheel, click, closeByButton, triggers } = tab;
     const locked = (shape) => lockedIn(tab, shape);
     const follow = followIn(tab, check);
@@ -453,7 +452,7 @@ export const pageLockChecks = async ({ check, js, css }) => {
     `${await position("plain")}`
   );
   });
-  task(async (tab, check) => {
+  task("a short page", async (tab, check) => {
     const { send, evaluate, frame, press, clickOn, open, reset, position, settled, width, isModal, focused, wheel, click, closeByButton, triggers } = tab;
     const locked = (shape) => lockedIn(tab, shape);
     const follow = followIn(tab, check);
@@ -470,7 +469,7 @@ export const pageLockChecks = async ({ check, js, css }) => {
     `before=${short} during=${await width()}`
   );
   });
-  task(async (tab, check) => {
+  task("server-open dialog in a sheet", async (tab, check) => {
     const { send, evaluate, frame, press, clickOn, open, reset, position, settled, width, isModal, focused, wheel, click, closeByButton, triggers } = tab;
     const locked = (shape) => lockedIn(tab, shape);
     const follow = followIn(tab, check);
@@ -485,7 +484,7 @@ export const pageLockChecks = async ({ check, js, css }) => {
   check("509 server-open dialog in a sheet: on top on load", await onTop());
   check("509 server-open dialog in a sheet: holds the focus", (await focused()) === "dlg-close", await focused());
   });
-  task(async (tab, check) => {
+  task("server-open date-picker with no enabled day", async (tab, check) => {
     const { send, evaluate, frame, press, clickOn, open, reset, position, settled, width, isModal, focused, wheel, click, closeByButton, triggers } = tab;
     const locked = (shape) => lockedIn(tab, shape);
     const follow = followIn(tab, check);
@@ -503,7 +502,7 @@ export const pageLockChecks = async ({ check, js, css }) => {
   // Server-open: modal on load, in the same task as an insertion, with the
   // first focus inside.
   for (const kind of ALL) {
-  task(async (tab, check) => {
+  task(`server-open, ${kind}`, async (tab, check) => {
     const { send, evaluate, frame, press, clickOn, open, reset, position, settled, width, isModal, focused, wheel, click, closeByButton, triggers } = tab;
     const locked = (shape) => lockedIn(tab, shape);
     const follow = followIn(tab, check);
@@ -565,7 +564,7 @@ export const pageLockChecks = async ({ check, js, css }) => {
   // with close(): the page is free again.
   for (const kind of ALL) {
     for (const how of ["the server", "a click", "the application"]) {
-      task(async (tab, check) => {
+      task(`open removed, ${kind}, opened by ${how}`, async (tab, check) => {
         const { evaluate, frame, clickOn, open, position, reset, settled, wheel, isModal, focused, click, triggers } = tab;
         const { id, markup, trigger } = MODALS[kind];
         const behind = `<button type="button" id="behind">Behind</button>`;
@@ -583,11 +582,14 @@ export const pageLockChecks = async ({ check, js, css }) => {
         if (how === "the application") await evaluate(`document.getElementById("${id}").showModal(); true`);
         const name = `509 ${kind} opened by ${how}, open removed`;
         const was = await isModal(kind);
+        await evaluate(`document.getElementById("${id}").returnValue = "chosen"; true`);
         await evaluate(`document.getElementById("${id}").removeAttribute("open"); true`);
         await frame();
         await frame();
         check(`${name}: not modal`, was && !(await isModal(kind)), `was=${was}`);
         check(`${name}: one close event`, (await evaluate("window.closes")) === 1, `${await evaluate("window.closes")}`);
+        const value = await evaluate(`document.getElementById("${id}").returnValue`);
+        check(`${name}: returnValue is empty`, value === "", value);
         if (how === "a click") {
           check(`${name}: focus returns to the trigger`, await evaluate(`document.activeElement === document.querySelector(${JSON.stringify(trigger)})`), await focused());
         }
@@ -609,7 +611,7 @@ export const pageLockChecks = async ({ check, js, css }) => {
       });
     }
     // Removed and written again in one task: it stays open.
-    task(async (tab, check) => {
+    task(`open written again, ${kind}`, async (tab, check) => {
       const { evaluate, frame, open, isModal } = tab;
       const { id, markup } = MODALS[kind];
       await open("plain", markup(true));
@@ -619,7 +621,7 @@ export const pageLockChecks = async ({ check, js, css }) => {
       check(`509 ${kind}, open written again in the same task: stays modal`, (await isModal(kind)) && (await evaluate("window.closes")) === 0);
     });
     // showModal() that throws leaves the modal as the server rendered it.
-    task(async (tab, check) => {
+    task(`showModal() throws, ${kind}`, async (tab, check) => {
       const { evaluate, frame, open } = tab;
       const { id, markup, close } = MODALS[kind];
       await open("plain", markup(true, 1), { script: false });
@@ -636,7 +638,7 @@ export const pageLockChecks = async ({ check, js, css }) => {
   }
 
   // Elements that upgrade together read the page once.
-  task(async (tab, check) => {
+  task("one read at upgrade", async (tab, check) => {
     const { evaluate, frame, open } = tab;
     const many = Array.from({ length: 10 }, (_, i) =>
       ["dialog", "bottom-sheet", "date-picker"].map((k) => MODALS[k].markup(false, 1).replaceAll(`id="`, `id="n${i}-`)).join("")
@@ -649,29 +651,54 @@ export const pageLockChecks = async ({ check, js, css }) => {
     check("509 lock: 30 elements that upgrade together read the page once", reads === 1, `reads=${reads}`);
   });
 
+  // A task that takes longer hangs: a page that loops answers nothing. Its
+  // browser stops and the task fails. After a few of those the rest does not
+  // run, so that the probe ends.
+  const TASK_LIMIT_MS = 60_000;
+  const MOST_HUNG = 4;
+  let hung = 0;
+  const startTab = async () => {
+    // Scrollbars that take width, also on a Mac that hides them until a scroll.
+    const cdp = await launch({
+      name: "surface-lock-probe",
+      args: ["--disable-features=OverlayScrollbar,OverlayScrollbars", "--disable-smooth-scrolling"],
+    });
+    const tab = tabOf(cdp);
+    await tab.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+    return { cdp, tab };
+  };
   const workers = Math.max(1, Math.min(4, availableParallelism()));
   const results = tasks.map(() => []);
   let next = 0;
   await Promise.all(
     Array.from({ length: workers }, async () => {
-      // Scrollbars that take width, also on a Mac that hides them until a scroll.
-      const cdp = await launch({
-        name: "surface-lock-probe",
-        args: ["--disable-features=OverlayScrollbar,OverlayScrollbars", "--disable-smooth-scrolling"],
-      });
-      const tab = tabOf(cdp);
-      await tab.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+      let browser = null;
       while (next < tasks.length) {
         const n = (next += 1) - 1;
-        const report = (...line) => results[n].push(line);
-        try {
-          await tasks[n](tab, report);
-        } catch (error) {
-          report(`509 lock: task ${n}`, false, String(error));
+        const { name, run } = tasks[n];
+        if (hung >= MOST_HUNG) {
+          results[n].push([`509 lock: ${name}`, false, "did not run: other tasks hung"]);
+          continue;
         }
+        browser ||= await startTab();
+        let over = false;
+        const report = (...line) => over || results[n].push(line);
+        let timer;
+        const limit = new Promise((resolve) => (timer = setTimeout(resolve, TASK_LIMIT_MS, "hung")));
+        const done = run(browser.tab, report).catch((error) => report(`509 lock: ${name}`, false, String(error)));
+        if ((await Promise.race([done, limit])) === "hung") {
+          report(`509 lock: ${name}`, false, `did not finish in ${TASK_LIMIT_MS / 1000} s`);
+          over = true;
+          hung += 1;
+          await browser.cdp.close();
+          browser = null;
+        }
+        clearTimeout(timer);
       }
-      await tab.collect();
-      await cdp.close();
+      if (browser) {
+        await browser.tab.collect();
+        await browser.cdp.close();
+      }
     })
   );
   for (const line of results.flat()) check(...line);
