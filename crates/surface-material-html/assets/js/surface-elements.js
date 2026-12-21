@@ -995,6 +995,97 @@ function focusDialogStart(dialog) {
   if (content) content.scrollTop = 0;
 }
 
+// The modals that lock the page; `base.css` names the same ones.
+const SURFACE_MODAL = ":is(.sm-dialog, .sm-sheet, .sm-date-picker__dialog):modal";
+
+/**
+ * Tell the style sheet what to lock while a modal is open: the element that
+ * gives the viewport its overflow, and whether its scrollbar takes width. CSS
+ * cannot read either. While a modal is open the lock changes both, so the last
+ * answer stays.
+ */
+function readScrollLock() {
+  const html = document.documentElement;
+  const body = document.body;
+  if (!body || document.querySelector(SURFACE_MODAL)) return;
+  const visible = (/** @type {CSSStyleDeclaration} */ style) =>
+    style.overflowX === "visible" && style.overflowY === "visible";
+  const style = getComputedStyle(html);
+  if (visible(style) && !visible(getComputedStyle(body))) {
+    html.setAttribute("data-sm-scroll-lock", "body");
+  } else {
+    html.removeAttribute("data-sm-scroll-lock");
+  }
+  // A gutter of the page's own already keeps the room.
+  const gutter = style.getPropertyValue("scrollbar-gutter");
+  html.toggleAttribute(
+    "data-sm-scrollbar",
+    (!gutter || gutter === "auto") && window.innerWidth > html.clientWidth
+  );
+}
+
+/**
+ * A dialog that the server rendered open becomes modal at once; only the focus
+ * waits a microtask. Removing the attribute first fires no `close` event.
+ * @param {HTMLDialogElement} dialog
+ * @param {AbortSignal} signal
+ * @param {() => void} show Calls `showModal()`.
+ * @param {() => void} focusStart Puts the first focus.
+ */
+function makeServerOpenModal(dialog, signal, show, focusStart) {
+  const waits = () =>
+    dialog.open &&
+    typeof dialog.showModal === "function" &&
+    dialog.isConnected &&
+    !dialog.matches(":modal");
+  if (!waits()) return;
+  // Inside another server-open dialog that is not modal yet: that one goes
+  // first, or it would cover this one.
+  const outer = dialog.parentElement?.closest("dialog[open]");
+  if (outer && !outer.matches(":modal")) {
+    queueMicrotask(() => {
+      if (!signal.aborted && waits()) showServerOpen(dialog, signal, show, focusStart);
+    });
+    return;
+  }
+  showServerOpen(dialog, signal, show, focusStart);
+}
+
+/**
+ * @param {HTMLDialogElement} dialog
+ * @param {AbortSignal} signal
+ * @param {() => void} show
+ * @param {() => void} focusStart
+ */
+function showServerOpen(dialog, signal, show, focusStart) {
+  const before = document.activeElement;
+  dialog.removeAttribute("open");
+  show();
+  if (before instanceof HTMLElement && dialog.contains(before)) {
+    // The application, or the user, put the focus there.
+    before.focus({ preventScroll: true });
+    return;
+  }
+  // The groups inside upgrade after this element, and would take a focused item
+  // for their Tab stop. A focus on the dialog or on its scroll box stays.
+  const first = document.activeElement;
+  if (
+    first instanceof HTMLElement &&
+    dialog.contains(first) &&
+    first.matches(`[autofocus], ${FOCUSABLE_SELECTOR}`)
+  ) {
+    first.blur();
+  }
+  queueMicrotask(() => {
+    // It left the page or was closed meanwhile.
+    if (signal.aborted || !dialog.isConnected) return;
+    if (!dialog.matches(":modal")) return;
+    const focused = document.activeElement;
+    if (focused !== dialog && dialog.contains(focused)) return;
+    focusStart();
+  });
+}
+
 /**
  * `<surface-dialog>`: Light-DOM enhancement for native `<dialog class="sm-dialog">`.
  * Includes Escape layer isolation so inner open menus/tooltips/popups close first.
@@ -1033,7 +1124,9 @@ export class SurfaceDialogElement extends SurfaceElement {
       signal.addEventListener("abort", () => observer.disconnect());
     }
 
+    readScrollLock();
     const showModal = () => {
+      readScrollLock();
       dialog.showModal();
       focusDialogStart(dialog);
       syncFits();
@@ -1109,43 +1202,10 @@ export class SurfaceDialogElement extends SurfaceElement {
       { signal }
     );
 
-    // A dialog that the server renders open becomes modal at once. Removing the
-    // attribute first fires no `close` event.
-    if (
-      dialog.open &&
-      typeof dialog.showModal === "function" &&
-      dialog.isConnected &&
-      !dialog.matches(":modal")
-    ) {
-      const before = document.activeElement;
-      dialog.removeAttribute("open");
-      showModal();
-      if (before instanceof HTMLElement && dialog.contains(before)) {
-        // The application, or the user, put the focus there.
-        before.focus({ preventScroll: true });
-      } else {
-        // The groups inside an upgrade after the dialog, and would take a
-        // focused item for their Tab stop. A focus on the dialog or on its
-        // scroll box stays.
-        const first = document.activeElement;
-        if (
-          first instanceof HTMLElement &&
-          dialog.contains(first) &&
-          first.matches(`[autofocus], ${FOCUSABLE_SELECTOR}`)
-        ) {
-          first.blur();
-        }
-        queueMicrotask(() => {
-          // It left the page or was closed meanwhile.
-          if (signal.aborted || !dialog.isConnected) return;
-          if (!dialog.matches(":modal")) return;
-          const focused = document.activeElement;
-          if (focused !== dialog && dialog.contains(focused)) return;
-          focusDialogStart(dialog);
-          syncFits();
-        });
-      }
-    }
+    makeServerOpenModal(dialog, signal, showModal, () => {
+      focusDialogStart(dialog);
+      syncFits();
+    });
 
     dialog.addEventListener(
       "cancel",
@@ -2375,7 +2435,9 @@ export class SurfaceSheetElement extends SurfaceElement {
         if (dlg.hasAttribute("open")) return;
         sheet.classList.add("sm-sheet--open");
         if (typeof dlg.showModal === "function") {
+          readScrollLock();
           dlg.showModal();
+          focusDialogStart(dlg);
         } else {
           dlg.setAttribute("open", "");
         }
@@ -2458,6 +2520,19 @@ export class SurfaceSheetElement extends SurfaceElement {
     );
 
     if (isModal) {
+      const dlg = /** @type {HTMLDialogElement} */ (sheet);
+      readScrollLock();
+      makeServerOpenModal(
+        dlg,
+        signal,
+        () => {
+          sheet.classList.add("sm-sheet--open");
+          readScrollLock();
+          dlg.showModal();
+          focusDialogStart(dlg);
+        },
+        () => focusDialogStart(dlg)
+      );
       sheet.addEventListener(
         "cancel",
         (event) => closeInnerOverlayOnCancel(sheet, event),
@@ -3180,13 +3255,27 @@ export class SurfaceDatePickerElement extends SurfaceElement {
     };
 
     const shiftPanel = isModal ? () => {} : createPopupShift(panel, root, signal);
+    const showModal = () => {
+      const dlg = /** @type {HTMLDialogElement} */ (panel);
+      root.classList.add("sm-date-picker--open");
+      if (typeof dlg.showModal === "function") {
+        readScrollLock();
+        dlg.showModal();
+      } else {
+        dlg.setAttribute("open", "");
+      }
+    };
+    const focusDay = () => {
+      const target =
+        panel.querySelector('.sm-date-picker__day[tabindex="0"]:not(:disabled)') ||
+        enabledDays()[0];
+      if (target instanceof HTMLElement) target.focus();
+    };
     const setOpen = (next, restoreFocus) => {
       if (isModal) {
         const dlg = /** @type {HTMLDialogElement} */ (panel);
         if (next && !dlg.hasAttribute("open")) {
-          root.classList.add("sm-date-picker--open");
-          if (typeof dlg.showModal === "function") dlg.showModal();
-          else dlg.setAttribute("open", "");
+          showModal();
         } else if (!next && dlg.hasAttribute("open")) {
           root.classList.remove("sm-date-picker--open");
           if (typeof dlg.close === "function") dlg.close("dismiss");
@@ -3201,14 +3290,23 @@ export class SurfaceDatePickerElement extends SurfaceElement {
       }
       toggle.setAttribute("aria-expanded", next ? "true" : "false");
       if (next) {
-        const target =
-          panel.querySelector('.sm-date-picker__day[tabindex="0"]:not(:disabled)') ||
-          enabledDays()[0];
-        if (target instanceof HTMLElement) target.focus();
+        focusDay();
       } else if (restoreFocus && toggle.isConnected) {
         toggle.focus();
       }
     };
+
+    if (isModal) {
+      const dlg = /** @type {HTMLDialogElement} */ (panel);
+      readScrollLock();
+      makeServerOpenModal(dlg, signal, showModal, () => {
+        focusDay();
+        // Every day is out of range: the first control.
+        if (!dlg.contains(document.activeElement) || document.activeElement === dlg) {
+          focusDialogStart(dlg);
+        }
+      });
+    }
 
     toggle.addEventListener(
       "click",
