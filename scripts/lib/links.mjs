@@ -212,17 +212,60 @@ export const linkTasks = ({ task, drawerMarkup }) => {
     });
   }
 
+  for (const [what, kind] of Object.entries({ ...KINDS, "standard sheet close link": standardSheet })) {
+    const name = `553 ${what}`;
+    const one = (id, href) => `<p><a id="${id}" ${kind.cls || ""} ${kind.attr} href="${href}">${id}</a></p>`;
+
+    task(`${what}: an invalid address`, async (tab, check) => {
+      const label = `${name}, an invalid address`;
+      if (kind === standardSheet) {
+        // Chrome leaves the page for such a link: the error is kept past that.
+        await start(tab, kind, one("bad", "http://["));
+        await tab.evaluate(`localStorage.removeItem("linkError"); window.addEventListener("error", (e) => localStorage.setItem("linkError", e.message)); true`);
+        await click(tab, "#bad").catch(() => {});
+        await until("the browser to leave", () => tab.evaluate(`location.protocol !== "http:" || location.pathname === "/"`), 3000);
+        await tab.open("plain", "");
+        const error = await tab.evaluate(`localStorage.getItem("linkError") || ""`);
+        check(`${label}: no error`, error === "", error);
+        return;
+      }
+      // A modal fires `close` later, so the address can turn invalid in between
+      // and the page stays to be looked at.
+      await start(tab, kind, one("bad", "#nowhere"));
+      await tab.evaluate(`window.errors = []; window.addEventListener("error", (e) => { window.errors.push(e.message); window.problems = []; });
+        document.addEventListener("close", () => document.getElementById("bad").setAttribute("href", "http://["), true); true`);
+      await click(tab, "#bad");
+      await rest(tab);
+      const errors = await tab.evaluate(`window.errors.join("; ")`);
+      check(`${label}: no error`, errors === "", errors);
+      check(`${label}: the focus returns to the trigger`, (await tab.focused()) === "opener", await tab.focused());
+    });
+
+    task(`${what}: a target inside the overlay`, async (tab, check) => {
+      await start(tab, kind, `${one("inner", "#inside")}<p><span id="inside">inside</span></p>`);
+      await click(tab, "#inner");
+      await rest(tab);
+      check(`${name}, a target inside the overlay: closes`, !(await isOpen(tab, kind)));
+      check(`${name}, a target inside the overlay: the focus returns to the trigger`, (await tab.focused()) === "opener", await tab.focused());
+    });
+  }
+
   for (const what of ["dialog close link", "bottom sheet close link", "drawer close link"]) {
     const kind = KINDS[what];
     task(`${what}: a close button in a form`, async (tab, check) => {
-      await start(tab, kind, `<form action="/sent"><input name="q"><button id="btn" ${kind.attr}>Close</button></form>`);
-      const before = await tab.evaluate("location.href");
-      await click(tab, "#btn");
-      await rest(tab);
       const name = `553 ${what.replace("link", "button")} in a form`;
-      check(`${name}: closes`, !(await isOpen(tab, kind)));
-      check(`${name}: submits nothing`, (await tab.evaluate("location.href")) === before);
-      check(`${name}: the focus returns to the trigger`, (await tab.focused()) === "opener", await tab.focused());
+      // A form that submits takes the page away: the error names this case.
+      try {
+        await start(tab, kind, `<form action="/sent"><input name="q"><button id="btn" ${kind.attr}>Close</button></form>`);
+        const before = await tab.evaluate("location.href");
+        await click(tab, "#btn");
+        await rest(tab);
+        check(`${name}: closes`, !(await isOpen(tab, kind)));
+        check(`${name}: submits nothing`, (await tab.evaluate("location.href")) === before);
+        check(`${name}: the focus returns to the trigger`, (await tab.focused()) === "opener", await tab.focused());
+      } catch (error) {
+        check(`${name}: submits nothing`, false, String(error));
+      }
     });
   }
 
