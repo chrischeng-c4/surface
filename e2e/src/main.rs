@@ -36,7 +36,7 @@ options:
   --chrome <path>       Chrome or Chromium (default: SURFACE_CHROME, then a system install)
   --chrome-arg <arg>    extra browser argument; repeatable (also SURFACE_CHROME_ARGS, space separated)
   --web-root <dir>      built web apps (default: target/web/release)
-  --shard <n>           run one of the parts that CI runs (1 to 4): a part of
+  --shard <n>           run one of the parts that CI runs (1 to 6): a part of
                         material, and in shard 1 also the other suites
   --url <url>           test an app already served at <url> instead (one browser suite at a time)
   --bridge-web <dir>    devtools material gallery (default: target/web/devtools/material-gallery)

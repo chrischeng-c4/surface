@@ -549,7 +549,7 @@ record runs of the earlier scripts, which these suites replace (#62).
 ### Shards in CI
 
 The `material` suite takes about 36 minutes on a CI runner, which has no GPU.
-CI runs it in 4 parts at the same time (#558). `--shard <n>` selects a part:
+CI runs it in 6 parts at the same time (#558). `--shard <n>` selects a part:
 
 ```sh
 cap cargo xtask web e2e --shard 2
@@ -586,16 +586,20 @@ push to a pull request cancels its old run. Runs of `main` are not cancelled.
 | --- | --- |
 | `build-and-behavior` | Format, Clippy, tests and wasm32 checks |
 | `html-checks` | The `surface-elements.js` probe and the HTML style checks |
-| `e2e shard <n> of 4` | Builds its inputs and runs one shard |
+| `e2e shard <n> of 6` | Builds its inputs and runs one shard |
 | `browser-e2e` | Passes only when each job above passed |
 
 `browser-e2e` and `build-and-behavior` are the required checks of `main`.
 `browser-e2e` always runs, because GitHub counts a skipped required job as
 passed. It fails when a job failed, was cancelled or was skipped.
 
-Each shard builds for itself. A shard spends about 7 minutes on tools and
-builds. One build for all would add an upload and a download, and the shards
-would wait for it. No job uses a cache.
+Each shard builds for itself. A shard spends about 10 minutes on tools and
+builds. One build for all would take as long before the first test, and add an
+upload and a download. No job uses a cache.
+
+CI runners differ in speed. In the first sharded run, the same entries took 1.0
+to 1.4 times their earlier time on different runners. That is why there are 6
+shards and not 4.
 
 ## HTML computed style check
 

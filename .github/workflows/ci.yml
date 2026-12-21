@@ -110,12 +110,12 @@ jobs:
   # the native gallery uses Mesa lavapipe under Xvfb. The runner fails when any
   # case fails, skips a step or runs no check. Each shard builds for itself.
   e2e-shard:
-    name: e2e shard ${{ matrix.shard }} of 4
+    name: e2e shard ${{ matrix.shard }} of 6
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     env:
       WASM_BINDGEN_VERSION: 0.2.130
       BINARYEN_VERSION: "133"

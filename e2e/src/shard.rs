@@ -7,7 +7,7 @@
 use anyhow::{bail, Result};
 
 /// The number of shards. `.github/workflows/ci.yml` has the same list.
-pub const SHARDS: u8 = 4;
+pub const SHARDS: u8 = 6;
 
 /// The shard that runs each suite but `material`. A new suite goes to it.
 const OTHER_SUITES: u8 = 1;
@@ -53,7 +53,7 @@ mod tests {
         for shard in 1..=SHARDS {
             assert_eq!(parse(&shard.to_string()).unwrap(), shard);
         }
-        for bad in ["0", &(SHARDS + 1).to_string(), "-1", "", "all", "1/4"] {
+        for bad in ["0", &(SHARDS + 1).to_string(), "-1", "", "all", "1/6"] {
             let error = parse(bad).expect_err(bad).to_string();
             assert!(error.contains("unknown shard"), "{bad}: {error}");
         }

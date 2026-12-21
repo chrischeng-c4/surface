@@ -275,59 +275,59 @@ static CASES: &[Case] = &[
             "M27"
         ]
     ),
-    case!(2, material_snackbar::run, ["M28", "M29", "M30", "M31"]),
-    case!(1, material_badge::run, ["M32", "M33", "M34", "M35"]),
-    case!(1, material_drawer::run, ["M36", "M37", "M38", "M39", "M40"]),
-    case!(3, material_progress::run, ["M41", "M42", "M43", "M44"]),
+    case!(6, material_snackbar::run, ["M28", "M29", "M30", "M31"]),
+    case!(5, material_badge::run, ["M32", "M33", "M34", "M35"]),
+    case!(3, material_drawer::run, ["M36", "M37", "M38", "M39", "M40"]),
+    case!(4, material_progress::run, ["M41", "M42", "M43", "M44"]),
     case!(
         3,
         material_side_sheet::run,
         ["M45", "M46", "M47", "M48", "M49"]
     ),
     case!(
-        3,
+        1,
         material_bottom_sheet::run,
         ["M50", "M51", "M52", "M53", "M54", "M55"]
     ),
     case!(
-        2,
+        5,
         material_app_bar::run,
         ["M56", "M57", "M58", "M59", "M60", "M61", "M62"]
     ),
     case!(
-        1,
+        2,
         material_toolbar::run,
         ["M63", "M64", "M65", "M66", "M67", "M68"]
     ),
-    case!(2, material_tooltip::run, ["M69", "M70", "M71", "M72"]),
+    case!(6, material_tooltip::run, ["M69", "M70", "M71", "M72"]),
     case!(
-        2,
+        3,
         material_carousel::run,
         ["M73", "M74", "M75", "M76", "M77"]
     ),
-    case!(4, material_card::run, ["M78", "M79", "M80", "M81", "M82"]),
+    case!(6, material_card::run, ["M78", "M79", "M80", "M81", "M82"]),
     case!(
         1,
         material_button_group::run,
         ["M83", "M84", "M85", "M86", "M87", "M88"]
     ),
     case!(
-        3,
+        6,
         material_split_button::run,
         ["M89", "M90", "M91", "M92", "M93", "M94"]
     ),
     case!(
-        3,
+        6,
         material_extended_fab::run,
         ["M95", "M96", "M97", "M98", "M99"]
     ),
     case!(
-        4,
+        5,
         material_fab::run,
         ["M100", "M101", "M102", "M103", "M104", "M105"]
     ),
     case!(
-        2,
+        6,
         material_fab_menu::run,
         ["M106", "M107", "M108", "M109", "M110", "M111"]
     ),
@@ -337,27 +337,27 @@ static CASES: &[Case] = &[
         ["M112", "M113", "M114", "M115"]
     ),
     case!(
-        2,
+        4,
         material_docked_date_picker::run,
         ["M116", "M117", "M118", "M119", "M120", "M121"]
     ),
     case!(
-        4,
+        5,
         material_date_range_picker::run,
         ["M122", "M123", "M124", "M125", "M126", "M127"]
     ),
     case!(
-        1,
+        4,
         material_date_picker_gestures::run,
         ["M128", "M129", "M130", "M131", "M132", "M133"]
     ),
     case!(
-        4,
+        5,
         material_time_input::run,
         ["M134", "M135", "M136", "M137", "M138"]
     ),
     case!(
-        3,
+        2,
         material_time_dial::run,
         ["M139", "M140", "M141", "M142", "M143", "M144"]
     ),
@@ -367,42 +367,42 @@ static CASES: &[Case] = &[
         ["M145", "M146", "M147", "M148"]
     ),
     case!(
-        1,
+        2,
         material_time_scroll::run,
         ["M149", "M150", "M151", "M152", "M153", "M154"]
     ),
     case!(
-        1,
+        2,
         material_time_baseline::run,
         ["M155", "M156", "M157", "M158", "M159", "M160"]
     ),
     case!(
-        3,
+        1,
         material_lists::run,
         ["M161", "M162", "M163", "M164", "M165", "M166"]
     ),
     case!(
-        1,
+        6,
         material_lists_multi::run,
         ["M167", "M168", "M169", "M170", "M171"]
     ),
     case!(
-        3,
+        1,
         material_list_actions::run,
         ["M172", "M173", "M174", "M175", "M176", "M177"]
     ),
     case!(
-        4,
+        1,
         material_list_expansion::run,
         ["M178", "M179", "M180", "M181"]
     ),
     case!(
-        3,
+        6,
         material_list_reorder::run,
         ["M182", "M183", "M184", "M185", "M186"]
     ),
     case!(
-        4,
+        5,
         material_list_media::run,
         ["M187", "M188", "M189", "M190", "M191"]
     ),
@@ -416,14 +416,14 @@ static CASES: &[Case] = &[
         material_list_ripple::run,
         ["M196", "M197", "M198", "M199", "M200"]
     ),
-    case!(2, material_loading::run, ["M201", "M202", "M203", "M204"]),
+    case!(4, material_loading::run, ["M201", "M202", "M203", "M204"]),
     case!(
-        4,
+        6,
         material_scroll_fields::run,
         ["M205", "M206", "M207", "M208", "M209", "M210"]
     ),
     case!(
-        2,
+        4,
         material_scroll_choice_fields::run,
         ["M211", "M212", "M213", "M214", "M215", "M216"]
     ),
@@ -438,17 +438,17 @@ static CASES: &[Case] = &[
         ["M223", "M224", "M225", "M226", "M227", "M228"]
     ),
     case!(
-        2,
+        3,
         material_scroll_popup_fields::run,
         ["M229", "M230", "M231", "M232", "M233", "M234"]
     ),
     case!(
-        4,
+        5,
         material_scroll_modal_fields::run,
         ["M235", "M236", "M237", "M238", "M239", "M240"]
     ),
     case!(
-        2,
+        5,
         material_web_contrast::run,
         ["M241", "M242", "M243", "M244", "M245", "M246", "M247"]
     ),
@@ -458,29 +458,29 @@ static CASES: &[Case] = &[
         ["M248", "M249", "M250", "M251", "M252", "M253", "M254", "M255"]
     ),
     case!(
-        4,
+        5,
         material_dialog::run,
         ["M256", "M257", "M258", "M259", "M260", "M261", "M262", "M263"]
     ),
-    case!(1, material_divider::run, ["M264", "M265", "M266"]),
+    case!(4, material_divider::run, ["M264", "M265", "M266"]),
     case!(1, material_command_menu::run, ["M267", "M268", "M269"]),
     case!(
-        1,
+        3,
         material_flexible_navigation_bar::run,
         ["M270", "M271", "M272", "M273"]
     ),
     case!(3, material_switch::run, ["M274", "M275", "M276", "M277"]),
     case!(3, material_checkbox::run, ["M278", "M279", "M280", "M281"]),
-    case!(3, material_radio::run, ["M282", "M283", "M284", "M285"]),
-    case!(1, material_tabs::run, ["M286", "M287", "M288", "M289"]),
-    case!(4, material_chips::run, ["M290", "M291", "M292", "M293"]),
+    case!(5, material_radio::run, ["M282", "M283", "M284", "M285"]),
+    case!(6, material_tabs::run, ["M286", "M287", "M288", "M289"]),
+    case!(2, material_chips::run, ["M290", "M291", "M292", "M293"]),
     case!(
         2,
         material_icon_buttons::run,
         ["M294", "M295", "M296", "M297"]
     ),
     case!(
-        4,
+        5,
         material_standard_slider::run,
         ["M298", "M299", "M300", "M301"]
     ),
@@ -489,167 +489,167 @@ static CASES: &[Case] = &[
         material_slider_forms::run,
         ["M302", "M303", "M304", "M305"]
     ),
-    case!(3, material_range_slider::run, material_range_slider::STEPS),
+    case!(5, material_range_slider::run, material_range_slider::STEPS),
     case!(
         2,
         material_vertical_centered_slider::run,
         material_vertical_centered_slider::STEPS
     ),
-    case!(2, material_slider_inset::run, material_slider_inset::STEPS),
-    case!(1, material_buttons::run, material_buttons::STEPS),
-    case!(3, material_segmented::run, material_segmented::STEPS),
+    case!(1, material_slider_inset::run, material_slider_inset::STEPS),
+    case!(3, material_buttons::run, material_buttons::STEPS),
+    case!(6, material_segmented::run, material_segmented::STEPS),
     case!(
-        4,
+        1,
         material_outlined_text_field::run,
         material_outlined_text_field::STEPS
     ),
     case!(
-        4,
+        1,
         material_filled_text_field::run,
         material_filled_text_field::STEPS
     ),
     case!(
-        2,
+        1,
         material_text_field_adornments::run,
         material_text_field_adornments::STEPS
     ),
     case!(
-        4,
+        1,
         material_text_field_counter::run,
         material_text_field_counter::STEPS
     ),
     case!(
-        4,
+        1,
         material_multiline_text_field::run,
         material_multiline_text_field::STEPS
     ),
     case!(
-        4,
+        3,
         material_text_field_label_motion::run,
         material_text_field_label_motion::STEPS
     ),
     case!(
-        1,
+        4,
         material_text_field_placeholder::run,
         material_text_field_placeholder::STEPS
     ),
     case!(
-        2,
+        4,
         material_text_field_boundary_motion::run,
         material_text_field_boundary_motion::STEPS
     ),
     case!(
-        3,
+        1,
         material_text_field_disabled_contrast::run,
         material_text_field_disabled_contrast::STEPS
     ),
     case!(
-        1,
+        3,
         material_text_field_system_pair::run,
         material_text_field_system_pair::STEPS
     ),
     case!(
-        1,
+        6,
         material_horizontal_navigation_bar::run,
         material_horizontal_navigation_bar::STEPS
     ),
     case!(
-        3,
+        2,
         material_adaptive_navigation_scaffold::run,
         material_adaptive_navigation_scaffold::STEPS
     ),
     case!(
-        1,
+        5,
         material_command_menu::run_vertical,
         material_command_menu::VERTICAL_STEPS
     ),
-    case!(1, material_choice_menu::run, material_choice_menu::STEPS),
+    case!(3, material_choice_menu::run, material_choice_menu::STEPS),
     case!(
-        3,
+        2,
         material_command_menu_submenus::run,
         material_command_menu_submenus::STEPS
     ),
     case!(
-        3,
+        5,
         material_choice_menu_forced::run,
         material_choice_menu_forced::STEPS
     ),
     case!(
-        3,
+        2,
         material_divider_composition::run,
         material_divider_composition::STEPS
     ),
-    case!(4, material_typography::run, material_typography::STEPS),
+    case!(1, material_typography::run, material_typography::STEPS),
     case!(
-        2,
+        4,
         material_flexible_navigation_badges::run,
         material_flexible_navigation_badges::STEPS
     ),
     case!(
-        2,
+        5,
         material_wide_navigation_badges::run,
         material_wide_navigation_badges::STEPS
     ),
     case!(
-        4,
+        5,
         material_adaptive_navigation_badges::run,
         material_adaptive_navigation_badges::STEPS
     ),
     case!(
-        4,
+        2,
         material_radio::run_forced_colors,
         material_radio::CONTRAST_STEPS
     ),
     case!(
-        3,
+        6,
         material_snackbar::run_motion,
         material_snackbar::MOTION_STEPS
     ),
     case!(
-        3,
+        4,
         material_checkbox::run_forced_colors,
         material_checkbox::CONTRAST_STEPS
     ),
     case!(
-        4,
+        5,
         material_checkbox::run_error_variants,
         material_checkbox::ERROR_VARIANT_STEPS
     ),
     case!(
-        1,
+        6,
         material_switch::run_forced_colors,
         material_switch::CONTRAST_STEPS
     ),
     case!(
-        1,
+        5,
         material_switch::run_thumb_drag,
         material_switch::DRAG_STEPS
     ),
     case!(
-        2,
+        1,
         material_tooltip::run_motion,
         material_tooltip::MOTION_STEPS
     ),
-    case!(2, material_tabs::run_badges, material_tabs::BADGE_STEPS),
+    case!(4, material_tabs::run_badges, material_tabs::BADGE_STEPS),
     case!(3, material_badge_motion::run, material_badge_motion::STEPS),
     case!(3, material_tabs::run_page_swipe, material_tabs::SWIPE_STEPS),
     case!(
-        1,
+        6,
         material_badge::run_short_labels,
         material_badge::SHORT_LABEL_STEPS
     ),
     case!(
-        2,
+        1,
         material_tabs::run_system_colors,
         material_tabs::SYSTEM_COLOR_STEPS
     ),
     case!(
-        1,
+        6,
         material_carousel::run_hero_controls,
         material_carousel::HERO_CONTROL_STEPS
     ),
     case!(
-        4,
+        5,
         material_tabs::run_icon_only,
         material_tabs::ICON_ONLY_STEPS
     ),
@@ -659,78 +659,78 @@ static CASES: &[Case] = &[
         material_badge::APP_BAR_BADGE_STEPS
     ),
     case!(
-        1,
+        2,
         material_tabs::run_label_fitting,
         material_tabs::LABEL_FITTING_STEPS
     ),
     case!(
-        1,
+        3,
         material_snackbar::run_keyboard_feedback,
         material_snackbar::KEYBOARD_STEPS
     ),
-    case!(2, material_tabs::run_divider, material_tabs::DIVIDER_STEPS),
+    case!(6, material_tabs::run_divider, material_tabs::DIVIDER_STEPS),
     case!(
-        2,
+        4,
         material_tabs::run_increased_contrast,
         material_tabs::INCREASED_CONTRAST_STEPS
     ),
     case!(
-        2,
+        5,
         material_typography_spacing::run,
         material_typography_spacing::STEPS
     ),
-    case!(2, material_card::run_ripple, ["M423"]),
-    case!(4, material_card::run_artwork, material_card::ARTWORK_STEPS),
-    case!(1, material_card::run_ripple_compact, ["M453"]),
+    case!(1, material_card::run_ripple, ["M423"]),
+    case!(3, material_card::run_artwork, material_card::ARTWORK_STEPS),
+    case!(4, material_card::run_ripple_compact, ["M453"]),
     case!(
-        4,
+        5,
         material_extended_fab::run_ripple,
         material_extended_fab::RIPPLE_STEPS
     ),
     case!(
-        1,
+        3,
         material_extended_fab::run_exact_visibility,
         material_extended_fab::MOTION_STEPS
     ),
     case!(
-        3,
+        1,
         material_extended_fab::run_forced_colors,
         material_extended_fab::FORCED_STEPS
     ),
     case!(
-        1,
+        4,
         material_progress::run_custom_colors,
         material_progress::CUSTOM_COLOR_STEPS
     ),
     case!(
-        4,
+        3,
         material_progress::run_circular_colors,
         material_progress::CIRCULAR_COLOR_STEPS
     ),
     case!(
-        1,
+        6,
         material_progress::run_thickness,
         material_progress::THICKNESS_STEPS
     ),
     case!(
-        1,
+        3,
         material_carousel::run_emphasized,
         material_carousel::EMPHASIZED_STEPS
     ),
     case!(
-        2,
+        1,
         material_carousel::run_pagination,
         material_carousel::PAGINATION_STEPS
     ),
     case!(
-        1,
+        2,
         material_carousel::run_artwork,
         material_carousel::ARTWORK_STEPS
     ),
-    case!(1, material_baseline_fab::run, material_baseline_fab::STEPS),
-    case!(4, material_fab_contrast::run, material_fab_contrast::STEPS),
+    case!(5, material_baseline_fab::run, material_baseline_fab::STEPS),
+    case!(1, material_fab_contrast::run, material_fab_contrast::STEPS),
     case!(
-        4,
+        6,
         material_bottom_sheet::run_emphasized,
         material_bottom_sheet::EMPHASIZED_STEPS
     ),
@@ -745,73 +745,73 @@ static CASES: &[Case] = &[
         material_bottom_sheet::DESKTOP_STEPS
     ),
     case!(
-        2,
+        6,
         material_tooltip::run_persistence,
         material_tooltip::PERSISTENCE_STEPS
     ),
     case!(
-        2,
+        6,
         material_icon_buttons::run_forced,
         material_icon_buttons::FORCED_STEPS
     ),
     case!(2, material_loading::run_determinate, ["M465"]),
     case!(3, material_loading::run_pull_refresh, ["M466"]),
-    case!(3, material_chips::run_forced, ["M467"]),
-    case!(4, material_chip_reorder::run, ["M468"]),
+    case!(4, material_chips::run_forced, ["M467"]),
+    case!(3, material_chip_reorder::run, ["M468"]),
     case!(1, material_dialog_contrast::run, ["M469"]),
     case!(
-        3,
+        5,
         material_menus_expressive::run,
         material_menus_expressive::STEPS
     ),
     case!(
-        2,
+        1,
         material_menus_system_colors::run,
         material_menus_system_colors::STEPS
     ),
     case!(
-        3,
+        4,
         material_search_overlay_qualification::run,
         material_search_overlay_qualification::STEPS
     ),
-    case!(3, material_app_bar::run_search_motion, ["M473"]),
+    case!(4, material_app_bar::run_search_motion, ["M473"]),
     case!(2, material_app_bar_touch::run, ["M474"]),
     case!(2, material_app_bar::run_title_variants, ["M475"]),
     case!(3, material_list_system_colors::run, ["M476"]),
-    case!(1, material_list_extension_ripple::run, ["M477"]),
+    case!(6, material_list_extension_ripple::run, ["M477"]),
     case!(
-        3,
+        6,
         material_toolbar::run_touch_motion,
         ["M478", "M479", "M480"]
     ),
     case!(
-        2,
+        4,
         material_slider_system_colors::run,
         material_slider_system_colors::STEPS
     ),
-    case!(1, material_scroll_fields::run_selection_motion, ["M483"]),
+    case!(4, material_scroll_fields::run_selection_motion, ["M483"]),
     case!(
-        4,
+        2,
         material_scroll_loop_fields::run_selection_motion,
         ["M484"]
     ),
     case!(
-        1,
+        3,
         material_text_field_error_indicator::run,
         material_text_field_error_indicator::STEPS
     ),
     case!(
-        3,
+        5,
         material_button_group_system_colors::run,
         material_button_group_system_colors::STEPS
     ),
     case!(
-        2,
+        5,
         material_buttons_qualification::run,
         material_buttons_qualification::STEPS
     ),
     case!(
-        4,
+        2,
         material_fab_menu_system_colors::run,
         material_fab_menu_system_colors::STEPS
     ),
@@ -821,22 +821,22 @@ static CASES: &[Case] = &[
         material_segmented_system_colors::STEPS
     ),
     case!(
-        4,
+        3,
         material_split_button_qualification::run,
         material_split_button_qualification::STEPS
     ),
     case!(
-        3,
+        6,
         material_date_pickers_qualification::run,
         material_date_pickers_qualification::STEPS
     ),
     case!(
-        3,
+        5,
         material_time_pickers_qualification::run,
         material_time_pickers_qualification::STEPS
     ),
     case!(
-        1,
+        4,
         material_navigation_bar_qualification::run,
         material_navigation_bar_qualification::STEPS
     ),
@@ -851,27 +851,27 @@ static CASES: &[Case] = &[
         material_navigation_rail_qualification::STEPS
     ),
     case!(
-        3,
+        1,
         material_adaptive_window_classes_qualification::run,
         material_adaptive_window_classes_qualification::STEPS
     ),
     case!(
-        4,
+        2,
         material_motion_springs_qualification::run,
         material_motion_springs_qualification::STEPS
     ),
     case!(
-        3,
+        6,
         material_elevation_foundation_qualification::run,
         material_elevation_foundation_qualification::STEPS
     ),
     case!(
-        4,
+        2,
         material_typography_family_qualification::run,
         material_typography_family_qualification::STEPS
     ),
     case!(
-        4,
+        6,
         material_shape_clip_qualification::run,
         material_shape_clip_qualification::STEPS
     ),
