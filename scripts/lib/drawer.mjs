@@ -73,6 +73,18 @@ export const drawerTasks = ({ task, js, MODALS, drawerMarkup }) => {
     });
   }
 
+  task("drawer, a current destination low in a long list", async (tab, check) => {
+    const { evaluate, open, frame, focused } = tab;
+    const links = Array.from({ length: 40 }, (_, i) => link(`d${i}`));
+    links.push(link("last", `aria-current="page"`));
+    const seen = () => evaluate(`(() => { const r = document.getElementById("last").getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })()`);
+    await openIt(tab, page(CLOSE + list(...links)));
+    check("509 drawer, long list: the current destination is focused and in view", (await focused()) === "last" && (await seen()), await focused());
+    await open("plain", page(CLOSE + list(...links), true));
+    await frame();
+    check("509 drawer, long list, server-open: in view", (await focused()) === "last" && (await seen()), await focused());
+  });
+
   task("drawer, scrim and panel", async (tab, check) => {
     const { evaluate, frame, clickAt, focused, center } = tab;
     await openIt(tab, page(PLAIN));
