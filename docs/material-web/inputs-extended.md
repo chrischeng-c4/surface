@@ -91,6 +91,9 @@ size, wavy and time parity only. These three modes are a separate follow-up.
 
 The bubble stands over the handle. CSS places it from the ratio that the script
 sets together with the fill, so it follows a change of the width with no script.
+In a browser without constructable style sheets or container query units (before
+Safari 16.4), the bubble stays at the start of the track. At the ends of a track
+and with a long text, the shown bubble can cover the label above the slider.
 
 ```rust
 SliderOptions::new("disk", "disk", "Disk use").value(40.0).value_format("{value} %")
