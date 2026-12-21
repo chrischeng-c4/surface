@@ -437,8 +437,9 @@ let shiftUid = 0;
  * @param {Element} popupEl
  * @param {Element} rootEl
  * @param {AbortSignal} signal
- * @returns {(left: number | null) => void} sets `left` in the popup's
- * containing block, or gives the place back to the style sheet
+ * @returns {(left: number | null, more?: string) => void} sets `left` in the
+ * popup's containing block, with `more` declarations, or gives the place back
+ * to the style sheet
  */
 function createPopupShift(popupEl, rootEl, signal) {
   const scope = /** @type {Document | ShadowRoot} */ (rootEl.getRootNode());
@@ -462,8 +463,10 @@ function createPopupShift(popupEl, rootEl, signal) {
   );
   // `left`, not `translate`: Chrome can keep the page wider after a box is
   // translated back inside it.
-  return (left) =>
-    sheet.replaceSync(left === null ? "" : `[data-sm-shift="${uid}"]{left:${left}px;right:auto}`);
+  return (left, more = "") =>
+    sheet.replaceSync(
+      left === null ? "" : `[data-sm-shift="${uid}"]{left:${left}px;right:auto${more}}`
+    );
 }
 
 /**
@@ -946,6 +949,17 @@ function dialogClipRect(el) {
   const content = el.closest(".sm-dialog__content");
   if (!content || content.hasAttribute("data-sm-fits")) return null;
   return content.getBoundingClientRect();
+}
+
+/**
+ * The box around a tooltip that cuts off its popup: the content of a scrolling
+ * dialog, the panel of a drawer or the surface of a sheet.
+ * @param {Element} el
+ */
+function tooltipClipBox(el) {
+  return el.closest(
+    ".sm-dialog__content:not([data-sm-fits]), .sm-drawer__panel, .sm-sheet__surface"
+  );
 }
 
 /**
@@ -3235,10 +3249,57 @@ export class SurfaceTooltipElement extends SurfaceElement {
       }
     };
 
+    // A style sheet only for a popup that has to move.
+    /** @type {((left: number | null, more?: string) => void) | null} */
+    let shift = null;
+
+    /** Screen px for each CSS px here, under zoom or a transform. */
+    const scaleOf = () => {
+      const width = parseFloat(getComputedStyle(root).width);
+      return width ? root.getBoundingClientRect().width / width : 1;
+    };
+
+    // A `top` or `bottom` popup stays 8 px inside the window, and inside the
+    // box that would cut it off. The centre of the box does not change under
+    // the enter animation, which scales it.
+    const keepInside = () => {
+      const style = getComputedStyle(popup);
+      const width = parseFloat(style.width);
+      const scale = scaleOf();
+      // No box yet, for example in a closed dialog.
+      if (!width || !scale) return;
+      let min = VIEWPORT_SAFE_INSET;
+      let max = document.documentElement.clientWidth - VIEWPORT_SAFE_INSET;
+      const box = tooltipClipBox(root);
+      if (box) {
+        // Scaled too while a dialog opens, like the rects.
+        const left = box.getBoundingClientRect().left + box.clientLeft * scale;
+        min = Math.max(min, left);
+        max = Math.min(max, left + box.clientWidth * scale);
+        // A box outside the window has no room to give.
+        if (max <= min) return;
+      }
+      const rect = popup.getBoundingClientRect();
+      const from = rect.left + rect.width / 2 - (width * scale) / 2;
+      // A popup wider than the room wraps. A rich one has a minimum width; if
+      // that is still too wide, the start of the text stays inside.
+      const room = Math.min(width * scale, max - min);
+      const used = Math.max(room, (parseFloat(style.minWidth) || 0) * scale);
+      const to = isRtl(root)
+        ? Math.min(max - used, Math.max(from, min))
+        : Math.max(min, Math.min(from, max - used));
+      if (Math.abs(to - from) < 0.5 && used > width * scale - 0.5) return;
+      shift ||= createPopupShift(popup, root, signal);
+      // `translate` would leave the box before the move outside the window.
+      const left = parseFloat(style.left) - width / 2 + (to - from) / scale;
+      shift(left, `;translate:none;inline-size:${room / scale}px`);
+    };
+
     const flipPlacement = () => {
       if (typeof window === "undefined") return;
+      shift?.(null);
+      root.setAttribute("data-sm-placement", preferred);
       const trigRect = trigger.getBoundingClientRect();
-      const popRect = popup.getBoundingClientRect();
       const vw = window.innerWidth || 0;
       const vh = window.innerHeight || 0;
       if (vw === 0 || vh === 0) return;
@@ -3246,21 +3307,44 @@ export class SurfaceTooltipElement extends SurfaceElement {
       let next = preferred;
       // `start` and `end` are logical: in RTL, start is the right side.
       const rtl = isRtl(root);
-      const spaceStart = rtl ? vw - trigRect.right : trigRect.left;
-      const spaceEnd = rtl ? trigRect.left : vw - trigRect.right;
-      const clip = dialogClipRect(root);
-      const minTop = clip ? clip.top : VIEWPORT_SAFE_INSET;
-      const maxBottom = clip ? clip.bottom : vh - VIEWPORT_SAFE_INSET;
-      if (next === "top" && trigRect.top - popRect.height < minTop) {
+      const box = tooltipClipBox(root)?.getBoundingClientRect();
+      const boxLeft = box ? Math.max(0, box.left) : 0;
+      const boxRight = box ? Math.min(vw, box.right) : vw;
+      const spaceStart = rtl ? boxRight - trigRect.right : trigRect.left - boxLeft;
+      const spaceEnd = rtl ? trigRect.left - boxLeft : boxRight - trigRect.right;
+      const minTop = box ? Math.max(box.top, VIEWPORT_SAFE_INSET) : VIEWPORT_SAFE_INSET;
+      const maxBottom = box
+        ? Math.min(box.bottom, vh - VIEWPORT_SAFE_INSET)
+        : vh - VIEWPORT_SAFE_INSET;
+      // `start` and `end` flip to the other side; with no room there, the
+      // popup goes above, else below. The width without the enter animation.
+      if (next === "start" || next === "end") {
+        const need = popup.offsetWidth * scaleOf() + VIEWPORT_SAFE_INSET;
+        const other = next === "start" ? "end" : "start";
+        const space = { start: spaceStart, end: spaceEnd };
+        if (space[next] < need) {
+          if (space[other] >= need) next = other;
+          else next = trigRect.top - popup.offsetHeight < minTop ? "bottom" : "top";
+        }
+        root.setAttribute("data-sm-placement", next);
+        if (next === "start" || next === "end") return;
+      }
+      keepInside();
+      // Without the enter animation, which starts at 0.8 of the size.
+      const height = popup.offsetHeight * scaleOf();
+      const side = next;
+      if (next === "top" && trigRect.top - height < minTop) {
         next = "bottom";
-      } else if (next === "bottom" && trigRect.bottom + popRect.height > maxBottom) {
+      } else if (next === "bottom" && trigRect.bottom + height > maxBottom) {
         next = "top";
-      } else if (next === "start" && spaceStart - popRect.width < VIEWPORT_SAFE_INSET) {
-        next = "end";
-      } else if (next === "end" && spaceEnd - popRect.width < VIEWPORT_SAFE_INSET) {
-        next = "start";
       }
       root.setAttribute("data-sm-placement", next);
+      if (next !== side) {
+        // A popup on the other side can have given its box a scroll bar, which
+        // moved the trigger.
+        shift?.(null);
+        keepInside();
+      }
     };
 
     const show = () => {
@@ -3286,6 +3370,32 @@ export class SurfaceTooltipElement extends SurfaceElement {
       clearTimers();
       this._hideTimer = setTimeout(hide, isRich ? 150 : 50);
     };
+
+    const place = () => {
+      // A frame asked for before the element left the document does nothing.
+      if (!signal.aborted && !popup.hidden) flipPlacement();
+    };
+    // After the layout settled: a dialog around the tooltip measures itself
+    // first.
+    const placeLater = () => requestAnimationFrame(() => requestAnimationFrame(place));
+    window.addEventListener("resize", placeLater, { signal });
+    // The enter animation of a dialog or sheet around the tooltip has ended.
+    document.addEventListener(
+      "animationend",
+      (event) => {
+        if (event.target instanceof Node && event.target.contains(root)) place();
+      },
+      { signal }
+    );
+    // A popup that the server rendered open: at the upgrade, and when it gets a
+    // box or another size.
+    place();
+    if (typeof ResizeObserver === "function") {
+      // In the next frame: `place` may change the size of the observed box.
+      const observer = new ResizeObserver(() => requestAnimationFrame(place));
+      observer.observe(popup);
+      signal.addEventListener("abort", () => observer.disconnect(), { once: true });
+    }
 
     trigger.addEventListener("pointerenter", scheduleShow, { signal });
     trigger.addEventListener("pointerleave", scheduleHide, { signal });

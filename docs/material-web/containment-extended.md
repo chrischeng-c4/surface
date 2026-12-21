@@ -287,7 +287,7 @@ The markup changes: row actions have no `tabindex`, and more options have
 | Mode | Behavior |
 | --- | --- |
 | JavaScript off | Trigger links its `aria-describedby="{id}-tip"` to the tooltip text so screen readers still announce it; CSS `:focus-visible` can show plain tooltips without JS. |
-| JavaScript on (`<surface-tooltip>`) | Shows after hover delay (`500ms`, gated by `@media (hover: hover)`) or immediately on `:focus-visible`, stays open while pointer moves onto a `Rich` tooltip popup (WCAG 1.4.13 Hoverable), flips `data-sm-placement` (`top <-> bottom`, `start <-> end`) to stay inside viewport bounds, and closes on `Escape` **without closing any enclosing Dialog or Sheet** (Escape layer isolation). |
+| JavaScript on (`<surface-tooltip>`) | Shows after hover delay (`500ms`, gated by `@media (hover: hover)`) or immediately on `:focus-visible`, stays open while pointer moves onto a `Rich` tooltip popup (WCAG 1.4.13 Hoverable), flips `data-sm-placement` (`top <-> bottom`, `start <-> end`) to stay inside viewport bounds, moves a `top` or `bottom` popup sideways ([Material rules](#behavior-and-keyboard-issue-509-2)), and closes on `Escape` **without closing any enclosing Dialog or Sheet** (Escape layer isolation). |
 
 ### Material rules
 
@@ -307,21 +307,33 @@ The board is `project/html-behavior.dc.html` on the canvas
 [Surface Design](https://claude.ai/artifact/9KWLe6EAppxzNHexgVgeTZ). The owner
 confirmed it on 2026-12-21.
 
-Today a popup is centered on its trigger also at the side edge of the window. A
-303 px popup leaves the window at either edge, at 1280 and 390, left to right
-and right to left: for example -134 to 169, or 1115 to 1418 in a 1280 window.
-Past the end edge of the text direction (right, or left in right-to-left), the
-page also scrolls sideways, to 1418 at 1280 and 528 at 390. A `position: fixed`
-trigger adds no scroll, and the popup is cut off.
+Before issue 509 a popup stayed centered on its trigger also at the side edge
+of the window. A 303 px popup left the window at either edge, at 1280 and 390,
+left to right and right to left: for example -134 to 169, or 1115 to 1418 in a
+1280 window. Past the end edge of the text direction (right, or left in
+right-to-left), the page also scrolled sideways, to 1418 at 1280 and 528 at
+390. A `position: fixed` trigger added no scroll, and the popup was cut off.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
-| Window edge, `Top` and `Bottom` | The open popup moves sideways until it is 8 px inside the window. Plain and rich, on hover, focus and server-open, after a resize, inside a scrolling dialog. No sideways scroll of the page | Canvas tooltip placement; the 8 px is a Surface rule | Planned |
-| Window edge, `Start` and `End` | It flips as today. When neither side fits, it goes above, else below, and then follows the rule above | Surface rule | Planned |
-| Right-to-left | The mirror image | Surface rule | Planned |
+| Window edge, `Top` and `Bottom` | The open popup moves sideways until it is 8 px inside the window. Plain and rich, on hover, focus and server-open, after a resize, inside a scrolling dialog. No sideways scroll of the page | Canvas tooltip placement; the 8 px is a Surface rule | Met |
+| Box that clips | In the content of a scrolling dialog, the panel of a drawer or the surface of a sheet, the popup also stays inside that box, which would cut it off. The box has no 8 px of its own; the 8 px of the window still hold. `Top` and `Bottom` flip at the top and bottom of the box, and `Start` and `End` count the room inside it | Surface rule | Met |
+| No room for the width | A popup wider than the window less 16 px, or than the box that clips it, becomes narrower and its text wraps. A rich popup is 200 px at the least; if that is still too wide, the start side of the text stays inside (left, or right in right-to-left) | Surface rule | Met |
+| Window edge, `Start` and `End` | It flips as before. When neither side fits, it goes above, else below, and then follows the rule above | Surface rule | Met |
+| Right-to-left | The mirror image | Surface rule | Met |
 
-The move uses the constructable stylesheet that menus use. Without JavaScript a
-popup stays centered and can reach past the window.
+The script places a popup when it opens, when the window changes size, when the
+popup gets a box or another size, and when an enter animation around it ends.
+It does not follow a scroll of the page or of a container while the popup is
+open, and only the three boxes above limit it: a scrolling container of the
+application does not. Under pinch zoom the window is the layout viewport, so a
+popup can reach past the part on the screen.
+
+The move uses the constructable stylesheet that menus use: `left`, `right`,
+`translate: none` and the width, only for a popup that has to move. A popup that
+fits stays centered by the CSS alone. Without JavaScript a popup stays centered
+and can reach past the window; a wide one past the end edge of the text
+direction makes the page scroll sideways.
 
 #### Right-to-left and forced colors
 
