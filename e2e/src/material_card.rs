@@ -4,7 +4,6 @@
 mod artwork;
 
 pub(super) use artwork::run_artwork;
-#[cfg(test)]
 pub(super) use artwork::ARTWORK_STEPS;
 
 use super::{click, point, state, until};
