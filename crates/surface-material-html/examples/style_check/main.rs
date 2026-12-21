@@ -16,6 +16,7 @@ mod progress;
 mod rtl;
 mod shared;
 mod sheet;
+mod slider;
 mod snackbar;
 mod switch;
 mod tabs;
@@ -43,6 +44,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         progress::family(),
         list::family(),
         tooltip::family(),
+        slider::family(),
         extended_fab::family(),
         forced_colors::family(),
         rtl::family(),

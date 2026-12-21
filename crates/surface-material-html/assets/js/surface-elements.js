@@ -2230,9 +2230,17 @@ export class SurfaceFabMenuElement extends SurfaceElement {
 }
 
 let sliderUid = 0;
+/** The value and `aria-valuetext` that the server wrote, by input. */
+const sliderServerText = new WeakMap();
 
 /**
  * `<surface-slider>`: Syncs floating `<output>` bubble and discrete stops.
+ *
+ * `aria-valuetext` must match the value (issue 509). With
+ * `data-sm-value-format` it is the format at each value. Without, the text of
+ * the server stays at the value of the server only. The listener is on the host
+ * in the capture phase, so it writes before the listeners of the application,
+ * and their text is kept.
  */
 export class SurfaceSliderElement extends SurfaceElement {
   mount(signal) {
@@ -2244,6 +2252,14 @@ export class SurfaceSliderElement extends SurfaceElement {
 
     const bubble = this.querySelector(".sm-slider__bubble");
     const stops = Array.from(this.querySelectorAll("[data-sm-stop-value]"));
+    const format = input.getAttribute("data-sm-value-format");
+    const template = format && format.includes("{value}") ? format : null;
+    // Read once: a second mount would read what this script wrote.
+    let server = sliderServerText.get(input);
+    if (!server) {
+      server = { value: Number(input.defaultValue), text: input.getAttribute("aria-valuetext") };
+      sliderServerText.set(input, server);
+    }
 
     // The fill goes through a constructable stylesheet, not an inline style, so
     // a strict style-src CSP allows it.
@@ -2265,22 +2281,36 @@ export class SurfaceSliderElement extends SurfaceElement {
         { once: true }
       );
     }
-    const setFill = (pct) => {
-      const clamped = Math.min(100, Math.max(0, pct));
+    // The fill of the track, and the place of the bubble as a number.
+    const setFill = (ratio) => {
+      const clamped = Math.min(1, Math.max(0, ratio));
       if (fillSheet) {
-        fillSheet.replaceSync(`[data-sm-slider-uid="${uid}"]{--sm-slider-fill:${clamped}%}`);
+        fillSheet.replaceSync(
+          `[data-sm-slider-uid="${uid}"]{--sm-slider-fill:${clamped * 100}%;--sm-slider-ratio:${clamped}}`
+        );
       }
     };
 
+    // The bubble says what a screen reader hears.
+    const show = () => {
+      if (bubble) bubble.textContent = input.getAttribute("aria-valuetext") ?? input.value;
+    };
+    const speak = () => {
+      let text = null;
+      if (template) text = template.split("{value}").join(input.value);
+      else if (server.text !== null && Number(input.value) === server.value) text = server.text;
+      if (text === null) input.removeAttribute("aria-valuetext");
+      else input.setAttribute("aria-valuetext", text);
+      show();
+    };
+
     const sync = () => {
-      if (bubble) {
-        bubble.textContent = input.value;
-      }
+      speak();
       const num = Number.parseFloat(input.value);
       const lo = Number.parseFloat(input.min || "0");
       const hi = Number.parseFloat(input.max || "100");
       if (Number.isFinite(num) && hi > lo) {
-        setFill(((num - lo) / (hi - lo)) * 100);
+        setFill((num - lo) / (hi - lo));
       }
       for (const stop of stops) {
         const sv = Number.parseFloat(stop.getAttribute("data-sm-stop-value") || "0");
@@ -2288,7 +2318,29 @@ export class SurfaceSliderElement extends SurfaceElement {
       }
     };
 
-    input.addEventListener("input", sync, { signal });
+    this.addEventListener(
+      "input",
+      (event) => {
+        if (event.target === input) sync();
+      },
+      { capture: true, signal }
+    );
+    // Text that the application writes, at any time.
+    const written = new MutationObserver(show);
+    written.observe(input, { attributeFilter: ["aria-valuetext"] });
+    signal.addEventListener("abort", () => written.disconnect(), { once: true });
+    // The value changes after the event, and only if nobody stops it. The
+    // form may be outside the element.
+    input.getRootNode().addEventListener(
+      "reset",
+      (event) => {
+        if (event.target !== input.form) return;
+        setTimeout(() => {
+          if (!event.defaultPrevented && !signal.aborted) sync();
+        });
+      },
+      { capture: true, signal }
+    );
     input.addEventListener(
       "pointerdown",
       () => root.classList.add("sm-slider--active"),

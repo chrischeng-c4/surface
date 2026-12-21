@@ -6,7 +6,8 @@
 // after the browser handled it.
 //
 // The cases of the modal drawer alone are in drawer.mjs, those of the handle of
-// a bottom sheet in sheet.mjs, those of a tooltip at the edge in tooltip.mjs.
+// a bottom sheet in sheet.mjs, those of a tooltip at the edge in tooltip.mjs,
+// those of the value bubble of a slider in slider.mjs.
 //
 // Each shape of page is crossed with the dialog, and each kind of modal with
 // the plain page: the page decides what gets the lock, the modal only whether
@@ -21,6 +22,7 @@ import { launch, sleep, until } from "./cdp.mjs";
 import { drawerTasks } from "./drawer.mjs";
 import { linkTasks } from "./links.mjs";
 import { sheetTasks } from "./sheet.mjs";
+import { SLIDER_PAGE_CSS, sliderTasks } from "./slider.mjs";
 import { TOOLTIP_CSS, tooltipTasks } from "./tooltip.mjs";
 
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self'";
@@ -163,7 +165,7 @@ export const pageLockChecks = async ({ check, js, css }) => {
     await collect();
     const n = (count += 1);
     const { css: shapeCss, shell } = SHAPES[shape];
-    pages.set(`/page-${n}.css`, ["text/css", BASE_PAGE_CSS + TOOLTIP_CSS + shapeCss]);
+    pages.set(`/page-${n}.css`, ["text/css", BASE_PAGE_CSS + TOOLTIP_CSS + SLIDER_PAGE_CSS + shapeCss]);
     const content = `<div class="tall">Page</div>`;
     pages.set(`/page-${n}.html`, [
       "text/html",
@@ -688,6 +690,7 @@ export const pageLockChecks = async ({ check, js, css }) => {
   linkTasks({ task, drawerMarkup });
   sheetTasks({ task });
   tooltipTasks({ task, js, drawerMarkup });
+  sliderTasks({ task });
 
   // Elements that upgrade together read the page once.
   task("one read at upgrade", async (tab, check) => {

@@ -52,6 +52,8 @@ pub struct SliderOptions<'a, H: Host> {
     pub on_input: Option<H::Handler>,
     pub on_change: Option<H::Handler>,
     pub data_attrs: Vec<(Cow<'static, str>, Cow<'static, str>)>,
+    /// The text of each value; see [`SliderOptions::value_format`].
+    pub value_format: Option<&'a str>,
 }
 
 impl<'a, H: Host> SliderOptions<'a, H> {
@@ -74,6 +76,7 @@ impl<'a, H: Host> SliderOptions<'a, H> {
             on_input: None,
             on_change: None,
             data_attrs: Vec::new(),
+            value_format: None,
         }
     }
 
@@ -115,6 +118,16 @@ impl<'a, H: Host> SliderOptions<'a, H> {
 
     pub fn value_text(mut self, text: &'a str) -> Self {
         self.value_text = Some(text);
+        self
+    }
+
+    /// The text of each value, for the bubble and `aria-valuetext`. `{value}`
+    /// is the number, for example `"{value} %"`. The custom element keeps both
+    /// up to date, so it takes the place of [`Self::value_text`]. A blank
+    /// format and one without `{value}` are ignored: it would read the same
+    /// text at each value.
+    pub fn value_format(mut self, format: &'a str) -> Self {
+        self.value_format = Some(format);
         self
     }
 
@@ -184,6 +197,10 @@ pub fn slider<H: Host>(options: SliderOptions<'_, H>) -> Option<Node<H>> {
     let clamped = options.value.clamp(options.min, options.max);
     let value_str = fmt_f64(clamped);
 
+    // The value that the browser shows: the text and the fill are of this one.
+    let shown = at_step(clamped, options.min, options.max, options.step);
+    let shown_str = fmt_f64(shown);
+
     let mut classes = vec!["sm-slider", options.size.class_name()];
     if options.step.is_some() {
         classes.push("sm-slider--discrete");
@@ -191,6 +208,15 @@ pub fn slider<H: Host>(options: SliderOptions<'_, H>) -> Option<Node<H>> {
     if options.disabled {
         classes.push("sm-slider--disabled");
     }
+
+    let value_format = options.value_format.filter(|f| f.contains("{value}"));
+    let value_text = match value_format {
+        Some(format) => Some(Cow::Owned(format.replace("{value}", &shown_str))),
+        None => options
+            .value_text
+            .filter(|s| !s.trim().is_empty())
+            .map(Cow::Borrowed),
+    };
 
     let mut input = Element::new("input")
         .attr("id", options.id.to_owned())
@@ -204,8 +230,11 @@ pub fn slider<H: Host>(options: SliderOptions<'_, H>) -> Option<Node<H>> {
     if let Some(step) = options.step {
         input.push_attr("step", fmt_f64(step));
     }
-    if let Some(vt) = options.value_text.filter(|s| !s.trim().is_empty()) {
-        input.push_attr("aria-valuetext", vt.to_owned());
+    if let Some(vt) = &value_text {
+        input.push_attr("aria-valuetext", vt.clone().into_owned());
+    }
+    if let Some(format) = value_format {
+        input.push_attr("data-sm-value-format", format.to_owned());
     }
     if options.disabled {
         input.push_flag("disabled", true);
@@ -239,7 +268,7 @@ pub fn slider<H: Host>(options: SliderOptions<'_, H>) -> Option<Node<H>> {
                 .flag("aria-hidden", true);
             for i in 0..stop_count {
                 let stop_val = options.min + (i as f64) * step;
-                let active = stop_val <= clamped + f64::EPSILON;
+                let active = stop_val <= shown + 1e-9;
                 let stop_class = if active {
                     "sm-slider__stop sm-slider__stop--active"
                 } else {
@@ -257,10 +286,7 @@ pub fn slider<H: Host>(options: SliderOptions<'_, H>) -> Option<Node<H>> {
     }
 
     if options.show_value_indicator {
-        let display = options
-            .value_text
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or(&value_str);
+        let display = value_text.as_deref().unwrap_or(&shown_str);
         track_wrap.push_child(
             Element::new("output")
                 .attr("class", "sm-slider__bubble")
@@ -300,6 +326,21 @@ pub fn slider<H: Host>(options: SliderOptions<'_, H>) -> Option<Node<H>> {
             .child(root.into_node())
             .into_node(),
     )
+}
+
+/// The value that a range input shows for `value`, which is inside `min..=max`:
+/// a step from `min` (1 without a step), halfway goes up, never over `max`.
+fn at_step(value: f64, min: f64, max: f64, step: Option<f64>) -> f64 {
+    // The browser counts in decimals: this covers the error of a binary float.
+    const ERROR: f64 = 1e-9;
+    let step = step.unwrap_or(1.0);
+    let steps = ((value - min) / step + 0.5 + ERROR).floor();
+    let at = min + steps * step;
+    if at > max + ERROR {
+        at - step
+    } else {
+        at
+    }
 }
 
 fn fmt_f64(value: f64) -> String {

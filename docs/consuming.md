@@ -281,6 +281,32 @@ What changes for an existing page:
   The test uses the full width of the popup, so a popup near the limit can flip
   where it did not.
 
+## Slider value bubble
+
+The bubble of an HTML slider now stands over the handle. It stayed at the end of
+the track before. For an existing application:
+
+- With `value_text`, the text is read and shown only while the value is the
+  server's value. At another value the bubble shows the number and
+  `aria-valuetext` is removed. Use `value_format("{value} %")` for a text at
+  each value. An application that writes the text itself during `input` keeps
+  it.
+- Without the script the bubble is not shown.
+- The script listens on `<surface-slider>` in the capture phase. A listener of
+  the application on the input or above reads the new `aria-valuetext`.
+- A value that the application sets by script needs an `input` event, as before.
+- The track of the slider is a size container (`container-type: inline-size`),
+  and `.sm-slider__control` is a grid and not a flex row. A slider gets as
+  narrow as before, and in a parent that shrinks to its content the track takes
+  the width of a native range. Check a rule of your own on the control or on its
+  icons.
+- The right-to-left and narrow cases need no CSS of the application. Remove a
+  rule of your own that places `.sm-slider__bubble`.
+- Deploy `surface-material.css` and `surface-elements.js` from one revision.
+
+Markup of your own, without the Rust builders, gets the same behavior. Add
+`data-sm-value-format` on the input for a format.
+
 ## Modals cover the page layers
 
 An open modal dialog, side sheet, bottom sheet, date picker or navigation drawer
