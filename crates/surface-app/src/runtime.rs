@@ -436,6 +436,13 @@ impl<A: Application> Runtime<A> {
         Ok(cancelled || ripple_changed || (pointer_changed && self.app.observes_frame_input()))
     }
 
+    /// Whether a modal keeps the focus of the app. A web host inside another
+    /// page then keeps wheel and touch input on its canvas.
+    #[doc(hidden)]
+    pub fn has_open_modal(&self) -> bool {
+        false
+    }
+
     /// Whether the current touch moves content or a control of the app. A web
     /// host then keeps the browser from scrolling the page with it.
     #[doc(hidden)]
