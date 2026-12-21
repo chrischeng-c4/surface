@@ -6520,6 +6520,17 @@
     cursor: grabbing;
   }
 
+  /* A dragged sheet. Visible, or the dialog gets a scroll box for the part that
+     moved out; the class stays while the surface slides back. */
+  .sm-sheet.sm-sheet--dragged {
+    overflow: visible !important;
+  }
+
+  /* The script sets the property. `!important` wins over the enter animation. */
+  .sm-sheet__surface:has(> .sm-sheet__handle-wrap--dragging) {
+    translate: 0 var(--sm-sheet-drag, 0px) !important;
+  }
+
   /* The dragged state layer of the contract, over hover and press. */
   button.sm-sheet__handle-wrap.sm-sheet__handle-wrap--dragging {
     background-color: color-mix(in srgb, var(--md-sys-color-on-surface-variant) 16%, transparent);

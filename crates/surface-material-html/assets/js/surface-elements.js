@@ -2643,57 +2643,9 @@ export class SurfaceSearchElement extends SurfaceElement {
 const SHEET_HANDLE = "button.sm-sheet__handle-wrap";
 // A release further down than this closes the sheet.
 const SHEET_DRAG_CLOSE_PX = 56;
-// A pointer that stays this near its start is a press, not a drag.
-const SHEET_DRAG_SLOP_PX = 8;
-
-let dragUid = 0;
-
-/**
- * Where the surface of a sheet stands during a drag, through a constructable
- * stylesheet, so that a strict style-src CSP allows it. The declaration is
- * `!important` to win over the enter animation.
- * @param {Element} dialog
- * @param {AbortSignal} signal
- * @returns {(offset: number | "back" | null) => void} a number moves the
- * surface, `"back"` leaves it to an animation, `null` gives everything back to
- * the style sheet
- */
-function createSheetShift(dialog, signal) {
-  const scope = /** @type {Document | ShadowRoot} */ (dialog.getRootNode());
-  if (
-    typeof CSSStyleSheet !== "function" ||
-    !("replaceSync" in CSSStyleSheet.prototype) ||
-    !Array.isArray(scope.adoptedStyleSheets)
-  ) {
-    return () => {};
-  }
-  const uid = `d${++dragUid}`;
-  const sheet = new CSSStyleSheet();
-  signal.addEventListener(
-    "abort",
-    () => {
-      scope.adoptedStyleSheets = scope.adoptedStyleSheets.filter((x) => x !== sheet);
-    },
-    { once: true }
-  );
-  return (offset) => {
-    if (offset === null) {
-      sheet.replaceSync("");
-      return;
-    }
-    if (!scope.adoptedStyleSheets.includes(sheet)) {
-      scope.adoptedStyleSheets = [...scope.adoptedStyleSheets, sheet];
-    }
-    dialog.setAttribute("data-sm-drag", uid);
-    // Visible, or the dialog gets a scroll box for the part that moved out. An
-    // `!important` translate would win over the animation back.
-    const moved =
-      offset === "back"
-        ? ""
-        : `[data-sm-drag="${uid}"]>.sm-sheet__surface{translate:0 ${offset}px !important}`;
-    sheet.replaceSync(`[data-sm-drag="${uid}"]{overflow:visible !important}${moved}`);
-  };
-}
+// Under this on each axis a pointer is a press, not a drag: the `SLOP` of the
+// canvas (`surface-app/src/drag_motion.rs`).
+const SHEET_DRAG_SLOP_PX = 6;
 
 /**
  * Drag the handle of a modal bottom sheet down, with a finger, a mouse or a pen.
@@ -2703,7 +2655,6 @@ function createSheetShift(dialog, signal) {
  * @param {() => void} close Called for a release far enough down.
  */
 function attachSheetDrag(host, dialog, signal, close) {
-  const shift = createSheetShift(dialog, signal);
   /** @type {{ id: number, handle: Element, x: number, y: number, moved: boolean, offset: number } | null} */
   let drag = null;
   /** @type {Animation | null} */
@@ -2711,34 +2662,56 @@ function attachSheetDrag(host, dialog, signal, close) {
   // The click that follows a drag is no press of the button.
   let dragged = false;
 
+  // While it is dragged, and while it slides back.
+  const DRAGGED = "sm-sheet--dragged";
   const DRAGGING = "sm-sheet__handle-wrap--dragging";
-  const reset = () => {
+  const surfaceOf = () =>
+    /** @type {HTMLElement | null} */ (dialog.querySelector(".sm-sheet__surface"));
+  // Through CSSOM, which a strict style-src CSP allows.
+  const place = (/** @type {number | null} */ offset) => {
+    const surface = surfaceOf();
+    if (!surface) return;
+    if (offset !== null) {
+      surface.style.setProperty("--sm-sheet-drag", `${offset}px`);
+      return;
+    }
+    surface.style.removeProperty("--sm-sheet-drag");
+    if (!surface.style.length) surface.removeAttribute("style");
+  };
+  const release = () => {
     drag?.handle.classList.remove(DRAGGING);
     drag = null;
+  };
+  const reset = () => {
+    release();
     back?.cancel();
     back = null;
-    shift(null);
+    place(null);
+    dialog.classList.remove(DRAGGED);
   };
   const goBack = (/** @type {number} */ offset) => {
-    const surface = dialog.querySelector(".sm-sheet__surface");
-    reset();
-    if (!offset || !surface?.animate || prefersReducedMotion()) return;
-    shift("back");
-    const slide = surface.animate(
+    const surface = surfaceOf();
+    if (!offset || !surface?.animate || prefersReducedMotion()) {
+      reset();
+      return;
+    }
+    // Without the class of the handle the animation has the surface; the dialog
+    // stays without a scroll box.
+    release();
+    back = surface.animate(
       [{ translate: `0 ${offset}px` }, { translate: "0 0" }],
       { duration: 200, easing: "cubic-bezier(0.2, 0, 0, 1)" }
     );
-    back = slide;
     // A new drag cancels it, and `finished` then rejects.
-    slide.finished.then(
-      () => shift(null),
-      () => {}
-    );
+    back.finished.then(reset, () => {});
   };
   const moved = (
     /** @type {PointerEvent} */ event,
     /** @type {{ x: number, y: number }} */ from
-  ) => Math.hypot(event.clientX - from.x, event.clientY - from.y) > SHEET_DRAG_SLOP_PX;
+  ) =>
+    Math.max(Math.abs(event.clientX - from.x), Math.abs(event.clientY - from.y)) >=
+    SHEET_DRAG_SLOP_PX;
+  signal.addEventListener("abort", reset, { once: true });
 
   host.addEventListener(
     "pointerdown",
@@ -2770,8 +2743,9 @@ function attachSheetDrag(host, dialog, signal, close) {
       drag.moved ||= moved(move, drag);
       if (!drag.moved) return;
       drag.handle.classList.add(DRAGGING);
+      dialog.classList.add(DRAGGED);
       drag.offset = Math.max(0, move.clientY - drag.y);
-      shift(drag.offset);
+      place(drag.offset);
     },
     { signal }
   );
