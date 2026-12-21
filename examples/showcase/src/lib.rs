@@ -22,7 +22,8 @@ pub struct Showcase {
     pub name: String,
     pub scroll_name: String,
     /// Browser-test layers over the page: 1 is a modal dialog, 2 adds a
-    /// second one on it, 3 is a layer that is not modal. 0 shows none.
+    /// second one on it, 3 is a layer that is not modal, 4 is an open menu.
+    /// 0 shows none.
     pub layers: u8,
 }
 #[derive(Clone)]
@@ -139,6 +140,13 @@ impl Application for Showcase {
                 )
                 .visual_overlay(),
             ),
+            4 => children.push(theme.menu_at(
+                "popup-menu",
+                "Menu",
+                (320., 200.),
+                [theme.menu_item("popup-item", "Item", false, Message::CloseLayer)],
+                Message::CloseLayer,
+            )),
             layers => {
                 children.push(layer(&theme, "modal"));
                 if layers == 2 {

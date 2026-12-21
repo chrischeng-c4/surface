@@ -502,6 +502,28 @@ async fn page_input(tab: &Tab, top: f64, second_top: f64) -> Result<()> {
 /// Records `defaultPrevented` of the last wheel event that reached the page.
 const WHEEL_PROBE: &str = "window.addEventListener('wheel', event => { window.lastWheel = event.defaultPrevented; }, { passive: true }); true";
 
+/// Counts the reads of the first canvas's computed style.
+const COUNT_STYLE_READS: &str = "window.styleReads = 0; { const read = window.getComputedStyle.bind(window); window.getComputedStyle = (element, pseudo) => { if (element === first) window.styleReads += 1; return read(element, pseudo); }; } true";
+
+/// The page position that shows the second canvas, and a point on it.
+async fn second_canvas(tab: &Tab) -> Result<(f64, (f64, f64))> {
+    let at = (rect(tab, "#second").await?[1] + scroll_y(tab).await? + 100.0).round();
+    scroll_to(tab, at).await?;
+    let canvas = rect(tab, "#second").await?;
+    Ok((at, (canvas[0] + 12.0, canvas[1] + 300.0)))
+}
+
+/// The sideways page position after one horizontal wheel gesture at `(x, y)`.
+async fn wheel_page_across(tab: &Tab, at: f64, (x, y): (f64, f64)) -> Result<f64> {
+    next_gesture().await;
+    scroll_to(tab, at).await?;
+    tab.mouse_move(x, y).await?;
+    tab.wheel(80.0, 0.0).await?;
+    tab.settle().await?;
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    Ok(tab.eval_f64s("[window.scrollX]").await?[0])
+}
+
 /// One case of [`modal_input`]. All run, so that a failure reports how many
 /// cases fail.
 struct Cases {
@@ -551,11 +573,13 @@ async fn show(tab: &Tab, layers: u8) -> Result<()> {
         .await?;
     let has = |id: &str| format!("host.first.control_bounds('{id}').length === 4");
     let (modal, nested, popup) = (has("modal"), has("nested"), has("popup"));
+    let menu = has("popup-menu");
     tab.wait_for(&format!(
-        "({modal}) === {} && ({nested}) === {} && ({popup}) === {}",
+        "({modal}) === {} && ({nested}) === {} && ({popup}) === {} && ({menu}) === {}",
         layers == 1 || layers == 2,
         layers == 2,
-        layers == 3
+        layers == 3,
+        layers == 4
     ))
     .await?;
     tab.settle().await?;
@@ -660,6 +684,33 @@ async fn modal_input(chrome: &Chrome, url: &str) -> Result<()> {
     let popup = point(&tab, "popup", 0.5, 0.5).await?;
     let y = wheel_page(&tab, at, popup, 80.0).await?;
     cases.expect("wheel over a layer that is not modal", y > at);
+
+    show(&tab, 4).await?;
+    let y = wheel_page(&tab, at, scrim, 80.0).await?;
+    cases.expect("wheel over the canvas with an open menu", y > at);
+    show(&tab, 1).await?;
+    show(&tab, 0).await?;
+    let y = wheel_page(&tab, at, scrim, 80.0).await?;
+    cases.expect("wheel after a modal was removed", y > at);
+
+    // The page is wider than the window, so it can pan sideways.
+    tab.eval("document.body.style.width = '2000px'; true")
+        .await?;
+    show(&tab, 1).await?;
+    cases.expect(
+        "horizontal wheel over an open modal",
+        wheel_page_across(&tab, at, scrim).await? == 0.0,
+    );
+    cases.expect(
+        "horizontal wheel beside the canvas",
+        wheel_page_across(&tab, at, outside).await? > 0.0,
+    );
+    tab.eval("document.body.style.width = ''; true").await?;
+
+    // The modal is still open in the first app. The second one has none.
+    let (second_at, second_place) = second_canvas(&tab).await?;
+    let y = wheel_page(&tab, second_at, second_place, 80.0).await?;
+    cases.expect("wheel over the other canvas", y > second_at);
     show(&tab, 0).await?;
 
     step("S34", "an open modal keeps a touch on the canvas");
@@ -691,11 +742,14 @@ async fn modal_input(chrome: &Chrome, url: &str) -> Result<()> {
     show(&tab, 1).await?;
     swipe_page(&tab, at, scrim, 150.0).await?;
     cases.expect(
-        "a swipe on the scrim is a press outside the dialog",
-        tab.eval("host.first.control_bounds('modal').length === 0")
+        "a swipe on the scrim keeps the dialog",
+        tab.eval("host.first.control_bounds('modal').length === 4")
             .await?
             == true,
     );
+    let (second_at, second_place) = second_canvas(&tab).await?;
+    let y = swipe_page(&tab, second_at, second_place, 150.0).await?;
+    cases.expect("swipe over the other canvas", y > second_at);
     show(&tab, 1).await?;
     let y = swipe_page(&tab, at, outside, 150.0).await?;
     cases.expect("swipe beside the canvas", y > at);
@@ -738,6 +792,53 @@ async fn modal_input(chrome: &Chrome, url: &str) -> Result<()> {
     show(&tab, 3).await?;
     let y = swipe_page(&tab, at, popup, 150.0).await?;
     cases.expect("swipe over a layer that is not modal", y > at);
+    show(&tab, 4).await?;
+    let y = swipe_page(&tab, at, scrim, 150.0).await?;
+    cases.expect("swipe over the canvas with an open menu", y > at);
+    show(&tab, 1).await?;
+    show(&tab, 0).await?;
+    let y = swipe_page(&tab, at, scrim, 150.0).await?;
+    cases.expect("swipe after a modal was removed", y > at);
+    cases.expect(
+        "no touch-action after a modal was removed",
+        tab.eval("first.style.touchAction === ''").await? == true,
+    );
+    // The host's own inline value comes back with its priority.
+    tab.eval("first.style.setProperty('touch-action', 'pan-y', 'important'); true")
+        .await?;
+    show(&tab, 1).await?;
+    cases.expect(
+        "a modal replaces an important touch-action",
+        tab.eval("first.style.touchAction === 'pinch-zoom'").await? == true,
+    );
+    show(&tab, 0).await?;
+    cases.expect(
+        "an important touch-action comes back",
+        tab.eval("first.style.touchAction === 'pan-y' && first.style.getPropertyPriority('touch-action') === 'important'")
+            .await?
+            == true,
+    );
+    // A canvas that allows no gesture is read once, not at each change.
+    tab.eval("first.style.setProperty('touch-action', 'none'); true")
+        .await?;
+    show(&tab, 1).await?;
+    tab.eval(COUNT_STYLE_READS).await?;
+    for _ in 0..3 {
+        tab.eval("host.first.wake(); true").await?;
+        tab.settle().await?;
+        tab.settle().await?;
+    }
+    cases.expect(
+        "the computed style of a canvas with none is read once",
+        tab.eval("window.styleReads === 0").await? == true,
+    );
+    show(&tab, 0).await?;
+    cases.expect(
+        "touch-action none stays",
+        tab.eval("first.style.touchAction === 'none'").await? == true,
+    );
+    tab.eval("first.style.removeProperty('touch-action'); true")
+        .await?;
     // Unmount with an open modal gives the canvas its old style back.
     show(&tab, 1).await?;
     tab.eval("host.first.unmount(); true").await?;
