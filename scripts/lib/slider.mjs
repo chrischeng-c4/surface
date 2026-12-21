@@ -233,6 +233,18 @@ export const sliderTasks = ({ task }) => {
     await says(tab, check, "509 slider reset that is stopped", "f", "full");
   });
 
+  // A right-to-left page keeps the order of the text of the bubble.
+  task("slider text order, rtl", async (tab, check) => {
+    await tab.open("plain", page("rtl", slider("p", { value: 35, format: "{value} %" }) + slider("n", { min: -50, max: 50, value: -20 }) + slider("h", { value: 35, format: "\u05d0 {value} \u05d1" })));
+    const x = (id, index) =>
+      tab.evaluate(`(() => { const text = document.getElementById("${id}").nextElementSibling.firstChild; const range = document.createRange();
+        const n = ${index} < 0 ? text.length + ${index} : ${index}; range.setStart(text, n); range.setEnd(text, n + 1); return range.getBoundingClientRect().left; })()`);
+    check("509 slider rtl: a percent sign stays after the number", (await x("p", 0)) < (await x("p", -1)));
+    check("509 slider rtl: a minus sign stays before the number", (await x("n", 0)) < (await x("n", -1)));
+    check("509 slider rtl: a right-to-left text reads from the right", (await x("h", 0)) > (await x("h", -1)));
+    for (const id of ["p", "n", "h"]) placed(check, `509 slider rtl text, ${id}`, await at(tab, id));
+  });
+
   task("slider value set by script", async (tab, check) => {
     await tab.open("plain", page("ltr", slider("v", { value: 20, format: "{value} %" })));
     const before = await at(tab, "v");
