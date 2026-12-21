@@ -23,17 +23,20 @@ export const TOOLTIP_CSS = `
 .tt-at-800 { position: absolute; left: 800px; top: 80px; }
 .tt-zoom { zoom: 2; }
 .tt-row { display: flex; justify-content: space-between; padding-block: 80px; }
+.tt-line { display: flex; flex: none; justify-content: space-between; }
+.tt-gap { margin-block-start: 24px; }
+.tt-end { margin-block-start: auto; }
 `;
 
 /** A tooltip, as the Rust builder writes it, around a button `{id}`. */
-const tip = (id, { rich = false, at = "top", open = false, cls = "" } = {}) => {
+const tip = (id, { rich = false, at = "top", open = false, cls = "", words = LONG } = {}) => {
   const text = rich
-    ? `<span class="sm-tooltip__subhead">Share</span><span class="sm-tooltip__text">${LONG}</span>`
-    : LONG;
+    ? `<span class="sm-tooltip__subhead">Share</span><span class="sm-tooltip__text">${words}</span>`
+    : words;
   return `<div class="${cls}"><surface-tooltip class="sm-tooltip-host"><span id="${id}-root" class="sm-tooltip sm-tooltip--${rich ? "rich" : "plain"}${open ? " sm-tooltip--open" : ""}" data-sm-placement="${at}"><span class="sm-tooltip__trigger" data-sm-tooltip-trigger aria-describedby="${id}-tip"><button type="button" id="${id}">i</button></span><span id="${id}-tip" class="sm-tooltip__popup" role="tooltip"${open ? "" : " hidden"}>${text}</span></span></surface-tooltip></div>`;
 };
 
-export const tooltipTasks = ({ task, js }) => {
+export const tooltipTasks = ({ task, js, drawerMarkup }) => {
   // The browsers of this run emulate a finger, which has no hover.
   const size = async (tab, width, height = 800, scale = 1) => {
     await tab.send("Emulation.setTouchEmulationEnabled", { enabled: false });
@@ -110,8 +113,9 @@ export const tooltipTasks = ({ task, js }) => {
         await open(tab, `<div dir="${dir}">${all.map((c) => tip(c.id, { rich: c.rich, at: c.place, cls: `tt tt-${c.spot} tt-y${c.row}` })).join("")}</div>`);
         const before = await tab.evaluate("document.documentElement.scrollWidth");
         for (const c of all) {
-          // A hover takes half a second: the edges, and one in the middle.
-          const hovered = c.place === "top" && (c.spot !== "mid" || !c.rich);
+          // A hover takes half a second: one case for each edge and direction.
+          const hovers = (width === 1280) === (dir === "ltr");
+          const hovered = hovers && c.place === "top" && c.spot !== "mid" && !c.rich;
           for (const how of hovered ? ["focus", "hover"] : ["focus"]) {
             if (how === "focus") await focus(tab, c.id);
             else await hover(tab, c.id);
@@ -234,7 +238,14 @@ export const tooltipTasks = ({ task, js }) => {
     task(`tooltip edge, server-open${late ? ", late script" : ""}`, async (tab, check) => {
       await size(tab, 390);
       await open(tab, served(), { script: !late });
-      if (late) await tab.evaluate(`(() => { ${js}\n })(); true`);
+      if (late) {
+        // Read in the same task: no frame shows a popup that is not placed yet.
+        const first = await tab.evaluate(`(() => { ${js}\n; const view = document.documentElement.clientWidth;
+          return ["pl", "pr", "rl", "rr"].filter((id) => { const r = document.getElementById(id + "-tip").getBoundingClientRect();
+            const mid = r.left + r.width / 2; const half = document.getElementById(id + "-tip").offsetWidth / 2;
+            return mid - half < 7.5 || mid + half > view - 7.5; }).join(); })()`);
+        check("509 tooltip server-open late: placed before the first frame", first === "", first);
+      }
       await rest(tab);
       for (const id of ["pl", "pr", "rl", "rr"]) {
         const p = await at(tab, id);
@@ -331,6 +342,86 @@ export const tooltipTasks = ({ task, js }) => {
     }
     await restore(tab);
   });
+
+  // A long word breaks, in a rich popup too.
+  const WORD = "Supercalifragilistic".repeat(10) + "word";
+  for (const width of [390, 320]) {
+    task(`tooltip edge, a long word, ${width}`, async (tab, check) => {
+      await size(tab, width);
+      await open(tab, SPOTS.map((spot, i) => tip(spot, { rich: true, words: WORD, cls: `tt tt-${spot} tt-y${i + 1}` })).join(""));
+      for (const id of SPOTS) {
+        await focus(tab, id);
+        const p = await at(tab, id);
+        const over = await tab.evaluate(`(() => { const e = document.getElementById("${id}-tip"); return e.scrollWidth - e.clientWidth; })()`);
+        const name = `509 tooltip long word ${width}, rich ${id}`;
+        check(`${name}: 8 px inside`, inside(p), detail(p));
+        check(`${name}: no sideways scroll, and the word breaks`, p.scroll === p.view && over <= 0, `${detail(p)}, over=${over}`);
+        await blur(tab);
+      }
+      await restore(tab);
+    });
+  }
+
+  // Right-to-left: a rich popup of 400 px in 320. The left-to-right rule would
+  // leave the start of its text outside, also for a trigger in the middle.
+  task("tooltip edge, right to left, no room", async (tab, check) => {
+    await size(tab, 320);
+    for (const spot of SPOTS) {
+      await open(tab, `<div dir="rtl" class="tt-zoom">${tip("z", { rich: true, cls: `tt tt-${spot} tt-y1` })}</div>`);
+      await focus(tab, "z");
+      const p = await at(tab, "z");
+      const first = await tab.evaluate(`(() => { const range = document.createRange();
+        const text = document.querySelector("#z-tip .sm-tooltip__subhead").firstChild;
+        range.setStart(text, 0); range.setEnd(text, 1); const r = range.getBoundingClientRect(); return [r.left, r.right]; })()`);
+      check(`509 tooltip rtl, no room, ${spot}: ends 8 px inside at the right`, Math.abs(p.right - (p.view - 8)) < 1, detail(p));
+      check(`509 tooltip rtl, no room, ${spot}: the first letter is in the window`, first[0] >= 0 && first[1] <= p.view, `${first}`);
+    }
+    await restore(tab);
+  });
+
+  // The boxes that clip a popup: a modal drawer and both kinds of sheet.
+  const sheetBox = (kind) => (content) =>
+    `<surface-sheet class="sm-sheet-host" data-sm-sheet-id="box"><dialog id="box" class="sm-sheet sm-sheet--${kind} sm-sheet--modal sm-sheet--open" aria-label="Filter" open><div class="sm-sheet__surface">${content}</div></dialog></surface-sheet>`;
+  const BOXES = {
+    drawer: [(content) => drawerMarkup(true, content), "#nd .sm-drawer__panel"],
+    "bottom sheet": [sheetBox("bottom"), "#box .sm-sheet__surface"],
+    "side sheet": [sheetBox("side"), "#box .sm-sheet__surface"],
+    "start side sheet": [sheetBox("side sm-sheet--edge-start"), "#box .sm-sheet__surface"],
+  };
+  const limits = (tab, selector) =>
+    tab.evaluate(`(() => { const b = document.querySelector("${selector}"); const r = b.getBoundingClientRect(); const de = document.documentElement;
+      return { left: Math.max(r.left + b.clientLeft, 8), right: Math.min(r.left + b.clientLeft + b.clientWidth, de.clientWidth - 8),
+        top: Math.max(r.top, 0), bottom: Math.min(r.bottom, innerHeight), over: b.scrollWidth - b.clientWidth }; })()`);
+  const row = (cls, a, b) => `<div class="tt-line ${cls}">${a}${b}</div>`;
+  for (const [kind, [markup, selector]] of Object.entries(BOXES)) {
+    for (const width of [1280, 390]) {
+      for (const dir of ["ltr", "rtl"]) {
+        task(`tooltip edge, ${kind}, ${width}, ${dir}`, async (tab, check) => {
+          await size(tab, width);
+          // At the top of the box, a little below it, and at its bottom. `end`
+          // has no room beside its trigger at the far side of the box.
+          const content =
+            row("", tip("a", {}), tip("b", { rich: true })) +
+            row("tt-gap", tip("c", {}), tip("d", {})) +
+            row("", tip("s", { at: "start" }), tip("e", { at: "end" })) +
+            row("tt-end", tip("f", { at: "bottom" }), tip("g", { rich: true, at: "bottom" }));
+          await open(tab, `<div dir="${dir}">${markup(content)}</div>`);
+          await rest(tab);
+          for (const id of ["a", "b", "c", "d", "s", "e", "f", "g"]) {
+            await focus(tab, id);
+            const p = await at(tab, id);
+            const box = await limits(tab, selector);
+            const name = `509 tooltip in a ${kind} ${width} ${dir}, ${id}`;
+            check(`${name}: inside sideways`, inside(p, box.left, box.right), `${detail(p)}, box ${box.left}..${box.right}`);
+            check(`${name}: not cut at the top or bottom`, p.top >= box.top - 0.5 && p.bottom <= box.bottom + 0.5, `${p.top}..${p.bottom}, box ${box.top}..${box.bottom}, ${p.placement}`);
+            check(`${name}: the box does not scroll sideways`, box.over === 0, `over=${box.over}`);
+            await blur(tab);
+          }
+          await restore(tab);
+        });
+      }
+    }
+  }
 
   // `Start` and `End` flip as before. With no side, above, else below.
   for (const dir of ["ltr", "rtl"]) {

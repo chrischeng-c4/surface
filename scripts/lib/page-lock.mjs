@@ -687,7 +687,7 @@ export const pageLockChecks = async ({ check, js, css }) => {
   pages.set("/other.html", ["text/html", "<!doctype html><title>Other</title>Other"]);
   linkTasks({ task, drawerMarkup });
   sheetTasks({ task });
-  tooltipTasks({ task, js });
+  tooltipTasks({ task, js, drawerMarkup });
 
   // Elements that upgrade together read the page once.
   task("one read at upgrade", async (tab, check) => {
