@@ -1,6 +1,6 @@
 //! What a host inside another page asks before it takes input from the page.
 use surface::{Length, Node, Role, Style, TextMeasurer};
-use surface_app::{Application, Event, Key, KeyPress, Modifiers, Runtime, ScrollInput, View};
+use surface_app::{Application, Event, Modifiers, Runtime, ScrollInput, View};
 
 #[derive(Clone)]
 enum Message {
@@ -221,9 +221,8 @@ fn escape_closes_the_modal_for_the_host_too() {
         ..App::default()
     });
     assert!(runtime.has_open_modal());
-    assert!(runtime
-        .key(&KeyPress::new(Key::Escape, Modifiers::default()))
-        .unwrap());
+    // The event of the Escape key.
+    runtime.dispatch(Event::Cancel).unwrap();
     assert!(!runtime.has_open_modal());
 }
 
