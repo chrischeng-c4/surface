@@ -46,6 +46,8 @@ export const tooltipTasks = ({ task, js, drawerMarkup }) => {
     await tab.send("Emulation.clearDeviceMetricsOverride");
     await tab.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
   };
+  const motion = (tab, value) =>
+    tab.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value }] });
   /** Past the placing and the enter animation. */
   const rest = (tab) =>
     tab.evaluate(
@@ -105,8 +107,7 @@ export const tooltipTasks = ({ task, js, drawerMarkup }) => {
       task(`tooltip edge, ${width}, ${dir}`, async (tab, check) => {
         await size(tab, width);
         // No enter animation to wait for. The other tasks keep it.
-        const motion = (value) => tab.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value }] });
-        await motion("reduce");
+        await motion(tab, "reduce");
         const all = ROWS.flatMap(([rich, place], row) =>
           SPOTS.map((spot) => ({ id: `${rich ? "r" : "p"}-${place}-${spot}`, rich, place, spot, row }))
         );
@@ -134,7 +135,7 @@ export const tooltipTasks = ({ task, js, drawerMarkup }) => {
             else await tab.mouse("mouseMoved", 1, 1);
           }
         }
-        await motion("");
+        await motion(tab, "");
         await restore(tab);
       });
     }
@@ -401,6 +402,7 @@ export const tooltipTasks = ({ task, js, drawerMarkup }) => {
       for (const dir of ["ltr", "rtl"]) {
         task(`tooltip edge, ${kind}, ${width}, ${dir}`, async (tab, check) => {
           await size(tab, width);
+          await motion(tab, "reduce");
           // At the top of the box, a little below it, and at its bottom. `end`
           // has no room beside its trigger at the far side of the box.
           const content =
@@ -421,8 +423,10 @@ export const tooltipTasks = ({ task, js, drawerMarkup }) => {
             check(`${name}: inside sideways`, fits, `${detail(p)}, box ${box.left}..${box.right}`);
             check(`${name}: not cut at the top or bottom`, p.top >= box.top - 0.5 && p.bottom <= box.bottom + 0.5, `${p.top}..${p.bottom}, box ${box.top}..${box.bottom}, ${p.placement}`);
             check(`${name}: the box does not scroll sideways`, box.over === 0, `over=${box.over}`);
-            await blur(tab);
+            // Each case reads its own popup: no wait for this one to close.
+            await tab.evaluate("document.activeElement?.blur(); true");
           }
+          await motion(tab, "");
           await restore(tab);
         });
       }
