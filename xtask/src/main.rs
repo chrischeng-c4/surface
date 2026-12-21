@@ -52,7 +52,8 @@ dev     Builds with --dev, serves it, rebuilds on source changes and
 serve   Serves a built package. Hashed files are cached as immutable.
         --isolate adds COOP/COEP headers for cross-origin isolation.
 e2e     Builds both release packages, the devtools gallery (web and native),
-        the compact example and jet-bridge, then runs surface-e2e. Other
+        the compact example and jet-bridge, then runs surface-e2e. With
+        `--shard 2` or higher, builds the material gallery only. Other
         arguments go to surface-e2e; `--help` lists them.
 docs-site
         `build` makes the docs site (pages and wasm) in target/web/docs-site/.

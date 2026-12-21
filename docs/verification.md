@@ -556,7 +556,8 @@ cap cargo xtask web e2e --shard 2
 ```
 
 Shard `n` runs its part of `material`. Shard 1 also runs the other seven
-suites, and a new suite goes to it too. Without `--shard`, one run does
+suites, and a new suite goes to it too. With `--shard 2` or higher,
+`cargo xtask web e2e` builds only the material gallery. Without `--shard`, one run does
 everything in the usual order.
 
 The `material` suite is one list, `CASES` in `e2e/src/material.rs`. An entry
@@ -581,6 +582,8 @@ matrix in `.github/workflows/ci.yml`. A test compares the two.
 
 The workflow runs for each pull request, and on a push to `main` only. A new
 push to a pull request cancels its old run. Runs of `main` are not cancelled.
+A branch without a pull request gets no CI run. Open a draft pull request to
+get one.
 
 | Job | What it does |
 | --- | --- |

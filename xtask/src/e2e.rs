@@ -2,6 +2,7 @@
 //! run `surface-e2e`.
 
 use anyhow::{bail, Result};
+use std::path::PathBuf;
 use std::process::Command;
 
 use crate::apps;
@@ -10,7 +11,7 @@ use crate::workspace::Workspace;
 
 /// The shard that also runs the suites other than `material`
 /// (`e2e/src/shard.rs`).
-const OTHER_SUITES: u8 = 0;
+const OTHER_SUITES: u8 = 1;
 
 /// Something that the tests need built.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,8 +25,22 @@ enum Input {
 }
 
 /// What a run with these `surface-e2e` arguments builds.
-fn inputs(_args: &[String]) -> Vec<Input> {
-    Vec::new()
+fn inputs(args: &[String]) -> Vec<Input> {
+    let shard = args
+        .windows(2)
+        .find(|pair| pair[0] == "--shard")
+        .map(|pair| pair[1].as_str());
+    if shard.is_some_and(|shard| shard != OTHER_SUITES.to_string()) {
+        return vec![Input::Gallery];
+    }
+    vec![
+        Input::Showcase,
+        Input::Gallery,
+        Input::DevtoolsGallery,
+        Input::NativeGallery,
+        Input::JetBridge,
+        Input::DevtoolsClient,
+    ]
 }
 
 pub fn run(ws: &Workspace, mut args: Vec<String>) -> Result<()> {
@@ -38,29 +53,26 @@ pub fn run(ws: &Workspace, mut args: Vec<String>) -> Result<()> {
     };
     let help = args.iter().any(|a| a == "--help" || a == "-h");
     if build && !help {
-        let gallery = apps::find("material-gallery")?;
-        let packages = [
-            (apps::find("showcase")?, Vec::new(), None),
-            (gallery, Vec::new(), None),
-            (
-                gallery,
-                vec!["devtools".to_string()],
-                Some(ws.target.join("web/devtools/material-gallery")),
-            ),
-        ];
-        for (app, features, out) in packages {
-            let options = BuildOptions {
-                app,
-                profile: Profile::Release,
-                features,
-                no_default_features: false,
-                out: out.unwrap_or_else(|| ws.web_dir(Profile::Release, app)),
-                compress: false,
-                remap_paths: false,
-            };
-            web_build::build(ws, &options)?.print();
+        for input in inputs(&args) {
+            make(ws, input)?;
         }
-        cargo(
+    }
+    let mut command = vec!["run", "-q", "-p", "surface-e2e", "--"];
+    command.extend(args.iter().map(String::as_str));
+    cargo(ws, &command)
+}
+
+fn make(ws: &Workspace, input: Input) -> Result<()> {
+    match input {
+        Input::Showcase => package(ws, "showcase", Vec::new(), None),
+        Input::Gallery => package(ws, "material-gallery", Vec::new(), None),
+        Input::DevtoolsGallery => package(
+            ws,
+            "material-gallery",
+            vec!["devtools".to_string()],
+            Some(ws.target.join("web/devtools/material-gallery")),
+        ),
+        Input::NativeGallery => cargo(
             ws,
             &[
                 "build",
@@ -71,9 +83,9 @@ pub fn run(ws: &Workspace, mut args: Vec<String>) -> Result<()> {
                 "--bins",
                 "--examples",
             ],
-        )?;
-        cargo(ws, &["build", "-p", "jet-bridge", "--bin", "jet-bridge"])?;
-        cargo(
+        ),
+        Input::JetBridge => cargo(ws, &["build", "-p", "jet-bridge", "--bin", "jet-bridge"]),
+        Input::DevtoolsClient => cargo(
             ws,
             &[
                 "build",
@@ -82,11 +94,24 @@ pub fn run(ws: &Workspace, mut args: Vec<String>) -> Result<()> {
                 "--bin",
                 "surface-devtools",
             ],
-        )?;
+        ),
     }
-    let mut command = vec!["run", "-q", "-p", "surface-e2e", "--"];
-    command.extend(args.iter().map(String::as_str));
-    cargo(ws, &command)
+}
+
+/// A release web package of an app, in `out` or in its usual directory.
+fn package(ws: &Workspace, app: &str, features: Vec<String>, out: Option<PathBuf>) -> Result<()> {
+    let app = apps::find(app)?;
+    let options = BuildOptions {
+        app,
+        profile: Profile::Release,
+        features,
+        no_default_features: false,
+        out: out.unwrap_or_else(|| ws.web_dir(Profile::Release, app)),
+        compress: false,
+        remap_paths: false,
+    };
+    web_build::build(ws, &options)?.print();
+    Ok(())
 }
 
 fn cargo(ws: &Workspace, args: &[&str]) -> Result<()> {
