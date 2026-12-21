@@ -5830,16 +5830,19 @@
     line-height: var(--md-sys-typescale-body-medium-line-height);
   }
 
+  /* A grid and not a flex row: the column of the track can get as narrow as
+     nothing, so a slider in a narrow row does not keep the width of its
+     track, and in a parent that shrinks to it the track is 129px. */
   .sm-slider__control {
-    display: flex;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
-    gap: 12px;
     min-block-size: max(var(--sm-slider-handle-h), var(--sm-hit-target-min, 0px));
   }
 
   .sm-slider__track-wrap {
     position: relative;
-    flex: 1 1 auto;
+    grid-area: 1 / 2;
     display: flex;
     align-items: center;
     min-block-size: var(--sm-slider-handle-h);
@@ -6036,6 +6039,16 @@
   .sm-slider--active .sm-slider__bubble,
   .sm-slider:focus-within .sm-slider__bubble {
     opacity: 1;
+  }
+
+  .sm-slider__icon--leading {
+    grid-area: 1 / 1;
+    margin-inline-end: 12px;
+  }
+
+  .sm-slider__icon--trailing {
+    grid-area: 1 / 3;
+    margin-inline-start: 12px;
   }
 
   .sm-slider__icon {

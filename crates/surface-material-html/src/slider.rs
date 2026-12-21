@@ -197,6 +197,10 @@ pub fn slider<H: Host>(options: SliderOptions<'_, H>) -> Option<Node<H>> {
     let clamped = options.value.clamp(options.min, options.max);
     let value_str = fmt_f64(clamped);
 
+    // The value that the browser shows: the text and the fill are of this one.
+    let shown = at_step(clamped, options.min, options.max, options.step);
+    let shown_str = fmt_f64(shown);
+
     let mut classes = vec!["sm-slider", options.size.class_name()];
     if options.step.is_some() {
         classes.push("sm-slider--discrete");
@@ -207,7 +211,7 @@ pub fn slider<H: Host>(options: SliderOptions<'_, H>) -> Option<Node<H>> {
 
     let value_format = options.value_format.filter(|f| f.contains("{value}"));
     let value_text = match value_format {
-        Some(format) => Some(Cow::Owned(format.replace("{value}", &value_str))),
+        Some(format) => Some(Cow::Owned(format.replace("{value}", &shown_str))),
         None => options
             .value_text
             .filter(|s| !s.trim().is_empty())
@@ -264,7 +268,7 @@ pub fn slider<H: Host>(options: SliderOptions<'_, H>) -> Option<Node<H>> {
                 .flag("aria-hidden", true);
             for i in 0..stop_count {
                 let stop_val = options.min + (i as f64) * step;
-                let active = stop_val <= clamped + f64::EPSILON;
+                let active = stop_val <= shown + 1e-9;
                 let stop_class = if active {
                     "sm-slider__stop sm-slider__stop--active"
                 } else {
@@ -282,7 +286,7 @@ pub fn slider<H: Host>(options: SliderOptions<'_, H>) -> Option<Node<H>> {
     }
 
     if options.show_value_indicator {
-        let display = value_text.as_deref().unwrap_or(&value_str);
+        let display = value_text.as_deref().unwrap_or(&shown_str);
         track_wrap.push_child(
             Element::new("output")
                 .attr("class", "sm-slider__bubble")
@@ -322,6 +326,21 @@ pub fn slider<H: Host>(options: SliderOptions<'_, H>) -> Option<Node<H>> {
             .child(root.into_node())
             .into_node(),
     )
+}
+
+/// The value that a range input shows for `value`, which is inside `min..=max`:
+/// a step from `min` (1 without a step), halfway goes up, never over `max`.
+fn at_step(value: f64, min: f64, max: f64, step: Option<f64>) -> f64 {
+    // The browser counts in decimals: this covers the error of a binary float.
+    const ERROR: f64 = 1e-9;
+    let step = step.unwrap_or(1.0);
+    let steps = ((value - min) / step + 0.5 + ERROR).floor();
+    let at = min + steps * step;
+    if at > max + ERROR {
+        at - step
+    } else {
+        at
+    }
 }
 
 fn fmt_f64(value: f64) -> String {
