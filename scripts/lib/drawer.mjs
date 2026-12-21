@@ -193,6 +193,29 @@ export const drawerTasks = ({ task, js, MODALS, drawerMarkup }) => {
     await frame();
     check("509 drawer: Escape closes an inner menu first", (await state(tab)) === OPEN && !(await evaluate(`!!document.querySelector(".sm-menu--open")`)), await state(tab));
     check("509 drawer: the focus returns to the menu trigger", (await focused()) === "more", await focused());
+
+    // A close request without a key, as the Android back gesture sends.
+    await clickOn("#more");
+    await frame();
+    const prevented = await evaluate(`(() => { const e = new Event("cancel", { cancelable: true }); document.getElementById("nd").dispatchEvent(e); return e.defaultPrevented; })()`);
+    await frame();
+    check("509 drawer: a close request closes an inner menu first", prevented && (await state(tab)) === OPEN && !(await evaluate(`!!document.querySelector(".sm-menu--open")`)), `${prevented}`);
+  });
+
+  task("standard drawer with the script", async (tab, check) => {
+    const { evaluate, frame, open, clickOn, focused } = tab;
+    const standard = `<surface-drawer class="sm-drawer-host" data-sm-drawer-id="nd"><div id="nd" class="sm-drawer sm-drawer--standard sm-drawer--open" data-sm-open="true"><nav class="sm-drawer__panel" aria-label="Main">${PLAIN}</nav></div></surface-drawer>`;
+    await open("plain", `${bar}<div class="page">${standard}</div>`);
+    const now = () => evaluate(`(() => { const d = document.getElementById("nd"); return [d.classList.contains("sm-drawer--open"), d.dataset.smOpen, document.getElementById("toggle").getAttribute("aria-expanded"), !!d.getClientRects().length].join(); })()`);
+    await clickOn("#nd-close");
+    await frame();
+    check("509 standard drawer: its close control closes it", (await now()) === "false,false,false,false", await now());
+    await clickOn("#toggle");
+    await frame();
+    check("509 standard drawer: the toggle opens it", (await now()) === "true,true,true,true", await now());
+    await clickOn("#toggle");
+    await frame();
+    check("509 standard drawer: and closes it, with the focus on the toggle", (await now()) === "false,false,false,false" && (await focused()) === "toggle", await focused());
   });
 
   task("drawer without the script", async (tab, check) => {
