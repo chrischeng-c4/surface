@@ -165,7 +165,7 @@ impl<A: Application> WebInput<A> {
             return;
         };
         let open = self.runtime.borrow().has_open_modal();
-        if open == self.page_touch_action.borrow().is_some() {
+        if open == self.modal_touch_action.borrow().is_some() {
             return;
         }
         if !open {
@@ -177,21 +177,24 @@ impl<A: Application> WebInput<A> {
             .and_then(|browser| browser.get_computed_style(&canvas).ok().flatten())
             .and_then(|computed| computed.get_property_value("touch-action").ok())
             .unwrap_or_default();
-        if let Some(value) = touch_action(open, &computed) {
+        let replaced = touch_action(open, &computed).and_then(|value| {
             let page = style.get_property_value("touch-action").unwrap_or_default();
-            if style.set_property("touch-action", value).is_ok() {
-                *self.page_touch_action.borrow_mut() = Some(page);
-            }
-        }
+            let priority = style.get_property_priority("touch-action");
+            style.set_property("touch-action", value).ok()?;
+            Some((page, priority))
+        });
+        // Also remember a canvas that keeps its own value, so that its
+        // computed style is read once for each modal.
+        *self.modal_touch_action.borrow_mut() = Some(replaced);
     }
 
     pub(super) fn restore_touch_action(&self) {
-        if let (Some(page), Some(canvas)) = (
-            self.page_touch_action.borrow_mut().take(),
-            self.window.canvas(),
-        ) {
+        let replaced = self.modal_touch_action.borrow_mut().take().flatten();
+        if let (Some((page, priority)), Some(canvas)) = (replaced, self.window.canvas()) {
             // An empty value removes the property.
-            let _ = canvas.style().set_property("touch-action", &page);
+            let _ = canvas
+                .style()
+                .set_property_with_priority("touch-action", &page, &priority);
         }
     }
 }

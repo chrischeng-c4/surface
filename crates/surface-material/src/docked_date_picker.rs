@@ -156,6 +156,7 @@ impl<M: Clone + 'static> Docked<'_, '_, M> {
         View::new(root(Role::Dialog, self.options.labels.calendar))
             .children([field, popup])
             .modal_overlay((self.emit)(DockedDatePickerEvent::Dismiss))
+            .modal_leaves_page_input()
             .modal_initial_focus(initial_focus)
             .modal_focus_fallback(
                 self.options

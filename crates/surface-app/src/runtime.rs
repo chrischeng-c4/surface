@@ -436,11 +436,17 @@ impl<A: Application> Runtime<A> {
         Ok(cancelled || ripple_changed || (pointer_changed && self.app.observes_frame_input()))
     }
 
-    /// Whether a modal keeps the focus of the app. A web host inside another
-    /// page then keeps wheel and touch input on its canvas.
+    /// Whether a dialog, sheet or drawer is open. A web host inside another
+    /// page then keeps wheel and touch input on its canvas. A menu (a focus
+    /// scope that Tab closes) and an anchored popup do not count.
     #[doc(hidden)]
     pub fn has_open_modal(&self) -> bool {
-        !self.scopes.is_empty()
+        self.scopes.iter().any(|scope| {
+            self.dom
+                .by_id(&scope.id)
+                .and_then(|id| self.bindings.get(&id))
+                .is_some_and(|binding| !binding.dismiss_on_tab && !binding.modal_leaves_page_input)
+        })
     }
 
     /// Whether the current touch moves content or a control of the app. A web

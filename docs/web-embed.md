@@ -98,23 +98,30 @@ a page with two apps. After `cargo xtask web build showcase`, run
 - **Wheel.** Surface keeps a wheel event that scrolls something in the app
   or reaches a wheel handler. The page gets all others, also at the end of
   an app's scroll range.
-- **Open modal.** While the application has an open modal, the canvas keeps
-  each wheel event and each one-finger touch that starts on it: over the scrim,
-  over the panel and at the ends of a scroll range. The page does not move.
-  Outside the canvas the page scrolls as usual, and so does the canvas again
-  when the last modal closes.
-  - A modal is a layer with a focus scope: `View::modal` and the dialogs,
-    sheets and menus that use it. A tooltip, a `View::visual_overlay` and a
-    closing `retiring_modal_overlay` are not.
+- **Open modal.** While a dialog, sheet or drawer is open, also a full-screen
+  one, the canvas keeps each wheel event and each one-finger touch that starts
+  on it: over the scrim, over the panel and at the ends of a scroll range. The
+  page does not move. Outside the canvas the page scrolls as usual, and so does
+  the canvas again when the last modal closes.
+  - A menu, a select, a context menu, a FAB menu, a docked date picker and a
+    tooltip do not hold the page, as their HTML components do not. Wheel and
+    touch over the canvas reach the page as without them. A menu inside a
+    dialog keeps the dialog's hold. A `View::visual_overlay` and a closing
+    `retiring_modal_overlay` hold nothing either.
+  - For your own overlays: a `View::modal` layer holds the page, unless it has
+    `dismiss_modal_on_tab`, which makes it a menu.
   - For touch, Surface sets `touch-action: pinch-zoom` in the canvas's inline
-    style while a modal is open, and puts the old value back after it. A canvas
-    with `touch-action: none` keeps it. No listener is added.
+    style while a modal is open, and puts the old value and its priority back
+    after it. A canvas with `touch-action: none` keeps it. No listener is added.
   - Pinch zoom and Ctrl with the wheel stay with the browser. After a pinch
     zoom, one finger on the canvas cannot pan the zoomed page while the modal
     is open. Use two fingers, or start outside the canvas.
-  - The page no longer takes over a swipe on the scrim, so the app gets the
-    whole touch. A swipe there is a press outside the modal and closes a
-    dismissible one, as in a full-page app.
+  - A tap outside a dismissible modal or menu closes it. A swipe does not,
+    also in a full-page app, because a swipe is not a click. A mouse drag that
+    starts and ends outside closes it, as a browser gives a click for it.
+  - A wheel whose momentum started before the modal opened still moves the
+    page, because the browser has given it to the page already.
+  - After a panic, the canvas keeps the last `touch-action`.
 - **Touch.** A touch that starts on a slider, a drag control or a scroll
   region with `View::vertical_touch_scroll` (or another touch scroll option)
   belongs to the app. Any other touch can scroll the page. That includes a

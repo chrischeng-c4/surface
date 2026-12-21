@@ -71,8 +71,9 @@ pub(crate) struct WebInput<A: Application> {
     listeners: Vec<Listener>,
     /// Set by `embed`.
     embedded: bool,
-    /// The canvas's own inline `touch-action` while a modal replaces it.
-    page_touch_action: RefCell<Option<String>>,
+    /// `Some` while a modal is open. It holds the canvas's own inline
+    /// `touch-action` and priority if Surface replaced them.
+    modal_touch_action: RefCell<Option<Option<(String, String)>>>,
 }
 
 #[derive(Default)]
@@ -292,7 +293,7 @@ impl<A: Application> WebInput<A> {
             mirror: mirror.clone(),
             listeners: Vec::new(),
             embedded: false,
-            page_touch_action: RefCell::new(None),
+            modal_touch_action: RefCell::new(None),
         };
         // Modifier changes. The capture phase also sees the keys that the
         // text field stops and those of the accessibility tree (#497).

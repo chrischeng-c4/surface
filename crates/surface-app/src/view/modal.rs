@@ -5,6 +5,7 @@ use surface::{Node, PaintTransform, Rect};
 
 impl<M> View<M> {
     /// Trap focus in this panel, dismiss on Escape/outside click, then restore focus.
+    /// A touch that moves like a swipe is not a click and does not dismiss.
     pub fn modal(mut self, dismiss: M) -> Self {
         self.dismiss = Some(dismiss);
         self
@@ -129,7 +130,8 @@ impl<M> View<M> {
     /// This focus scope is an anchored popup. A web host inside another page
     /// leaves the page its wheel and touch input.
     #[doc(hidden)]
-    pub fn modal_leaves_page_input(self) -> Self {
+    pub fn modal_leaves_page_input(mut self) -> Self {
+        self.rare_mut().modal_leaves_page_input = true;
         self
     }
     /// Preserve focus when this modal closes and its opener is gone. First

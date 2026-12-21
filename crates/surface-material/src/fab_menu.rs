@@ -414,7 +414,8 @@ impl MenuContext<'_> {
             if open {
                 let scope = self
                     .scope(bounds, std::iter::once(close).chain(list))
-                    .modal_overlay(content.on_dismiss);
+                    .modal_overlay(content.on_dismiss)
+                    .modal_leaves_page_input();
                 self.focus_fallback(scope)
             } else {
                 self.scope(
