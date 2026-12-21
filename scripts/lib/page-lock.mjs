@@ -5,6 +5,8 @@
 // once. Smooth scrolling is off, so an input has moved the page a few frames
 // after the browser handled it.
 //
+// The cases of the modal drawer alone are in drawer.mjs.
+//
 // Each shape of page is crossed with the dialog, and each kind of modal with
 // the plain page: the page decides what gets the lock, the modal only whether
 // the rule names it. Left out: sheets and date pickers on the other shapes, and
@@ -15,6 +17,7 @@
 import { createServer } from "node:http";
 import { availableParallelism } from "node:os";
 import { launch, sleep, until } from "./cdp.mjs";
+import { drawerTasks } from "./drawer.mjs";
 
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self'";
 
@@ -37,6 +40,17 @@ export const MODALS = {
   },
   "bottom-sheet": sheet("bs", "bottom"),
   "side-sheet": sheet("ss", "side"),
+  drawer: {
+    id: "nd",
+    panel: ".sm-drawer__panel",
+    scroller: ".sm-drawer__panel",
+    close: "#nd-close",
+    first: "nd-close",
+    opener: `<button type="button" data-sm-drawer-toggle="nd">Drawer</button>`,
+    trigger: `[data-sm-drawer-toggle="nd"]`,
+    markup: (open, long = 60) =>
+      drawerMarkup(open, `<button type="button" id="nd-close" data-sm-drawer-close>Close</button>${paragraphs(long)}`),
+  },
   "date-picker": {
     id: "dp-panel",
     panel: ".sm-date-picker__surface",
@@ -52,6 +66,11 @@ export const MODALS = {
     },
   },
 };
+
+/** A modal drawer, as the Rust builder writes it, with `content` in its panel. */
+export function drawerMarkup(open, content) {
+  return `<surface-drawer class="sm-drawer-host" data-sm-drawer-id="nd"><dialog id="nd" class="sm-drawer sm-drawer--modal${open ? " sm-drawer--open" : ""}" data-sm-open="${open}" aria-label="Main"${openFlag(open)}><div class="sm-drawer__scrim" data-sm-drawer-close aria-hidden="true"></div><nav class="sm-drawer__panel" aria-label="Main">${content}</nav></dialog></surface-drawer>`;
+}
 
 function sheet(id, side) {
   return {
@@ -127,7 +146,7 @@ export const pageLockChecks = async ({ check, js, css }) => {
 
   /** The helpers of one browser. */
   const tabOf = (cdp) => {
-  const { send, evaluate, frame, press, mouse, center, clickOn } = cdp;
+  const { send, evaluate, frame, press, mouse, center, clickAt, clickOn } = cdp;
   const collect = async () => {
     const found = await evaluate(`(window.problems || []).join("; ")`).catch(() => "");
     if (found) problems.push(found);
@@ -191,7 +210,9 @@ export const pageLockChecks = async ({ check, js, css }) => {
   };
   const scrimPoint = async (kind) => {
     const [w, h] = await size();
-    // A side sheet covers the end side, a bottom sheet the lower part.
+    // A side sheet covers the end side, a bottom sheet the lower part, a
+    // drawer the start side.
+    if (kind === "drawer") return [w - 40, h - 200];
     return kind === "bottom-sheet" ? [w / 2, 20] : [40, h - 200];
   };
   const panelPoint = async (kind) => {
@@ -268,7 +289,7 @@ export const pageLockChecks = async ({ check, js, css }) => {
   };
 
   return {
-    send, evaluate, frame, press, clickOn, collect, open, position, reset, settled,
+    send, evaluate, frame, press, center, clickAt, clickOn, collect, open, position, reset, settled,
     width, isModal, focused, wheel, touch, panelPoint, moving, control, click,
     closeByButton, triggers,
   };
@@ -516,6 +537,10 @@ export const pageLockChecks = async ({ check, js, css }) => {
     await evaluate(`document.querySelector(${JSON.stringify(close)}).focus(); true`);
     await closeByButton(kind);
     check(`509 server-open ${kind}: closes and unlocks`, !(await isModal(kind)) && !(await locked()));
+    if (kind === "drawer") {
+      const state = await evaluate(`[document.getElementById("nd").matches(".sm-drawer--open"), document.getElementById("nd").dataset.smOpen, document.getElementById("nd").open].join()`);
+      check("509 server-open drawer: class and attributes say closed", state === "false,false,false", state);
+    }
     if (kind === "date-picker") {
       check("509 server-open date-picker: focus returns to the toggle", (await focused()) === "dp-toggle", await focused());
     }
@@ -593,6 +618,10 @@ export const pageLockChecks = async ({ check, js, css }) => {
         if (how === "a click") {
           check(`${name}: focus returns to the trigger`, await evaluate(`document.activeElement === document.querySelector(${JSON.stringify(trigger)})`), await focused());
         }
+        if (kind === "drawer") {
+          const state = await evaluate(`[document.getElementById("nd").matches(".sm-drawer--open"), document.getElementById("nd").dataset.smOpen].join()`);
+          check(`${name}: class and attribute say closed`, state === "false,false", state);
+        }
         if (kind === "date-picker") {
           check(
             `${name}: the toggle says closed`,
@@ -637,18 +666,20 @@ export const pageLockChecks = async ({ check, js, css }) => {
     });
   }
 
+  drawerTasks({ task, js, MODALS, drawerMarkup });
+
   // Elements that upgrade together read the page once.
   task("one read at upgrade", async (tab, check) => {
     const { evaluate, frame, open } = tab;
     const many = Array.from({ length: 10 }, (_, i) =>
-      ["dialog", "bottom-sheet", "date-picker"].map((k) => MODALS[k].markup(false, 1).replaceAll(`id="`, `id="n${i}-`)).join("")
+      ["dialog", "bottom-sheet", "date-picker", "drawer"].map((k) => MODALS[k].markup(false, 1).replaceAll(`id="`, `id="n${i}-`)).join("")
     ).join("");
     await open("plain", many, { script: false });
     await evaluate(`window.reads = 0; const real = window.getComputedStyle; window.getComputedStyle = (el, ...rest) => { if (el === document.documentElement) window.reads++; return real(el, ...rest); }; true`);
     await evaluate(`(() => { ${js}\n })(); true`);
     await frame();
     const reads = await evaluate("window.reads");
-    check("509 lock: 30 elements that upgrade together read the page once", reads === 1, `reads=${reads}`);
+    check("509 lock: 40 elements that upgrade together read the page once", reads === 1, `reads=${reads}`);
   });
 
   // A task that takes longer hangs: a page that loops answers nothing. Its
