@@ -18,6 +18,7 @@ import { createServer } from "node:http";
 import { availableParallelism } from "node:os";
 import { launch, sleep, until } from "./cdp.mjs";
 import { drawerTasks } from "./drawer.mjs";
+import { linkTasks } from "./links.mjs";
 
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self'";
 
@@ -114,6 +115,8 @@ const BASE_PAGE_CSS = `
 .tall { block-size: 3000px; }
 .page { position: fixed; inset-block-start: 200px; inset-inline-start: 8px; }
 .triggers { position: fixed; inset-block-start: 0; inset-inline-start: 0; display: flex; gap: 8px; }
+.at-top { position: absolute; inset-block-start: 0; inset-inline-start: 0; }
+.below { inset-block-start: 100px; }
 `;
 
 const START = 500;
@@ -299,7 +302,7 @@ export const pageLockChecks = async ({ check, js, css }) => {
   };
 
   return {
-    send, evaluate, frame, press, center, clickAt, clickOn, collect, open, position, reset, settled,
+    send, evaluate, frame, press, mouse, center, clickAt, clickOn, collect, open, position, reset, settled,
     width, isModal, focused, wheel, touch, panelPoint, moving, control, click,
     closeByButton, triggers,
   };
@@ -677,6 +680,9 @@ export const pageLockChecks = async ({ check, js, css }) => {
   }
 
   drawerTasks({ task, js, MODALS, drawerMarkup });
+  // The page that a link leads to.
+  pages.set("/other.html", ["text/html", "<!doctype html><title>Other</title>Other"]);
+  linkTasks({ task, drawerMarkup });
 
   // Elements that upgrade together read the page once.
   task("one read at upgrade", async (tab, check) => {

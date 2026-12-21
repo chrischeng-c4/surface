@@ -105,7 +105,9 @@ export const drawerTasks = ({ task, js, MODALS, drawerMarkup }) => {
     await openIt(tab, page(CLOSE + list(link("home"), link("bye", "data-sm-drawer-close"))));
     await clickOn("#home");
     await frame();
-    check("509 drawer: a link keeps it open and navigates", (await state(tab)) === OPEN && (await evaluate("location.hash")) === "#home", await state(tab));
+    check("553 drawer: a destination closes it and navigates", (await state(tab)) === CLOSED && (await evaluate("location.hash")) === "#home", await state(tab));
+    await clickOn("#toggle");
+    await frame();
     await clickOn("#bye");
     await frame();
     check("509 drawer: a link that closes it", (await state(tab)) === CLOSED, await state(tab));
