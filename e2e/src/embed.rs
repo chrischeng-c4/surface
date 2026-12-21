@@ -367,6 +367,7 @@ pub async fn run(env: &Env, chrome: &Chrome, url: &str) -> Result<()> {
     );
     let errors = tab.errors();
     check!(errors.is_empty(), "page errors:\n{}", errors.join("\n"));
+    modal_input(chrome, url).await?;
     no_webgpu(chrome, url).await
 }
 
@@ -498,6 +499,365 @@ async fn page_input(tab: &Tab, top: f64, second_top: f64) -> Result<()> {
     Ok(())
 }
 
+/// Records `defaultPrevented` of the last wheel event that reached the page.
+const WHEEL_PROBE: &str = "window.addEventListener('wheel', event => { window.lastWheel = event.defaultPrevented; }, { passive: true }); true";
+
+/// Counts the reads of the first canvas's computed style.
+const COUNT_STYLE_READS: &str = "window.styleReads = 0; { const read = window.getComputedStyle.bind(window); window.getComputedStyle = (element, pseudo) => { if (element === first) window.styleReads += 1; return read(element, pseudo); }; } true";
+
+/// The page position that shows the second canvas, and a point on it.
+async fn second_canvas(tab: &Tab) -> Result<(f64, (f64, f64))> {
+    let at = (rect(tab, "#second").await?[1] + scroll_y(tab).await? + 100.0).round();
+    scroll_to(tab, at).await?;
+    let canvas = rect(tab, "#second").await?;
+    Ok((at, (canvas[0] + 12.0, canvas[1] + 300.0)))
+}
+
+/// The sideways page position after one horizontal wheel gesture at `(x, y)`.
+async fn wheel_page_across(tab: &Tab, at: f64, (x, y): (f64, f64)) -> Result<f64> {
+    next_gesture().await;
+    scroll_to(tab, at).await?;
+    tab.mouse_move(x, y).await?;
+    tab.wheel(80.0, 0.0).await?;
+    tab.settle().await?;
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    Ok(tab.eval_f64s("[window.scrollX]").await?[0])
+}
+
+/// One case of [`modal_input`]. All run, so that a failure reports how many
+/// cases fail.
+struct Cases {
+    failed: Vec<String>,
+    total: usize,
+}
+
+impl Cases {
+    fn expect(&mut self, name: &str, passed: bool) {
+        crate::check::count();
+        self.total += 1;
+        if !passed {
+            self.failed.push(name.to_string());
+        }
+    }
+}
+
+/// Longer than the time in which a browser keeps one wheel gesture with its
+/// first target.
+async fn next_gesture() {
+    tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+}
+
+/// The page position after one wheel gesture at `(x, y)`, from `at`.
+async fn wheel_page(tab: &Tab, at: f64, (x, y): (f64, f64), delta: f64) -> Result<f64> {
+    next_gesture().await;
+    scroll_to(tab, at).await?;
+    tab.mouse_move(x, y).await?;
+    tab.wheel(0.0, delta).await?;
+    tab.settle().await?;
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    scroll_y(tab).await
+}
+
+/// The page position after one swipe from `(x, y)`, from `at`.
+async fn swipe_page(tab: &Tab, at: f64, (x, y): (f64, f64), up: f64) -> Result<f64> {
+    scroll_to(tab, at).await?;
+    swipe(tab, x, y, up).await?;
+    tab.settle().await?;
+    // A fling of the page takes a moment to stop.
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    scroll_y(tab).await
+}
+
+async fn show(tab: &Tab, layers: u8) -> Result<()> {
+    tab.eval(&format!("host.first.show_layers({layers}); true"))
+        .await?;
+    let has = |id: &str| format!("host.first.control_bounds('{id}').length === 4");
+    let (modal, nested, popup) = (has("modal"), has("nested"), has("popup"));
+    let menu = has("popup-menu");
+    tab.wait_for(&format!(
+        "({modal}) === {} && ({nested}) === {} && ({popup}) === {} && ({menu}) === {}",
+        layers == 1 || layers == 2,
+        layers == 2,
+        layers == 3,
+        layers == 4
+    ))
+    .await?;
+    tab.settle().await?;
+    tab.settle().await
+}
+
+/// The viewport point of a control of the first app.
+async fn point(tab: &Tab, id: &str, fx: f64, fy: f64) -> Result<(f64, f64)> {
+    let bounds = tab
+        .eval_f64s(&format!("host.first.control_bounds({})", js(id)))
+        .await?;
+    check_eq!(bounds.len(), 4, format!("control {id}"));
+    let canvas = rect(tab, "#first").await?;
+    Ok((
+        canvas[0] + 3.0 + bounds[0] + bounds[2] * fx,
+        canvas[1] + 3.0 + bounds[1] + bounds[3] * fy,
+    ))
+}
+
+/// The wheel and touch over a canvas with an open modal, in a fresh page.
+async fn modal_input(chrome: &Chrome, url: &str) -> Result<()> {
+    let tab = chrome.page(900, 700, 1.0).await?;
+    tab.goto(&format!("{url}embed.html")).await?;
+    painted(&tab, "first").await?;
+    tab.eval(WHEEL_PROBE).await?;
+    let mut cases = Cases {
+        failed: Vec::new(),
+        total: 0,
+    };
+    let at = (rect(&tab, "#first").await?[1] + 100.0).round();
+    scroll_to(&tab, at).await?;
+    let canvas = rect(&tab, "#first").await?;
+    // The scrim is the strip beside the dialog. The last point is beside the
+    // canvas.
+    let scrim = (canvas[0] + 12.0, canvas[1] + 300.0);
+    let outside = (canvas[0] + 760.0, canvas[1] + 300.0);
+
+    step("S33", "an open modal keeps the wheel on the canvas");
+    show(&tab, 1).await?;
+    scroll_to(&tab, at).await?;
+    let panel = point(&tab, "modal", 0.5, 0.1).await?;
+    let list = point(&tab, "modal-box", 0.5, 0.5).await?;
+    let line = "host.first.control_bounds('modal-first')[1]";
+    let start = tab.eval_f64s(&format!("[{line}]")).await?[0];
+    for (name, place, delta) in [
+        ("wheel over the scrim", scrim, 80.0),
+        ("wheel up over the scrim", scrim, -80.0),
+        ("wheel over the panel", panel, 80.0),
+        ("wheel over the scroll box", list, 60.0),
+    ] {
+        cases.expect(name, wheel_page(&tab, at, place, delta).await? == at);
+    }
+    cases.expect(
+        "the scroll box of the dialog moves",
+        tab.eval_f64s(&format!("[{line}]")).await?[0] < start,
+    );
+    for (name, delta) in [("end", 2000.0), ("start", -2000.0)] {
+        wheel_page(&tab, at, list, delta).await?;
+        let after = wheel_page(&tab, at, list, delta / 20.0).await?;
+        cases.expect(
+            &format!("wheel at the {name} of the scroll box"),
+            after == at,
+        );
+    }
+    let y = wheel_page(&tab, at, outside, 80.0).await?;
+    cases.expect("wheel beside the canvas", y > at);
+    // Ctrl and the wheel is the browser's zoom.
+    next_gesture().await;
+    scroll_to(&tab, at).await?;
+    tab.cdp(
+        "Input.dispatchMouseEvent",
+        json!({ "type": "mouseWheel", "x": scrim.0, "y": scrim.1, "deltaX": 0, "deltaY": 40, "modifiers": 2 }),
+    )
+    .await?;
+    tab.settle().await?;
+    cases.expect(
+        "ctrl+wheel stays with the browser",
+        tab.eval("window.lastWheel === false").await? == true,
+    );
+
+    show(&tab, 2).await?;
+    let y = wheel_page(&tab, at, scrim, 80.0).await?;
+    cases.expect("wheel with a nested modal", y == at);
+    // A press on the scrim closes the top dialog.
+    scroll_to(&tab, at).await?;
+    tab.click(scrim.0, scrim.1).await?;
+    tab.wait_for("host.first.control_bounds('nested').length === 0")
+        .await?;
+    let y = wheel_page(&tab, at, scrim, 80.0).await?;
+    cases.expect("wheel after the nested modal closed", y == at);
+
+    scroll_to(&tab, at).await?;
+    tab.click(scrim.0, scrim.1).await?;
+    tab.wait_for("host.first.control_bounds('modal').length === 0")
+        .await?;
+    tab.settle().await?;
+    let y = wheel_page(&tab, at, scrim, 80.0).await?;
+    cases.expect("wheel right after the close", y > at);
+
+    show(&tab, 3).await?;
+    scroll_to(&tab, at).await?;
+    let popup = point(&tab, "popup", 0.5, 0.5).await?;
+    let y = wheel_page(&tab, at, popup, 80.0).await?;
+    cases.expect("wheel over a layer that is not modal", y > at);
+
+    show(&tab, 4).await?;
+    let y = wheel_page(&tab, at, scrim, 80.0).await?;
+    cases.expect("wheel over the canvas with an open menu", y > at);
+    show(&tab, 1).await?;
+    show(&tab, 0).await?;
+    let y = wheel_page(&tab, at, scrim, 80.0).await?;
+    cases.expect("wheel after a modal was removed", y > at);
+
+    // The page is wider than the window, so it can pan sideways.
+    tab.eval("document.body.style.width = '2000px'; true")
+        .await?;
+    show(&tab, 1).await?;
+    cases.expect(
+        "horizontal wheel over an open modal",
+        wheel_page_across(&tab, at, scrim).await? == 0.0,
+    );
+    cases.expect(
+        "horizontal wheel beside the canvas",
+        wheel_page_across(&tab, at, outside).await? > 0.0,
+    );
+    tab.eval("document.body.style.width = ''; true").await?;
+
+    // The modal is still open in the first app. The second one has none.
+    let (second_at, second_place) = second_canvas(&tab).await?;
+    let y = wheel_page(&tab, second_at, second_place, 80.0).await?;
+    cases.expect("wheel over the other canvas", y > second_at);
+    show(&tab, 0).await?;
+
+    step("S34", "an open modal keeps a touch on the canvas");
+    tab.cdp(
+        "Emulation.setTouchEmulationEnabled",
+        json!({ "enabled": true }),
+    )
+    .await?;
+    let y = swipe_page(&tab, at, scrim, 150.0).await?;
+    cases.expect("swipe without a modal", y > at);
+    show(&tab, 1).await?;
+    scroll_to(&tab, at).await?;
+    let panel = point(&tab, "modal", 0.5, 0.1).await?;
+    let list = point(&tab, "modal-box", 0.5, 0.5).await?;
+    for (name, place, up) in [
+        ("swipe over the scrim", scrim, 150.0),
+        ("swipe down over the scrim", scrim, -150.0),
+        ("swipe over the panel", panel, 150.0),
+        ("swipe over the scroll box", list, 60.0),
+        ("swipe past the end of the scroll box", list, 300.0),
+        ("swipe at the end of the scroll box", list, 80.0),
+        ("swipe past the start of the scroll box", list, -300.0),
+        ("swipe at the start of the scroll box", list, -80.0),
+    ] {
+        // A swipe on the scrim closes the dialog, so each case opens it.
+        show(&tab, 1).await?;
+        cases.expect(name, swipe_page(&tab, at, place, up).await? == at);
+    }
+    show(&tab, 1).await?;
+    swipe_page(&tab, at, scrim, 150.0).await?;
+    cases.expect(
+        "a swipe on the scrim keeps the dialog",
+        tab.eval("host.first.control_bounds('modal').length === 4")
+            .await?
+            == true,
+    );
+    let (second_at, second_place) = second_canvas(&tab).await?;
+    let y = swipe_page(&tab, second_at, second_place, 150.0).await?;
+    cases.expect("swipe over the other canvas", y > second_at);
+    show(&tab, 1).await?;
+    let y = swipe_page(&tab, at, outside, 150.0).await?;
+    cases.expect("swipe beside the canvas", y > at);
+    // Two fingers still zoom the page. Without a modal is the control: only
+    // when that pinch zooms does the other one say something.
+    for (name, layers) in [
+        ("pinch zoom without a modal", 0),
+        ("pinch zoom over an open modal", 1),
+    ] {
+        show(&tab, layers).await?;
+        scroll_to(&tab, at).await?;
+        let (before, after) = pinch(&tab, scrim.0 + 200.0, scrim.1).await?;
+        cases.expect(&format!("{name} (scale {before} to {after})"), after > 1.5);
+    }
+    show(&tab, 2).await?;
+    let y = swipe_page(&tab, at, scrim, 150.0).await?;
+    cases.expect("swipe with a nested modal", y == at);
+    // A tap on the scrim closes the top dialog, then the other one.
+    show(&tab, 1).await?;
+    scroll_to(&tab, at).await?;
+    swipe(&tab, scrim.0, scrim.1, 0.0).await?;
+    tab.settle().await?;
+    tab.settle().await?;
+    cases.expect(
+        "a tap on the scrim closes the dialog",
+        tab.eval("host.first.control_bounds('modal').length === 0")
+            .await?
+            == true,
+    );
+    show(&tab, 0).await?;
+    let y = swipe_page(&tab, at, scrim, 150.0).await?;
+    cases.expect("swipe right after the close", y > at);
+    show(&tab, 3).await?;
+    let y = swipe_page(&tab, at, popup, 150.0).await?;
+    cases.expect("swipe over a layer that is not modal", y > at);
+    show(&tab, 4).await?;
+    let y = swipe_page(&tab, at, scrim, 150.0).await?;
+    cases.expect("swipe over the canvas with an open menu", y > at);
+    show(&tab, 1).await?;
+    show(&tab, 0).await?;
+    let y = swipe_page(&tab, at, scrim, 150.0).await?;
+    cases.expect("swipe after a modal was removed", y > at);
+    cases.expect(
+        "no touch-action after a modal was removed",
+        tab.eval("first.style.touchAction === ''").await? == true,
+    );
+    // The host's own inline value comes back with its priority.
+    tab.eval("first.style.setProperty('touch-action', 'pan-y', 'important'); true")
+        .await?;
+    show(&tab, 1).await?;
+    cases.expect(
+        "a modal replaces an important touch-action",
+        tab.eval("first.style.touchAction === 'pinch-zoom'").await? == true,
+    );
+    show(&tab, 0).await?;
+    cases.expect(
+        "an important touch-action comes back",
+        tab.eval("first.style.touchAction === 'pan-y' && first.style.getPropertyPriority('touch-action') === 'important'")
+            .await?
+            == true,
+    );
+    // A canvas that allows no gesture is read once, not at each change.
+    tab.eval("first.style.setProperty('touch-action', 'none'); true")
+        .await?;
+    show(&tab, 1).await?;
+    tab.eval(COUNT_STYLE_READS).await?;
+    for _ in 0..3 {
+        tab.eval("host.first.wake(); true").await?;
+        tab.settle().await?;
+        tab.settle().await?;
+    }
+    cases.expect(
+        "the computed style of a canvas with none is read once",
+        tab.eval("window.styleReads === 0").await? == true,
+    );
+    show(&tab, 0).await?;
+    cases.expect(
+        "touch-action none stays",
+        tab.eval("first.style.touchAction === 'none'").await? == true,
+    );
+    tab.eval("first.style.removeProperty('touch-action'); true")
+        .await?;
+    // Unmount with an open modal gives the canvas its old style back.
+    show(&tab, 1).await?;
+    tab.eval("host.first.unmount(); true").await?;
+    cases.expect(
+        "no touch-action after unmount",
+        tab.eval("first.style.touchAction === ''").await? == true,
+    );
+    let y = swipe_page(&tab, at, scrim, 150.0).await?;
+    cases.expect("swipe after unmount", y > at);
+    tab.cdp(
+        "Emulation.setTouchEmulationEnabled",
+        json!({ "enabled": false }),
+    )
+    .await?;
+    check!(
+        cases.failed.is_empty(),
+        "{} of {} modal cases failed: {}",
+        cases.failed.len(),
+        cases.total,
+        cases.failed.join("; ")
+    );
+    let errors = tab.errors();
+    check!(errors.is_empty(), "page errors:\n{}", errors.join("\n"));
+    Ok(())
+}
+
 async fn swipe(tab: &Tab, x: f64, y: f64, up: f64) -> Result<()> {
     let touch =
         |kind: &str, points: serde_json::Value| json!({ "type": kind, "touchPoints": points });
@@ -518,6 +878,54 @@ async fn swipe(tab: &Tab, x: f64, y: f64, up: f64) -> Result<()> {
     tab.cdp("Input.dispatchTouchEvent", touch("touchEnd", json!([])))
         .await?;
     Ok(())
+}
+
+/// Two fingers that move apart around `(x, y)`. Gives the page scale before
+/// and after, then sets it back to 1. The synthesized gestures of CDP are not
+/// used: they do nothing in some headless Chrome builds.
+async fn pinch(tab: &Tab, x: f64, y: f64) -> Result<(f64, f64)> {
+    let touch = |kind: &str, apart: f64| {
+        let points = if kind == "touchEnd" {
+            json!([])
+        } else {
+            json!([{ "x": x - apart, "y": y, "id": 1 }, { "x": x + apart, "y": y, "id": 2 }])
+        };
+        json!({ "type": kind, "touchPoints": points })
+    };
+    let before = page_scale(tab).await?;
+    tab.cdp("Input.dispatchTouchEvent", touch("touchStart", 30.0))
+        .await?;
+    for step in 1..=10 {
+        let apart = 30.0 + 12.0 * f64::from(step);
+        tab.cdp("Input.dispatchTouchEvent", touch("touchMove", apart))
+            .await?;
+        tab.settle().await?;
+    }
+    tab.cdp("Input.dispatchTouchEvent", touch("touchEnd", 0.0))
+        .await?;
+    let after = page_scale(tab).await?;
+    tab.cdp(
+        "Emulation.setPageScaleFactor",
+        json!({ "pageScaleFactor": 1 }),
+    )
+    .await?;
+    tab.wait_for("visualViewport.scale === 1").await?;
+    Ok((before, after))
+}
+
+/// The page scale, when it has stopped changing.
+async fn page_scale(tab: &Tab) -> Result<f64> {
+    let mut last = f64::NAN;
+    for _ in 0..20 {
+        tab.settle().await?;
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        let scale = tab.eval_f64s("[visualViewport.scale]").await?[0];
+        if scale == last {
+            return Ok(scale);
+        }
+        last = scale;
+    }
+    anyhow::bail!("the page scale did not settle: {last}")
 }
 
 /// Press `key` from one host field until the focus is on the other one. Each

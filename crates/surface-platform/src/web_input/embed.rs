@@ -5,6 +5,7 @@
 //! event, when Surface uses the input. The page keeps the rest.
 use super::{dispatch, scroll_input, WebInput};
 use crate::{
+    embed_rules::{keeps_wheel, touch_action},
     key_route::{embedded_tab, TabStep},
     motion::Clock,
     web_dom,
@@ -21,6 +22,7 @@ impl<A: Application> WebInput<A> {
         let Some(canvas) = self.window.canvas() else {
             return Ok(());
         };
+        self.embedded = true;
         // The direction of a Tab press whose focus move the browser still has
         // to make. It tells a Tab into the canvas from any other focus.
         let entering = Rc::new(Cell::new(None::<bool>));
@@ -128,22 +130,72 @@ impl<A: Application> WebInput<A> {
         let (runtime, window) = (self.runtime.clone(), self.window.clone());
         let clock = Clock::new();
         self.listen(canvas.unchecked_into(), "wheel", move |event| {
-            let Some(input) = event.dyn_ref::<WheelEvent>().and_then(scroll_input) else {
+            let Some(wheel) = event.dyn_ref::<WheelEvent>() else {
                 return;
             };
             let mut runtime = runtime.borrow_mut();
-            if let Some(now) = clock.now_ms() {
-                runtime.set_time(now);
+            let modal = runtime.has_open_modal();
+            let mut used = false;
+            // A wheel in pages has no input for the app.
+            if let Some(input) = scroll_input(wheel) {
+                if let Some(now) = clock.now_ms() {
+                    runtime.set_time(now);
+                }
+                match runtime.dispatch_scroll_input(input) {
+                    Ok(true) => window.request_redraw(),
+                    Ok(false) => {}
+                    Err(error) => web_sys::console::error_1(&error.to_string().into()),
+                }
+                used = runtime.scroll_input_used();
             }
-            match runtime.dispatch_scroll_input(input) {
-                Ok(true) => window.request_redraw(),
-                Ok(false) => {}
-                Err(error) => web_sys::console::error_1(&error.to_string().into()),
-            }
-            if runtime.scroll_input_used() {
+            if keeps_wheel(used, modal, wheel.ctrl_key()) {
                 event.prevent_default();
             }
         })
+    }
+}
+
+impl<A: Application> WebInput<A> {
+    /// While an embedded app has an open modal, a finger on the canvas does
+    /// not pan the page. `touch-action` does that without a listener, and the
+    /// browser reads it when the touch starts. So set it after each change of
+    /// the app, not during the touch.
+    pub(super) fn sync_touch_action(&self) {
+        let (true, Some(canvas)) = (self.embedded, self.window.canvas()) else {
+            return;
+        };
+        let open = self.runtime.borrow().has_open_modal();
+        if open == self.modal_touch_action.borrow().is_some() {
+            return;
+        }
+        if !open {
+            self.restore_touch_action();
+            return;
+        }
+        let style = canvas.style();
+        let computed = web_sys::window()
+            .and_then(|browser| browser.get_computed_style(&canvas).ok().flatten())
+            .and_then(|computed| computed.get_property_value("touch-action").ok())
+            .unwrap_or_default();
+        let replaced = touch_action(open, &computed).and_then(|value| {
+            let page = style.get_property_value("touch-action").unwrap_or_default();
+            let priority = style.get_property_priority("touch-action");
+            style.set_property("touch-action", value).ok()?;
+            Some((page, priority))
+        });
+        // Also remember a canvas that keeps its own value, so that its
+        // computed style is read once for each modal.
+        *self.modal_touch_action.borrow_mut() = Some(replaced);
+    }
+
+    pub(super) fn restore_touch_action(&self) {
+        let replaced = self.modal_touch_action.borrow_mut().take().flatten();
+        if let (Some((page, priority)), Some(canvas)) = (replaced, self.window.canvas()) {
+            // An empty value removes the property.
+            let _ = canvas
+                .style()
+                .set_property_with_priority("touch-action", &page, &priority);
+        }
     }
 }
 
