@@ -8,6 +8,12 @@ use crate::host::Host;
 use crate::icon::{icon_node, IconSource};
 use crate::node::{is_valid_id, Element, Event, Node};
 
+const DEFAULT_HANDLE_LABEL: &str = "Dismiss sheet";
+
+/// What the handle of a bottom sheet is: none, or one with this name for the
+/// button.
+type Handle<'a> = Option<&'a str>;
+
 /// Presentation mode of a Material 3 sheet.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -52,6 +58,8 @@ pub struct BottomSheetOptions<'a, H: Host> {
     pub kind: SheetKind,
     pub open: bool,
     pub show_drag_handle: bool,
+    /// The accessible name of the handle button. See [`Self::handle_label`].
+    pub handle_label: &'a str,
     pub body: Option<H::Slot>,
     pub actions: Vec<H::Slot>,
     pub close_label: &'a str,
@@ -69,6 +77,7 @@ impl<'a, H: Host> BottomSheetOptions<'a, H> {
             kind: SheetKind::Modal,
             open: false,
             show_drag_handle: true,
+            handle_label: DEFAULT_HANDLE_LABEL,
             body: None,
             actions: Vec::new(),
             close_label: "Close",
@@ -119,6 +128,16 @@ impl<'a, H: Host> BottomSheetOptions<'a, H> {
 
     pub fn close_label(mut self, label: &'a str) -> Self {
         self.close_label = label;
+        self
+    }
+
+    /// The accessible name of the handle button, `"Dismiss sheet"` by default.
+    /// Set it to translate it. A blank name keeps the default.
+    ///
+    /// Only a modal sheet that closes by its scrim and shows its handle has the
+    /// button.
+    pub fn handle_label(mut self, label: &'a str) -> Self {
+        self.handle_label = label;
         self
     }
 
@@ -261,7 +280,7 @@ pub fn bottom_sheet<H: Host>(options: BottomSheetOptions<'_, H>) -> Option<Node<
         "sm-sheet--bottom",
         None,
         options.open,
-        options.show_drag_handle,
+        options.show_drag_handle.then_some(options.handle_label),
         options.body,
         options.actions,
         options.close_label,
@@ -283,7 +302,7 @@ pub fn side_sheet<H: Host>(options: SideSheetOptions<'_, H>) -> Option<Node<H>> 
         "sm-sheet--side",
         Some(options.edge.class_name()),
         options.open,
-        false,
+        None,
         options.body,
         options.actions,
         options.close_label,
@@ -302,7 +321,7 @@ fn build_sheet<H: Host>(
     position_class: &'static str,
     edge_class: Option<&'static str>,
     open: bool,
-    show_drag_handle: bool,
+    handle: Handle<'_>,
     body: Option<H::Slot>,
     actions: Vec<H::Slot>,
     close_label: &str,
@@ -364,11 +383,26 @@ fn build_sheet<H: Host>(
     root.push_data_attrs(data_attrs)?;
 
     let mut surface = Element::new("div").attr("class", "sm-sheet__surface");
-    if show_drag_handle {
-        surface.push_child(
+    if let Some(label) = handle {
+        // A sheet that closes by its scrim also closes by its handle: a button.
+        // Any other keeps a mark without an action.
+        let strip = if kind == SheetKind::Modal && close_on_backdrop {
+            let label = if label.trim().is_empty() {
+                DEFAULT_HANDLE_LABEL
+            } else {
+                label
+            };
+            Element::new("button")
+                .attr("type", "button")
+                .attr("class", "sm-sheet__handle-wrap")
+                .attr("aria-label", label.to_owned())
+        } else {
             Element::new("div")
                 .attr("class", "sm-sheet__handle-wrap")
                 .flag("aria-hidden", true)
+        };
+        surface.push_child(
+            strip
                 .child(
                     Element::new("span")
                         .attr("class", "sm-sheet__handle")

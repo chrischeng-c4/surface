@@ -545,6 +545,7 @@ Source names: **APG** is the
 | Server changes | An element that the application re-renders in place follows the new open state and value | Pillar 6 | Met for the open state of the modal drawer. Planned for the rest |
 | Events | A value that the user commits fires `input` where the native control does, then one `change`. A draft that is cancelled fires none | Platform | Planned for the new paths |
 | Page behind a modal | It does not scroll. See below | [APG modal dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/): content outside is inert | Met for dialogs, sheets, date pickers and the modal drawer |
+| Press or drag | On a handle that can be dragged, a pointer that moves under 6 px on each axis is a press; from 6 px on it is a drag. It is the `SLOP` of the canvas (`surface-app/src/drag_motion.rs`) | Surface rule | Met for the bottom sheet handle |
 | `aria-haspopup` | A menu trigger has `menu`, and the date picker toggle has `dialog`, as today. The script adds nothing to a trigger that the application owns, also not one that opens a dialog, sheet or drawer. The application may write `aria-haspopup="dialog"`, and the script keeps it | ARIA `aria-haspopup`: it fits a trigger that shows it opens a popup, and authors are advised to avoid it otherwise | Met |
 | Links in an overlay | A link that closes a dialog, sheet or modal drawer also goes to its address. See [links in overlays](#links-in-overlays-issue-553) | HTML link behavior; [APG modal dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/) | Met |
 

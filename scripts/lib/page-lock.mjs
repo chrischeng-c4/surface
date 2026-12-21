@@ -5,7 +5,8 @@
 // once. Smooth scrolling is off, so an input has moved the page a few frames
 // after the browser handled it.
 //
-// The cases of the modal drawer alone are in drawer.mjs.
+// The cases of the modal drawer alone are in drawer.mjs, those of the handle of
+// a bottom sheet in sheet.mjs.
 //
 // Each shape of page is crossed with the dialog, and each kind of modal with
 // the plain page: the page decides what gets the lock, the modal only whether
@@ -19,6 +20,7 @@ import { availableParallelism } from "node:os";
 import { launch, sleep, until } from "./cdp.mjs";
 import { drawerTasks } from "./drawer.mjs";
 import { linkTasks } from "./links.mjs";
+import { sheetTasks } from "./sheet.mjs";
 
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self'";
 
@@ -683,6 +685,7 @@ export const pageLockChecks = async ({ check, js, css }) => {
   // The page that a link leads to.
   pages.set("/other.html", ["text/html", "<!doctype html><title>Other</title>Other"]);
   linkTasks({ task, drawerMarkup });
+  sheetTasks({ task });
 
   // Elements that upgrade together read the page once.
   task("one read at upgrade", async (tab, check) => {
@@ -741,6 +744,13 @@ export const pageLockChecks = async ({ check, js, css }) => {
           browser = null;
         }
         clearTimeout(timer);
+        // After two emulated fingers, headless Chrome delivers no more touch
+        // input to that browser.
+        if (browser?.tab.spent) {
+          await browser.tab.collect();
+          await browser.cdp.close();
+          browser = null;
+        }
       }
       if (browser) {
         await browser.tab.collect();

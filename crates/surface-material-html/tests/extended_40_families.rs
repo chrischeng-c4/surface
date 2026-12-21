@@ -990,7 +990,12 @@ fn all_40_families_compose_into_valid_page_and_css_js_are_strict_csp_safe() {
     assert!(!ELEMENTS_JS.contains("outerHTML"));
     assert!(!ELEMENTS_JS.contains("insertAdjacentHTML"));
     assert!(!ELEMENTS_JS.contains("document.write"));
-    assert!(!ELEMENTS_JS.contains(".style."));
+    // One CSSOM property, which a strict style-src policy allows: how far a
+    // bottom sheet is dragged (issue 509). No other `.style.` use.
+    let other_styles = ELEMENTS_JS
+        .replace("surface.style.setProperty(\"--sm-sheet-drag\",", "")
+        .replace("surface.style.removeProperty(\"--sm-sheet-drag\")", "");
+    assert!(!other_styles.contains(".style."));
     assert!(!ELEMENTS_JS.contains("setAttribute(\"style\""));
     assert!(!ELEMENTS_JS.contains("setAttribute('style'"));
 }

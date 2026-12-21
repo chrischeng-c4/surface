@@ -961,11 +961,13 @@ function focusDialogStart(dialog, preferred = null) {
     !el.matches(":disabled") &&
     !el.closest("[inert]") &&
     el.getClientRects().length > 0;
+  // The handle of a bottom sheet is a Tab stop, not where a sheet starts.
   const target =
     Array.from(dialog.querySelectorAll("[autofocus]")).find(usable) ||
     (preferred && Array.from(dialog.querySelectorAll(preferred)).find(usable)) ||
     Array.from(dialog.querySelectorAll(FOCUSABLE_SELECTOR)).find(
-      (el) => usable(el) && /** @type {HTMLElement} */ (el).tabIndex >= 0
+      (el) =>
+        usable(el) && !el.matches(SHEET_HANDLE) && /** @type {HTMLElement} */ (el).tabIndex >= 0
     );
   if (!(target instanceof HTMLElement)) return;
   target.focus({ preventScroll: true });
@@ -2637,9 +2639,163 @@ export class SurfaceSearchElement extends SurfaceElement {
   }
 }
 
+// The handle button of a bottom sheet (issue 509).
+const SHEET_HANDLE = "button.sm-sheet__handle-wrap";
+// A release further down than this closes the sheet.
+const SHEET_DRAG_CLOSE_PX = 56;
+// Under this on each axis a pointer is a press, not a drag: the `SLOP` of the
+// canvas (`surface-app/src/drag_motion.rs`).
+const SHEET_DRAG_SLOP_PX = 6;
+
+/**
+ * Drag the handle of a modal bottom sheet down, with a finger, a mouse or a pen.
+ * @param {Element} host
+ * @param {Element} dialog
+ * @param {AbortSignal} signal
+ * @param {() => void} close Called for a release far enough down.
+ */
+function attachSheetDrag(host, dialog, signal, close) {
+  /** @type {{ id: number, handle: Element, x: number, y: number, moved: boolean, offset: number } | null} */
+  let drag = null;
+  /** @type {Animation | null} */
+  let back = null;
+  // The click that follows a drag is no press of the button.
+  let dragged = false;
+
+  // While it is dragged, and while it slides back.
+  const DRAGGED = "sm-sheet--dragged";
+  const DRAGGING = "sm-sheet__handle-wrap--dragging";
+  const surfaceOf = () =>
+    /** @type {HTMLElement | null} */ (dialog.querySelector(".sm-sheet__surface"));
+  // Through CSSOM, which a strict style-src CSP allows.
+  const place = (/** @type {number | null} */ offset) => {
+    const surface = surfaceOf();
+    if (!surface) return;
+    if (offset !== null) {
+      surface.style.setProperty("--sm-sheet-drag", `${offset}px`);
+      return;
+    }
+    surface.style.removeProperty("--sm-sheet-drag");
+    if (!surface.getAttribute("style")) surface.removeAttribute("style");
+  };
+  const release = () => {
+    drag?.handle.classList.remove(DRAGGING);
+    drag = null;
+  };
+  const reset = () => {
+    release();
+    back?.cancel();
+    back = null;
+    place(null);
+    dialog.classList.remove(DRAGGED);
+  };
+  const goBack = (/** @type {number} */ offset) => {
+    const surface = surfaceOf();
+    if (!offset || !surface?.animate || prefersReducedMotion()) {
+      reset();
+      return;
+    }
+    // Without the class of the handle the animation has the surface; the dialog
+    // stays without a scroll box.
+    release();
+    back = surface.animate(
+      [{ translate: `0 ${offset}px` }, { translate: "0 0" }],
+      { duration: 200, easing: "cubic-bezier(0.2, 0, 0, 1)" }
+    );
+    // A new drag cancels it, and `finished` then rejects.
+    back.finished.then(reset, () => {});
+  };
+  const moved = (
+    /** @type {PointerEvent} */ event,
+    /** @type {{ x: number, y: number }} */ from
+  ) =>
+    Math.max(Math.abs(event.clientX - from.x), Math.abs(event.clientY - from.y)) >=
+    SHEET_DRAG_SLOP_PX;
+  signal.addEventListener("abort", reset, { once: true });
+
+  host.addEventListener(
+    "pointerdown",
+    (event) => {
+      const down = /** @type {PointerEvent} */ (event);
+      // A second finger or button does nothing.
+      if (!down.isPrimary || down.button !== 0) return;
+      if (drag?.handle.isConnected) return;
+      const handle = /** @type {Element} */ (down.target).closest(SHEET_HANDLE);
+      if (!handle || handle.closest(".sm-sheet") !== dialog) return;
+      reset();
+      dragged = false;
+      try {
+        handle.setPointerCapture(down.pointerId);
+      } catch {
+        // A pointer that is already gone, or an event that a script made.
+        return;
+      }
+      drag = { id: down.pointerId, handle, x: down.clientX, y: down.clientY, moved: false, offset: 0 };
+    },
+    { signal }
+  );
+
+  host.addEventListener(
+    "pointermove",
+    (event) => {
+      const move = /** @type {PointerEvent} */ (event);
+      if (drag?.id !== move.pointerId) return;
+      drag.moved ||= moved(move, drag);
+      if (!drag.moved) return;
+      drag.handle.classList.add(DRAGGING);
+      dialog.classList.add(DRAGGED);
+      drag.offset = Math.max(0, move.clientY - drag.y);
+      place(drag.offset);
+    },
+    { signal }
+  );
+
+  host.addEventListener(
+    "pointerup",
+    (event) => {
+      const up = /** @type {PointerEvent} */ (event);
+      if (drag?.id !== up.pointerId) return;
+      dragged = drag.moved || moved(up, drag);
+      const distance = up.clientY - drag.y;
+      if (!dragged) {
+        reset();
+      } else if (distance > SHEET_DRAG_CLOSE_PX) {
+        reset();
+        close();
+      } else {
+        goBack(Math.max(0, distance));
+      }
+    },
+    { signal }
+  );
+
+  // A cancelled pointer goes back. After `pointerup` there is no drag left.
+  for (const type of ["pointercancel", "lostpointercapture"]) {
+    host.addEventListener(
+      type,
+      (event) => {
+        if (drag?.id !== /** @type {PointerEvent} */ (event).pointerId) return;
+        goBack(drag.offset);
+      },
+      { signal }
+    );
+  }
+
+  return {
+    reset,
+    /** True once for the click that ends a drag. A key sends `detail` 0. */
+    takeClick(/** @type {MouseEvent} */ event) {
+      const taken = dragged && event.detail > 0;
+      dragged = false;
+      return taken;
+    },
+  };
+}
+
 /**
  * `<surface-sheet>`: Bottom & Side sheet controller with modal focus trap,
- * Escape layer isolation, backdrop close, and focus restoration.
+ * Escape layer isolation, backdrop close, and focus restoration. The handle
+ * button of a bottom sheet closes it on a press and on a drag down.
  */
 export class SurfaceSheetElement extends SurfaceElement {
   constructor() {
@@ -2718,11 +2874,20 @@ export class SurfaceSheetElement extends SurfaceElement {
       );
     }
 
+    const drag = isModal
+      ? attachSheetDrag(this, sheet, signal, () => closeSheet("drag"))
+      : null;
+
     this.addEventListener(
       "click",
       (event) => {
         const target = event.target;
         if (!(target instanceof Element)) return;
+        const handle = target.closest(SHEET_HANDLE);
+        if (drag && handle && handle.closest(".sm-sheet") === sheet) {
+          if (!drag.takeClick(event)) closeSheet("dismiss");
+          return;
+        }
         const closer = target.closest("[data-sm-sheet-close]");
         if (closer && this.contains(closer)) {
           closeByControl(this, event, () => closeSheet("dismiss"));
@@ -2782,6 +2947,8 @@ export class SurfaceSheetElement extends SurfaceElement {
       sheet.addEventListener(
         "close",
         () => {
+          // Closed in the middle of a drag: it opens again at its place.
+          drag?.reset();
           sheet.classList.remove("sm-sheet--open");
           returnFocusOf(this);
         },
