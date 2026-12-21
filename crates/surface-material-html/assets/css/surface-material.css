@@ -707,6 +707,7 @@
         .sm-search__option--active,
         .sm-scroll-field__option--active,
         .sm-date-picker__day--selected,
+        .sm-date-picker__year--selected,
         .sm-time-picker__period-btn--active,
         .sm-time-picker__dial-mark--active
       ):not(:disabled, [aria-disabled="true"], .sm-list__item--disabled, .sm-scroll-field--disabled *) {
@@ -771,6 +772,7 @@
         .sm-search__option--active,
         .sm-scroll-field__option--active,
         .sm-date-picker__day--selected,
+        .sm-date-picker__year--selected,
         .sm-time-picker__period-btn--active,
         .sm-time-picker__dial-mark--active
       ):is(:disabled, [aria-disabled="true"], .sm-list__item--disabled, .sm-scroll-field--disabled *) {
@@ -798,6 +800,7 @@
         .sm-list__item--selected,
         .sm-search__option--active,
         .sm-date-picker__day--selected,
+        .sm-date-picker__year--selected,
         .sm-time-picker__period-btn--active,
         .sm-time-picker__dial-mark--active
       ):is(:disabled, [aria-disabled="true"], .sm-list__item--disabled):not(:focus-visible) {
@@ -7747,6 +7750,8 @@
   .sm-date-picker__toggle:focus-visible,
   .sm-date-picker__nav:focus-visible,
   .sm-date-picker__day:focus-visible,
+  .sm-date-picker__title:focus-visible,
+  .sm-date-picker__year:focus-visible,
   .sm-date-picker__action-btn:focus-visible {
     outline: var(--md-sys-state-focus-ring-width, 3px) solid var(--md-sys-color-secondary);
     outline-offset: var(--md-sys-state-focus-ring-gap, 2px);
@@ -7827,10 +7832,100 @@
     gap: 8px;
   }
 
-  .sm-date-picker__month-label {
+  /* The month title: a button that opens the years. */
+  .sm-date-picker__title {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-block-size: max(36px, var(--sm-hit-target-min, 0px));
+    padding-inline: 12px 6px;
+    border: 0;
+    border-radius: var(--md-sys-shape-corner-full, 9999px);
+    background: transparent;
+    color: var(--md-sys-color-on-surface);
     font-family: var(--md-sys-typescale-title-small-font);
     font-size: var(--md-sys-typescale-title-small-size);
     font-weight: var(--md-sys-typescale-title-small-weight);
+    line-height: var(--md-sys-typescale-title-small-line-height);
+    letter-spacing: var(--md-sys-typescale-title-small-tracking);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .sm-date-picker__title-icon {
+    inline-size: 20px;
+    block-size: 20px;
+  }
+
+  .sm-date-picker__title[aria-expanded="true"] .sm-date-picker__title-icon {
+    rotate: 180deg;
+  }
+
+  @media (hover: hover) {
+    .sm-date-picker__title:hover,
+    .sm-date-picker__year:not(.sm-date-picker__year--selected):hover {
+      background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
+    }
+  }
+
+  .sm-date-picker__title:focus-visible {
+    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 10%, transparent);
+  }
+
+  .sm-date-picker__nav-group {
+    display: flex;
+  }
+
+  .sm-date-picker__nav-group[hidden] {
+    /* The header keeps its height. */
+    display: flex;
+    visibility: hidden;
+  }
+
+  /* The years lie over the days, so the panel keeps its size. */
+  .sm-date-picker__body {
+    position: relative;
+  }
+
+  .sm-date-picker__body:has(> .sm-date-picker__years) > .sm-date-picker__grid {
+    visibility: hidden;
+  }
+
+  .sm-date-picker__years {
+    position: absolute;
+    inset: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .sm-date-picker__year-grid {
+    inline-size: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    text-align: center;
+  }
+
+  .sm-date-picker__year-grid td {
+    padding: 4px;
+  }
+
+  .sm-date-picker__year {
+    inline-size: 100%;
+    min-block-size: max(40px, var(--sm-hit-target-min, 0px));
+    border: 0;
+    border-radius: var(--md-sys-shape-corner-full, 9999px);
+    background: transparent;
+    color: var(--md-sys-color-on-surface);
+    font-family: var(--md-sys-typescale-body-large-font);
+    font-size: var(--md-sys-typescale-body-large-size);
+    line-height: var(--md-sys-typescale-body-large-line-height);
+    letter-spacing: var(--md-sys-typescale-body-large-tracking);
+    cursor: pointer;
+  }
+
+  .sm-date-picker__year--selected {
+    background-color: var(--md-sys-color-primary);
+    color: var(--md-sys-color-on-primary);
   }
 
   .sm-date-picker__grid {
@@ -7888,6 +7983,12 @@
     }
   }
 
+  /* A selected day keeps its fill, so these come after. */
+  .sm-date-picker__day--today {
+    border: 1px solid var(--md-sys-color-primary);
+    color: var(--md-sys-color-primary);
+  }
+
   .sm-date-picker__day--selected {
     background-color: var(--md-sys-color-primary);
     color: var(--md-sys-color-on-primary);
@@ -7896,6 +7997,16 @@
   .sm-date-picker__day--in-range {
     background-color: var(--md-sys-color-secondary-container);
     color: var(--md-sys-color-on-secondary-container);
+  }
+
+  .sm-date-picker__day--today.sm-date-picker__day--selected {
+    border-color: transparent;
+  }
+
+  /* The fields are the control until the script runs. */
+  surface-date-picker:not(:defined) .sm-date-picker__toggle,
+  surface-date-picker:not(:defined) .sm-date-picker__title-icon {
+    display: none;
   }
 
   .sm-date-picker__day:disabled {
@@ -7943,7 +8054,13 @@
       box-shadow: none;
     }
 
-    .sm-date-picker__day--selected {
+    .sm-date-picker__day--today,
+    .sm-date-picker__day--today.sm-date-picker__day--selected {
+      border: 1px solid ButtonText;
+    }
+
+    .sm-date-picker__day--selected,
+    .sm-date-picker__year--selected {
       background-color: Highlight;
       color: HighlightText;
     }

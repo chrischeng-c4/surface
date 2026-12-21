@@ -29,7 +29,8 @@ Host wrapper: `<surface-date-picker class="sm-date-picker-host">`
 | `id`, `name`, `label` | Required | Valid ID; non-blank form `name` and accessible `label` |
 | `value` / `range` | `None` | Selected `CalendarDate` (or `(Option<CalendarDate>, Option<CalendarDate>)` for range) |
 | `min`, `max` | `None` | Optional inclusive `CalendarDate` bounds; out-of-range days are disabled |
-| `display_month` | Month of the selected date, else December 2026 | `(year, month)` shown in the SSR calendar grid. The builder has no clock |
+| `display_month` | Month of the selected date, else of `today`, else of the UTC clock, inside `min` and `max`; December 2026 where there is no clock | `(year, month)` shown in the SSR calendar grid |
+| `today` | `None` | The date that the server HTML marks, in the user's time zone. The script uses the browser's date |
 | `first_day_of_week` | `0` (Sunday) | `0..=6` (`0 = Sun`, `1 = Mon`, …) |
 | `open` | `false` | SSR open state for modal `<dialog>` or docked popup |
 | `supporting_text`, `error` | `None` | Linked via `aria-describedby` and `aria-invalid="true"` |
@@ -54,18 +55,26 @@ Host wrapper: `<surface-date-picker class="sm-date-picker-host">`
     </div>
     <div id="due-date-panel" class="sm-date-picker__panel" role="dialog" aria-label="Choose date" hidden>
       <div class="sm-date-picker__header">
-        <button type="button" class="sm-date-picker__nav" data-sm-date-prev aria-label="Previous month"><!-- chevron --></button>
-        <span class="sm-date-picker__month-label" aria-live="polite">December 2026</span>
-        <button type="button" class="sm-date-picker__nav" data-sm-date-next aria-label="Next month"><!-- chevron --></button>
+        <div class="sm-date-picker__heading" aria-live="polite">
+          <button type="button" class="sm-date-picker__title" aria-expanded="false" data-sm-date-years>
+            <span class="sm-date-picker__month-label" data-sm-year="2026" data-sm-month="12">December 2026</span><!-- arrow -->
+          </button>
+        </div>
+        <div class="sm-date-picker__nav-group">
+          <button type="button" class="sm-date-picker__nav" data-sm-date-prev aria-label="Previous month"><!-- chevron --></button>
+          <button type="button" class="sm-date-picker__nav" data-sm-date-next aria-label="Next month"><!-- chevron --></button>
+        </div>
       </div>
+      <div class="sm-date-picker__body">
       <table class="sm-date-picker__grid" role="grid" aria-label="December 2026">
         <thead><tr><th scope="col" abbr="Sunday">S</th><!-- ... --></tr></thead>
         <tbody>
           <tr>
-            <td role="gridcell"><button type="button" class="sm-date-picker__day" tabindex="-1" data-sm-date="2026-12-16" aria-selected="true">16</button></td>
+            <td role="gridcell" aria-selected="true"><button type="button" class="sm-date-picker__day sm-date-picker__day--selected" tabindex="0" data-sm-date="2026-12-16">16</button></td>
           </tr>
         </tbody>
       </table>
+      </div>
     </div>
   </div>
 </surface-date-picker>
@@ -76,7 +85,7 @@ Host wrapper: `<surface-date-picker class="sm-date-picker-host">`
 | Mode | Behavior |
 | --- | --- |
 | JavaScript off | Native `<input type="date">` (or two date inputs for range) provides browser date entry, min/max validation, and form submission without JS. |
-| JavaScript on (`<surface-date-picker>`) | Implements **2D calendar grid roving `tabindex`** per Pillar 4 of [MD3 UX Contract](../md3-ux-contract.md): `ArrowLeft`/`ArrowRight` (`±1 day`, RTL-aware), `ArrowUp`/`ArrowDown` (`±7 days`), `Home`/`End` (week start/end), `PageUp`/`PageDown` (`±1 month`), `Shift+PageUp`/`Shift+PageDown` (`±1 year`), `Enter`/`Space` selects day (or start then end date in range mode), syncs `<input>` value + dispatches `change`, and closes at once. There is no mark for today, no OK or Cancel, no year selection and no input mode. Docked panels flip automatically at viewport boundaries (`data-sm-placement`); modal pickers trap focus via `<dialog>.showModal()`. Pressing `Escape` closes the panel/dialog (respecting Escape layer isolation) and **restores focus to the invoking toggle button**. |
+| JavaScript on (`<surface-date-picker>`) | Implements **2D calendar grid roving `tabindex`** per Pillar 4 of [MD3 UX Contract](../md3-ux-contract.md): `ArrowLeft`/`ArrowRight` (`±1 day`, RTL-aware), `ArrowUp`/`ArrowDown` (`±7 days`), `Home`/`End` (week start/end), `PageUp`/`PageDown` (`±1 month`), `Shift+PageUp`/`Shift+PageDown` (`±1 year`), `Enter`/`Space` selects day (or start then end date in range mode), syncs `<input>` value + dispatches `change`, and closes at once. Today has a mark and the month title opens the years (see "Behavior and keyboard" below). There is no OK or Cancel and no input mode. Docked panels flip automatically at viewport boundaries (`data-sm-placement`); modal pickers trap focus via `<dialog>.showModal()`. Pressing `Escape` closes the panel/dialog (respecting Escape layer isolation) and **restores focus to the invoking toggle button**. |
 
 ### Material rules
 
@@ -106,24 +115,26 @@ does.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
-| Today | A 1 px `primary` outline and `primary` number, and `aria-current="date"`. A selected day keeps its fill | `DatePickerModalTokens` DateTodayContainerOutline | Planned |
-| Which day is today | With the script, the browser's local date. New option `today(CalendarDate)` on all three builders, default none, writes `data-sm-today` and draws the mark in the server HTML, for the first paint and for pages without JavaScript; the application sets it in the user's time zone. The script replaces it. A cached page shows the date of its render until the script runs, and keeps it without JavaScript | Canvas `today`; Surface rule | Planned |
-| Month with no value | Without a value and `display_month`, the month shown is the month of today, not a constant. With the script: the browser's. In the server HTML: the month of `today`, else the UTC date of the system clock. `wasm32-unknown-unknown` has no clock: there, without `today`, the constant stays. A snapshot test of an application that sets neither changes from December 2026 to the present month. `display_month` keeps the month fixed; `today` keeps the server HTML fixed, but the script uses the browser's date | Surface rule | Planned |
+| Today | A 1 px `primary` outline and `primary` number, and `aria-current="date"`. A selected day keeps its fill and has no outline, except in forced colors. A disabled day that is today is marked too. The years have no mark for the present year | `DatePickerModalTokens` DateTodayContainerOutline | Met |
+| Which day is today | With the script, the browser's local date. Option `today(CalendarDate)` on all three builders, default none, writes `data-sm-today` and draws the mark in the server HTML, for the first paint and for pages without JavaScript; the application sets it in the user's time zone. The script replaces it. The script reads the date when the element upgrades and at each opening, so a page that is open past midnight marks the new day at the next opening, or at the next month change. A picker that stays open keeps its mark until then. A cached page shows the date of its render until the script runs, and keeps it without JavaScript | Canvas `today`; Surface rule | Met |
+| Month with no value | Without a value and `display_month`, the month shown is the month of today. When `min` and `max` leave no day in it, the nearest month inside them is shown, and opening focuses its first enabled day; a new day follows the same rule. With the script: the browser's. In the server HTML: the month of `today`, else the UTC date of the system clock. `wasm32-unknown-unknown` has no clock: there, without `today`, December 2026 stays. The server marks such a calendar with `data-sm-follows-today`; at an opening in a new month it moves there, until the user changes the month. `display_month` keeps the month fixed; `today` keeps the server HTML fixed, but the script uses the browser's date | Surface rule | Met |
 | Modal OK and Cancel | New option `confirm(bool)` on the modal and range builders, default `false`: a day press commits and closes, as today. With `true` the footer has Cancel and OK, and a day press marks a draft. OK writes the inputs, fires one `change`, closes. Cancel, Escape and the backdrop close and leave the inputs as they were. A range enables OK when both ends are set | [Material 3 date picker guidelines](https://m3.material.io/components/date-pickers/guidelines): OK confirms, Cancel and outside dismiss; canvas | Planned |
 | Button names | New options `confirm_label`, default `"OK"`, and `cancel_label`, default `"Cancel"`, used with `confirm(true)`. Cancel keeps `data-sm-date-close`; OK has `data-sm-date-confirm` | Canvas labels | Planned |
-| Year selection | The month title is a button with `aria-expanded`. It shows a grid of years, 3 in a row: the years of `min` to `max`, else 1900 to 2100. Arrows move by 1 and 3, Home and End go to the first and last, Enter picks and returns to the days. Escape leaves the year grid before it closes the picker | Compose `DatePicker` `YearRange`; canvas year mode; APG grid | Planned |
+| Year selection | The month title is a button with `aria-expanded`; the live region is around it. It shows a grid of years, 3 in a row, in place of the days, at the same size, scrolled to the shown year, which has the focus and the fill: the years of `min` to `max`, else 1900 to 2100. With one bound outside that range, a hundred years from the bound. Arrows move by 1 and 3, Home and End go to the first and last. PageUp and PageDown (optional keys of the APG grid) move by 15, five rows, and stop at the first and last; 15 is a Surface rule. The grid is named with the browser's word for "year" in the language of the picker (`Intl.DisplayNames`), else by the month title. Enter or a press picks the year, keeps the month inside `min` and `max` and the day inside the month, and returns to the days. The title closes the years too. Escape leaves the year grid, with the focus on the title, before it closes the picker. Each opening starts with the days. The month buttons are hidden while the years show | Compose `DatePicker` `YearRange`; canvas year mode; APG grid | Met |
 | Input mode, with `confirm(true)` only | A toggle in the header swaps the grid for one date field, or two for a range. They are `<input type="date">` with `min` and `max` and no `name`. OK is disabled while a field is empty or out of bounds, with an error text. Toggling keeps the draft | [Material 3 date picker accessibility](https://m3.material.io/components/date-pickers/accessibility); canvas | Planned |
 | Toggle names | New options `input_mode_label`, default `"Switch to text input"`, and `calendar_mode_label`, default `"Switch to calendar"` | Canvas | Planned |
-| Focus | Opening focuses the selected day, else today, else the first enabled day. Input mode focuses the first field. Closing returns to the toggle | Contract, pillars 4 and 5 | Planned (the return is met) |
+| Focus | Opening focuses the selected day, else today, else the first enabled day; in a month with no enabled day, the first control. Input mode focuses the first field. Closing returns to the toggle | Contract, pillars 4 and 5 | Met, except input mode |
 | Page behind | A modal picker does not let the page scroll | [Page lock](../md3-ux-contract.md#page-lock-behind-a-modal) | Met |
 | Server-open | A modal picker that the server rendered open becomes modal when the element upgrades | [APG modal dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/) | Met |
 | Range, first press | Without `confirm`, as today: the first day writes the start input and empties the end, with no `change`, and Escape keeps that (measured). With `confirm(true)` it only marks the draft, and Escape leaves both inputs | Surface rule | Planned |
-| Without the script | The native inputs; the calendar toggle is not shown. A picker with `open(true)` still shows its calendar in place, with the server's mark, to read: its buttons have no effect. This is an exception to "Tab reaches each control that does something": hiding the buttons would hide the calendar that the application asked to show | [Shared rule](../md3-ux-contract.md#parts-that-need-the-script) | Planned |
-| Right-to-left | Year grid and its arrows mirror; the input fields follow the page | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Planned |
-| Forced colors | Today has a 1 px `ButtonText` edge; the selected year is `Highlight` with `HighlightText` | Platform | Planned |
+| Without the script | The native inputs; the calendar toggle and the arrow of the month title are not shown. A picker with `open(true)` still shows its calendar in place, with the server's mark, to read: its buttons have no effect. This is an exception to "Tab reaches each control that does something": hiding the buttons would hide the calendar that the application asked to show | [Shared rule](../md3-ux-contract.md#parts-that-need-the-script) | Met |
+| Right-to-left | Year grid and its arrows mirror; the input fields follow the page | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met for the year grid; planned for the input fields |
+| Forced colors | Today has a 1 px `ButtonText` edge; the selected year is `Highlight` with `HighlightText` | Platform | Met |
 
-Markup changes: the month title is a `button`. With `confirm(true)` the footer
-has two buttons and the header has the mode toggle.
+Markup changes: the month title is a `button`, and comes first in the header,
+with the two month buttons in a `.sm-date-picker__nav-group` after it. The grid
+is in a `.sm-date-picker__body`. The year grid is made by the script. With
+`confirm(true)` the footer has two buttons and the header has the mode toggle.
 
 ---
 

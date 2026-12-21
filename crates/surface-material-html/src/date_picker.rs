@@ -105,6 +105,8 @@ pub struct DatePickerOptions<'a, H: Host> {
     pub min: Option<CalendarDate>,
     pub max: Option<CalendarDate>,
     pub display_month: Option<(i32, u8)>,
+    /// The date to mark as today in the server HTML. See [`Self::today`].
+    pub today: Option<CalendarDate>,
     pub first_day_of_week: u8,
     pub open: bool,
     pub supporting_text: Option<&'a str>,
@@ -126,6 +128,7 @@ impl<'a, H: Host> DatePickerOptions<'a, H> {
             min: None,
             max: None,
             display_month: None,
+            today: None,
             first_day_of_week: 0,
             open: false,
             supporting_text: None,
@@ -155,6 +158,15 @@ impl<'a, H: Host> DatePickerOptions<'a, H> {
 
     pub fn display_month(mut self, year: i32, month: u8) -> Self {
         self.display_month = Some((year, month));
+        self
+    }
+
+    /// Today's date in the user's time zone. The server HTML marks it and,
+    /// without a value and `display_month`, shows its month, or the nearest
+    /// month inside `min` and `max`. The script uses
+    /// the date of the browser.
+    pub fn today(mut self, date: CalendarDate) -> Self {
+        self.today = Some(date);
         self
     }
 
@@ -218,6 +230,7 @@ pub fn date_picker<H: Host>(options: DatePickerOptions<'_, H>) -> Option<Node<H>
         options.min,
         options.max,
         options.display_month,
+        options.today,
         options.first_day_of_week,
         options.open,
         options.supporting_text,
@@ -245,6 +258,8 @@ pub struct DockedDatePickerOptions<'a, H: Host> {
     pub min: Option<CalendarDate>,
     pub max: Option<CalendarDate>,
     pub display_month: Option<(i32, u8)>,
+    /// The date to mark as today in the server HTML. See [`Self::today`].
+    pub today: Option<CalendarDate>,
     pub first_day_of_week: u8,
     pub open: bool,
     pub supporting_text: Option<&'a str>,
@@ -266,6 +281,7 @@ impl<'a, H: Host> DockedDatePickerOptions<'a, H> {
             min: None,
             max: None,
             display_month: None,
+            today: None,
             first_day_of_week: 0,
             open: false,
             supporting_text: None,
@@ -295,6 +311,15 @@ impl<'a, H: Host> DockedDatePickerOptions<'a, H> {
 
     pub fn display_month(mut self, year: i32, month: u8) -> Self {
         self.display_month = Some((year, month));
+        self
+    }
+
+    /// Today's date in the user's time zone. The server HTML marks it and,
+    /// without a value and `display_month`, shows its month, or the nearest
+    /// month inside `min` and `max`. The script uses
+    /// the date of the browser.
+    pub fn today(mut self, date: CalendarDate) -> Self {
+        self.today = Some(date);
         self
     }
 
@@ -358,6 +383,7 @@ pub fn docked_date_picker<H: Host>(options: DockedDatePickerOptions<'_, H>) -> O
         options.min,
         options.max,
         options.display_month,
+        options.today,
         options.first_day_of_week,
         options.open,
         options.supporting_text,
@@ -387,6 +413,8 @@ pub struct DateRangePickerOptions<'a, H: Host> {
     pub min: Option<CalendarDate>,
     pub max: Option<CalendarDate>,
     pub display_month: Option<(i32, u8)>,
+    /// The date to mark as today in the server HTML. See [`Self::today`].
+    pub today: Option<CalendarDate>,
     pub first_day_of_week: u8,
     pub open: bool,
     pub supporting_text: Option<&'a str>,
@@ -410,6 +438,7 @@ impl<'a, H: Host> DateRangePickerOptions<'a, H> {
             min: None,
             max: None,
             display_month: None,
+            today: None,
             first_day_of_week: 0,
             open: false,
             supporting_text: None,
@@ -440,6 +469,15 @@ impl<'a, H: Host> DateRangePickerOptions<'a, H> {
 
     pub fn display_month(mut self, year: i32, month: u8) -> Self {
         self.display_month = Some((year, month));
+        self
+    }
+
+    /// Today's date in the user's time zone. The server HTML marks it and,
+    /// without a value and `display_month`, shows its month, or the nearest
+    /// month inside `min` and `max`. The script uses
+    /// the date of the browser.
+    pub fn today(mut self, date: CalendarDate) -> Self {
+        self.today = Some(date);
         self
     }
 
@@ -514,8 +552,12 @@ pub fn date_range_picker<H: Host>(options: DateRangePickerOptions<'_, H>) -> Opt
         }
     }
 
-    let (year, month) =
-        resolve_display_month(options.display_month, options.start.or(options.end))?;
+    let shown = resolve_display_month(
+        options.display_month,
+        options.start.or(options.end),
+        options.today,
+        (options.min, options.max),
+    )?;
     let active_error = if options.disabled {
         None
     } else {
@@ -598,8 +640,8 @@ pub fn date_range_picker<H: Host>(options: DateRangePickerOptions<'_, H>) -> Opt
     let panel = build_calendar_panel(
         &panel_id,
         options.label,
-        year,
-        month,
+        shown,
+        options.today,
         options.first_day_of_week,
         options.start,
         options.end,
@@ -639,14 +681,14 @@ pub fn date_range_picker<H: Host>(options: DateRangePickerOptions<'_, H>) -> Opt
         );
     }
 
-    Some(
-        Element::new("surface-date-picker")
-            .attr("class", "sm-date-picker-host")
-            .attr("data-sm-picker-mode", "range")
-            .attr("data-sm-first-day", options.first_day_of_week.to_string())
-            .child(root.into_node())
-            .into_node(),
-    )
+    let mut host = Element::new("surface-date-picker")
+        .attr("class", "sm-date-picker-host")
+        .attr("data-sm-picker-mode", "range")
+        .attr("data-sm-first-day", options.first_day_of_week.to_string());
+    if let Some(today) = options.today {
+        host.push_attr("data-sm-today", today.format_iso());
+    }
+    Some(host.child(root.into_node()).into_node())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -658,6 +700,7 @@ fn build_single_date_picker<H: Host>(
     min: Option<CalendarDate>,
     max: Option<CalendarDate>,
     display_month: Option<(i32, u8)>,
+    today: Option<CalendarDate>,
     first_day_of_week: u8,
     open: bool,
     supporting_text: Option<&str>,
@@ -682,7 +725,7 @@ fn build_single_date_picker<H: Host>(
         }
     }
 
-    let (year, month) = resolve_display_month(display_month, value)?;
+    let shown = resolve_display_month(display_month, value, today, (min, max))?;
     let active_error = if disabled {
         None
     } else {
@@ -744,8 +787,8 @@ fn build_single_date_picker<H: Host>(
     let panel = build_calendar_panel(
         &panel_id,
         label,
-        year,
-        month,
+        shown,
+        today,
         first_day_of_week,
         value,
         None,
@@ -790,36 +833,109 @@ fn build_single_date_picker<H: Host>(
         );
     }
 
-    Some(
-        Element::new("surface-date-picker")
-            .attr("class", "sm-date-picker-host")
-            .attr(
-                "data-sm-picker-mode",
-                if is_modal { "modal" } else { "docked" },
-            )
-            .attr("data-sm-first-day", first_day_of_week.to_string())
-            .child(root.into_node())
-            .into_node(),
-    )
+    let mut host = Element::new("surface-date-picker")
+        .attr("class", "sm-date-picker-host")
+        .attr(
+            "data-sm-picker-mode",
+            if is_modal { "modal" } else { "docked" },
+        )
+        .attr("data-sm-first-day", first_day_of_week.to_string());
+    if let Some(today) = today {
+        host.push_attr("data-sm-today", today.format_iso());
+    }
+    Some(host.child(root.into_node()).into_node())
+}
+
+/// The month that the calendar shows, and whether it is the month of today.
+#[derive(Clone, Copy)]
+struct ShownMonth {
+    year: i32,
+    month: u8,
+    /// No value and no `display_month`: the script shows the browser's month.
+    follows_today: bool,
 }
 
 fn resolve_display_month(
     explicit: Option<(i32, u8)>,
-    fallback: Option<CalendarDate>,
-) -> Option<(i32, u8)> {
-    match explicit {
-        Some((y, m)) => {
-            if (1..=12).contains(&m) {
-                Some((y, m))
-            } else {
-                None
-            }
-        }
-        None => Some(match fallback {
-            Some(d) => (d.year, d.month),
-            None => (2026, 12),
-        }),
+    value: Option<CalendarDate>,
+    today: Option<CalendarDate>,
+    (min, max): (Option<CalendarDate>, Option<CalendarDate>),
+) -> Option<ShownMonth> {
+    let fixed = |(year, month)| ShownMonth {
+        year,
+        month,
+        follows_today: false,
+    };
+    if let Some((year, month)) = explicit {
+        return (1..=12).contains(&month).then(|| fixed((year, month)));
     }
+    if let Some(date) = value {
+        return Some(fixed((date.year, date.month)));
+    }
+    let (year, month) = today
+        .map(|date| (date.year, date.month))
+        .or_else(|| clock_seconds().map(utc_month))
+        // No clock: a constant.
+        .unwrap_or((2026, 12));
+    // A month with no day inside `min` and `max` gives the nearest one with.
+    let month_of = |date: CalendarDate| (date.year, date.month);
+    let (year, month) = match (min.map(month_of), max.map(month_of)) {
+        (Some(first), _) if (year, month) < first => first,
+        (_, Some(last)) if (year, month) > last => last,
+        _ => (year, month),
+    };
+    Some(ShownMonth {
+        year,
+        month,
+        follows_today: true,
+    })
+}
+
+/// Seconds since 1970-01-01 UTC. The one place that reads a clock.
+/// `wasm32-unknown-unknown` has none.
+fn clock_seconds() -> Option<u64> {
+    #[cfg(test)]
+    if let Some(seconds) = TEST_CLOCK.get() {
+        return seconds;
+    }
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+    return None;
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .map(|since| since.as_secs())
+}
+
+#[cfg(test)]
+thread_local! {
+    /// `Some` replaces the clock of the machine for the tests of this thread.
+    static TEST_CLOCK: std::cell::Cell<Option<Option<u64>>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+fn set_test_clock(seconds: Option<u64>) {
+    TEST_CLOCK.set(Some(seconds));
+}
+
+/// The Gregorian year and month of a Unix time, after Howard Hinnant's
+/// `civil_from_days`.
+fn utc_month(seconds: u64) -> (i32, u8) {
+    let days = (seconds / 86_400) as i64 + 719_468;
+    let era = days / 146_097;
+    let day_of_era = days % 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    // Months from March, so that the leap day is the last day.
+    let march_month = (5 * day_of_year + 2) / 153;
+    let month = if march_month < 10 {
+        march_month + 3
+    } else {
+        march_month - 9
+    };
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    (year as i32, month as u8)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -873,8 +989,8 @@ fn build_date_input<H: Host>(
 fn build_calendar_panel<H: Host>(
     panel_id: &str,
     label: &str,
-    year: i32,
-    month: u8,
+    shown: ShownMonth,
+    today: Option<CalendarDate>,
     first_day_of_week: u8,
     selected_start: Option<CalendarDate>,
     selected_end: Option<CalendarDate>,
@@ -883,40 +999,67 @@ fn build_calendar_panel<H: Host>(
     open: bool,
     is_modal: bool,
 ) -> Element<H> {
+    let ShownMonth {
+        year,
+        month,
+        follows_today,
+    } = shown;
     let month_title = format!("{} {year}", MONTH_NAMES[(month - 1) as usize]);
 
-    let header = Element::new("div")
-        .attr("class", "sm-date-picker__header")
+    let mut month_label = Element::new("span")
+        .attr("class", "sm-date-picker__month-label")
+        .attr("data-sm-year", year.to_string())
+        .attr("data-sm-month", month.to_string())
+        .text(month_title.clone());
+    if follows_today {
+        month_label.push_flag("data-sm-follows-today", true);
+    }
+    // The button opens the years. The live region is around it, since the
+    // content of a button is presentational.
+    let heading = Element::new("div")
+        .attr("class", "sm-date-picker__heading")
+        .attr("aria-live", "polite")
         .child(
             Element::new("button")
                 .attr("type", "button")
-                .attr("class", "sm-date-picker__nav")
-                .attr("aria-label", "Previous month")
-                .flag("data-sm-date-prev", true)
+                .attr("class", "sm-date-picker__title")
+                .attr("aria-expanded", "false")
+                .flag("data-sm-date-years", true)
+                .child(month_label.into_node())
                 .child(icon_node(
-                    &IconSource::Symbol(MaterialSymbol::ChevronLeft),
-                    Some("sm-date-picker__nav-icon"),
+                    &IconSource::Symbol(MaterialSymbol::ArrowDropDown),
+                    Some("sm-date-picker__title-icon"),
                 ))
                 .into_node(),
-        )
+        );
+
+    let nav = |label: &'static str, marker: &'static str, symbol: MaterialSymbol| {
+        Element::new("button")
+            .attr("type", "button")
+            .attr("class", "sm-date-picker__nav")
+            .attr("aria-label", label)
+            .flag(marker, true)
+            .child(icon_node(
+                &IconSource::Symbol(symbol),
+                Some("sm-date-picker__nav-icon"),
+            ))
+            .into_node()
+    };
+    let header = Element::new("div")
+        .attr("class", "sm-date-picker__header")
+        .child(heading.into_node())
         .child(
-            Element::new("span")
-                .attr("class", "sm-date-picker__month-label")
-                .attr("aria-live", "polite")
-                .attr("data-sm-year", year.to_string())
-                .attr("data-sm-month", month.to_string())
-                .text(month_title.clone())
-                .into_node(),
-        )
-        .child(
-            Element::new("button")
-                .attr("type", "button")
-                .attr("class", "sm-date-picker__nav")
-                .attr("aria-label", "Next month")
-                .flag("data-sm-date-next", true)
-                .child(icon_node(
-                    &IconSource::Symbol(MaterialSymbol::ChevronRight),
-                    Some("sm-date-picker__nav-icon"),
+            Element::new("div")
+                .attr("class", "sm-date-picker__nav-group")
+                .child(nav(
+                    "Previous month",
+                    "data-sm-date-prev",
+                    MaterialSymbol::ChevronLeft,
+                ))
+                .child(nav(
+                    "Next month",
+                    "data-sm-date-next",
+                    MaterialSymbol::ChevronRight,
                 ))
                 .into_node(),
         );
@@ -942,12 +1085,12 @@ fn build_calendar_panel<H: Host>(
         .unwrap_or(0);
     let leading_blanks = (first_wd + 7 - first_day_of_week) % 7;
 
-    let mut focus_day: Option<u8> = None;
-    if let Some(sel) = selected_start {
-        if sel.year == year && sel.month == month && !is_out_of_bounds(sel, min, max) {
-            focus_day = Some(sel.day);
-        }
-    }
+    // The Tab stop: the selected day, else today, else the first enabled day.
+    let mut focus_day = [selected_start, today]
+        .into_iter()
+        .flatten()
+        .find(|date| date.year == year && date.month == month && !is_out_of_bounds(*date, min, max))
+        .map(|date| date.day);
     if focus_day.is_none() {
         for d in 1..=total_days {
             if let Some(cd) = CalendarDate::new(year, month, d) {
@@ -989,7 +1132,11 @@ fn build_calendar_panel<H: Host>(
                     _ => false,
                 };
 
+                let is_today = today == Some(date);
                 let mut btn_classes = vec!["sm-date-picker__day"];
+                if is_today {
+                    btn_classes.push("sm-date-picker__day--today");
+                }
                 if is_selected {
                     btn_classes.push("sm-date-picker__day--selected");
                 } else if in_range {
@@ -1010,6 +1157,9 @@ fn build_calendar_panel<H: Host>(
                     .attr("aria-label", full_name)
                     .attr("tabindex", if focus_day == Some(d) { "0" } else { "-1" })
                     .text(d.to_string());
+                if is_today {
+                    btn.push_attr("aria-current", "date");
+                }
                 if disabled_day {
                     btn.push_flag("disabled", true);
                 }
@@ -1048,7 +1198,13 @@ fn build_calendar_panel<H: Host>(
     let surface = Element::new("div")
         .attr("class", "sm-date-picker__surface")
         .child(header.into_node())
-        .child(grid.into_node())
+        // The years cover this box, so the panel keeps its size.
+        .child(
+            Element::new("div")
+                .attr("class", "sm-date-picker__body")
+                .child(grid.into_node())
+                .into_node(),
+        )
         .child(footer.into_node());
 
     if is_modal {
@@ -1082,3 +1238,6 @@ fn is_out_of_bounds(
 ) -> bool {
     min.is_some_and(|lo| date < lo) || max.is_some_and(|hi| date > hi)
 }
+
+#[cfg(test)]
+mod tests;

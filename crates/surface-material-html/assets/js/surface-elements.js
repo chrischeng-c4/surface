@@ -4059,7 +4059,8 @@ export class SurfaceToolbarElement extends SurfaceElement {
 
 /**
  * `<surface-date-picker>`: 2D calendar grid keyboard navigation (±1d, ±7d,
- * Home/End, PageUp/PageDown month/year), single & range selection, docked
+ * Home/End, PageUp/PageDown month/year), a mark for the browser's today, a
+ * year grid behind the month title, single & range selection, docked
  * viewport flip, modal focus trap, Escape isolation & focus restoration.
  */
 export class SurfaceDatePickerElement extends SurfaceElement {
@@ -4071,6 +4072,36 @@ export class SurfaceDatePickerElement extends SurfaceElement {
     const panel = /** @type {HTMLElement | null} */ (
       this.querySelector(".sm-date-picker__panel, .sm-date-picker__dialog")
     );
+    // The days come before the years in the panel.
+    const grid = panel?.querySelector('[role="grid"]');
+    const input = this.querySelector("[data-sm-date-input], [data-sm-date-start]");
+    const monthLabel = panel?.querySelector(".sm-date-picker__month-label");
+    const titleButton = /** @type {HTMLButtonElement | null} */ (
+      panel?.querySelector("[data-sm-date-years]") ?? null
+    );
+    const navGroup = /** @type {HTMLElement | null} */ (
+      panel?.querySelector(".sm-date-picker__nav-group") ?? null
+    );
+
+    // A server may render new content into the same element.
+    if (typeof MutationObserver === "function") {
+      const replaced = new MutationObserver(() => {
+        const moved = [
+          [".sm-date-picker", root],
+          ["[data-sm-date-toggle]", toggle],
+          [".sm-date-picker__panel, .sm-date-picker__dialog", panel],
+          ["[data-sm-date-input], [data-sm-date-start]", input],
+          [".sm-date-picker__panel [role='grid'], .sm-date-picker__dialog [role='grid']", grid],
+          [".sm-date-picker__month-label", monthLabel],
+        ].some(([selector, node]) => this.querySelector(selector) !== (node ?? null));
+        // This mounts again: all that `mount` holds is lost. A draft that the
+        // user has not confirmed (`confirm`, item 10 of issue 509) must live
+        // on the element, or be carried over here.
+        if (moved) this.connectedCallback();
+      });
+      replaced.observe(this, { childList: true, subtree: true });
+      signal.addEventListener("abort", () => replaced.disconnect(), { once: true });
+    }
     if (!root || !toggle || !panel) return;
 
     const mode = this.getAttribute("data-sm-picker-mode") || "docked";
@@ -4084,8 +4115,6 @@ export class SurfaceDatePickerElement extends SurfaceElement {
     const endInput = /** @type {HTMLInputElement | null} */ (
       this.querySelector("[data-sm-date-end]")
     );
-    const grid = panel.querySelector('[role="grid"]');
-    const monthLabel = panel.querySelector(".sm-date-picker__month-label");
     const firstDay = Number.parseInt(this.getAttribute("data-sm-first-day") || "0", 10) || 0;
 
     const MONTH_NAMES = [
@@ -4126,8 +4155,14 @@ export class SurfaceDatePickerElement extends SurfaceElement {
         : `${WEEKDAY_NAMES[date.getUTCDay()]}, ${MONTH_NAMES[m - 1]} ${d}, ${y}`;
     };
 
-    let viewYear = Number.parseInt(monthLabel?.getAttribute("data-sm-year") || "2026", 10);
-    let viewMonth = Number.parseInt(monthLabel?.getAttribute("data-sm-month") || "12", 10);
+    // The shown month is on the label, so a server may change it in place.
+    let viewYear = 2026;
+    let viewMonth = 12;
+    const readView = () => {
+      viewYear = Number.parseInt(monthLabel?.getAttribute("data-sm-year") || String(viewYear), 10);
+      viewMonth = Number.parseInt(monthLabel?.getAttribute("data-sm-month") || String(viewMonth), 10);
+    };
+    readView();
     let awaitingEnd = false;
 
     const isOpen = () => (isModal ? panel.hasAttribute("open") : !panel.hidden);
@@ -4139,6 +4174,37 @@ export class SurfaceDatePickerElement extends SurfaceElement {
 
     const formatIso = (y, m, d) =>
       `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+
+    /** The one place that reads the clock: the date of the browser. */
+    const todayIso = () => {
+      const now = new Date();
+      return formatIso(now.getFullYear(), now.getMonth() + 1, now.getDate());
+    };
+    const markToday = () => {
+      const iso = todayIso();
+      for (const day of panel.querySelectorAll(".sm-date-picker__day")) {
+        const on = day.getAttribute("data-sm-date") === iso;
+        day.classList.toggle("sm-date-picker__day--today", on);
+        if (on) day.setAttribute("aria-current", "date");
+        else day.removeAttribute("aria-current");
+      }
+    };
+    /** The Tab stop: the selected day, else today, else the first enabled day. */
+    const setStop = () => {
+      const days = enabledDays();
+      const stop =
+        days.find((day) => day.classList.contains("sm-date-picker__day--selected")) ||
+        days.find((day) => day.getAttribute("aria-current") === "date") ||
+        days[0];
+      for (const day of days) day.setAttribute("tabindex", day === stop ? "0" : "-1");
+    };
+    /** No value and no `display_month`: the picker shows the month of today. */
+    const followsToday = () =>
+      Boolean(monthLabel?.hasAttribute("data-sm-follows-today")) &&
+      !(singleInput || startInput)?.value &&
+      !endInput?.value;
+    /** The user chose a month: it stays. */
+    const keepMonth = () => monthLabel?.removeAttribute("data-sm-follows-today");
 
     const rebuildMonth = (focusDayNumber) => {
       if (!grid) return;
@@ -4218,8 +4284,11 @@ export class SurfaceDatePickerElement extends SurfaceElement {
         }
         tbody.appendChild(tr);
       }
+      markToday();
 
-      if (typeof focusDayNumber === "number") {
+      if (typeof focusDayNumber !== "number") {
+        setStop();
+      } else {
         const focusBtn = tbody.querySelector('.sm-date-picker__day[tabindex="0"]:not(:disabled)');
         if (focusBtn instanceof HTMLElement) {
           focusBtn.focus();
@@ -4235,11 +4304,175 @@ export class SurfaceDatePickerElement extends SurfaceElement {
     };
 
     const shiftMonth = (deltaMonths, focusDay) => {
+      readView();
+      keepMonth();
       const total = viewYear * 12 + (viewMonth - 1) + deltaMonths;
       viewYear = Math.floor(total / 12);
       viewMonth = ((total % 12) + 12) % 12 + 1;
       rebuildMonth(focusDay);
     };
+
+    const yearsBox = () => panel.querySelector(".sm-date-picker__years");
+    const closeYears = () => {
+      const box = yearsBox();
+      if (!box && titleButton?.getAttribute("aria-expanded") !== "true") return;
+      box?.remove();
+      titleButton?.setAttribute("aria-expanded", "false");
+      if (navGroup) navGroup.hidden = false;
+    };
+    /** The first and last month that `min` and `max` allow, as `[year, month]`. */
+    const bounds = () =>
+      [(singleInput || startInput)?.min, (singleInput || endInput)?.max].map((iso) =>
+        iso ? [Number.parseInt(iso, 10), Number.parseInt(iso.slice(-5, -3), 10)] : null
+      );
+    /** Focus a year and scroll the years only, not the dialog or the page. */
+    const focusYear = (button, centered) => {
+      const box = yearsBox();
+      if (!box) return;
+      for (const year of box.querySelectorAll(".sm-date-picker__year")) {
+        year.setAttribute("tabindex", year === button ? "0" : "-1");
+      }
+      button.focus({ preventScroll: true });
+      const outer = box.getBoundingClientRect();
+      const inner = button.getBoundingClientRect();
+      // Room for the focus ring.
+      const ring = 6;
+      if (centered) {
+        box.scrollTop += inner.top - outer.top - (outer.height - inner.height) / 2;
+      } else if (inner.top - ring < outer.top) {
+        box.scrollTop -= outer.top - inner.top + ring;
+      } else if (inner.bottom + ring > outer.bottom) {
+        box.scrollTop += inner.bottom + ring - outer.bottom;
+      }
+    };
+    const openYears = () => {
+      if (!grid?.parentElement || !titleButton) return;
+      readView();
+      const [min, max] = bounds();
+      // The years of `min` to `max`, else 1900 to 2100, and at least up to
+      // the bound that is given.
+      let first = min ? min[0] : 1900;
+      let last = max ? max[0] : 2100;
+      if (!max && first > last) last = first + 100;
+      if (!min && last < first) first = last - 100;
+      const current = Math.min(last, Math.max(first, viewYear));
+
+      const box = document.createElement("div");
+      box.className = "sm-date-picker__years";
+      const table = document.createElement("table");
+      table.className = "sm-date-picker__year-grid";
+      table.setAttribute("role", "grid");
+      // The grid is named "year", in the language of the picker: the browser
+      // has the word. Without it, the month title names the grid.
+      let name = "";
+      try {
+        name = new Intl.DisplayNames(locale || "en", { type: "dateTimeField" }).of("year") || "";
+      } catch (_error) {
+        // An old browser, or a `lang` that is no locale.
+      }
+      if (name) {
+        table.setAttribute("aria-label", name);
+      } else {
+        titleButton.id ||= `${panel.id}-title`;
+        table.setAttribute("aria-labelledby", titleButton.id);
+      }
+      const body = document.createElement("tbody");
+      let row = null;
+      let target = null;
+      for (let year = first; year <= last; year += 1) {
+        if ((year - first) % 3 === 0) row = body.appendChild(document.createElement("tr"));
+        const cell = row.appendChild(document.createElement("td"));
+        cell.setAttribute("role", "gridcell");
+        cell.setAttribute("aria-selected", year === viewYear ? "true" : "false");
+        const button = cell.appendChild(document.createElement("button"));
+        button.type = "button";
+        button.className = "sm-date-picker__year";
+        if (year === viewYear) button.classList.add("sm-date-picker__year--selected");
+        button.textContent = String(year);
+        button.setAttribute("tabindex", "-1");
+        if (year === current) target = button;
+      }
+      table.appendChild(body);
+      box.appendChild(table);
+      grid.parentElement.appendChild(box);
+      titleButton.setAttribute("aria-expanded", "true");
+      if (navGroup) navGroup.hidden = true;
+      if (target) focusYear(target, true);
+    };
+    /** Show the same month of `year`, inside `min` and `max`. */
+    const pickYear = (year) => {
+      const stop = panel.querySelector('.sm-date-picker__day[tabindex="0"]');
+      const day = Number.parseInt(stop?.getAttribute("data-sm-date")?.slice(-2) || "1", 10);
+      readView();
+      const [min, max] = bounds();
+      let month = viewMonth;
+      if (min && year === min[0] && month < min[1]) month = min[1];
+      if (max && year === max[0] && month > max[1]) month = max[1];
+      closeYears();
+      keepMonth();
+      viewYear = year;
+      viewMonth = month;
+      rebuildMonth(day);
+    };
+    const yearKey = (event, button) => {
+      const all = Array.from(yearsBox()?.querySelectorAll(".sm-date-picker__year") ?? []);
+      const at = all.indexOf(button);
+      const side = isRtl(panel) ? -1 : 1;
+      const to = {
+        ArrowRight: at + side,
+        ArrowLeft: at - side,
+        ArrowDown: at + 3,
+        ArrowUp: at - 3,
+        // Five rows.
+        PageDown: Math.min(all.length - 1, at + 15),
+        PageUp: Math.max(0, at - 15),
+        Home: 0,
+        End: all.length - 1,
+      }[event.key];
+      if (to === undefined) return;
+      event.preventDefault();
+      const next = all[to];
+      if (next instanceof HTMLElement) focusYear(next, false);
+    };
+    signal.addEventListener("abort", closeYears, { once: true });
+
+    /**
+     * The month of today, or the nearest one with a day inside `min` and
+     * `max`, as `[year, month]`.
+     */
+    const monthOfToday = () => {
+      const now = todayIso().split("-").map(Number).slice(0, 2);
+      const [min, max] = bounds();
+      const at = ([year, month]) => year * 12 + month;
+      if (min && at(now) < at(min)) return min;
+      if (max && at(now) > at(max)) return max;
+      return now;
+    };
+
+    /**
+     * Each opening shows the days, marks the day it is now and puts the Tab
+     * stop. A picker that follows today moves to the month of a new day.
+     */
+    const refresh = () => {
+      closeYears();
+      readView();
+      const [year, month] = monthOfToday();
+      if (followsToday() && (year !== viewYear || month !== viewMonth)) {
+        viewYear = year;
+        viewMonth = month;
+        rebuildMonth();
+      } else {
+        markToday();
+        setStop();
+      }
+    };
+    refresh();
+    // Rows that a server writes again while the picker is open.
+    if (grid && typeof MutationObserver === "function") {
+      const rows = new MutationObserver(markToday);
+      rows.observe(grid, { childList: true, subtree: true });
+      signal.addEventListener("abort", () => rows.disconnect(), { once: true });
+    }
 
     const shiftPanel = isModal ? () => {} : createPopupShift(panel, root, signal);
     const showModal = () => {
@@ -4259,6 +4492,8 @@ export class SurfaceDatePickerElement extends SurfaceElement {
       if (target instanceof HTMLElement) target.focus();
     };
     const setOpen = (next, restoreFocus) => {
+      if (next) refresh();
+      else closeYears();
       if (isModal) {
         const dlg = /** @type {HTMLDialogElement} */ (panel);
         if (next && !dlg.hasAttribute("open")) {
@@ -4292,6 +4527,7 @@ export class SurfaceDatePickerElement extends SurfaceElement {
         "close",
         () => {
           if (dlg.open) return;
+          closeYears();
           root.classList.remove("sm-date-picker--open");
           toggle.setAttribute("aria-expanded", "false");
           const focused = document.activeElement;
@@ -4323,6 +4559,16 @@ export class SurfaceDatePickerElement extends SurfaceElement {
       (event) => {
         const target = event.target;
         if (!(target instanceof Element)) return;
+        if (target.closest("[data-sm-date-years]")) {
+          if (yearsBox()) closeYears();
+          else openYears();
+          return;
+        }
+        const yearButton = target.closest(".sm-date-picker__year");
+        if (yearButton) {
+          pickYear(Number.parseInt(yearButton.textContent || "", 10));
+          return;
+        }
         if (target.closest("[data-sm-date-prev]")) {
           shiftMonth(-1);
           return;
@@ -4372,7 +4618,13 @@ export class SurfaceDatePickerElement extends SurfaceElement {
         if (event.key === "Escape" && isOpen() && !event.defaultPrevented) {
           event.preventDefault();
           event.stopPropagation();
-          setOpen(false, true);
+          // The years close first.
+          if (yearsBox()) {
+            closeYears();
+            titleButton?.focus();
+          } else {
+            setOpen(false, true);
+          }
         }
       },
       { signal }
@@ -4381,6 +4633,13 @@ export class SurfaceDatePickerElement extends SurfaceElement {
     panel.addEventListener(
       "keydown",
       (event) => {
+        const yearButton = event.target instanceof Element
+          ? event.target.closest(".sm-date-picker__year")
+          : null;
+        if (yearButton) {
+          yearKey(event, yearButton);
+          return;
+        }
         const dayBtn = event.target instanceof Element
           ? event.target.closest(".sm-date-picker__day")
           : null;
@@ -4469,7 +4728,8 @@ export class SurfaceDatePickerElement extends SurfaceElement {
     document.addEventListener(
       "click",
       (event) => {
-        if (!isModal && isOpen() && event.target instanceof Node && !this.contains(event.target)) {
+        // The path, not `contains`: a pressed year is gone by now.
+        if (!isModal && isOpen() && !event.composedPath().includes(this)) {
           setOpen(false, false);
         }
       },
