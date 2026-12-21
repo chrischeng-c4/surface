@@ -596,9 +596,10 @@ get one.
 `browser-e2e` always runs, because GitHub counts a skipped required job as
 passed. It fails when a job failed, was cancelled or was skipped.
 
-Each shard builds for itself. A shard spends about 10 minutes on tools and
-builds. One build for all would take as long before the first test, and add an
-upload and a download. No job uses a cache.
+Each shard builds for itself. Tools and builds take 5 to 8 minutes of shards
+2 to 6, and about 9 minutes of shard 1, which builds every input. One build
+for all would build every input before the first test, and add an upload and
+a download. No job uses a cache.
 
 CI runners differ in speed. In the first sharded run, the same entries took 1.0
 to 1.4 times their earlier time on different runners. That is why there are 6
