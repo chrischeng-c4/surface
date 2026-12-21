@@ -13,7 +13,7 @@ const CSP = "default-src 'none'; script-src 'self'; style-src 'self'";
 const paragraphs = (n) => "<p>Text</p>".repeat(n);
 const openFlag = (open) => (open ? " open" : "");
 
-const MODALS = {
+export const MODALS = {
   dialog: {
     id: "dlg",
     panel: ".sm-dialog__surface",
@@ -478,6 +478,16 @@ export const pageLockChecks = async ({ cdp, check, js, css }) => {
   await sleep(20);
   check("509 server-open dialog in a sheet: on top on load", await onTop());
   check("509 server-open dialog in a sheet: holds the focus", (await focused()) === "dlg-close", await focused());
+
+  // With every day out of range, the first control takes the focus.
+  const disabled = MODALS["date-picker"].markup(true).replaceAll('class="sm-date-picker__day', 'disabled class="sm-date-picker__day');
+  await open("plain", disabled);
+  await sleep(20);
+  check(
+    "509 server-open date-picker with no enabled day: the focus is on a control inside",
+    await evaluate(`document.activeElement?.matches("#dp-panel button:not(:disabled)") ?? false`),
+    await focused()
+  );
 
   await collect();
   check("509 lock: no error and no content security policy violation", problems.length === 0, [...new Set(problems)].join("; "));
