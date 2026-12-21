@@ -180,6 +180,14 @@ export const datePickerChecks = async ({ check, js, css, send, evaluate, press, 
     await titleClick("range");
     await keys(["ArrowLeft", "Enter"]);
     is("January of the first year is before min: the month of min", await title("range"), "December 2026");
+    // One bound outside 1900 to 2100: a hundred years from it.
+    for (const [name, value, ends] of [["min", "2150-01-01", ["2150", "2250"]], ["max", "1850-12-31", ["1750", "1850"]]]) {
+      await evaluate(`(() => { for (const i of ${all("range", "input")}) { i.min = ""; i.max = ""; i.${name} = "${value}"; } return true; })()`);
+      await titleClick("range");
+      const list = await years("range");
+      is(`only a ${name} far away: its years`, [list[0], list.at(-1)], ends);
+      await press("Escape");
+    }
   });
 
   // A docked picker, 29 February, the mouse and touch.
