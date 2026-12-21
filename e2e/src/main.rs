@@ -17,6 +17,7 @@ mod ime;
 mod keys;
 mod material;
 mod server;
+mod shard;
 mod smoke;
 
 use anyhow::{bail, Context, Result};
@@ -35,6 +36,8 @@ options:
   --chrome <path>       Chrome or Chromium (default: SURFACE_CHROME, then a system install)
   --chrome-arg <arg>    extra browser argument; repeatable (also SURFACE_CHROME_ARGS, space separated)
   --web-root <dir>      built web apps (default: target/web/release)
+  --shard <n>           run one of the parts that CI runs (1 to 6): a part of
+                        material, and in shard 1 also the other suites
   --url <url>           test an app already served at <url> instead (one browser suite at a time)
   --bridge-web <dir>    devtools material gallery (default: target/web/devtools/material-gallery)
   --jet-bridge <path>   jet-bridge binary (default: target/debug/jet-bridge)
@@ -119,6 +122,7 @@ struct Options {
     chrome_args: Vec<String>,
     native_bin: PathBuf,
     compact_bin: PathBuf,
+    shard: Option<u8>,
 }
 
 fn parse(root: &Path) -> Result<(Env, Options)> {
@@ -142,6 +146,7 @@ fn parse(root: &Path) -> Result<(Env, Options)> {
             .unwrap_or_default(),
         native_bin: target.join("debug/surface-material-gallery"),
         compact_bin: target.join("debug/examples/compact"),
+        shard: None,
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -157,6 +162,7 @@ fn parse(root: &Path) -> Result<(Env, Options)> {
             "--chrome" => options.chrome = Some(value()?.into()),
             "--chrome-arg" => options.chrome_args.push(value()?),
             "--web-root" => env.web_root = value()?.into(),
+            "--shard" => options.shard = Some(shard::parse(&value()?)?),
             "--url" => env.url = Some(value()?),
             "--bridge-web" => env.bridge_web = value()?.into(),
             "--jet-bridge" => env.jet_bridge = value()?.into(),
@@ -172,6 +178,7 @@ fn parse(root: &Path) -> Result<(Env, Options)> {
     if options.suites.is_empty() {
         options.suites = SUITES.iter().map(|s| s.to_string()).collect();
     }
+    options.suites = shard::suites(&options.suites, options.shard);
     std::fs::create_dir_all(&env.artifacts)?;
     Ok((env, options))
 }
@@ -189,17 +196,18 @@ fn workspace_root() -> PathBuf {
         .unwrap_or(cwd)
 }
 
-fn expected_steps(suite: &str) -> &'static [&'static str] {
-    match suite {
+fn expected_steps(suite: &str, shard: Option<u8>) -> Vec<&'static str> {
+    let steps: &[&str] = match suite {
         "smoke" => smoke::STEPS,
         "ime" => ime::STEPS,
-        "material" => material::STEPS,
+        "material" => return material::steps(shard),
         "bridge-native" => bridge::NATIVE_STEPS,
         "bridge-native-compact" => bridge::NATIVE_OVERFLOW_STEPS,
         "devtools-native" => devtools_native::STEPS,
         "devtools-headless" => devtools_native::HEADLESS_STEPS,
         _ => bridge::WEB_STEPS,
-    }
+    };
+    steps.to_vec()
 }
 
 async fn run_suite(
@@ -221,7 +229,10 @@ async fn run_suite(
     match suite {
         "smoke" => smoke::run(env, chrome.as_ref().context("no browser")?).await,
         "ime" => ime::run(env, chrome.as_ref().context("no browser")?).await,
-        "material" => material::run(env, chrome.as_ref().context("no browser")?).await,
+        "material" => {
+            let chrome = chrome.as_ref().context("no browser")?;
+            material::run(env, chrome, options.shard).await
+        }
         "bridge-native" => {
             bridge::native(
                 env,
@@ -290,7 +301,7 @@ async fn real_main() -> Result<bool> {
         check::take_steps();
         let result = run_suite(suite, &env, &options, &mut chrome).await;
         let reached = check::take_steps();
-        let missing = check::missing(expected_steps(suite), &reached);
+        let missing = check::missing(&expected_steps(suite, options.shard), &reached);
         let checks = check::total() - before;
         let seconds = started.elapsed().as_secs_f64();
         match (result, missing.is_empty()) {
