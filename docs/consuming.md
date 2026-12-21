@@ -371,6 +371,21 @@ The HTML date pickers mark today and have a year selection (issue 509). See the
 - Without the script the calendar toggle and the arrow of the month title are
   not shown.
 
+## Date picker: OK, Cancel and input mode
+
+`confirm(true)` on `date_picker` and `date_range_picker` is new and off by
+default (issue 509). Without it the markup and the behavior do not change. See
+the [options](material-web/pickers.md#confirm-modal-and-range-builders).
+
+- A day press no longer closes the picker: `input` and `change` come when the
+  user presses OK. The first day of a range is not written into the start input.
+- OK fires one `input` and one `change` for each input that changes. Without
+  `confirm`, a day press fires `change` only, as before.
+- All new texts are options. Set them for a page that is not in English.
+- The input mode uses the browser's date field, so the order of day, month and
+  year is the browser's.
+- Update the markup, the script and the style sheet together.
+
 ## Modals cover the page layers
 
 An open modal dialog, side sheet, bottom sheet, date picker or navigation drawer
