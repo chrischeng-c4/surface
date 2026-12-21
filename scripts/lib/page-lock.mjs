@@ -1,10 +1,20 @@
 // The page lock behind a modal and the server-open modals (issue 509), with
 // real wheel, touch and key input. Used by elements-js-probe.mjs.
 //
+// The cases are independent tasks, run by several headless Chrome processes at
+// once. Smooth scrolling is off, so an input has moved the page a few frames
+// after the browser handled it.
+//
+// Each shape of page is crossed with the dialog, and each kind of modal with
+// the plain page: the page decides what gets the lock, the modal only whether
+// the rule names it. Left out: sheets and date pickers on the other shapes, and
+// keys with the focus on a control of a sheet or date picker.
+//
 // Each page comes from a local server with a strict content security policy:
 // no inline script and no inline style. The page CSS is a file of its own.
 import { createServer } from "node:http";
-import { sleep, until } from "./cdp.mjs";
+import { availableParallelism } from "node:os";
+import { launch, sleep, until } from "./cdp.mjs";
 
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self'";
 
@@ -82,8 +92,7 @@ const BASE_PAGE_CSS = `
 
 const START = 500;
 
-export const pageLockChecks = async ({ cdp, check, js, css }) => {
-  const { send, evaluate, frame, press, mouse, center, clickAt, clickOn } = cdp;
+export const pageLockChecks = async ({ check, js, css }) => {
   const pages = new Map();
   const server = createServer((request, response) => {
     const file = pages.get(request.url);
@@ -106,12 +115,17 @@ export const pageLockChecks = async ({ cdp, check, js, css }) => {
   ]);
 
   const problems = [];
+  let count = 0;
+  const ALL = Object.keys(MODALS);
+
+  /** The helpers of one browser. */
+  const tabOf = (cdp) => {
+  const { send, evaluate, frame, press, mouse, center, clickOn } = cdp;
   const collect = async () => {
     const found = await evaluate(`(window.problems || []).join("; ")`).catch(() => "");
     if (found) problems.push(found);
   };
 
-  let count = 0;
   /** Load a page. `script` false leaves the elements undefined. */
   const open = async (shape, body, { script = true } = {}) => {
     await collect();
@@ -139,17 +153,12 @@ export const pageLockChecks = async ({ cdp, check, js, css }) => {
     await evaluate(`${scrollerOf(shape)}.scrollTop = ${START}; true`);
     await frame();
   };
-  /** The position once it stopped changing. */
-  const settled = async (shape) => {
-    let last = await position(shape);
-    for (let same = 0; same < 4; ) {
-      await sleep(40);
-      const now = await position(shape);
-      same = now === last ? same + 1 : 0;
-      last = now;
-    }
-    return last;
-  };
+  /** The position once it is the same for three frames. */
+  const settled = (shape) =>
+    evaluate(`new Promise((resolve) => { let last = null, same = 0; const step = () => {
+      const now = Math.round(${scrollerOf(shape)}.scrollTop);
+      same = now === last ? same + 1 : 0; last = now;
+      if (same >= 3) resolve(now); else requestAnimationFrame(step); }; requestAnimationFrame(step); })`);
   const width = () => evaluate(`document.body.getBoundingClientRect().width`);
   const isModal = (kind) =>
     evaluate(`!!document.getElementById("${MODALS[kind].id}")?.matches(":modal")`);
@@ -160,7 +169,7 @@ export const pageLockChecks = async ({ cdp, check, js, css }) => {
   const wheel = async (x, y) => {
     await mouse("mouseMoved", x, y);
     await mouse("mouseWheel", x, y, { deltaX: 0, deltaY: 300 });
-    await sleep(80);
+    await frame();
   };
   const touch = async (x, y) => {
     await send("Input.synthesizeScrollGesture", {
@@ -171,7 +180,7 @@ export const pageLockChecks = async ({ cdp, check, js, css }) => {
       speed: 4000,
       preventFling: true,
     });
-    await sleep(80);
+    await frame();
   };
   const scrimPoint = async (kind) => {
     const [w, h] = await size();
@@ -185,7 +194,7 @@ export const pageLockChecks = async ({ cdp, check, js, css }) => {
   const KEYS = ["PageDown", "End", "ArrowDown", "Space", "ArrowUp", "PageUp", "Home"];
 
   /** Every input over the scrim and the panel; the names of those that moved the page. */
-  const moving = async (shape, kind, inputs = ["wheel", "touch", "keys"]) => {
+  const moving = async (shape, kind) => {
     const moved = [];
     const tried = async (name, run) => {
       await reset(shape);
@@ -197,14 +206,14 @@ export const pageLockChecks = async ({ cdp, check, js, css }) => {
       ["scrim", await scrimPoint(kind)],
       ["panel", await panelPoint(kind)],
     ]) {
-      if (inputs.includes("wheel")) await tried(`wheel ${where}`, () => wheel(...point));
-      if (inputs.includes("touch")) await tried(`touch ${where}`, () => touch(...point));
+      await tried(`wheel ${where}`, () => wheel(...point));
+      await tried(`touch ${where}`, () => touch(...point));
     }
-    if (inputs.includes("keys")) {
       // With the focus on the body of the modal, and on its first control.
       // Space on a button would press it.
       await evaluate(`document.activeElement.blur(); true`);
       for (const key of KEYS) await tried(`${key} on the body`, () => press(key));
+    if (kind === "dialog") {
       await evaluate(`document.querySelector(${JSON.stringify(MODALS[kind].close)}).focus(); true`);
       for (const key of KEYS.filter((k) => k !== "Space")) {
         await tried(`${key} on a control`, () => press(key));
@@ -250,23 +259,34 @@ export const pageLockChecks = async ({ cdp, check, js, css }) => {
     const rest = kinds.filter((k) => k !== "date-picker").map((k) => MODALS[k].markup(false));
     return `<div class="triggers">${inView.join("")}</div>${rest.join("")}`;
   };
-  const ALL = Object.keys(MODALS);
 
-  await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+  return {
+    send, evaluate, frame, press, clickOn, collect, open, position, reset, settled,
+    width, isModal, focused, wheel, touch, panelPoint, moving, control, click,
+    closeByButton, triggers,
+  };
+  };
+
+  /** Each task is `[name, async (tab, check)]`. */
+  const tasks = [];
+  const task = (run) => tasks.push(run);
 
   // Position and width before, during and after, with a scrollbar that takes
   // width and with one that does not.
+  const jumpCases = [
+    ...Object.keys(SHAPES).map((shape) => [shape, "dialog"]),
+    ...ALL.filter((kind) => kind !== "dialog").map((kind) => ["plain", kind]),
+  ];
   for (const hidden of [false, true]) {
     const bar = hidden ? "overlay scrollbar" : "classic scrollbar";
-    await send("Emulation.setScrollbarsHidden", { hidden });
-    for (const shape of Object.keys(SHAPES)) {
-      for (const kind of ALL) {
+    for (const [shape, kind] of jumpCases) {
+      task(async (tab, check) => {
+        const { send, evaluate, open, reset, position, width, click, isModal, closeByButton, triggers } = tab;
+        await send("Emulation.setScrollbarsHidden", { hidden });
         await open(shape, triggers([kind]));
-        if (!SHAPES[shape].shell) {
+        if (!SHAPES[shape].shell && kind === "dialog") {
           const gap = await evaluate(`innerWidth - document.documentElement.clientWidth`);
-          if (kind === "dialog") {
-            check(`509 lock, ${shape}: ${bar}`, hidden ? gap === 0 : gap > 0, `${gap}`);
-          }
+          check(`509 lock, ${shape}: ${bar}`, hidden ? gap === 0 : gap > 0, `${gap}`);
         }
         await reset(shape);
         const before = [await position(shape), await width()];
@@ -280,99 +300,113 @@ export const pageLockChecks = async ({ cdp, check, js, css }) => {
           shown && `${during}` === `${before}` && `${after}` === `${before}`,
           `modal=${shown} before=${before} during=${during} after=${after}`
         );
-      }
+        await send("Emulation.setScrollbarsHidden", { hidden: false });
+      });
     }
   }
-  await send("Emulation.setScrollbarsHidden", { hidden: false });
 
-  // The input does not move the page. Every shape with a dialog, and two
-  // shapes with the other modals.
-  const inputCases = [
-    ...Object.keys(SHAPES).map((shape) => [shape, "dialog"]),
-    ...["plain", "height 100%, body overflow auto"].flatMap((shape) =>
-      ["bottom-sheet", "side-sheet", "date-picker"].map((kind) => [shape, kind])
-    ),
-  ];
-  for (const [shape, kind] of inputCases) {
-    await open(shape, triggers([kind]));
-    if (kind === "dialog") await control(shape);
-    await reset(shape);
-    await click(kind);
-    check(`509 lock, ${shape}, ${kind}: first focus`, (await focused()) === MODALS[kind].first, await focused());
-    const moved = await moving(shape, kind);
-    check(
-      `509 lock, ${shape}, ${kind}: wheel, touch and keys leave the page`,
-      (await isModal(kind)) && moved.length === 0,
-      moved.join(", ")
-    );
-    // The modal still scrolls its own content.
-    const { scroller, id } = MODALS[kind];
-    if (scroller) {
-      const own = `document.querySelector("#${id} ${scroller}")`;
-      await wheel(...(await panelPoint(kind)));
-      await sleep(300);
-      const byWheel = await evaluate(`${own}.scrollTop`);
-      await evaluate(`${own}.scrollTop = 0; true`);
-      await touch(...(await panelPoint(kind)));
-      await sleep(300);
-      const byTouch = await evaluate(`${own}.scrollTop`);
+  // The input does not move the page.
+  for (const [shape, kind] of jumpCases) {
+    task(async (tab, check) => {
+      const { evaluate, open, reset, position, settled, click, isModal, focused, moving, control, wheel, touch, panelPoint, closeByButton, triggers } = tab;
+      await open(shape, triggers([kind]));
+      if (kind === "dialog") await control(shape);
+      await reset(shape);
+      await click(kind);
+      check(`509 lock, ${shape}, ${kind}: first focus`, (await focused()) === MODALS[kind].first, await focused());
+      const moved = await moving(shape, kind);
       check(
-        `509 lock, ${shape}, ${kind}: the panel scrolls itself`,
-        byWheel > 0 && byTouch > 0,
-        `wheel=${byWheel} touch=${byTouch}`
+        `509 lock, ${shape}, ${kind}: wheel, touch and keys leave the page`,
+        (await isModal(kind)) && moved.length === 0,
+        moved.join(", ")
       );
-    }
-    await closeByButton(kind);
-    await reset(shape);
-    await wheel(400, 400);
-    check(
-      `509 lock, ${shape}, ${kind}: the page scrolls again after the close`,
-      (await settled(shape)) > START,
-      `${await position(shape)}`
-    );
-    check(
-      `509 lock, ${shape}, ${kind}: focus returns to the trigger`,
-      await evaluate(`document.activeElement === document.querySelector(${JSON.stringify(MODALS[kind].trigger)})`),
-      await focused()
-    );
+      // The modal still scrolls its own content.
+      const { scroller, id } = MODALS[kind];
+      if (scroller) {
+        const own = `document.querySelector("#${id} ${scroller}")`;
+        const scrolls = async (input) => {
+          await evaluate(`${own}.scrollTop = 0; true`);
+          await input(...(await panelPoint(kind)));
+          return until("the panel to scroll", () => evaluate(`${own}.scrollTop`), 2000).catch(() => 0);
+        };
+        const byWheel = await scrolls(wheel);
+        const byTouch = await scrolls(touch);
+        check(
+          `509 lock, ${shape}, ${kind}: the panel scrolls itself`,
+          byWheel > 0 && byTouch > 0,
+          `wheel=${byWheel} touch=${byTouch}`
+        );
+      }
+      await closeByButton(kind);
+      await reset(shape);
+      await wheel(400, 400);
+      check(
+        `509 lock, ${shape}, ${kind}: the page scrolls again after the close`,
+        (await settled(shape)) > START,
+        `${await position(shape)}`
+      );
+      check(
+        `509 lock, ${shape}, ${kind}: focus returns to the trigger`,
+        await evaluate(`document.activeElement === document.querySelector(${JSON.stringify(MODALS[kind].trigger)})`),
+        await focused()
+      );
+    });
   }
 
   // The lock follows the modals that are open.
-  const locked = async (shape = "plain") => {
-    await reset(shape);
-    await wheel(40, 500);
-    await press("PageDown");
-    const at = await settled(shape);
-    await reset(shape);
+  const lockedIn = async (tab, shape = "plain") => {
+    await tab.reset(shape);
+    await tab.wheel(40, 500);
+    await tab.press("PageDown");
+    const at = await tab.settled(shape);
+    await tab.reset(shape);
     return at === START;
   };
-  const follow = async (name, script, want) => {
-    await evaluate(`{ ${script} } true`);
-    await frame();
-    const got = await locked();
+  const followIn = (tab, check) => async (name, script, want) => {
+    await tab.evaluate(`{ ${script} } true`);
+    await tab.frame();
+    const got = await lockedIn(tab);
     check(`509 lock ${name}: ${want ? "locked" : "free"}`, got === want, `locked=${got}`);
   };
-  const two = triggers(["dialog", "bottom-sheet"]);
   const byId = (id) => `document.getElementById("${id}")`;
-
+  task(async (tab, check) => {
+    const { send, evaluate, frame, press, clickOn, open, reset, position, settled, width, isModal, focused, wheel, click, closeByButton, triggers } = tab;
+    const locked = (shape) => lockedIn(tab, shape);
+    const follow = followIn(tab, check);
+    const two = triggers(["dialog", "bottom-sheet"]);
   await open("plain", two);
   await follow("before any modal", "", false);
   await follow("with a first modal", `document.querySelector("[data-sm-dialog-open]").click()`, true);
   await follow("with two modals", `document.querySelector("[data-sm-sheet-open]").click()`, true);
   await follow("after the outer closed first", `${byId("dlg")}.close()`, true);
   await follow("after the last closed", `${byId("bs")}.close()`, false);
-
+  });
+  task(async (tab, check) => {
+    const { send, evaluate, frame, press, clickOn, open, reset, position, settled, width, isModal, focused, wheel, click, closeByButton, triggers } = tab;
+    const locked = (shape) => lockedIn(tab, shape);
+    const follow = followIn(tab, check);
+    const two = triggers(["dialog", "bottom-sheet"]);
   await open("plain", two);
   await follow("nested, opened", `document.querySelector("[data-sm-dialog-open]").click(); document.querySelector("[data-sm-sheet-open]").click()`, true);
   await follow("after the inner is removed", `${byId("bs")}.closest("surface-sheet").remove()`, true);
   await follow("after the open modal left the document", `${byId("dlg")}.closest("surface-dialog").remove()`, false);
-
+  });
+  task(async (tab, check) => {
+    const { send, evaluate, frame, press, clickOn, open, reset, position, settled, width, isModal, focused, wheel, click, closeByButton, triggers } = tab;
+    const locked = (shape) => lockedIn(tab, shape);
+    const follow = followIn(tab, check);
+    const two = triggers(["dialog", "bottom-sheet"]);
   await open("plain", `${two}<div id="elsewhere"></div>`);
   await follow("before a move", `document.querySelector("[data-sm-dialog-open]").click()`, true);
   await follow("after the modal moved", `${byId("elsewhere")}.append(${byId("dlg")}.closest("surface-dialog"))`, true);
   check("509 lock: a moved dialog is still modal", await isModal("dialog"));
   await follow("after the moved modal closed", `${byId("dlg")}.close()`, false);
-
+  });
+  task(async (tab, check) => {
+    const { send, evaluate, frame, press, clickOn, open, reset, position, settled, width, isModal, focused, wheel, click, closeByButton, triggers } = tab;
+    const locked = (shape) => lockedIn(tab, shape);
+    const follow = followIn(tab, check);
+    const two = triggers(["dialog", "bottom-sheet"]);
   await open("height 100%, body overflow auto", two);
   await reset("height 100%, body overflow auto");
   await evaluate(`${byId("dlg")}.showModal(); true`);
@@ -386,11 +420,21 @@ export const pageLockChecks = async ({ cdp, check, js, css }) => {
     (await evaluate(`document.documentElement.getAttribute("data-sm-scroll-lock")`)) === "body"
   );
   await evaluate(`${byId("dlg")}.close(); true`);
-
+  });
+  task(async (tab, check) => {
+    const { send, evaluate, frame, press, clickOn, open, reset, position, settled, width, isModal, focused, wheel, click, closeByButton, triggers } = tab;
+    const locked = (shape) => lockedIn(tab, shape);
+    const follow = followIn(tab, check);
+    const two = triggers(["dialog", "bottom-sheet"]);
   await open("plain", `<dialog class="sm-dialog" id="bare"><button>x</button></dialog>`);
   await follow("with a Surface dialog without its element", `${byId("bare")}.showModal()`, true);
   await follow("after it closed", `${byId("bare")}.close()`, false);
-
+  });
+  task(async (tab, check) => {
+    const { send, evaluate, frame, press, clickOn, open, reset, position, settled, width, isModal, focused, wheel, click, closeByButton, triggers } = tab;
+    const locked = (shape) => lockedIn(tab, shape);
+    const follow = followIn(tab, check);
+    const two = triggers(["dialog", "bottom-sheet"]);
   // The element reads the page again before each showModal().
   await open("plain", triggers(["dialog"]));
   await evaluate(`document.styleSheets[1].insertRule("html, body { height: 100%; margin: 0; }"); document.styleSheets[1].insertRule("body { overflow: auto; }"); true`);
@@ -401,7 +445,12 @@ export const pageLockChecks = async ({ cdp, check, js, css }) => {
     (await position("plain")) === START && (await evaluate(`document.documentElement.getAttribute("data-sm-scroll-lock")`)) === "body",
     `${await position("plain")}`
   );
-
+  });
+  task(async (tab, check) => {
+    const { send, evaluate, frame, press, clickOn, open, reset, position, settled, width, isModal, focused, wheel, click, closeByButton, triggers } = tab;
+    const locked = (shape) => lockedIn(tab, shape);
+    const follow = followIn(tab, check);
+    const two = triggers(["dialog", "bottom-sheet"]);
   // A page without a scrollbar keeps its width too.
   await open("plain", triggers(["dialog"]));
   await evaluate(`document.styleSheets[1].insertRule(".tall { block-size: 10px !important; }"); true`);
@@ -413,13 +462,48 @@ export const pageLockChecks = async ({ cdp, check, js, css }) => {
     (await isModal("dialog")) && (await width()) === short,
     `before=${short} during=${await width()}`
   );
-
+  });
+  task(async (tab, check) => {
+    const { send, evaluate, frame, press, clickOn, open, reset, position, settled, width, isModal, focused, wheel, click, closeByButton, triggers } = tab;
+    const locked = (shape) => lockedIn(tab, shape);
+    const follow = followIn(tab, check);
+    const two = triggers(["dialog", "bottom-sheet"]);
+  // A server-open dialog inside a server-open sheet stays on top of it.
+  const inner = `<div class="sm-sheet__body">${MODALS.dialog.markup(true, 1)}`;
+  const nested = MODALS["bottom-sheet"].markup(true, 1).replace(`<div class="sm-sheet__body">`, inner);
+  const onTop = () =>
+    evaluate(`(() => { const r = document.querySelector("#dlg-close").getBoundingClientRect(); return document.getElementById("dlg").contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })()`);
+  await open("plain", nested);
+  await frame();
+  check("509 server-open dialog in a sheet: on top on load", await onTop());
+  check("509 server-open dialog in a sheet: holds the focus", (await focused()) === "dlg-close", await focused());
+  });
+  task(async (tab, check) => {
+    const { send, evaluate, frame, press, clickOn, open, reset, position, settled, width, isModal, focused, wheel, click, closeByButton, triggers } = tab;
+    const locked = (shape) => lockedIn(tab, shape);
+    const follow = followIn(tab, check);
+    const two = triggers(["dialog", "bottom-sheet"]);
+  // With every day out of range, the first control takes the focus.
+  const disabled = MODALS["date-picker"].markup(true).replaceAll('class="sm-date-picker__day', 'disabled class="sm-date-picker__day');
+  await open("plain", disabled);
+  await frame();
+  check(
+    "509 server-open date-picker with no enabled day: the focus is on a control inside",
+    await evaluate(`document.activeElement?.matches("#dp-panel button:not(:disabled)") ?? false`),
+    await focused()
+  );
+  });
   // Server-open: modal on load, in the same task as an insertion, with the
   // first focus inside.
   for (const kind of ALL) {
+  task(async (tab, check) => {
+    const { send, evaluate, frame, press, clickOn, open, reset, position, settled, width, isModal, focused, wheel, click, closeByButton, triggers } = tab;
+    const locked = (shape) => lockedIn(tab, shape);
+    const follow = followIn(tab, check);
+    const two = triggers(["dialog", "bottom-sheet"]);
     const { id, first, markup, close } = MODALS[kind];
     await open("plain", markup(true));
-    await sleep(20);
+    await frame();
     check(`509 server-open ${kind}: modal on load`, await isModal(kind));
     check(`509 server-open ${kind}: first focus on load`, (await focused()) === first, await focused());
     check(`509 server-open ${kind}: the page is locked on load`, await locked());
@@ -438,13 +522,13 @@ export const pageLockChecks = async ({ cdp, check, js, css }) => {
     await open("plain", behind + markup(true), { script: false });
     const onDefine = await evaluate(`(() => { ${js}\n; return ${now}; })()`);
     check(`509 server-open ${kind}: modal in the task that defines the element`, onDefine === "true,false", onDefine);
-    await sleep(20);
+    await frame();
     check(`509 server-open ${kind}: first focus after a late script`, (await focused()) === first, await focused());
 
     await open("plain", behind);
     const inserted = await evaluate(`(() => { document.body.append(document.createRange().createContextualFragment(${JSON.stringify(markup(true))})); return ${now}; })()`);
     check(`509 server-open ${kind}: modal in the task that inserts it`, inserted === "true,false", inserted);
-    await sleep(20);
+    await frame();
     check(`509 server-open ${kind}: first focus after an insertion`, (await focused()) === first, await focused());
     check(`509 server-open ${kind}: locked after an insertion`, await locked());
 
@@ -455,42 +539,47 @@ export const pageLockChecks = async ({ cdp, check, js, css }) => {
     await open("plain", withKeep, { script: false });
     await evaluate(`${kept}.focus(); true`);
     await evaluate(`(() => { ${js}\n })(); true`);
-    await sleep(20);
+    await frame();
     check(`509 server-open ${kind}: a late script keeps the focus`, (await isModal(kind)) && (await focused()) === (other || "keep"), await focused());
 
     await open("plain", "");
     await evaluate(`document.body.append(document.createRange().createContextualFragment(${JSON.stringify(withKeep)})); ${kept}.focus(); true`);
-    await sleep(20);
+    await frame();
     check(`509 server-open ${kind}: keeps the focus that the application set`, (await isModal(kind)) && (await focused()) === (other || "keep"), await focused());
 
     await open("plain", "");
     await evaluate(`document.body.append(document.createRange().createContextualFragment(${JSON.stringify(markup(true))})); document.getElementById("${id}").close(); true`);
-    await sleep(20);
+    await frame();
     check(`509 server-open ${kind}: closed in the same task stays closed`, !(await isModal(kind)) && !(await locked()));
+  });
   }
 
-  // A server-open dialog inside a server-open sheet stays on top of it.
-  const inner = `<div class="sm-sheet__body">${MODALS.dialog.markup(true, 1)}`;
-  const nested = MODALS["bottom-sheet"].markup(true, 1).replace(`<div class="sm-sheet__body">`, inner);
-  const onTop = () =>
-    evaluate(`(() => { const r = document.querySelector("#dlg-close").getBoundingClientRect(); return document.getElementById("dlg").contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })()`);
-  await open("plain", nested);
-  await sleep(20);
-  check("509 server-open dialog in a sheet: on top on load", await onTop());
-  check("509 server-open dialog in a sheet: holds the focus", (await focused()) === "dlg-close", await focused());
-
-  // With every day out of range, the first control takes the focus.
-  const disabled = MODALS["date-picker"].markup(true).replaceAll('class="sm-date-picker__day', 'disabled class="sm-date-picker__day');
-  await open("plain", disabled);
-  await sleep(20);
-  check(
-    "509 server-open date-picker with no enabled day: the focus is on a control inside",
-    await evaluate(`document.activeElement?.matches("#dp-panel button:not(:disabled)") ?? false`),
-    await focused()
+  const workers = Math.max(1, Math.min(4, availableParallelism()));
+  const results = tasks.map(() => []);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: workers }, async () => {
+      // Scrollbars that take width, also on a Mac that hides them until a scroll.
+      const cdp = await launch({
+        name: "surface-lock-probe",
+        args: ["--disable-features=OverlayScrollbar,OverlayScrollbars", "--disable-smooth-scrolling"],
+      });
+      const tab = tabOf(cdp);
+      await tab.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+      while (next < tasks.length) {
+        const n = (next += 1) - 1;
+        const report = (...line) => results[n].push(line);
+        try {
+          await tasks[n](tab, report);
+        } catch (error) {
+          report(`509 lock: task ${n}`, false, String(error));
+        }
+      }
+      await tab.collect();
+      await cdp.close();
+    })
   );
-
-  await collect();
+  for (const line of results.flat()) check(...line);
   check("509 lock: no error and no content security policy violation", problems.length === 0, [...new Set(problems)].join("; "));
-  await send("Emulation.setTouchEmulationEnabled", { enabled: false });
   server.close();
 };

@@ -16,11 +16,7 @@ const [
 ] = process.argv.slice(2);
 const js = readFileSync(jsPath, "utf8").replace(/^export /gm, "");
 const css = readFileSync(cssPath, "utf8");
-// Scrollbars that take width, also on a Mac that hides them until a scroll.
-const cdp = await launch({
-  name: "surface-elements-probe",
-  args: ["--disable-features=OverlayScrollbar,OverlayScrollbars"],
-});
+const cdp = await launch({ name: "surface-elements-probe" });
 const { send, evaluate, press, clickOn, close } = cdp;
 const load = async (body) => {
   await send("Page.navigate", { url: "about:blank" });
@@ -709,7 +705,7 @@ check("509 a server-open dialog with a long text focuses the action", (await foc
 await noErrors("dialog with a long text");
 
 // The page lock and the server-open modals (issue 509).
-await pageLockChecks({ cdp, check, js, css });
+await pageLockChecks({ check, js, css });
 
 console.log(results.join("\n"));
 await close();
