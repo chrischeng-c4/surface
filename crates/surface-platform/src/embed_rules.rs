@@ -4,14 +4,14 @@
 /// Whether the browser default of a wheel event is blocked. `used` is
 /// `Runtime::scroll_input_used`. `control` is true for the browser zoom
 /// (Ctrl and the wheel, and pinch on a touchpad).
-pub(crate) fn keeps_wheel(used: bool, _modal: bool, _control: bool) -> bool {
-    used
+pub(crate) fn keeps_wheel(used: bool, modal: bool, control: bool) -> bool {
+    used || (modal && !control)
 }
 
 /// The `touch-action` that the canvas gets, or `None` for the page's own.
 /// `page` is the computed value without Surface's override.
-pub(crate) fn touch_action(_modal: bool, _page: &str) -> Option<&'static str> {
-    None
+pub(crate) fn touch_action(modal: bool, page: &str) -> Option<&'static str> {
+    (modal && page != "none").then_some("pinch-zoom")
 }
 
 #[cfg(test)]

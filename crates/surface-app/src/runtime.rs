@@ -440,7 +440,7 @@ impl<A: Application> Runtime<A> {
     /// page then keeps wheel and touch input on its canvas.
     #[doc(hidden)]
     pub fn has_open_modal(&self) -> bool {
-        false
+        !self.scopes.is_empty()
     }
 
     /// Whether the current touch moves content or a control of the app. A web
