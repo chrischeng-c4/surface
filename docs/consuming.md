@@ -342,6 +342,26 @@ For an existing application:
 Markup of your own, without the Rust builders, gets the same behavior. The
 column needs the rows as its direct children.
 
+## Date picker: today and years
+
+The HTML date pickers mark today and have a year selection (issue 509). See the
+[rules](material-web/pickers.md#behavior-and-keyboard-issue-509).
+
+- **Snapshot tests can change with the day.** A picker with no value and no
+  `display_month` showed December 2026. It now shows the month of `today`, else
+  of the UTC system clock. Give such a picker `display_month` or `today` in
+  tests. `wasm32-unknown-unknown` has no clock and keeps December 2026 without
+  `today`.
+- `today(CalendarDate)` is new on the three builders. Set it to the date in the
+  user's time zone to mark today before the script runs. The script uses the
+  browser's date.
+- The markup changed. The month title is a button and comes first in the
+  header, the month buttons follow in `.sm-date-picker__nav-group`, and the grid
+  is in `.sm-date-picker__body`. Update the markup, the script and the style
+  sheet together. A style rule of your own for `.sm-date-picker__header` or its
+  children may need a change.
+- Without the script the calendar toggle is not shown.
+
 ## Modals cover the page layers
 
 An open modal dialog, side sheet, bottom sheet, date picker or navigation drawer
