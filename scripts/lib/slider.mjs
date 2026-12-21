@@ -50,13 +50,17 @@ export const sliderTasks = ({ task }) => {
     check(`${name}: no sideways scroll`, p.sideways <= 0, `${p.sideways}`);
   };
   const focus = (tab, id) => tab.evaluate(`document.getElementById("${id}").focus(); true`);
-  /** What a screen reader gets, from the accessibility tree. */
+  /**
+   * What a screen reader reads, by the rule of ARIA: `aria-valuetext`, else the
+   * value in the accessibility tree. The tree of Chrome DevTools does not
+   * report `aria-valuetext`, also not on a `role="slider"` element.
+   */
   const heard = async (tab, id) => {
     const { result } = await tab.send("Runtime.evaluate", { expression: `document.getElementById("${id}")` });
     const tree = await tab.send("Accessibility.getPartialAXTree", { objectId: result.result.objectId, fetchRelatives: false });
     const node = tree.result.nodes[0];
-    const text = node.properties?.find((p) => p.name === "valuetext")?.value?.value;
-    return String(text || node.value?.value);
+    const text = await tab.evaluate(`document.getElementById("${id}").getAttribute("aria-valuetext")`);
+    return text ?? String(node.value?.value);
   };
   /** The bubble and the spoken value, together. */
   const says = async (tab, check, name, id, bubble, spoken = bubble) => {

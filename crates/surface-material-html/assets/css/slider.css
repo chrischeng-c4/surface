@@ -67,6 +67,11 @@
     display: flex;
     align-items: center;
     min-block-size: var(--sm-slider-handle-h);
+    /* The bubble reads the width of the track as `cqi`. The track then takes
+       no width from its content: it keeps that of a native range. */
+    container-type: inline-size;
+    contain-intrinsic-inline-size: 129px;
+    min-inline-size: 0;
   }
 
   .sm-slider__input {
@@ -213,8 +218,18 @@
   .sm-slider__bubble {
     position: absolute;
     inset-block-end: calc(100% + 4px);
-    inset-inline-end: 0;
+    inset-inline-start: 0;
+    /* The center of the 4px handle, from the start of the track. */
+    --sm-slider-center: calc(var(--sm-slider-ratio, 0) * (100cqi - 4px) + 2px);
+    /* Centered over the handle and held inside the track. The percentages of
+       `translate` are of the bubble. */
+    translate: clamp(0px, var(--sm-slider-center) - 50%, 100cqi - 100%);
     display: inline-flex;
+    box-sizing: border-box;
+    inline-size: max-content;
+    max-inline-size: 100cqi;
+    overflow-wrap: anywhere;
+    text-align: center;
     align-items: center;
     justify-content: center;
     min-inline-size: 40px;
@@ -228,6 +243,15 @@
     opacity: 0;
     pointer-events: none;
     transition: opacity var(--sm-motion-effects-fast, 100ms linear);
+  }
+
+  .sm-slider__bubble:dir(rtl) {
+    translate: calc(-1 * clamp(0px, var(--sm-slider-center) - 50%, 100cqi - 100%));
+  }
+
+  /* Without the script nothing moves or updates it. */
+  surface-slider:not(:defined) .sm-slider__bubble {
+    display: none;
   }
 
   .sm-slider--active .sm-slider__bubble,

@@ -52,6 +52,8 @@ pub struct SliderOptions<'a, H: Host> {
     pub on_input: Option<H::Handler>,
     pub on_change: Option<H::Handler>,
     pub data_attrs: Vec<(Cow<'static, str>, Cow<'static, str>)>,
+    /// The text of each value; see [`SliderOptions::value_format`].
+    pub value_format: Option<&'a str>,
 }
 
 impl<'a, H: Host> SliderOptions<'a, H> {
@@ -74,6 +76,7 @@ impl<'a, H: Host> SliderOptions<'a, H> {
             on_input: None,
             on_change: None,
             data_attrs: Vec::new(),
+            value_format: None,
         }
     }
 
@@ -115,6 +118,16 @@ impl<'a, H: Host> SliderOptions<'a, H> {
 
     pub fn value_text(mut self, text: &'a str) -> Self {
         self.value_text = Some(text);
+        self
+    }
+
+    /// The text of each value, for the bubble and `aria-valuetext`. `{value}`
+    /// is the number, for example `"{value} %"`. The custom element keeps both
+    /// up to date, so it takes the place of [`Self::value_text`]. A blank
+    /// format and one without `{value}` are ignored: it would read the same
+    /// text at each value.
+    pub fn value_format(mut self, format: &'a str) -> Self {
+        self.value_format = Some(format);
         self
     }
 
@@ -192,6 +205,15 @@ pub fn slider<H: Host>(options: SliderOptions<'_, H>) -> Option<Node<H>> {
         classes.push("sm-slider--disabled");
     }
 
+    let value_format = options.value_format.filter(|f| f.contains("{value}"));
+    let value_text = match value_format {
+        Some(format) => Some(Cow::Owned(format.replace("{value}", &value_str))),
+        None => options
+            .value_text
+            .filter(|s| !s.trim().is_empty())
+            .map(Cow::Borrowed),
+    };
+
     let mut input = Element::new("input")
         .attr("id", options.id.to_owned())
         .attr("class", "sm-slider__input")
@@ -204,8 +226,11 @@ pub fn slider<H: Host>(options: SliderOptions<'_, H>) -> Option<Node<H>> {
     if let Some(step) = options.step {
         input.push_attr("step", fmt_f64(step));
     }
-    if let Some(vt) = options.value_text.filter(|s| !s.trim().is_empty()) {
-        input.push_attr("aria-valuetext", vt.to_owned());
+    if let Some(vt) = &value_text {
+        input.push_attr("aria-valuetext", vt.clone().into_owned());
+    }
+    if let Some(format) = value_format {
+        input.push_attr("data-sm-value-format", format.to_owned());
     }
     if options.disabled {
         input.push_flag("disabled", true);
@@ -257,10 +282,7 @@ pub fn slider<H: Host>(options: SliderOptions<'_, H>) -> Option<Node<H>> {
     }
 
     if options.show_value_indicator {
-        let display = options
-            .value_text
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or(&value_str);
+        let display = value_text.as_deref().unwrap_or(&value_str);
         track_wrap.push_child(
             Element::new("output")
                 .attr("class", "sm-slider__bubble")
