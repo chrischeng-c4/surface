@@ -126,5 +126,11 @@ mod tests {
         let list: Vec<String> = (1..=SHARDS).map(|k| k.to_string()).collect();
         let line = format!("shard: [{}]", list.join(", "));
         assert!(workflow.contains(&line), "ci.yml needs `{line}`");
+        let name = format!("name: e2e shard ${{{{ matrix.shard }}}} of {SHARDS}\n");
+        assert!(
+            workflow.contains(&name),
+            "ci.yml needs `{}`",
+            name.trim_end()
+        );
     }
 }
