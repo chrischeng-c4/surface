@@ -136,6 +136,9 @@ jobs:
         id: chrome
         with:
           chrome-version: stable
+      - name: Temporary failing step in one shard, to prove the gate (issue 558)
+        if: matrix.shard == 3
+        run: exit 1
       - name: Run surface-e2e, shard ${{ matrix.shard }}
         env:
           SURFACE_CHROME: ${{ steps.chrome.outputs.chrome-path }}
