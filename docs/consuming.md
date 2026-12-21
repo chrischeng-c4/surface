@@ -253,6 +253,28 @@ What changes for an existing page:
   them in your application.
 - If you added your own drag or click handler to the handle, remove it.
 
+## Tooltip at the window edge
+
+An open HTML tooltip now stays inside the window
+([issue 509](https://github.com/chrischeng-c4/surface/issues/509)). Take the
+script from the same revision. The markup and the style sheet do not change. See
+the [tooltip rules](material-web/containment-extended.md#behavior-and-keyboard-issue-509-2).
+What changes for an existing page:
+
+- A `top` or `bottom` popup near a side edge is no longer centered on its
+  trigger. A popup that fits does not move.
+- A popup that has to move gets the attribute `data-sm-shift`, and `left`,
+  `right`, `translate: none` and `inline-size` from a style sheet that the
+  script adds. If your own CSS moves the popup, or sets one of these, check it
+  at the edges: a more specific rule of yours wins over the script, and the
+  two can add up. Remove a rule that was only there to keep the popup inside.
+- A popup with no room for its width wraps in a narrower box.
+- A popup that the server rendered open is now placed when the script starts,
+  so it can also flip then.
+- A `start` or `end` popup with no room on either side now goes above or below.
+  The test uses the full width of the popup, so a popup near the limit can flip
+  where it did not.
+
 ## Modals cover the page layers
 
 An open modal dialog, side sheet, bottom sheet, date picker or navigation drawer

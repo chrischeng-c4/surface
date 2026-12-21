@@ -51,9 +51,8 @@ corner radii match too.
 
 The track and handle are drawn with `appearance: none` pseudo-elements. The
 active part ends 6 dp before the 4 dp handle. With JavaScript on, the element
-sets the CSS custom property `--sm-slider-fill` (a percentage) with
-`style.setProperty`. This is a CSSOM call, so a strict `style-src` CSP allows
-it. With JavaScript off the fill stays at 0% and the native thumb position
+sets the CSS custom property `--sm-slider-fill` (a percentage) through a
+constructable style sheet, so a strict `style-src` CSP allows it. With JavaScript off the fill stays at 0% and the native thumb position
 still shows the value.
 
 In right-to-left the handle, the painted track and the stops mirror. The
