@@ -98,13 +98,23 @@ a page with two apps. After `cargo xtask web build showcase`, run
 - **Wheel.** Surface keeps a wheel event that scrolls something in the app
   or reaches a wheel handler. The page gets all others, also at the end of
   an app's scroll range.
-- **Open modal (planned,
-  [issue 509](https://github.com/chrischeng-c4/surface/issues/509)).** While
-  the application has an open modal, the canvas keeps each wheel event and each
-  touch that starts on it, over the scrim and over the panel, also at the end
-  of a scroll range. The page scrolls as usual outside the canvas. Today a
-  wheel over the scrim scrolls the page. The canvas already keeps the focus,
-  Space and the arrow keys there.
+- **Open modal.** While the application has an open modal, the canvas keeps
+  each wheel event and each one-finger touch that starts on it: over the scrim,
+  over the panel and at the ends of a scroll range. The page does not move.
+  Outside the canvas the page scrolls as usual, and so does the canvas again
+  when the last modal closes.
+  - A modal is a layer with a focus scope: `View::modal` and the dialogs,
+    sheets and menus that use it. A tooltip, a `View::visual_overlay` and a
+    closing `retiring_modal_overlay` are not.
+  - For touch, Surface sets `touch-action: pinch-zoom` in the canvas's inline
+    style while a modal is open, and puts the old value back after it. A canvas
+    with `touch-action: none` keeps it. No listener is added.
+  - Pinch zoom and Ctrl with the wheel stay with the browser. After a pinch
+    zoom, one finger on the canvas cannot pan the zoomed page while the modal
+    is open. Use two fingers, or start outside the canvas.
+  - The page no longer takes over a swipe on the scrim, so the app gets the
+    whole touch. A swipe there is a press outside the modal and closes a
+    dismissible one, as in a full-page app.
 - **Touch.** A touch that starts on a slider, a drag control or a scroll
   region with `View::vertical_touch_scroll` (or another touch scroll option)
   belongs to the app. Any other touch can scroll the page. That includes a
@@ -143,7 +153,7 @@ a page with two apps. After `cargo xtask web build showcase`, run
 
 ## Tests
 
-Steps S20-S32 of `cargo xtask web e2e smoke` cover this page. They count the
+Steps S20-S34 of `cargo xtask web e2e smoke` cover this page. They count the
 DOM listeners and observers that remain after the last unmount, and check
 that the browser reports each GPU device as destroyed. The page has a
 Content-Security-Policy, and the steps fail on any violation.
