@@ -298,6 +298,7 @@ export const pageLockChecks = async ({ cdp, check, js, css }) => {
     if (kind === "dialog") await control(shape);
     await reset(shape);
     await click(kind);
+    check(`509 lock, ${shape}, ${kind}: first focus`, (await focused()) === MODALS[kind].first, await focused());
     const moved = await moving(shape, kind);
     check(
       `509 lock, ${shape}, ${kind}: wheel, touch and keys leave the page`,
@@ -389,6 +390,29 @@ export const pageLockChecks = async ({ cdp, check, js, css }) => {
   await open("plain", `<dialog class="sm-dialog" id="bare"><button>x</button></dialog>`);
   await follow("with a Surface dialog without its element", `${byId("bare")}.showModal()`, true);
   await follow("after it closed", `${byId("bare")}.close()`, false);
+
+  // The element reads the page again before each showModal().
+  await open("plain", triggers(["dialog"]));
+  await evaluate(`document.styleSheets[1].insertRule("html, body { height: 100%; margin: 0; }"); document.styleSheets[1].insertRule("body { overflow: auto; }"); true`);
+  await reset("plain");
+  await click("dialog");
+  check(
+    "509 lock: the page's overflow is read again before the element opens a modal",
+    (await position("plain")) === START && (await evaluate(`document.documentElement.getAttribute("data-sm-scroll-lock")`)) === "body",
+    `${await position("plain")}`
+  );
+
+  // A page without a scrollbar keeps its width too.
+  await open("plain", triggers(["dialog"]));
+  await evaluate(`document.styleSheets[1].insertRule(".tall { block-size: 10px !important; }"); true`);
+  await frame();
+  const short = await width();
+  await click("dialog");
+  check(
+    "509 lock, a short page: no jump",
+    (await isModal("dialog")) && (await width()) === short,
+    `before=${short} during=${await width()}`
+  );
 
   // Server-open: modal on load, in the same task as an insertion, with the
   // first focus inside.
