@@ -9,9 +9,15 @@ use anyhow::{bail, Result};
 /// The number of shards. `.github/workflows/ci.yml` has the same list.
 pub const SHARDS: u8 = 4;
 
+/// The shard that runs each suite but `material`. A new suite goes to it.
+const OTHER_SUITES: u8 = 1;
+
 /// Parse the value of `--shard`.
 pub fn parse(value: &str) -> Result<u8> {
-    bail!("--shard {value}: not implemented")
+    match value.parse() {
+        Ok(shard) if (1..=SHARDS).contains(&shard) => Ok(shard),
+        _ => bail!("unknown shard `{value}`: the shards are 1 to {SHARDS}"),
+    }
 }
 
 /// The suites of `selected` that `shard` runs, in the given order. Without a
@@ -19,7 +25,11 @@ pub fn parse(value: &str) -> Result<u8> {
 pub fn suites(selected: &[String], shard: Option<u8>) -> Vec<String> {
     match shard {
         None => selected.to_vec(),
-        Some(_) => Vec::new(),
+        Some(shard) => selected
+            .iter()
+            .filter(|suite| *suite == "material" || shard == OTHER_SUITES)
+            .cloned()
+            .collect(),
     }
 }
 

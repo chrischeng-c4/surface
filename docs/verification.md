@@ -546,6 +546,57 @@ a case fails, skips a step, runs no check, or when no case runs.
 The rows above that name `node scripts/*.mjs` or `scripts/bridge-e2e.py`
 record runs of the earlier scripts, which these suites replace (#62).
 
+### Shards in CI
+
+The `material` suite takes about 36 minutes on a CI runner, which has no GPU.
+CI runs it in 4 parts at the same time (#558). `--shard <n>` selects a part:
+
+```sh
+cap cargo xtask web e2e --shard 2
+```
+
+Shard `n` runs its part of `material`. Shard 1 also runs the other seven
+suites, and a new suite goes to it too. Without `--shard`, one run does
+everything in the usual order.
+
+The `material` suite is one list, `CASES` in `e2e/src/material.rs`. An entry
+names a module or one journey of a module, its shard and its steps. Each
+entry opens its own page, so it does not depend on the entry before it. The
+steps of the suite are the steps of the entries. A shard fails when it does
+not reach one of its steps.
+
+The shards follow the measured time of each entry, not the step numbers.
+The log of a run prints `module <name>: ok (<checks> checks, <seconds>s)`
+after each entry. Balance the shards again when one takes much longer than
+the others.
+
+To add a module or a journey:
+
+1. Add it to `CASES` with its steps. Give it the shard with the lowest time.
+2. Run `cargo test -p surface-e2e`. A test fails when a step in a
+   `material*.rs` file is in no shard, or when a step is listed twice.
+
+To change the number of shards, change `SHARDS` in `e2e/src/shard.rs` and the
+matrix in `.github/workflows/ci.yml`. A test compares the two.
+
+The workflow runs for each pull request, and on a push to `main` only. A new
+push to a pull request cancels its old run. Runs of `main` are not cancelled.
+
+| Job | What it does |
+| --- | --- |
+| `build-and-behavior` | Format, Clippy, tests and wasm32 checks |
+| `html-checks` | The `surface-elements.js` probe and the HTML style checks |
+| `e2e shard <n> of 4` | Builds its inputs and runs one shard |
+| `browser-e2e` | Passes only when each job above passed |
+
+`browser-e2e` and `build-and-behavior` are the required checks of `main`.
+`browser-e2e` always runs, because GitHub counts a skipped required job as
+passed. It fails when a job failed, was cancelled or was skipped.
+
+Each shard builds for itself. A shard spends about 7 minutes on tools and
+builds. One build for all would add an upload and a download, and the shards
+would wait for it. No job uses a cache.
+
 ## HTML computed style check
 
 Status: in place, issues 505 and 508. All families of issue 505 have cases: text field,
@@ -628,10 +679,10 @@ medium and large extended FAB.
 
 ### Where it runs
 
-- CI: the `browser-e2e` job, which is already required, after the
-  `surface-elements.js` probe: the runner tests, then the check in two steps.
-  `surface-e2e` still runs when a step fails. The artifacts upload keeps the
-  pages of both steps.
+- CI: the `html-checks` job, after the `surface-elements.js` probe: the
+  runner tests, then the check in two steps. The required check `browser-e2e`
+  needs this job. The `surface-html-artifacts` upload keeps the pages of both
+  steps. See [Shards in CI](#shards-in-ci).
 - Local: `scripts/check.sh`, when Chrome is found.
 - Two steps: all families but `forced-colors` (`--skip-family`), then
   `forced-colors` (`--family`). Each writes its pages to its own folder under
