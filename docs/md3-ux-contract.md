@@ -397,8 +397,8 @@ enhancement and Content Security Policy rules:
    - Every control emits standard semantic Light-DOM elements (`<button>`, `<a>`,
      `<input>`, `<select>`, `<dialog>`, `<details>`, `<nav>`, `<table>`,
      `<progress>`, `<hr>`).
-   - Not met today: a scroll field column and the time
-     picker's fields and dial are drawn but do nothing. See
+   - Not met today: the time picker's fields and dial are
+     drawn but do nothing. See
      [behavior and keyboard](#behavior-and-keyboard-issue-509).
    - Without JavaScript, links navigate, submit buttons and forms validate and
      submit, radios/checkboxes/switches/selects/ranges work natively, and
@@ -540,10 +540,10 @@ Source names: **APG** is the
 | Before the script runs | Tab stops are the native ones. When the element upgrades, a focused row or item keeps its focus and becomes the one stop | Surface rule | Met for lists, menus, split buttons, FAB menus, segmented buttons and button groups |
 | One Tab stop with the script | Each list, menu, segmented button and button group has one. The script sets it when the element upgrades | Pillar 4; [APG listbox](https://www.w3.org/WAI/ARIA/apg/patterns/listbox/), [APG menu](https://www.w3.org/WAI/ARIA/apg/patterns/menubar/). For a button group without selection it is a Surface rule | Met |
 | Items added later | Each of those elements watches its own subtree with a `MutationObserver` (children, `disabled`, `hidden`, `aria-disabled`, and `open` for a disclosure) and sets `tabindex` again. The stop is the focused item, else the current one if it is still there, enabled and shown, else the selected one, else the first | Surface rule | Met for lists, menus, split buttons, FAB menus, segmented buttons and button groups; also the toolbar |
-| Parts that need the script | A part that does nothing without the script has `display: none` until its custom element is defined (`:not(:defined)`). See [parts that need the script](#parts-that-need-the-script) | Surface rule | Planned |
+| Parts that need the script | A part that does nothing without the script has `display: none` until its custom element is defined (`:not(:defined)`). See [parts that need the script](#parts-that-need-the-script) | Surface rule | Met for the slider bubble, the bottom sheet handle and the scroll field; planned for the rest |
 | Server-open modals | A modal sheet, drawer or date picker that the server rendered open becomes modal when its element upgrades, as a dialog does. It happens in the same task as the upgrade; only the first focus waits a microtask | [APG modal dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/) | Met for dialogs, sheets, date pickers and the modal drawer |
-| Server changes | An element that the application re-renders in place follows the new open state and value | Pillar 6 | Met for the open state of the modal drawer. Planned for the rest |
-| Events | A value that the user commits fires `input` where the native control does, then one `change`. A draft that is cancelled fires none | Platform | Planned for the new paths |
+| Server changes | An element that the application re-renders in place follows the new open state and value | Pillar 6 | Met for the open state of the modal drawer and the value of a scroll field. Planned for the rest |
+| Events | A value that the user commits fires `input` where the native control does, then one `change`. A draft that is cancelled fires none | Platform | Met for the scroll field. Planned for the other new paths |
 | Page behind a modal | It does not scroll. See below | [APG modal dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/): content outside is inert | Met for dialogs, sheets, date pickers and the modal drawer |
 | Press or drag | On a handle that can be dragged, a pointer that moves under 6 px on each axis is a press; from 6 px on it is a drag. It is the `SLOP` of the canvas (`surface-app/src/drag_motion.rs`) | Surface rule | Met for the bottom sheet handle |
 | `aria-haspopup` | A menu trigger has `menu`, and the date picker toggle has `dialog`, as today. The script adds nothing to a trigger that the application owns, also not one that opens a dialog, sheet or drawer. The application may write `aria-haspopup="dialog"`, and the script keeps it | ARIA `aria-haspopup`: it fits a trigger that shows it opens a popup, and authors are advised to avoid it otherwise | Met |
@@ -596,8 +596,9 @@ server:
 | `visibility: hidden` | 600 ms late | Layout shift 0.103 |
 
 So the choice is `display: none`. A late script still moves the layout once.
-The time picker is the only part that was measured; each code change measures
-its own part.
+Each code change measures its own part. The time picker is in the table. Two
+scroll fields with text below them and a late script: layout shift 0.009 in
+headless Chrome at 1280 by 700.
 
 ### Links in overlays (issue 553)
 
