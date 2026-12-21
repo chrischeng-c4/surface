@@ -240,6 +240,10 @@ rows, and a range of more than 201 values has no `.sm-scroll-field__wheel`.
 - Only a scroll that the user started picks a value: a wheel, a touch or a mouse
   drag that moved the column. A scroll of a script picks nothing, so a value and
   its column do not answer each other.
+- A slow scroll with a pause of more than 150 ms picks the value at each pause,
+  each with its own `input` and `change`.
+- The events that the script sends have `isTrusted` `false`.
+- Shift changes nothing: Shift with PageUp or PageDown moves by 10 too.
 - The keys are read on the input or select only, not with Ctrl, Alt or Cmd, and
   not while an input method composes. A read-only number field takes PageUp and
   PageDown and does nothing, so the page does not move.
@@ -248,12 +252,18 @@ rows, and a range of more than 201 values has no `.sm-scroll-field__wheel`.
 
 The column follows `value`, `valueAsNumber`, `stepUp()` and `stepDown()` of the
 input and `value` and `selectedIndex` of the select, with or without an event.
-It also follows a form reset, the `value`, `min`, `max` and `step` attributes,
+It follows once, in a microtask, after all
+writes of a task: read the column after that. It also follows a form reset, the `value`, `min`, `max` and `step` attributes,
 replaced options of a select, and new content in the same element. The rows of a
 number column are built again when the range changes.
 
 #### Limits
 
+- A frozen control, or one with an own `value` that cannot be redefined, is left
+  as it is: the column does not see a write of a script. An event updates it.
+- A framework that defines `value` on the input after the element is defined,
+  as React does, replaces the wrapper of the element: the column does not see
+  later writes of that framework. An event updates it.
 - `option.selected = true` on an option of a select fires nothing and changes no
   attribute: the column does not see it. Send `change`, or set `select.value`.
 - A number that is out of range or between steps stays in the field. The column

@@ -334,6 +334,10 @@ For an existing application:
 - The script sets `value` and `valueAsNumber` (or `selectedIndex`), `stepUp` and
   `stepDown` on the control itself, to see your writes. They do what they did.
   It may replace the rows of the column, so do not keep a reference to a row.
+  The column follows a write in a microtask, not at once.
+- The events from the script have `isTrusted` `false`. Shift does not change
+  PageUp and PageDown. A slow scroll with pauses of more than 150 ms picks
+  values on the way.
 
 Markup of your own, without the Rust builders, gets the same behavior. The
 column needs the rows as its direct children.

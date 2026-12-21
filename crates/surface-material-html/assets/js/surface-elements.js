@@ -2456,12 +2456,11 @@ function attachScrollColumn(column, { signal, selected, isLocked, pick }) {
   // The column takes no focus: the field keeps it, and with it the keys.
   column.addEventListener("mousedown", (event) => event.preventDefault(), { signal });
 
-  // A mouse drags the column as a finger does.
-  let dragged = false;
+  // A mouse drags the column as a finger does. The capture of a drag also sends
+  // its click to the column, so the click picks no row.
   column.addEventListener(
     "pointerdown",
     (event) => {
-      dragged = false;
       if (event.pointerType !== "mouse" || event.button !== 0 || isLocked()) return;
       drag = { id: event.pointerId, y: event.clientY, top: column.scrollTop, moved: false };
     },
@@ -2490,37 +2489,31 @@ function attachScrollColumn(column, { signal, selected, isLocked, pick }) {
   );
   const drop = (event) => {
     if (!drag || event.pointerId !== drag.id) return;
-    dragged = drag.moved;
+    const { moved } = drag;
     drag = null;
-    if (!dragged) return;
+    if (!moved) return;
     column.classList.remove("sm-scroll-field__wheel--dragging");
     const row = column.children[middle()];
     if (row) scrollToRow(row, "smooth");
     settleLater();
   };
   column.addEventListener("pointerup", drop, { signal });
-  // Out of the column before the drag began: it is no drag.
+  // A press near an edge can leave the column before it is a drag. The capture
+  // waits until then: at the press it would take the click from the row.
   column.addEventListener(
     "pointerleave",
     (event) => {
-      if (drag && !drag.moved) drop(event);
+      if (drag && !drag.moved && event.pointerId === drag.id) {
+        column.setPointerCapture?.(event.pointerId);
+      }
     },
     { signal }
   );
   column.addEventListener("pointercancel", drop, { signal });
-  // The click that ends a drag is not a click on a row.
-  column.addEventListener(
-    "click",
-    (event) => {
-      if (dragged) event.stopPropagation();
-      dragged = false;
-    },
-    { signal }
-  );
-
   // A field in a closed dialog or a hidden panel has no size yet.
   if (typeof ResizeObserver === "function") {
     const observer = new ResizeObserver(() => {
+      // A column that is hidden while it scrolls picks nothing later.
       if (!column.clientHeight) intent = byUser = false;
       else if (!byUser) show();
     });
@@ -2535,7 +2528,8 @@ function attachScrollColumn(column, { signal, selected, isLocked, pick }) {
 
 /**
  * Call `after` when a script writes the property or calls the method of this
- * one element: neither fires an event.
+ * one element: neither fires an event. A frozen element, or an own property
+ * that cannot be redefined, stays as it is: its writes are not seen.
  */
 function watchWrites(el, name, signal, after) {
   const own = Object.getOwnPropertyDescriptor(el, name);
@@ -2561,7 +2555,11 @@ function watchWrites(el, name, signal, after) {
       return result;
     };
   }
-  Object.defineProperty(el, name, wrapped);
+  try {
+    Object.defineProperty(el, name, wrapped);
+  } catch (_error) {
+    return;
+  }
   signal.addEventListener(
     "abort",
     () => {
@@ -2664,25 +2662,40 @@ export class SurfaceScrollFieldElement extends SurfaceElement {
       column?.show(behavior);
     };
 
-    // The value that the user commits: one `input`, then one `change`.
+    /**
+     * Write with the setter of the browser. A framework such as React wraps
+     * `value` on the node and reports a change only when the value differs from
+     * what its own setter saw last.
+     */
+    const write = (name, value) => {
+      const proto = Object.getPrototypeOf(control);
+      Object.getOwnPropertyDescriptor(proto, name).set.call(control, value);
+    };
+
+    // What the user commits: one `input`, then one `change`. A number field
+    // takes a number; a select takes the place of a choice, since two choices
+    // may have the same value.
     let committing = false;
-    const commit = (value) => {
+    const commit = (to) => {
       const same = select
-        ? select.value === String(value)
-        : input.value !== "" && Number(input.value) === Number(value);
-      if (!same) {
-        committing = true;
-        control.value = String(value);
-        mark();
-        control.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
-        control.dispatchEvent(new Event("change", { bubbles: true }));
-        committing = false;
-      }
+        ? select.selectedIndex === to
+        : input.value !== "" && Number(input.value) === to;
+      if (same) return;
+      committing = true;
+      if (select) write("selectedIndex", to);
+      else write("value", String(to));
+      mark();
+      control.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+      control.dispatchEvent(new Event("change", { bubbles: true }));
+      committing = false;
     };
     /** Commit from a press or a key: the column moves to the value. */
-    const choose = (value) => {
-      commit(value);
+    const choose = (to) => {
+      commit(to);
       sync("smooth");
+    };
+    const chooseRow = (row) => {
+      if (row) choose(select ? rows().indexOf(row) : Number(valueOf(row)));
     };
 
     const stepBy = (delta) => {
@@ -2701,7 +2714,7 @@ export class SurfaceScrollFieldElement extends SurfaceElement {
         let next = select.selectedIndex + delta;
         if (next >= len) next = looping ? 0 : len - 1;
         if (next < 0) next = looping ? len - 1 : 0;
-        choose(select.options[next].value);
+        choose(next);
       }
     };
 
@@ -2716,7 +2729,7 @@ export class SurfaceScrollFieldElement extends SurfaceElement {
           PageUp: select.selectedIndex - SCROLL_PAGE_STEPS,
           PageDown: select.selectedIndex + SCROLL_PAGE_STEPS,
         }[key];
-        choose(select.options[Math.min(last, Math.max(0, to))].value);
+        choose(Math.min(last, Math.max(0, to)));
         return;
       }
       const { min, max, step, round } = range();
@@ -2763,7 +2776,7 @@ export class SurfaceScrollFieldElement extends SurfaceElement {
           return;
         }
         const row = target.closest(".sm-scroll-field__option");
-        if (row && !isLocked()) choose(valueOf(row));
+        if (row && !isLocked()) chooseRow(row);
       },
       { signal }
     );
@@ -2777,13 +2790,22 @@ export class SurfaceScrollFieldElement extends SurfaceElement {
         { signal }
       );
     }
-    // A script writes the value without an event.
+    // A script writes the value without an event. The column reads the layout,
+    // so it follows once after all writes of a task.
+    let written = false;
+    const followWrites = () => {
+      // A write during a commit is followed by the commit.
+      if (written || committing) return;
+      written = true;
+      queueMicrotask(() => {
+        written = false;
+        if (!signal.aborted) sync();
+      });
+    };
     for (const name of input
       ? ["value", "valueAsNumber", "stepUp", "stepDown"]
       : ["value", "selectedIndex"]) {
-      watchWrites(control, name, signal, () => {
-        if (!committing) sync();
-      });
+      watchWrites(control, name, signal, followWrites);
     }
     // The value changes after the event, and only if nobody stops it. The
     // form may be outside the element.
@@ -2840,7 +2862,8 @@ export class SurfaceScrollFieldElement extends SurfaceElement {
         const domain = records.some(
           (record) =>
             record.type === "childList" ||
-            ["min", "max", "step", "label"].includes(record.attributeName)
+            ["min", "max", "step", "label"].includes(record.attributeName) ||
+            (select && record.attributeName === "value")
         );
         if (domain) rebuild();
         sync();
@@ -2858,7 +2881,7 @@ export class SurfaceScrollFieldElement extends SurfaceElement {
         signal,
         selected: shownRow,
         isLocked,
-        pick: (index) => choose(valueOf(wheel.children[index])),
+        pick: (index) => chooseRow(wheel.children[index]),
       });
     }
     mark();

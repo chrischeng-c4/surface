@@ -6259,6 +6259,13 @@
     overflow-y: hidden;
   }
 
+  /* A script or a fieldset may disable the control alone. A rule of its own: a
+     browser without :has() keeps the rule above. */
+  .sm-scroll-field:has(:is(.sm-scroll-field__input, .sm-scroll-field__select):disabled)
+    .sm-scroll-field__wheel {
+    overflow-y: hidden;
+  }
+
   /* Without the script the column and the step buttons do nothing. */
   surface-scroll-field:not(:defined)
     :is(.sm-scroll-field__wheel, .sm-scroll-field__step) {
