@@ -69,6 +69,11 @@ pub(crate) struct WebInput<A: Application> {
     press: Rc<RefCell<crate::press_guard::PressGuard>>,
     mirror: Rc<RefCell<InputMirror>>,
     listeners: Vec<Listener>,
+    /// Set by `embed`.
+    embedded: bool,
+    /// `Some` while a modal is open. It holds the canvas's own inline
+    /// `touch-action` and priority if Surface replaced them.
+    modal_touch_action: RefCell<Option<Option<(String, String)>>>,
 }
 
 #[derive(Default)]
@@ -287,6 +292,8 @@ impl<A: Application> WebInput<A> {
             press: press.clone(),
             mirror: mirror.clone(),
             listeners: Vec::new(),
+            embedded: false,
+            modal_touch_action: RefCell::new(None),
         };
         // Modifier changes. The capture phase also sees the keys that the
         // text field stops and those of the accessibility tree (#497).
@@ -822,6 +829,7 @@ impl<A: Application> WebInput<A> {
         self.switching.get() || self.focused()
     }
     pub fn sync(&self) {
+        self.sync_touch_action();
         let snapshot = self.runtime.borrow().input_snapshot();
         let field = snapshot.as_ref().map(|s| s.id.clone());
         let hints = self.runtime.borrow().focused_input_hints();
@@ -905,6 +913,7 @@ impl<A: Application> Drop for WebInput<A> {
                     listener.capture,
                 );
         }
+        self.restore_touch_action();
         self.textarea.remove();
     }
 }

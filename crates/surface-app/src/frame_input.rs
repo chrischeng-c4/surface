@@ -1,3 +1,4 @@
+use crate::drag_motion::SLOP;
 use crate::press_ripple::PressRippleContact;
 use crate::{AnimationUpdate, AppError, Application, Event, Runtime};
 use surface::Rect;
@@ -210,8 +211,14 @@ pub(crate) struct ActiveTouch {
     pub(crate) generation: std::rc::Rc<()>,
     pub(crate) contact: TouchContact,
     pub(crate) suppress_activation: bool,
+    /// The contact has moved too far from its press to be a tap.
+    pub(crate) swiped: bool,
     pub(crate) scroll: Option<crate::touch_scroll::TouchScroll>,
     pub(crate) nested: Option<crate::nested_touch_route::Route>,
+}
+
+fn moved_past_slop(origin: (f32, f32), point: (f32, f32)) -> bool {
+    (point.0 - origin.0).abs().max((point.1 - origin.1).abs()) >= SLOP
 }
 
 impl<A: Application> Runtime<A> {
@@ -322,6 +329,7 @@ impl<A: Application> Runtime<A> {
                         started_ms: self.input_time_ms(),
                     },
                     suppress_activation: false,
+                    swiped: false,
                     scroll,
                     nested,
                 });
@@ -333,6 +341,7 @@ impl<A: Application> Runtime<A> {
                 };
                 let observed = std::mem::replace(&mut touch.contact.position, point) != point;
                 let origin = touch.contact.origin;
+                touch.swiped |= moved_past_slop(origin, point);
                 if touch.nested.is_some() {
                     let generation = touch.generation.clone();
                     let mut route = touch.nested.take().expect("nested route exists");
@@ -432,6 +441,10 @@ impl<A: Application> Runtime<A> {
                         self.release_touch_scroll(scroll);
                         return Ok(changed || self.app.observes_frame_input());
                     }
+                }
+                // A swipe gives no click, so it does not dismiss a modal.
+                if touch.swiped || moved_past_slop(origin, point) {
+                    self.modal_outside = false;
                 }
                 let policy = if touch.suppress_activation {
                     PointerPolicy::SuppressActivation

@@ -6,12 +6,25 @@ use surface_app::{Application, Event, Modifiers, Runtime, ScrollInput, View};
 enum Message {
     Press,
     Close,
+    Open,
+    Nest,
+    CloseNested,
+    CloseMenu,
 }
 
 #[derive(Default)]
 struct App {
     empty: bool,
     modal: bool,
+    nested: bool,
+    /// A layer painted above the page that opens no modal scope.
+    popup: bool,
+    /// A closing modal that only paints its exit.
+    retiring: bool,
+    /// An open menu: a focus scope that Tab also closes.
+    menu: bool,
+    /// An anchored popup that leaves the host page its input.
+    anchored: bool,
 }
 
 fn button(id: &'static str) -> View<Message> {
@@ -29,8 +42,16 @@ impl Application for App {
     type Message = Message;
 
     fn update(&mut self, message: Message) {
-        if matches!(message, Message::Close) {
-            self.modal = false;
+        match message {
+            Message::Press => {}
+            Message::Open => self.modal = true,
+            Message::Close => self.modal = false,
+            Message::Nest => self.nested = true,
+            Message::CloseNested => self.nested = false,
+            Message::CloseMenu => {
+                self.menu = false;
+                self.anchored = false;
+            }
         }
     }
 
@@ -63,10 +84,39 @@ impl Application for App {
             .modal(Message::Close)
             .children([button("inside")])
         });
+        let layer = |id: &'static str| {
+            View::new(
+                Node::new(Role::Dialog, id)
+                    .id(id)
+                    .styled(Style::default().fixed(Default::default())),
+            )
+        };
+        let nested = self
+            .nested
+            .then(|| layer("nested").modal(Message::CloseNested));
+        let popup = self.popup.then(|| layer("popup").visual_overlay());
+        let retiring = self
+            .retiring
+            .then(|| layer("retiring").retiring_modal_overlay());
+        let menu = self.menu.then(|| {
+            layer("menu")
+                .modal(Message::CloseMenu)
+                .dismiss_modal_on_tab()
+        });
+        let anchored = self.anchored.then(|| {
+            layer("anchored")
+                .modal(Message::CloseMenu)
+                .modal_leaves_page_input()
+        });
         root.children(
             [list, button("first"), button("last")]
                 .into_iter()
-                .chain(modal),
+                .chain(modal)
+                .chain(nested)
+                .chain(popup)
+                .chain(retiring)
+                .chain(menu)
+                .chain(anchored),
         )
     }
 }
@@ -166,4 +216,89 @@ fn a_wheel_before_the_next_layout_keeps_the_last_answer() {
     assert!(runtime.scroll_input_used());
     assert!(runtime.dispatch_scroll_input(input(10.)).unwrap());
     assert!(runtime.scroll_input_used());
+}
+
+#[test]
+fn an_app_without_a_modal_leaves_input_to_the_page() {
+    assert!(!runtime(App::default()).has_open_modal());
+}
+
+#[test]
+fn an_open_modal_is_reported_until_it_closes() {
+    let mut runtime = runtime(App::default());
+    runtime.apply(Message::Open).unwrap();
+    // Before the next frame: a wheel can arrive first.
+    assert!(runtime.has_open_modal());
+    render(&mut runtime);
+    assert!(runtime.has_open_modal());
+    runtime.apply(Message::Close).unwrap();
+    assert!(!runtime.has_open_modal());
+}
+
+#[test]
+fn escape_closes_the_modal_for_the_host_too() {
+    let mut runtime = runtime(App {
+        modal: true,
+        ..App::default()
+    });
+    assert!(runtime.has_open_modal());
+    // The event of the Escape key.
+    runtime.dispatch(Event::Cancel).unwrap();
+    assert!(!runtime.has_open_modal());
+}
+
+#[test]
+fn a_nested_modal_stays_open_until_the_last_one_closes() {
+    let mut runtime = runtime(App {
+        modal: true,
+        ..App::default()
+    });
+    runtime.apply(Message::Nest).unwrap();
+    assert!(runtime.has_open_modal());
+    runtime.apply(Message::CloseNested).unwrap();
+    assert!(runtime.has_open_modal());
+    runtime.apply(Message::Close).unwrap();
+    assert!(!runtime.has_open_modal());
+}
+
+#[test]
+fn a_layer_without_a_focus_scope_is_not_a_modal() {
+    for app in [
+        App {
+            popup: true,
+            ..App::default()
+        },
+        App {
+            retiring: true,
+            ..App::default()
+        },
+    ] {
+        assert!(!runtime(app).has_open_modal());
+    }
+}
+
+#[test]
+fn a_menu_and_an_anchored_popup_leave_input_to_the_page() {
+    for app in [
+        App {
+            menu: true,
+            ..App::default()
+        },
+        App {
+            anchored: true,
+            ..App::default()
+        },
+    ] {
+        assert!(!runtime(app).has_open_modal());
+    }
+}
+
+#[test]
+fn a_menu_over_a_modal_does_not_release_the_page() {
+    let runtime = runtime(App {
+        modal: true,
+        menu: true,
+        ..App::default()
+    });
+    assert!(runtime.has_open_modal());
 }
