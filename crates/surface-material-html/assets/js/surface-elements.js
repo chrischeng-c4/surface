@@ -2676,7 +2676,7 @@ function attachSheetDrag(host, dialog, signal, close) {
       return;
     }
     surface.style.removeProperty("--sm-sheet-drag");
-    if (!surface.style.length) surface.removeAttribute("style");
+    if (!surface.getAttribute("style")) surface.removeAttribute("style");
   };
   const release = () => {
     drag?.handle.classList.remove(DRAGGING);
