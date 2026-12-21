@@ -136,20 +136,24 @@ surface-material = { git = "https://github.com/chrischeng-c4/surface", rev = "<c
 surface-platform = { git = "https://github.com/chrischeng-c4/surface", rev = "<commit>" }
 ```
 
-## Page scroll behind a modal (planned)
+## Page scroll behind a modal
 
-A Surface modal of the HTML track will lock the scroll of the viewport
-([issue 509](https://github.com/chrischeng-c4/surface/issues/509)). Today it
-does not. The element will set `data-sm-scroll-lock` and `data-sm-scrollbar` on
-`<html>`, and the style sheet sets `overflow` with `!important`. Not locked:
+An open Surface modal of the HTML track locks the scroll of the viewport
+([issue 509](https://github.com/chrischeng-c4/surface/issues/509)): dialogs,
+modal side and bottom sheets and modal date pickers. The modal drawer does not
+yet. The element sets `data-sm-scroll-lock` and `data-sm-scrollbar` on
+`<html>`, and the style sheet sets `overflow` with `!important`. Take the style
+sheet and the script from the same revision. Not locked:
 
 - A scroll container of your application, and a `<body>` that scrolls itself.
 - A page whose `<html>` or `<body>` has an inline `!important` overflow.
 - A browser without `:has()`.
 
 A page with a `::-webkit-scrollbar` style shifts by the scrollbar width, and so
-can a modal that you open with your own `showModal()` call. See the
-[page lock](md3-ux-contract.md#page-lock-behind-a-modal).
+can a modal that you open with your own `showModal()` call. A sheet or date
+picker that the server renders with `open` is now modal when its element
+upgrades. Close a modal with `close()`: removing its `open` attribute leaves the
+page inert. See the [page lock](md3-ux-contract.md#page-lock-behind-a-modal).
 
 ## API stability
 

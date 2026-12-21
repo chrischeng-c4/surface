@@ -73,13 +73,13 @@ the flow of the page.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
-| Page behind a modal sheet | It does not scroll | [Page lock](../md3-ux-contract.md#page-lock-behind-a-modal) | Planned |
-| Server-open modal sheet | Becomes modal when the element upgrades. Today it does not | [APG modal dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/) | Planned |
+| Page behind a modal sheet | It does not scroll | [Page lock](../md3-ux-contract.md#page-lock-behind-a-modal) | Met |
+| Server-open modal sheet | Becomes modal when the element upgrades | [APG modal dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/) | Met |
 | Handle | On a modal bottom sheet with `show_drag_handle` and `close_on_backdrop`, the handle strip is a `<button class="sm-sheet__handle-wrap">` around the same `span.sm-sheet__handle`. Click, Enter and Space close the sheet. The sheet has one height, so there is nothing to cycle | [Material 3 bottom sheet accessibility](https://m3.material.io/components/bottom-sheets/accessibility): the handle is a focusable button; Compose `BottomSheet`: the handle of an expanded sheet dismisses | Planned |
 | Drag | Dragging the handle down moves the surface with the pointer. A release more than 56 px down closes it, else it goes back. A drag up does nothing. `touch-action: none` is on the handle only. It applies to every sheet that closes by its scrim, with no option | Compose `SheetDefaults.PositionalThreshold` 56 dp; owner, 2026-12-20 | Planned |
 | Name | `aria-label` from the new option `BottomSheetOptions::handle_label(&str)`, default `"Dismiss sheet"` | Canvas `handle_label` | Planned |
 | Events | `returnValue` is `dismiss` for the button and `drag` for a drag. One `close` event | Platform | Planned |
-| Focus | First focus stays on `autofocus`, else the close button. The handle is in the Tab order. Its ring is drawn inside (offset -3 px), because the surface cuts what stands outside its corners. Closing returns focus to the trigger | Material 3 bottom sheet accessibility; contract pillar 5 | Planned |
+| Focus | First focus stays on `autofocus`, else the close button. The handle is in the Tab order. Its ring is drawn inside (offset -3 px), because the surface cuts what stands outside its corners. Closing returns focus to the trigger | Material 3 bottom sheet accessibility; contract pillar 5 | Met for the first focus of every modal sheet and the return. Planned for the handle |
 | Other sheets | A standard sheet, and a modal sheet with `close_on_backdrop(false)`, keep today's handle: an `aria-hidden` strip with no action. `show_drag_handle(false)` removes it, as today | Owner, 2026-12-20: sheets that do not close by their scrim do not change | Met |
 | Without JavaScript | The handle button is not shown. The strip of a sheet that does not close by its scrim stays | Shared rule | Planned |
 | Forced colors | The handle keeps its `CanvasText` fill and gets a system color focus ring | Platform | Planned |
