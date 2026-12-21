@@ -285,6 +285,20 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | Disabled, clear button | Icon `color` `on-surface` 38 %; no hover layer | Contract, pillar 3 | Met |
 | Disabled, forced colors | Leading icon, text, placeholder, clear icon and bar edge `GrayText` | Platform | Met |
 
+#### Behavior and keyboard (issue 509)
+
+The [shared rules](../md3-ux-contract.md#behavior-and-keyboard-issue-509)
+apply.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Without the script | The server writes no `tabindex="-1"` on the suggestion links and buttons: Tab reaches each one of an `open(true)` search. A disabled search keeps `-1` | Pillar 6 | Met |
+| With the script | The input is the one Tab stop of the combobox. The element sets `tabindex="-1"` on the suggestions, also on those added later | [APG combobox](https://www.w3.org/WAI/ARIA/apg/patterns/combobox/) | Met |
+
+The markup changes: the suggestion links and buttons have no `tabindex`.
+
+---
+
 ## CSS & CSP
 
 - CSS files: `slider.css`, `scroll-field.css`, `search.css` (included in `surface-material.css` inside `@layer surface-material`).

@@ -269,6 +269,13 @@ function closeOnFocusOut(host, close, signal) {
   );
 }
 
+/** The items that hold, or last held, the Tab stop of their group. */
+const ROVING_STOPS = new WeakSet();
+
+/** An item that the application, or the server, marked as selected. */
+const CHOSEN_SELECTOR =
+  '[aria-selected="true"], [aria-checked="true"], [aria-pressed="true"], .sm-button-group__item--selected';
+
 /**
  * Enforce roving tabindex across a list of composite widget items.
  * @param {HTMLElement[]} items
@@ -280,10 +287,69 @@ function applyRovingTabindex(items, activeIndex, shouldFocus) {
   const clamped = ((activeIndex % items.length) + items.length) % items.length;
   for (let i = 0; i < items.length; i += 1) {
     items[i].setAttribute("tabindex", i === clamped ? "0" : "-1");
+    if (i === clamped) ROVING_STOPS.add(items[i]);
+    else ROVING_STOPS.delete(items[i]);
   }
   if (shouldFocus && items[clamped] instanceof HTMLElement) {
     items[clamped].focus();
   }
+}
+
+/**
+ * An item that Tab can stop on: enabled, not `hidden` inside its group, and not
+ * in a closed disclosure.
+ * @param {Element} item
+ * @param {Element} root
+ */
+function canTakeStop(item, root) {
+  if (isDisabledEl(item)) return false;
+  for (let el = item; el && el !== root; el = el.parentElement) {
+    if (el.hasAttribute("hidden")) return false;
+    const parent = el.parentElement;
+    if (parent instanceof HTMLDetailsElement && !parent.open && el.tagName !== "SUMMARY") {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Give a group one Tab stop, and keep it one while the application changes the
+ * items. The stop is the focused item, else the current stop, else `fallback`.
+ * Only `tabindex` is written, and the observer does not watch it, so it cannot
+ * answer its own writes. It stops with `signal`, when the element leaves the
+ * page.
+ * @param {Element} root
+ * @param {() => HTMLElement[]} getItems all items, also the disabled ones
+ * @param {AbortSignal} signal
+ * @param {(usable: HTMLElement[]) => HTMLElement | undefined} [fallback]
+ */
+function keepOneTabStop(root, getItems, signal, fallback) {
+  const sync = () => {
+    const items = getItems();
+    const usable = items.filter((el) => canTakeStop(el, root));
+    const focused = /** @type {Document} */ (root.getRootNode()).activeElement;
+    const stop =
+      usable.find((el) => el === focused) ||
+      usable.find((el) => ROVING_STOPS.has(el)) ||
+      (fallback ? fallback(usable) : usable.find((el) => el.matches(CHOSEN_SELECTOR))) ||
+      usable[0];
+    for (const el of items) {
+      const value = el === stop ? "0" : "-1";
+      if (el.getAttribute("tabindex") !== value) el.setAttribute("tabindex", value);
+      if (el === stop) ROVING_STOPS.add(el);
+      else ROVING_STOPS.delete(el);
+    }
+  };
+  sync();
+  const observer = new MutationObserver(sync);
+  observer.observe(root, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeFilter: ["disabled", "hidden", "aria-disabled", "open"],
+  });
+  signal.addEventListener("abort", () => observer.disconnect(), { once: true });
 }
 
 /**
@@ -489,14 +555,15 @@ function attachMenuController(cfg) {
   trigger.setAttribute("aria-haspopup", "menu");
 
   const isOpen = () => !list.hidden;
-  const enabledItems = () =>
+  const allItems = () =>
     /** @type {HTMLElement[]} */ (
       Array.from(
         list.querySelectorAll(
           '[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]'
         )
-      ).filter((el) => !isDisabledEl(el))
+      )
     );
+  const enabledItems = () => allItems().filter((el) => !isDisabledEl(el));
 
   const typeahead = createTypeahead(
     enabledItems,
@@ -541,10 +608,7 @@ function attachMenuController(cfg) {
   // A menu that the server rendered open is placed too.
   place();
   placeLater();
-  const initialItems = enabledItems();
-  if (initialItems.length > 0) {
-    applyRovingTabindex(initialItems, 0, false);
-  }
+  keepOneTabStop(list, allItems, signal, (usable) => usable[0]);
 
   trigger.addEventListener(
     "click",
@@ -1045,7 +1109,7 @@ export class SurfaceDialogElement extends SurfaceElement {
       { signal }
     );
 
-    // A dialog that the server renders open becomes modal. Removing the
+    // A dialog that the server renders open becomes modal at once. Removing the
     // attribute first fires no `close` event.
     if (
       dialog.open &&
@@ -1053,8 +1117,34 @@ export class SurfaceDialogElement extends SurfaceElement {
       dialog.isConnected &&
       !dialog.matches(":modal")
     ) {
+      const before = document.activeElement;
       dialog.removeAttribute("open");
       showModal();
+      if (before instanceof HTMLElement && dialog.contains(before)) {
+        // The application, or the user, put the focus there.
+        before.focus({ preventScroll: true });
+      } else {
+        // The groups inside an upgrade after the dialog, and would take a
+        // focused item for their Tab stop. A focus on the dialog or on its
+        // scroll box stays.
+        const first = document.activeElement;
+        if (
+          first instanceof HTMLElement &&
+          dialog.contains(first) &&
+          first.matches(`[autofocus], ${FOCUSABLE_SELECTOR}`)
+        ) {
+          first.blur();
+        }
+        queueMicrotask(() => {
+          // It left the page or was closed meanwhile.
+          if (signal.aborted || !dialog.isConnected) return;
+          if (!dialog.matches(":modal")) return;
+          const focused = document.activeElement;
+          if (focused !== dialog && dialog.contains(focused)) return;
+          focusDialogStart(dialog);
+          syncFits();
+        });
+      }
     }
 
     dialog.addEventListener(
@@ -1564,6 +1654,8 @@ export class SurfaceSegmentedButtonElement extends SurfaceElement {
         Array.from(root.querySelectorAll(".sm-segmented__item"))
       );
     const enabledItems = () => allItems().filter((el) => !isDisabledEl(el));
+    // Inside a toolbar, the toolbar owns the one Tab stop.
+    if (!this.closest("surface-toolbar")) keepOneTabStop(root, allItems, signal);
 
     const syncItemVisual = (item, selected) => {
       item.classList.toggle("sm-segmented__item--selected", selected);
@@ -1665,12 +1757,13 @@ export class SurfaceButtonGroupElement extends SurfaceElement {
     if (!root) return;
 
     const selection = this.getAttribute("data-sm-selection") || "none";
-    const enabledItems = () =>
+    const allItems = () =>
       /** @type {HTMLElement[]} */ (
-        Array.from(root.querySelectorAll(".sm-button-group__item")).filter(
-          (el) => !isDisabledEl(el)
-        )
+        Array.from(root.querySelectorAll(".sm-button-group__item"))
       );
+    const enabledItems = () => allItems().filter((el) => !isDisabledEl(el));
+    // Inside a toolbar, the toolbar owns the one Tab stop.
+    if (!this.closest("surface-toolbar")) keepOneTabStop(root, allItems, signal);
 
     root.addEventListener(
       "pointerdown",
@@ -2028,6 +2121,20 @@ export class SurfaceSearchElement extends SurfaceElement {
     );
     let activeIdx = -1;
     let suppressOpenOnFocus = false;
+
+    // The input is the one Tab stop of the combobox. Without the script, Tab
+    // reaches the link or button of each suggestion.
+    if (list) {
+      const skipSuggestions = () => {
+        for (const el of list.querySelectorAll('[role="option"] :is(a, button)')) {
+          if (el.getAttribute("tabindex") !== "-1") el.setAttribute("tabindex", "-1");
+        }
+      };
+      skipSuggestions();
+      const observer = new MutationObserver(skipSuggestions);
+      observer.observe(list, { subtree: true, childList: true });
+      signal.addEventListener("abort", () => observer.disconnect(), { once: true });
+    }
 
     const visibleOptions = () =>
       list
@@ -2514,14 +2621,19 @@ export class SurfaceListElement extends SurfaceElement {
     if (!ul) return;
 
     const selection = this.getAttribute("data-sm-selection") || "none";
-    const focusableRows = () =>
-      /** @type {HTMLElement[]} */ (
-        Array.from(
-          ul.querySelectorAll(
-            '.sm-list__item[tabindex], .sm-list__action[tabindex]'
-          )
-        ).filter((el) => !isDisabledEl(el))
+    // A row is its action, else the option itself.
+    const ROW_SELECTOR = ".sm-list__item[tabindex], .sm-list__action";
+    const allRows = () =>
+      /** @type {HTMLElement[]} */ (Array.from(ul.querySelectorAll(ROW_SELECTOR)));
+    const focusableRows = () => allRows().filter((el) => canTakeStop(el, ul));
+    // A list inside a row of another list shares the stop of that list.
+    if (!this.parentElement?.closest(".sm-list")) {
+      keepOneTabStop(ul, allRows, signal, (usable) =>
+        usable.find((el) =>
+          el.closest(".sm-list__item")?.matches('.sm-list__item--selected, [aria-selected="true"]')
+        )
       );
+    }
 
     const toggleSelect = (li) => {
       if (selection === "none" || li.classList.contains("sm-list__item--disabled")) {
@@ -2567,7 +2679,7 @@ export class SurfaceListElement extends SurfaceElement {
         if (rows.length === 0) return;
         const current = /** @type {HTMLElement | null} */ (
           event.target instanceof Element
-            ? event.target.closest(".sm-list__item[tabindex], .sm-list__action[tabindex]")
+            ? event.target.closest(ROW_SELECTOR)
             : null
         );
         if (!current) return;
@@ -2772,16 +2884,20 @@ export class SurfaceToolbarElement extends SurfaceElement {
     };
     /** @type {WeakMap<Element, HTMLElement>} */
     const lastCompositeStop = new WeakMap();
+    const allControls = () =>
+      /** @type {HTMLElement[]} */ (
+        Array.from(bar.querySelectorAll(CONTROL_SELECTOR)).filter(
+          (el) =>
+            !el.closest('[role="menu"]') &&
+            !(el instanceof HTMLInputElement && el.type === "hidden")
+        )
+      );
     const controls = () => {
       /** @type {HTMLElement[]} */
       const stops = [];
       /** @type {Set<Element>} */
       const seen = new Set();
-      const all = /** @type {HTMLElement[]} */ (
-        Array.from(bar.querySelectorAll(CONTROL_SELECTOR)).filter(
-          (el) => !isDisabledEl(el) && !isHidden(el) && !el.closest('[role="menu"]')
-        )
-      );
+      const all = allControls().filter((el) => !isDisabledEl(el) && !isHidden(el));
       for (const el of all) {
         const composite = compositeOf(el);
         if (!composite) {
@@ -2808,10 +2924,8 @@ export class SurfaceToolbarElement extends SurfaceElement {
       return stops;
     };
 
-    const init = controls();
-    if (init.length > 0) {
-      applyRovingTabindex(init, 0, false);
-    }
+    // Every control, so that the items of a nested group get no stop of their own.
+    keepOneTabStop(bar, allControls, signal, () => controls()[0]);
 
     bar.addEventListener(
       "focusin",

@@ -330,9 +330,7 @@ fn menu_items_dividers_disabled_and_command_events() {
     assert!(html.contains("sm-menu sm-menu--bottom-end"));
     assert!(html.contains("data-sm-menu-trigger=\"true\""));
     assert!(html.contains("<div id=\"row-menu-list\" class=\"sm-menu__list\" role=\"menu\" aria-label=\"Row actions\" hidden>"));
-    assert!(html.contains(
-        "<a class=\"sm-menu__item\" role=\"menuitem\" tabindex=\"-1\" href=\"/items/1\">"
-    ));
+    assert!(html.contains("<a class=\"sm-menu__item\" role=\"menuitem\" href=\"/items/1\">"));
     assert!(html.contains("<hr class=\"sm-menu__divider\" role=\"separator\">"));
     assert!(html.contains("type=\"submit\" name=\"op\" value=\"archive\" disabled"));
     assert!(html.contains("aria-disabled=\"true\""));

@@ -223,12 +223,6 @@ pub fn button_group<H: Host>(options: ButtonGroupOptions<'_, H>) -> Option<Node<
         }
     }
 
-    let roving_index = options
-        .items
-        .iter()
-        .position(|i| i.selected && !i.disabled)
-        .or_else(|| options.items.iter().position(|i| !i.disabled));
-
     let mut root = Element::new("div")
         .attr("id", options.id.to_owned())
         .attr(
@@ -244,7 +238,7 @@ pub fn button_group<H: Host>(options: ButtonGroupOptions<'_, H>) -> Option<Node<
     root.push_density(options.density);
     root.push_data_attrs(options.data_attrs)?;
 
-    for (idx, item) in options.items.into_iter().enumerate() {
+    for item in options.items {
         let is_link = matches!(item.action, ButtonAction::Link(_));
         let mut classes = vec!["sm-button-group__item"];
         if item.selected {
@@ -287,10 +281,6 @@ pub fn button_group<H: Host>(options: ButtonGroupOptions<'_, H>) -> Option<Node<
         if !is_link && item.disabled {
             el.push_flag("disabled", true);
         }
-        el.push_attr(
-            "tabindex",
-            if roving_index == Some(idx) { "0" } else { "-1" },
-        );
         el.push_data_attrs(item.data_attrs)?;
 
         if let Some(icon) = item.icon {

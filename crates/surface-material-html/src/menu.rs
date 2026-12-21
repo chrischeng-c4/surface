@@ -268,7 +268,6 @@ pub(crate) fn build_menu_item<H: Host>(item: MenuItem<'_, H>) -> Option<Node<H>>
     let mut el = Element::new(if is_link { "a" } else { "button" });
     el.push_attr("class", "sm-menu__item");
     el.push_attr("role", "menuitem");
-    el.push_attr("tabindex", "-1");
 
     match item.action {
         MenuItemAction::Link(href) => {

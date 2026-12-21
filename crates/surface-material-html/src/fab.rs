@@ -485,8 +485,7 @@ pub fn fab_menu<H: Host>(options: FabMenuOptions<'_, H>) -> Option<Node<H>> {
         let is_link = matches!(entry.action, ButtonAction::Link(_));
         let mut action_el = Element::new(if is_link { "a" } else { "button" })
             .attr("class", "sm-fab-menu__action")
-            .attr("role", "menuitem")
-            .attr("tabindex", "-1");
+            .attr("role", "menuitem");
 
         match entry.action {
             ButtonAction::Submit(submit) => {

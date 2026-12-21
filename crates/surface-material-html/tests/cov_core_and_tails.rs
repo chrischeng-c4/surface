@@ -757,7 +757,7 @@ fn remaining_error_and_roving_paths_across_extended_families() {
             .item(ListItem::new("lc1", "Run").action(ListItemAction::Command("on_run"))),
     )
     .expect("valid command list");
-    assert!(format!("{lst_cmd:?}").contains("tabindex"));
+    assert!(!format!("{lst_cmd:?}").contains("tabindex"));
     assert!(list(
         ListOptions::<Plain>::new("l-bf", "A")
             .item(ListItem::new("li1", "X").action(ListItemAction::Submit(bad_submit.clone())))

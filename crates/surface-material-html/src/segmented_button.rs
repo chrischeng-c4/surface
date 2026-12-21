@@ -176,8 +176,8 @@ impl<'a, H: Host> SegmentedButtonOptions<'a, H> {
 
 /// Build a Material 3 HTML segmented button wrapped in `<surface-segmented-button class="sm-segmented-button-host">`.
 ///
-/// Enforces roving `tabindex` (`0` on the active selected enabled segment, or the
-/// first enabled segment; `-1` on all others).
+/// The server writes no `tabindex`, so without JavaScript Tab reaches each
+/// enabled segment. `<surface-segmented-button>` keeps one Tab stop.
 ///
 /// Returns `None` for an invalid `id`, blank `label`, fewer than 2 or more than
 /// 5 segments, duplicate or invalid segment IDs, unnamed segments, or invalid
@@ -203,12 +203,6 @@ pub fn segmented_button<H: Host>(options: SegmentedButtonOptions<'_, H>) -> Opti
         }
     }
 
-    let roving_index = options
-        .segments
-        .iter()
-        .position(|s| s.selected && !s.disabled)
-        .or_else(|| options.segments.iter().position(|s| !s.disabled));
-
     let group_role = match options.selection {
         SegmentedSelection::Single => "radiogroup",
         SegmentedSelection::Multiple => "group",
@@ -222,7 +216,7 @@ pub fn segmented_button<H: Host>(options: SegmentedButtonOptions<'_, H>) -> Opti
     root.push_density(options.density);
     root.push_data_attrs(options.data_attrs)?;
 
-    for (idx, seg) in options.segments.into_iter().enumerate() {
+    for seg in options.segments {
         let mut classes = vec!["sm-segmented__item"];
         if seg.selected {
             classes.push("sm-segmented__item--selected");
@@ -258,8 +252,6 @@ pub fn segmented_button<H: Host>(options: SegmentedButtonOptions<'_, H>) -> Opti
             btn.push_attr("aria-label", a11y.to_owned());
         }
 
-        let tabindex = if roving_index == Some(idx) { "0" } else { "-1" };
-        btn.push_attr("tabindex", tabindex);
         btn.push_attr("class", classes.join(" "));
         if seg.disabled {
             btn.push_flag("disabled", true);

@@ -401,6 +401,307 @@ await press("ArrowRight");
 check("508 ArrowRight goes from hour to minute in right-to-left", (await evaluate(`document.activeElement.id`)) === "rm");
 check("508 the minute field is right of the hour field", await evaluate(`document.getElementById("rm").getBoundingClientRect().left > document.getElementById("rh").getBoundingClientRect().left`));
 
+
+// Issue 509: the Tab order of lists, menus, split buttons, FAB menus, segmented
+// buttons and button groups, on the markup that the Rust builders write (the
+// Rust test tab_order_509 keeps the fixture equal to it).
+const fixture = readFileSync(
+  process.env.TAB_ORDER_FIXTURE ||
+    new URL("../crates/surface-material-html/tests/fixtures/tab_order_509.html", import.meta.url),
+  "utf8"
+);
+const family = Object.fromEntries(
+  [...fixture.matchAll(/<section data-family="([^"]+)">(.*?)<\/section>/g)].map((m) => [m[1], m[2]])
+);
+const page = (body) => `<button id="before">before</button>${body}<button id="after">after</button>`;
+/** The page as the server sends it: no script yet. */
+const loadPlain = async (body) => {
+  await send("Page.navigate", { url: "about:blank" });
+  await sleep(100);
+  await evaluate(`document.open(); document.write(${JSON.stringify(
+    `<!doctype html><html><head><style>${css}</style></head><body>${page(body)}</body></html>`
+  )}); document.close(); true`);
+};
+const upgrade = () => evaluate(`(() => { ${js}\n;defineSurfaceElements(); })(); true`);
+const loadScripted = async (body) => {
+  await loadPlain(body);
+  await upgrade();
+};
+const WHERE = `((e) => e.dataset.key || e.id || (e.matches("[data-sm-fab-toggle]") ? "toggle" : e.closest("li")?.id) || e.tagName)`;
+const focused = () => evaluate(`${WHERE}(document.activeElement)`);
+/** The ids that Tab (or Shift+Tab) passes between the two outer buttons. */
+const tabOrder = async (back = false) => {
+  const [from, to] = back ? ["after", "before"] : ["before", "after"];
+  await evaluate(`document.getElementById("${from}").focus(); true`);
+  const seen = [];
+  for (let i = 0; i < 40; i += 1) {
+    await press("Tab", back ? 8 : 0);
+    const at = await focused();
+    if (at === to) break;
+    seen.push(at);
+  }
+  return seen.join(" ");
+};
+const same = async (name, expected, back = false) => {
+  const got = await tabOrder(back);
+  check(name, got === expected, got === expected ? "" : `got "${got}", expected "${expected}"`);
+};
+const reverse = (order) => order.split(" ").reverse().join(" ");
+
+// [family, without the script, with it, an item to focus before a late script,
+// the order then]
+const orders = [
+  ["list-actions", "la-1 la-more la-2 la-4", "la-1 la-more", "la-4", "la-more la-4"],
+  ["list-options", "ls-1 ls-2 ls-4", "ls-2", "ls-4", "ls-4"],
+  ["menu", "mn-trigger mn-1 mn-2 mn-3", "mn-trigger mn-1", "mn-3", "mn-trigger mn-3"],
+  ["split-button", "sp-leading sp-trailing sp-1 sp-2 sp-3", "sp-leading sp-trailing sp-1", "sp-3", "sp-leading sp-trailing sp-3"],
+  ["fab-menu", "fm-1 fm-2 fm-3 toggle", "fm-1 toggle", "fm-3", "fm-3 toggle"],
+  ["segmented-single", "sg-1 sg-2 sg-4", "sg-2", "sg-4", "sg-4"],
+  ["segmented-multi", "sm-1 sm-2 sm-4", "sm-2", "sm-4", "sm-4"],
+  ["button-group", "bg-1 bg-2 bg-3", "bg-2", "bg-3", "bg-3"],
+];
+for (const [name, plain, scripted, late, lateOrder] of orders) {
+  await loadPlain(family[name]);
+  await same(`509 ${name}: Tab without the script`, plain);
+  await same(`509 ${name}: Shift+Tab without the script`, reverse(plain), true);
+
+  await loadScripted(family[name]);
+  await same(`509 ${name}: one stop with the script`, scripted);
+  await loadScripted(family[name]);
+  await same(`509 ${name}: one stop for Shift+Tab`, reverse(scripted), true);
+
+  await loadPlain(family[name]);
+  await evaluate(`[...document.querySelectorAll("a[href], button, li[tabindex]")].find((e) => ${WHERE}(e) === "${late}").focus(); true`);
+  await upgrade();
+  const kept = await focused();
+  check(`509 ${name}: a late script keeps the focus`, kept === late, kept);
+  await same(`509 ${name}: the focused item is the stop after a late script`, lateOrder);
+}
+
+// The application changes the items. One Tab stop stays.
+const groups = [
+  ["list-actions", ".sm-list__action", "la-1"],
+  ["list-options", ".sm-list__item[tabindex], .sm-list__action", "ls-2"],
+  ["menu", ".sm-menu__item", "mn-1"],
+  ["split-button", ".sm-menu__item", "sp-1"],
+  ["fab-menu", ".sm-fab-menu__action", "fm-1"],
+  ["segmented-single", ".sm-segmented__item", "sg-2"],
+  ["segmented-multi", ".sm-segmented__item", "sm-2"],
+  ["button-group", ".sm-button-group__item", "bg-2"],
+];
+/** Helpers in the page. A new or replaced item is a copy of an enabled one, as
+ * the server writes it: without a `tabindex` of the script. */
+const helpers = (selector) => `
+window.items = () => [...document.querySelectorAll(${JSON.stringify(selector)})];
+window.unit = (item) => item.closest("li") || item;
+window.named = (name) => items().find((e) => ${WHERE}(e) === name);
+window.enabled = (e) => !e.disabled && e.getAttribute("aria-disabled") !== "true";
+window.copy = (id) => {
+  const from = items().filter(enabled).at(-1);
+  const next = unit(from).cloneNode(true);
+  const item = next.matches(${JSON.stringify(selector)}) ? next : next.querySelector(${JSON.stringify(selector)});
+  if (item.matches("li")) item.setAttribute("tabindex", "0");
+  else item.removeAttribute("tabindex");
+  next.id = id;
+  if (item.dataset.key || !next.matches("li")) item.dataset.key = id;
+  return next;
+};
+true`;
+for (const [name, selector, stop] of groups) {
+  await loadScripted(family[name]);
+  await evaluate(helpers(selector));
+  const itemNames = () => evaluate(`items().map(${WHERE}).join(" ")`);
+  const stops = async () => {
+    const names = (await itemNames()).split(" ");
+    return (await tabOrder()).split(" ").filter((at) => names.includes(at)).join(" ");
+  };
+  const stays = async (what, expected) => {
+    const got = await stops();
+    check(`509 ${name}: ${what}`, got === expected, got === expected ? "" : `stops "${got}", expected "${expected}"`);
+  };
+  // Tab closes a menu. Show it again after each walk.
+  const reopen = () => evaluate(`document.querySelectorAll('[role="menu"]').forEach((m) => { m.hidden = false; }); true`);
+  const change = async (what, script, expected) => {
+    await reopen();
+    await evaluate(script);
+    await stays(what, expected);
+  };
+  await change("an item added at the end", `unit(items().at(-1)).after(copy("new-1")); true`, stop);
+  await change("an item added at the start", `unit(items()[0]).before(copy("new-2")); true`, stop);
+  await change(
+    "a disabled stop moves to the first enabled item",
+    `{ const e = named("${stop}"); if (e.matches("li")) { e.setAttribute("aria-disabled", "true"); e.setAttribute("aria-selected", "false"); } else if (e.matches("a")) { e.setAttribute("aria-disabled", "true"); e.removeAttribute("href"); } else { e.disabled = true; } } true`,
+    "new-2"
+  );
+  await change("an enabled item does not take the stop", `{ const e = named("${stop}"); e.removeAttribute("aria-disabled"); e.disabled = false; } true`, "new-2");
+  await change("a hidden stop moves on", `unit(named("new-2")).hidden = true; true`, stop);
+  await change("a removed stop leaves one stop", `unit(named("${stop}")).remove(); true`, await evaluate(`(() => { const left = items().filter((e) => !unit(e).hidden && enabled(e) && ${WHERE}(e) !== "${stop}"); const chosen = left.find((e) => e.matches('[aria-selected="true"], [aria-checked="true"], [aria-pressed="true"]')); return ${WHERE}(chosen || left[0]); })()`));
+  await change(
+    "replaced items keep one stop",
+    `{ const all = items().map((e) => unit(e)); all.forEach((u, i) => { const next = u.cloneNode(true); next.hidden = false; next.querySelectorAll("[tabindex]").forEach((e) => e.removeAttribute("tabindex")); if (!next.matches("li")) next.removeAttribute("tabindex"); else if (next.role === "option" && !next.querySelector(".sm-list__action")) next.setAttribute("tabindex", "0"); u.replaceWith(next); }); } true`,
+    await evaluate(`(() => { const on = items().filter(enabled); const chosen = on.find((e) => e.matches('[aria-selected="true"], [aria-checked="true"], [aria-pressed="true"]')); return ${WHERE}(chosen || on[0]); })()`)
+  );
+  // Focus stays on the focused item when items change around it.
+  await reopen();
+  const at = await evaluate(`(() => { const e = items().filter(enabled).at(-1); e.focus(); return ${WHERE}(e); })()`);
+  await evaluate(`unit(items()[0]).before(copy("new-3")); true`);
+  await sleep(20);
+  check(`509 ${name}: the focused item keeps its focus`, (await focused()) === at, await focused());
+  await stays("the focused item is the stop", at);
+  // The observer settles: it does not answer its own writes.
+  await evaluate(`window.writes = 0; new MutationObserver((r) => { writes += r.length; }).observe(document.body, { subtree: true, attributes: true }); unit(items()[0]).before(copy("new-4")); true`);
+  await sleep(100);
+  const writes = await evaluate(`writes`);
+  await sleep(100);
+  check(`509 ${name}: no loop`, writes <= 2 && (await evaluate(`writes`)) === writes, `writes=${await evaluate("writes")}`);
+  // Out of the page, the element stops watching.
+  await evaluate(`(() => { const item = items()[0]; const host = item.closest("surface-list, surface-menu, surface-split-button, surface-fab-menu, surface-segmented-button, surface-button-group"); host.remove(); window.extra = item.cloneNode(true); extra.removeAttribute("tabindex"); item.after(extra); return true; })()`);
+  await sleep(50);
+  check(`509 ${name}: no watching after removal`, (await evaluate(`extra.getAttribute("tabindex")`)) === null);
+}
+
+// Groups in a toolbar share its one stop, also after a change.
+const inner = (name) => family[name];
+await loadScripted(`<surface-toolbar><div role="toolbar" aria-label="T"><button type="button" id="tb">Bold</button>${inner("segmented-single")}${inner("button-group")}</div></surface-toolbar>`);
+await same("509 toolbar with groups: one stop", "tb");
+await evaluate(`{ const last = document.getElementById("sg-4"); const extra = last.cloneNode(true); extra.id = "sg-5"; last.after(extra); } true`);
+await same("509 toolbar with groups: one stop after a change", "tb");
+
+// A group with no enabled item has no stop, until one is enabled.
+await loadScripted(family["segmented-single"]);
+await evaluate(`document.querySelectorAll(".sm-segmented__item").forEach((e) => { e.disabled = true; }); true`);
+await same("509 a group with all items disabled has no stop", "");
+await evaluate(`document.getElementById("sg-4").disabled = false; true`);
+await same("509 the first enabled item takes the stop", "sg-4");
+
+// A list in a disclosure row belongs to the list around it.
+const rowOf = (id, more = "") => `<li class="sm-list__item" id="${id}"><div class="sm-list__row"><button type="button" class="sm-list__action" id="${id}-a">${id}</button></div>${more}</li>`;
+const listOf = (rows) => `<surface-list data-sm-selection="none"><ul class="sm-list">${rows}</ul></surface-list>`;
+await loadScripted(listOf(`<li class="sm-list__item" id="d"><details class="sm-list__disclosure" id="dd" open><summary class="sm-list__summary"><div class="sm-list__row"><button type="button" class="sm-list__action" id="d-a">d</button></div></summary><div class="sm-list__children">${listOf(rowOf("n1") + rowOf("n2"))}</div></details></li>${rowOf("e")}`));
+const rowStops = async () => (await tabOrder()).split(" ").filter((at) => at.endsWith("-a")).join(" ");
+check("509 a nested list shares the one stop", (await rowStops()) === "d-a", await rowStops());
+await evaluate(`document.getElementById("d-a").focus(); true`);
+await press("ArrowDown");
+await evaluate(`document.getElementById("dd").open = false; true`);
+await sleep(20);
+check("509 closing a disclosure moves the stop out of it", (await rowStops()) === "d-a", await rowStops());
+
+// Closed menus: without the script nothing inside gets a stop.
+for (const [name, order] of [
+  ["menu-closed", "mn-trigger"],
+  ["split-button-closed", "sp-leading sp-trailing"],
+  ["fab-menu-closed", "toggle"],
+]) {
+  await loadPlain(family[name]);
+  await same(`509 ${name}: nothing inside is a Tab stop without the script`, order);
+}
+
+// A menu starts on its first enabled item, also when a later one is checked.
+await loadPlain(family["menu"]);
+await evaluate(`{ const e = document.querySelector('[data-key="mn-3"]'); e.setAttribute("role", "menuitemcheckbox"); e.setAttribute("aria-checked", "true"); } true`);
+await upgrade();
+await same("509 a menu with a later checked item starts on the first", "mn-trigger mn-1");
+
+// ArrowDown does not move into a closed disclosure.
+await loadScripted(listOf(`<li class="sm-list__item" id="c"><details class="sm-list__disclosure" id="cd"><summary class="sm-list__summary"><div class="sm-list__row"><button type="button" class="sm-list__action" id="c-a">c</button></div></summary><div class="sm-list__children">${listOf(rowOf("h1"))}</div></details></li>${rowOf("f")}`));
+await evaluate(`document.getElementById("c-a").focus(); true`);
+await press("ArrowDown");
+check("509 ArrowDown skips the rows of a closed disclosure", (await focused()) === "f-a", await focused());
+await same("509 the stop follows it", "c f-a");
+
+// Search: the input is the one stop of the combobox with the script.
+await loadPlain(family["search"]);
+await same("509 search: Tab reaches each suggestion without the script", "se-input se-1 se-2");
+await loadScripted(family["search"]);
+await same("509 search: one stop with the script", "se-input");
+await loadPlain(family["search"]);
+await evaluate(`document.querySelector(".sm-search__option-link").focus(); true`);
+await upgrade();
+check("509 search: a late script keeps the focus", (await focused()) === "se-1", await focused());
+await same("509 search: one stop after a late script", "se-input");
+await evaluate(`{ const list = document.querySelector(".sm-search__list"); list.replaceChildren(...[...list.children].map((li) => { const next = li.cloneNode(true); next.querySelector("a, button").removeAttribute("tabindex"); return next; })); } true`);
+await same("509 search: one stop after the suggestions are replaced", "se-input");
+
+// A server-open dialog is modal at once and focuses the stop of its group: on
+// the first load, and when the application inserts it later.
+const openDialog = (body) => `<surface-dialog data-sm-dialog-id="od"><dialog class="sm-dialog" id="od" open><div class="sm-dialog__surface">${body}</div></dialog></surface-dialog>`;
+const collectErrors = () => evaluate(`window.errors = []; window.onerror = (message) => { window.errors.push(String(message)); }; true`);
+const noErrors = async (name) => {
+  await sleep(20);
+  const errors = await evaluate(`window.errors.join("; ")`);
+  check(`509 ${name}: no error`, errors === "", errors);
+};
+const dialogOnLoad = async (body) => {
+  await loadPlain(openDialog(body));
+  await collectErrors();
+  await upgrade();
+};
+const insertDialog = async (body, then = "") => {
+  await loadScripted("");
+  await collectErrors();
+  await evaluate(`document.getElementById("before").after(document.createRange().createContextualFragment(${JSON.stringify(openDialog(body))})); ${then} true`);
+};
+// Read in the task that made the dialog: modal, the application may call
+// showModal(), and the page behind takes no focus.
+const MODAL_NOW = `(() => { const d = document.getElementById("od"); const modal = d.matches(":modal");
+  let threw = ""; try { d.showModal(); } catch (e) { threw = e.name; }
+  const behind = document.getElementById("before"); behind.focus();
+  return [modal, threw, document.activeElement === behind].join(); })()`;
+const isModalNow = (name, got) => check(`509 ${name}: modal in the same task`, got === "true,,false", got);
+for (const [name, stop] of [["segmented-single", "sg-2"], ["list-options", "ls-2"], ["button-group", "bg-2"]]) {
+  await dialogOnLoad(family[name]);
+  check(`509 dialog on load: ${name} focuses the stop`, (await focused()) === stop, await focused());
+  await noErrors(`dialog on load, ${name}`);
+
+  await loadPlain(openDialog(family[name]));
+  await collectErrors();
+  isModalNow(`dialog on load, ${name}`, await evaluate(`(() => { ${js}\n;defineSurfaceElements(); return ${MODAL_NOW}; })()`));
+  await noErrors(`dialog on load, ${name}, read at once`);
+
+  await insertDialog(family[name]);
+  check(`509 inserted dialog: ${name} focuses the stop`, (await focused()) === stop, await focused());
+  check(`509 inserted dialog: ${name} is modal`, await evaluate(`document.getElementById("od").matches(":modal")`));
+  await noErrors(`inserted dialog, ${name}`);
+
+  await loadScripted("");
+  await collectErrors();
+  isModalNow(
+    `inserted dialog, ${name}`,
+    await evaluate(`document.getElementById("before").after(document.createRange().createContextualFragment(${JSON.stringify(openDialog(family[name]))})); ${MODAL_NOW}`)
+  );
+  await noErrors(`inserted dialog, ${name}, read at once`);
+}
+await insertDialog(family["segmented-single"], `document.getElementById("sg-4").focus();`);
+check("509 inserted dialog keeps the focus that the application set", (await focused()) === "sg-4" && (await evaluate(`document.getElementById("od").matches(":modal")`)), await focused());
+await noErrors("inserted dialog with the focus of the application");
+
+await loadPlain(openDialog(family["segmented-single"]));
+await collectErrors();
+await evaluate(`document.getElementById("sg-4").focus(); true`);
+await upgrade();
+check("509 a late script keeps the focus in a server-open dialog", (await focused()) === "sg-4", await focused());
+await noErrors("late script in a server-open dialog");
+
+await insertDialog(family["segmented-single"], `document.getElementById("od").removeAttribute("open");`);
+check("509 a dialog closed in the same task stays closed", !(await evaluate(`document.getElementById("od").open`)));
+await noErrors("dialog closed in the same task");
+
+await insertDialog(family["segmented-single"], `window.gone = document.getElementById("od"); gone.closest("surface-dialog").remove();`);
+check(
+  "509 a dialog removed before the microtask keeps open and takes no focus",
+  await evaluate(`gone.hasAttribute("open") && !gone.contains(document.activeElement)`)
+);
+await noErrors("dialog removed before the microtask");
+
+// With no control, the focus that the browser chose stays in the dialog.
+await dialogOnLoad(`<div class="sm-dialog__content">${"<p>Text</p>".repeat(80)}</div>`);
+check("509 a server-open dialog with text only holds the focus", await evaluate(`document.getElementById("od").contains(document.activeElement)`), await focused());
+await noErrors("dialog with text only");
+// A long text before the actions: the first action gets the focus.
+await insertDialog(`<div class="sm-dialog__content">${"<p>Text</p>".repeat(80)}</div><button id="od-ok">OK</button>`);
+check("509 a server-open dialog with a long text focuses the action", (await focused()) === "od-ok", await focused());
+await noErrors("dialog with a long text");
+
 console.log(results.join("\n"));
 await close();
 process.exit(results.some((r) => r.startsWith("FAIL")) ? 1 : 0);
