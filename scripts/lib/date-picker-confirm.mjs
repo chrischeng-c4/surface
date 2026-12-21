@@ -197,6 +197,9 @@ export const confirmChecks = async (tools) => {
     await fill("german", "date", "2027-03-11");
     is("the error goes when the date is right", [await error("german"), await okOff("german")], [["", [], true], false]);
     await evaluate(`${field("german", "date")}.focus(); true`);
+    await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r", autoRepeat: true });
+    await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+    is("a repeated Enter, from a held key, confirms nothing", [await open("german"), await log()], [true, []]);
     await press("Enter");
     is("Enter in a valid field confirms, and submits no form", [await log(), await values("german"), await open("german")], [["input:german", "change:german"], ["2027-03-11"], false]);
     await toggle("german");
@@ -267,6 +270,10 @@ export const confirmChecks = async (tools) => {
     is("then Cancel writes nothing", [await values("served"), await log()], [["2027-04-09"], []]);
     await toggle("ok");
     await day("ok", "2027-03-22");
+    await evaluate(`${q("ok", "input[name]")}.setAttribute("max", "2027-03-21"); true`);
+    await until("the new max", () => okOff("ok"), 2000).catch(() => {});
+    is("a server that lowers max keeps the draft and turns OK off", [await chosen("ok"), await okOff("ok")], [["2027-03-22"], true]);
+    await evaluate(`${q("ok", "input[name]")}.setAttribute("max", "2027-04-25"); true`);
     await evaluate(`${q("ok", "dialog")}.removeAttribute("open"); true`);
     await until("closed", async () => !(await open("ok")), 2000).catch(() => {});
     await toggle("ok");
@@ -312,6 +319,7 @@ export const confirmChecks = async (tools) => {
     await tap("#pair [data-sm-date-toggle]");
     await until("the dialog", () => open("pair"), 2000).catch(() => {});
     is("a tap opens (control of the touch input)", await open("pair"), true);
+    is("390 px: the dialog does not scroll sideways", await evaluate(`(() => { const d = ${q("pair", "dialog")}; return d.scrollWidth - d.clientWidth; })()`), 0);
     const reach = (selector) =>
       evaluate(`(() => { const e = ${q("pair", selector)}; e.scrollIntoView({ block: "nearest" }); const r = e.getBoundingClientRect();
         return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth; })()`);
