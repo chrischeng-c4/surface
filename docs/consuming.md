@@ -146,14 +146,21 @@ yet. The element sets `data-sm-scroll-lock` and `data-sm-scrollbar` on
 sheet and the script from the same revision. Not locked:
 
 - A scroll container of your application, and a `<body>` that scrolls itself.
-- A page whose `<html>` or `<body>` has an inline `!important` overflow.
+  Wheel, touch and keys leave them still in Chrome, because the page behind a
+  modal is inert. A script can move them.
+- A page whose `<html>` or `<body>` has an inline `!important` overflow, or an
+  `!important` rule in a layer declared before `surface-material`.
+- A modal in a shadow root. A modal in an iframe locks only its own document.
 - A browser without `:has()`.
 
 A page with a `::-webkit-scrollbar` style shifts by the scrollbar width, and so
 can a modal that you open with your own `showModal()` call. A sheet or date
 picker that the server renders with `open` is now modal when its element
-upgrades. Close a modal with `close()`: removing its `open` attribute leaves the
-page inert. See the [page lock](md3-ux-contract.md#page-lock-behind-a-modal).
+upgrades. A modal sheet that a click opens now focuses its `autofocus` element,
+else its first control; before, the focus went to the surface that scrolls.
+Removing the `open` attribute of a modal that a Surface element manages closes
+it, with one `close` event and an empty `returnValue`. See the
+[page lock](md3-ux-contract.md#page-lock-behind-a-modal).
 
 ## API stability
 

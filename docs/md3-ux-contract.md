@@ -608,8 +608,9 @@ page behind it still scrolls.
   `<body>` is not. Locking the wrong one can move the page: with
   `html, body { height: 100% }` and `body { overflow: auto }`, a rule on
   `:root` moved the page from 500 to 0.
-- CSS cannot read which element it is. When the element upgrades, and before
-  each `showModal()` of the element, it reads both and sets
+- CSS cannot read which element it is. When the element upgrades (once for all
+  elements that upgrade together), and before each `showModal()` of the
+  element, it reads both and sets
   `data-sm-scroll-lock="body"` on `<html>`, or removes it. While a Surface
   modal is open it reads nothing, because the lock itself changes the answer.
 - Two rules in `base.css` set `overflow: hidden !important` on that element
@@ -629,7 +630,15 @@ page behind it still scrolls.
   `scrollbar-gutter: stable !important` on `<html>`. Behind the scrim the
   scrollbar becomes an empty gutter. A page with a gutter of its own keeps it.
 - A server-open modal inside another server-open one waits a microtask, so that
-  the outer one opens first and the inner one stays on top.
+  the outer one opens first and the inner one stays on top. The page behind is
+  inert in that moment too.
+- A browser hides a modal `<dialog>` whose `open` attribute is removed, and
+  keeps it modal: the page would stay inert and locked. A re-render of the
+  server can do that. The dialog, sheet and date picker elements watch the
+  attribute: they set it again and call `close("")`, so `close` fires and the
+  focus returns once. It holds however the modal was opened.
+- When `showModal()` throws on a server-open modal, it keeps its `open`
+  attribute and stays as the server rendered it.
 
 Measured with these rules in a test page: Chrome 159, classic 15 px scrollbar,
 wheel over the scrim and over the surface, Page Down, Arrow Down, End, and a
@@ -643,10 +652,10 @@ touch drag on the scrim.
 | The application's own scroll container, modal inside or outside it | Does not move | Does not move |
 | Nested modals, outer closed first; open modal removed from the document | - | Locked while one is open, then free |
 
-The elements probe holds these cases, without the third row: the other pages
-above, `overflow-x: hidden` on `<body>` and on both elements, a gutter of the
-page's own and an app shell with the modal outside it, with a scrollbar that
-takes width and with one that does not.
+The elements probe holds these cases: the pages above, `overflow-x: hidden` on
+`<body>` and on both elements, a gutter of the page's own and an app shell with
+the modal outside it. It crosses each page with the dialog, and each other kind
+of modal with the plain page.
 
 Without the gutter the content width went from 985 to 1000; with it, it stayed
 985, also when the lock was on `<body>`. A test measures the width with
@@ -656,15 +665,19 @@ with `scrollbar-gutter`.
 What stays:
 
 - A scroll container that is not the viewport is not locked: a `<body>` that
-  scrolls itself, or a panel of the application. Input from the modal did not
-  move it in the test; a script can.
+  scrolls itself, or a panel of the application. Wheel, touch and keys leave it
+  still in Chrome because the page behind a modal is inert, not because of the
+  rule; a script can move it.
 - An inline `!important` overflow on `<html>` or `<body>` wins.
+- An application rule with `!important` in a cascade layer that is declared
+  before `surface-material` wins too.
+- The rules do not see a modal in a shadow root.
+- A modal in an iframe locks only its own document.
 - A page that styles its scrollbar with `::-webkit-scrollbar` shifts by the
   scrollbar width. Chrome ignores `scrollbar-gutter` there.
 - A browser without `:has()` does not lock.
-- Removing the `open` attribute of a modal `<dialog>` does not close it: the
-  browser keeps it modal and the page stays inert and locked. Close it with
-  `close()`. This is how the platform works, also without the lock.
+- A modal `<dialog>` that no Surface element manages is not watched: removing
+  its `open` attribute leaves the page inert. Close it with `close()`.
 - The target element and the scrollbar are read when the element upgrades and
   before each `showModal()` of the element, not before the application's own
   `showModal()` call. Such a modal is locked with what was read last.
