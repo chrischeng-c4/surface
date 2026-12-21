@@ -7,6 +7,7 @@
 // scripts/check.sh runs it when a Chrome binary is available.
 import { readFileSync } from "node:fs";
 import { checker, launch, sleep } from "./lib/cdp.mjs";
+import { pageLockChecks } from "./lib/page-lock.mjs";
 
 const root = new URL("../crates/surface-material-html/assets/", import.meta.url);
 const [
@@ -15,7 +16,8 @@ const [
 ] = process.argv.slice(2);
 const js = readFileSync(jsPath, "utf8").replace(/^export /gm, "");
 const css = readFileSync(cssPath, "utf8");
-const { send, evaluate, press, clickOn, close } = await launch({ name: "surface-elements-probe" });
+const cdp = await launch({ name: "surface-elements-probe" });
+const { send, evaluate, press, clickOn, close } = cdp;
 const load = async (body) => {
   await send("Page.navigate", { url: "about:blank" });
   await sleep(200);
@@ -27,6 +29,17 @@ const load = async (body) => {
 };
 
 const { results, check } = checker();
+
+// A page that loops answers nothing: print what ran and fail.
+setTimeout(() => {
+  console.log(results.join("\n"));
+  console.log("FAIL the probe did not finish in 5 minutes");
+  process.exit(1);
+}, 300_000).unref();
+
+// The page lock and the server-open modals (issue 509), in browsers of their
+// own. First, so that its results exist when a later case hangs.
+await pageLockChecks({ check, js, css });
 
 // H5 + H6: search inside a modal dialog.
 await load(`

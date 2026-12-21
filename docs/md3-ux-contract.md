@@ -541,10 +541,10 @@ Source names: **APG** is the
 | One Tab stop with the script | Each list, menu, segmented button and button group has one. The script sets it when the element upgrades | Pillar 4; [APG listbox](https://www.w3.org/WAI/ARIA/apg/patterns/listbox/), [APG menu](https://www.w3.org/WAI/ARIA/apg/patterns/menubar/). For a button group without selection it is a Surface rule | Met |
 | Items added later | Each of those elements watches its own subtree with a `MutationObserver` (children, `disabled`, `hidden`, `aria-disabled`, and `open` for a disclosure) and sets `tabindex` again. The stop is the focused item, else the current one if it is still there, enabled and shown, else the selected one, else the first | Surface rule | Met for lists, menus, split buttons, FAB menus, segmented buttons and button groups; also the toolbar |
 | Parts that need the script | A part that does nothing without the script has `display: none` until its custom element is defined (`:not(:defined)`). See [parts that need the script](#parts-that-need-the-script) | Surface rule | Planned |
-| Server-open modals | A modal sheet, drawer or date picker that the server rendered open becomes modal when its element upgrades, as a dialog does. Today only the dialog does (`:modal` is false for the sheets and the date picker) | [APG modal dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/) | Planned |
+| Server-open modals | A modal sheet, drawer or date picker that the server rendered open becomes modal when its element upgrades, as a dialog does. It happens in the same task as the upgrade; only the first focus waits a microtask | [APG modal dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/) | Met for dialogs, sheets and date pickers. Planned for the drawer |
 | Server changes | An element that the application re-renders in place follows the new open state and value | Pillar 6 | Planned |
 | Events | A value that the user commits fires `input` where the native control does, then one `change`. A draft that is cancelled fires none | Platform | Planned for the new paths |
-| Page behind a modal | It does not scroll. See below | [APG modal dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/): content outside is inert | Planned |
+| Page behind a modal | It does not scroll. See below | [APG modal dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/): content outside is inert | Met for dialogs, sheets and date pickers. Planned for the drawer |
 | `aria-haspopup` | A menu trigger has `menu`, and the date picker toggle has `dialog`, as today. The script adds nothing to a trigger that the application owns, also not one that opens a dialog, sheet or drawer. The application may write `aria-haspopup="dialog"`, and the script keeps it | ARIA `aria-haspopup`: it fits a trigger that shows it opens a popup, and authors are advised to avoid it otherwise | Met |
 
 ### How the one stop works
@@ -599,33 +599,46 @@ its own part.
 
 ### Page lock behind a modal
 
-Today the page behind each modal of the HTML track scrolls: with the wheel over
-the scrim or the surface, with Page Down, Space, the arrow keys and End, and
-with a touch drag on the scrim. This was measured for the dialog, the modal side
-and bottom sheets, the modal drawer and the modal date picker.
-
-The target:
+The page does not scroll behind a modal dialog, side sheet, bottom sheet or
+date picker of the HTML track. The modal drawer is not a dialog yet, so the
+page behind it still scrolls.
 
 - The lock acts on the element that gives the viewport its overflow: `<html>`,
   or `<body>` when the computed overflow of `<html>` is `visible` and that of
   `<body>` is not. Locking the wrong one can move the page: with
   `html, body { height: 100% }` and `body { overflow: auto }`, a rule on
   `:root` moved the page from 500 to 0.
-- CSS cannot read which element it is. When the element upgrades, and before
-  `showModal()` while no modal is open, it reads both and sets
-  `data-sm-scroll-lock="body"` on `<html>`, or removes it.
+- CSS cannot read which element it is. When the element upgrades (once for all
+  elements that upgrade together), and before each `showModal()` of the
+  element, it reads both and sets
+  `data-sm-scroll-lock="body"` on `<html>`, or removes it. While a Surface
+  modal is open it reads nothing, because the lock itself changes the answer.
 - Two rules in `base.css` set `overflow: hidden !important` on that element
-  while `:root` `:has()` a Surface modal that matches `:modal`. An `!important`
-  declaration in a cascade layer wins over every application rule outside a
-  layer. No inline style is used, so a strict `style-src` policy allows it.
-- The lock ends by itself when the last modal closes or leaves the document.
-  Nested modals keep it, also when the outer one closes first.
+  while `:root` `:has()` a `.sm-dialog`, `.sm-sheet` or
+  `.sm-date-picker__dialog` that matches `:modal`. An `!important` declaration
+  in a cascade layer wins over every application rule outside a layer. No
+  inline style is used, so a strict `style-src` policy allows it.
+- The lock follows the modals that are open, not a count. It ends when the last
+  one closes or leaves the document. Nested modals keep it, also when the outer
+  one closes first. A modal that the application opens itself locks too.
 - The scroll position does not change. A long modal still scrolls its own
   content.
-- A scrollbar that takes width must not make the page jump. Before
-  `showModal()`, the element also sets `data-sm-scrollbar` on `<html>` if
-  `innerWidth` is larger than the client width, and removes it if not. The rule
-  then adds `scrollbar-gutter: stable !important` on `<html>`.
+- A scrollbar that takes width must not make the page jump. In the same read,
+  the element sets `data-sm-scrollbar` on `<html>` if `innerWidth` is larger
+  than the client width and the computed `scrollbar-gutter` of `<html>` is
+  `auto`, and removes it if not. A third rule then adds
+  `scrollbar-gutter: stable !important` on `<html>`. Behind the scrim the
+  scrollbar becomes an empty gutter. A page with a gutter of its own keeps it.
+- A server-open modal inside another server-open one waits a microtask, so that
+  the outer one opens first and the inner one stays on top. The page behind is
+  inert in that moment too.
+- A browser hides a modal `<dialog>` whose `open` attribute is removed, and
+  keeps it modal: the page would stay inert and locked. A re-render of the
+  server can do that. The dialog, sheet and date picker elements watch the
+  attribute: they set it again and call `close("")`, so `close` fires and the
+  focus returns once. It holds however the modal was opened.
+- When `showModal()` throws on a server-open modal, it keeps its `open`
+  attribute and stays as the server rendered it.
 
 Measured with these rules in a test page: Chrome 159, classic 15 px scrollbar,
 wheel over the scrim and over the surface, Page Down, Arrow Down, End, and a
@@ -639,6 +652,11 @@ touch drag on the scrim.
 | The application's own scroll container, modal inside or outside it | Does not move | Does not move |
 | Nested modals, outer closed first; open modal removed from the document | - | Locked while one is open, then free |
 
+The elements probe holds these cases: the pages above, `overflow-x: hidden` on
+`<body>` and on both elements, a gutter of the page's own and an app shell with
+the modal outside it. It crosses each page with the dialog, and each other kind
+of modal with the plain page.
+
 Without the gutter the content width went from 985 to 1000; with it, it stayed
 985, also when the lock was on `<body>`. A test measures the width with
 `document.body.getBoundingClientRect()`: the `clientWidth` of the root changes
@@ -647,15 +665,25 @@ with `scrollbar-gutter`.
 What stays:
 
 - A scroll container that is not the viewport is not locked: a `<body>` that
-  scrolls itself, or a panel of the application. Input from the modal did not
-  move it in the test; a script can.
+  scrolls itself, or a panel of the application. Wheel, touch and keys leave it
+  still in Chrome because the page behind a modal is inert, not because of the
+  rule; a script can move it.
 - An inline `!important` overflow on `<html>` or `<body>` wins.
+- An application rule with `!important` in a cascade layer that is declared
+  before `surface-material` wins too.
+- The rules do not see a modal in a shadow root.
+- A modal in an iframe locks only its own document.
 - A page that styles its scrollbar with `::-webkit-scrollbar` shifts by the
   scrollbar width. Chrome ignores `scrollbar-gutter` there.
 - A browser without `:has()` does not lock.
+- A modal `<dialog>` that no Surface element manages is not watched: removing
+  its `open` attribute leaves the page inert. Close it with `close()`.
 - The target element and the scrollbar are read when the element upgrades and
   before each `showModal()` of the element, not before the application's own
   `showModal()` call. Such a modal is locked with what was read last.
+- Elements that upgrade together share one reading. If the CSS of the page
+  changes in that same task, a `showModal()` that the application calls uses
+  the older reading. Every modal that Surface opens reads again.
 - Safari, Firefox and touch hardware were not measured.
 
 The canvas track has its own rule: see
