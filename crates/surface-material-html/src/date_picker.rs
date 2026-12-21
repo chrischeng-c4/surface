@@ -207,10 +207,11 @@ struct ConfirmParts<'a> {
 impl ConfirmParts<'_> {
     /// OK is off until each date is there, allowed and in order.
     fn complete(&self, min: Option<CalendarDate>, max: Option<CalendarDate>) -> bool {
+        // A date field of a form and a server take four digits of a year.
         let allowed = |field: &DraftField| {
             field
                 .value
-                .is_some_and(|date| !is_out_of_bounds(date, min, max))
+                .is_some_and(|date| date.year <= 9999 && !is_out_of_bounds(date, min, max))
         };
         self.fields.iter().all(allowed)
             && self

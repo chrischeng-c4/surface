@@ -7705,11 +7705,24 @@
     gap: 4px;
   }
 
+  /* The labels in the first row, the inputs and the toggle in the second. */
   .sm-date-picker__field--range {
     display: grid;
-    grid-template-columns: 1fr 1fr auto;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    grid-auto-flow: column;
     align-items: end;
-    gap: 8px;
+    gap: 4px 8px;
+  }
+
+  .sm-date-picker__field--range .sm-date-picker__input {
+    inline-size: 100%;
+    align-self: center;
+  }
+
+  .sm-date-picker__field--range .sm-date-picker__toggle {
+    grid-row: 2;
+    align-self: center;
   }
 
   .sm-date-picker__label {
@@ -7811,6 +7824,11 @@
     background: transparent;
   }
 
+  /* The browser's own limit is narrower than the surface on a small screen. */
+  .sm-date-picker__dialog:modal {
+    max-inline-size: calc(100% - 32px);
+  }
+
   .sm-date-picker__dialog::backdrop {
     background-color: color-mix(in srgb, var(--md-sys-color-scrim) 32%, transparent);
   }
@@ -7828,15 +7846,19 @@
     box-shadow: var(--md-sys-elevation-level3);
   }
 
+  /* On a narrow screen a long month title pushes the last button to a second
+     row, which stays at the end. */
   .sm-date-picker__header {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-end;
     gap: 8px;
   }
 
   /* The month title: a button that opens the years. */
   .sm-date-picker__title {
+    margin-inline-end: auto;
     display: inline-flex;
     align-items: center;
     gap: 4px;
@@ -7885,9 +7907,11 @@
     visibility: hidden;
   }
 
-  /* The years lie over the days, so the panel keeps its size. */
+  /* The years lie over the days, so the panel keeps its size. The days
+     measure its width. */
   .sm-date-picker__body {
     position: relative;
+    container-type: inline-size;
   }
 
   .sm-date-picker__body:has(> .sm-date-picker__years) > .sm-date-picker__grid {
@@ -7945,22 +7969,26 @@
     font-weight: 500;
   }
 
+  /* Seven days fit a narrow panel: the circle gets smaller, and the row and
+     the touch target keep the height of the full day. */
   .sm-date-picker__cell {
-    padding: 2px;
-  }
-
-  .sm-date-picker__day {
     --sm-day-size: max(
       calc(var(--sm-date-cell-size, 40px) + var(--sm-density-step, 0px)),
       var(--sm-date-cell-min-size, 32px)
     );
+    --sm-day-fit: min(var(--sm-day-size), calc(100cqi / 7 - 2px));
 
+    padding: max(2px, calc((var(--sm-day-size) - var(--sm-day-fit)) / 2)) 1px;
+  }
+
+  .sm-date-picker__day {
     position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    inline-size: var(--sm-day-size);
-    block-size: var(--sm-day-size);
+    inline-size: var(--sm-day-fit);
+    block-size: var(--sm-day-fit);
+    padding: 0;
     border: 0;
     border-radius: var(--md-sys-shape-corner-full, 9999px);
     background: transparent;
@@ -7977,7 +8005,7 @@
     left: 50%;
     transform: translate(-50%, -50%);
     min-inline-size: max(100%, var(--sm-hit-target-min, 0px));
-    min-block-size: max(100%, var(--sm-hit-target-min, 0px));
+    min-block-size: max(100%, var(--sm-day-size), var(--sm-hit-target-min, 0px));
   }
 
   @media (hover: hover) {
@@ -8038,11 +8066,6 @@
   }
 
   /* `confirm`: OK, Cancel and the input mode. */
-  /* The browser's own limit is narrower than the surface on a small screen. */
-  .sm-date-picker--confirm .sm-date-picker__dialog {
-    max-inline-size: calc(100% - 32px);
-  }
-
   .sm-date-picker--confirm .sm-date-picker__nav-group {
     margin-inline-start: auto;
   }
@@ -8191,7 +8214,7 @@
     }
 
     .sm-date-picker__cell:has(> .sm-date-picker__day--in-range) {
-      padding-block: 1px;
+      padding-block: max(1px, calc((var(--sm-day-size) - var(--sm-day-fit)) / 2 - 1px));
       border-block: 1px solid Highlight;
     }
   }

@@ -2668,7 +2668,9 @@ export class SurfaceScrollFieldElement extends SurfaceElement {
      * what its own setter saw last.
      */
     const write = (name, value) => {
-      const proto = Object.getPrototypeOf(control);
+      // The prototype of the element class: a customized built-in has more in
+      // its chain, and these setters take an element of another window too.
+      const proto = select ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
       Object.getOwnPropertyDescriptor(proto, name).set.call(control, value);
     };
 
@@ -4510,19 +4512,24 @@ export class SurfaceDatePickerElement extends SurfaceElement {
 
     /** A date before another: a longer year is a later one. */
     const before = (a, b) => a.length - b.length < 0 || (a.length === b.length && a < b);
+    /** `max`, and never over 9999: a form and a server take four digits. */
+    const lastDay = (at) => {
+      const { max } = inputs[at];
+      return max && before(max, "9999-12-31") ? max : "9999-12-31";
+    };
     /** Why the draft of one field cannot be confirmed, or "". */
     const problem = (values, at) => {
       const value = values[at];
-      const { min, max } = inputs[at];
+      const { min } = inputs[at];
       if (fields[at]?.validity.badInput) return "incomplete";
       if (!value) return "empty";
       if (min && before(value, min)) return "min";
-      if (max && before(max, value)) return "max";
+      if (before(lastDay(at), value)) return "max";
       return at === 1 && values[0] && before(value, values[0]) ? "order" : "";
     };
     const message = (kind, at) => {
       const text = fieldsBox?.getAttribute(`data-sm-error-${kind}`) || "";
-      const iso = (kind === "min" ? inputs[at].min : inputs[at].max) || "";
+      const iso = kind === "min" ? inputs[at].min : kind === "max" ? lastDay(at) : "";
       if (!iso) return text;
       const [y, m, d] = iso.split("-").map(Number);
       const date = errorDate
@@ -4541,7 +4548,9 @@ export class SurfaceDatePickerElement extends SurfaceElement {
       confirmButton.disabled = !complete;
       let text = "";
       for (const [at, field] of fields.entries()) {
-        const kind = state.touched[at] ? problems[at] : "";
+        // The order is about both fields.
+        const left = state.touched[at] || (problems[at] === "order" && state.touched.some(Boolean));
+        const kind = left ? problems[at] : "";
         if (kind) {
           field.setAttribute("aria-invalid", "true");
           if (errorText) field.setAttribute("aria-describedby", errorText.id);
@@ -4573,7 +4582,7 @@ export class SurfaceDatePickerElement extends SurfaceElement {
       if (!state) return;
       for (const [at, field] of fields.entries()) {
         field.min = inputs[at].min;
-        field.max = inputs[at].max;
+        field.max = lastDay(at);
         // A partly typed date reads as "" and stays.
         if (field.value !== state.values[at]) field.value = state.values[at];
       }
@@ -4595,13 +4604,32 @@ export class SurfaceDatePickerElement extends SurfaceElement {
     };
     /** Show the month of the draft, when it has a date. */
     const viewDraft = () => {
-      const iso = draft()?.values.find((value) => value && Number.parseInt(value, 10) >= 100);
+      const iso = draft()?.values.find(
+        (value) => value && Number.parseInt(value, 10) >= 100 && Number.parseInt(value, 10) <= 9999
+      );
       if (!iso) return;
       viewYear = Number.parseInt(iso, 10);
       viewMonth = Number.parseInt(iso.slice(-5, -3), 10);
     };
+    /** An input no longer holds what the draft started from. */
+    const stale = () => committed().some((value, at) => value !== draft()?.base[at]);
+    // `stepUp`, or the setter of the prototype, changes an input and nothing
+    // reports it. So the inputs are compared while a draft is open.
+    let watching = 0;
+    const watchDraft = () => {
+      watching ||= setInterval(() => {
+        if (!draft()) {
+          clearInterval(watching);
+          watching = 0;
+        } else if (stale()) {
+          follow();
+        }
+      }, 100);
+    };
+    signal.addEventListener("abort", () => clearInterval(watching), { once: true });
     /** Draw all that the draft says. The focus stays in the grid. */
     const paint = () => {
+      watchDraft();
       const stop = grid?.contains(document.activeElement)
         ? Number.parseInt(document.activeElement?.getAttribute("data-sm-date")?.slice(-2) || "1", 10)
         : undefined;
@@ -4625,7 +4653,7 @@ export class SurfaceDatePickerElement extends SurfaceElement {
     const follow = () => {
       const state = draft();
       if (!state) return;
-      if (committed().some((value, at) => value !== state.base[at])) {
+      if (stale()) {
         closeYears();
         seed(true);
       } else {
@@ -4637,7 +4665,8 @@ export class SurfaceDatePickerElement extends SurfaceElement {
     const accept = () => {
       const state = draft();
       if (!state) return;
-      if (committed().some((value, at) => value !== state.base[at])) {
+      // A write since the last comparison: show it first.
+      if (stale()) {
         follow();
         return;
       }
@@ -4647,7 +4676,7 @@ export class SurfaceDatePickerElement extends SurfaceElement {
       const changed = inputs.filter((field, at) => {
         if (field.value === state.values[at]) return false;
         // The setter of the browser, or React does not see the change.
-        Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value").set.call(field, state.values[at]);
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, state.values[at]);
         return true;
       });
       for (const field of changed) {
@@ -4692,7 +4721,7 @@ export class SurfaceDatePickerElement extends SurfaceElement {
         this._draft = null;
       } else if (!state) {
         seed(false);
-      } else if (committed().some((value, at) => value !== state.base[at])) {
+      } else if (stale()) {
         seed(true);
       } else {
         // The element was moved or written again: the draft stays.

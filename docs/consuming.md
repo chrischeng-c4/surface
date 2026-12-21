@@ -386,6 +386,14 @@ the [options](material-web/pickers.md#confirm-modal-and-range-builders).
   year is the browser's.
 - Update the markup, the script and the style sheet together.
 
+The style sheet also changes date pickers without `confirm`; their markup is the
+same:
+
+- A modal picker keeps 16 px to each side of a narrow window.
+- On a narrow screen the days get smaller and the header may wrap, so the dialog
+  does not scroll sideways.
+- The two inputs of a range on the page stand in one row, under their labels.
+
 ## Modals cover the page layers
 
 An open modal dialog, side sheet, bottom sheet, date picker or navigation drawer

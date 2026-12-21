@@ -366,7 +366,7 @@ export const confirmChecks = async (tools) => {
       evaluate(`(() => { const dialog = ${q(id, "dialog")}; const days = ${all(id, ".sm-date-picker__day")};
         const box = days[10].getBoundingClientRect(); const below = days[17].getBoundingClientRect();
         return { over: dialog.scrollWidth - dialog.clientWidth, width: box.width, height: box.height,
-          target: Number.parseFloat(getComputedStyle(days[10], "::after").minHeight) || 0, pitch: below.top - box.top }; })()`);
+          target: Number.parseFloat(getComputedStyle(days[10], "::after").height) || 0, pitch: below.top - box.top }; })()`);
     for (const width of [390, 320]) {
       await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false });
       for (const name of ["plain", "sept"]) {
