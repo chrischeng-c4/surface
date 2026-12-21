@@ -43,20 +43,31 @@ export const confirmChecks = async (tools) => {
     evaluate(`(() => { const p = ${q(id, ".sm-date-picker__field-error")};
       const bad = ${all(id, '[data-sm-date-field][aria-invalid="true"]')};
       return [p.textContent, bad.map((e) => e.dataset.smDateField), bad.every((e) => e.getAttribute("aria-describedby") === p.id)]; })()`);
-  /** Type a date with the keys, in the order of the browser's language. */
+  /** The segments of a date field in this browser: a spare field says. */
+  let order;
+  const segments = async () => {
+    await evaluate(`(() => { const f = document.createElement("input"); f.type = "date"; f.id = "spare"; f.value = "2001-02-03"; document.body.append(f); f.focus(); return true; })()`);
+    await press("7");
+    const got = await evaluate(`(() => { const f = document.getElementById("spare"); const v = f.value; f.remove(); return v; })()`);
+    if (got.startsWith("2001-07")) return ["month", "day", "year"];
+    return got.endsWith("02-07") ? ["day", "month", "year"] : ["year", "month", "day"];
+  };
+  /** Type a date with the keys, in the order of the field. */
   const type = async (id, which, iso) => {
-    await evaluate(`${field(id, which)}.focus(); true`);
-    const order = await evaluate(`new Intl.DateTimeFormat(navigator.language).formatToParts(new Date()).map((p) => p.type).filter((t) => t !== "literal")`);
+    // With `max` the year takes four digits and moves on by itself.
+    const moves = await evaluate(`${field(id, which)}.focus(), ${field(id, which)}.max !== ""`);
     const [year, month, dayOfMonth] = iso.split("-");
     const text = { year, month, day: dayOfMonth };
     for (const [at, part] of order.entries()) {
       for (const digit of text[part]) await press(digit);
-      if (part === "year" && at < order.length - 1) await press("ArrowRight");
+      if (part === "year" && !moves && at < order.length - 1) await press("ArrowRight");
     }
   };
   /** A value without the keys, as a paste or the native calendar gives it. */
   const fill = (id, which, value) =>
     evaluate(`(() => { const f = ${field(id, which)}; f.value = "${value}"; f.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
+  /** Leave the fields. A date field has several Tab stops of its own. */
+  const leave = (id) => evaluate(`${q(id, "[data-sm-date-close]")}.focus(); true`);
   const start = async (body, options) => {
     await load(body, options);
     await watch();
@@ -114,7 +125,7 @@ export const confirmChecks = async (tools) => {
     is("a pick enables OK", await okOff("none"), false);
     is("the other picker keeps its value", await values("ok"), ["2027-03-25"]);
     await evaluate(`${q("none", "[data-sm-date-confirm]")}.focus(); ${q("none", "input[name]")}.value = ""; true`);
-    is("a script write of an empty value: OK turns off and the focus stays in the dialog", [await okOff("none"), await focused()], [false, "sm-date-picker__action-btn"]);
+    is("a script write of the value that it has keeps the draft", [await okOff("none"), await focused()], [false, "sm-date-picker__action-btn"]);
   });
 
   await section("confirm: writes and reset while open", async () => {
@@ -144,7 +155,7 @@ export const confirmChecks = async (tools) => {
     is("an earlier second day is the new start", [await chosen("blank"), await okOff("blank")], [["2026-12-29"], true]);
     await next("blank");
     await day("blank", "2027-01-05");
-    is("a draft over two months: OK is on", [await chosen("blank"), await between("blank"), await okOff("blank")], [["2027-01-05"], 6, false]);
+    is("a draft over two months: OK is on", [await chosen("blank"), await between("blank"), await okOff("blank")], [["2027-01-05"], 4, false]);
     await ok("blank");
     is("OK writes both ends: one input and one change for each", [await log(), await values("blank")], [["input:a", "change:a", "input:b", "change:b"], ["2026-12-29", "2027-01-05"]]);
     await toggle("pair");
@@ -165,6 +176,8 @@ export const confirmChecks = async (tools) => {
 
   await section("confirm: input mode", async () => {
     await start(form("german", "ok"));
+    order = await segments();
+    await log();
     await toggle("german");
     const button = () => evaluate(`${q("german", "[data-sm-date-mode]")}.getAttribute("aria-label")`);
     is("the toggle names the text mode", await button(), "Tippen");
@@ -192,16 +205,15 @@ export const confirmChecks = async (tools) => {
 
     await toggle("ok");
     await mode("ok");
+    await evaluate(`${field("ok", "date")}.focus(); true`);
     await fill("ok", "date", "2027-03-01");
-    await press("Tab");
+    await leave("ok");
     is("a date before min, after the field is left", [(await error("ok"))[0], await okOff("ok")], ["Choose a date from March 5, 2027.", true]);
     await fill("ok", "date", "");
     is("an empty field", (await error("ok"))[0], "Enter a date");
     await evaluate(`${field("ok", "date")}.focus(); true`);
     await press("1");
-    await press("Tab");
-    await press("Tab");
-    await press("Tab");
+    await leave("ok");
     is("a partly typed date", [await evaluate(`${field("ok", "date")}.validity.badInput`), (await error("ok"))[0]], [true, "Enter a complete date"]);
     await press("Escape");
     is("Escape in input mode cancels", [await open("ok"), await values("ok"), await log()], [false, ["2027-03-20"], []]);

@@ -2,7 +2,10 @@
 //! keyboard" table of `docs/material-web/pickers.md`. The runner sets the date
 //! of the browser to 2026-12-10.
 
-use surface_material_html::{date_picker, CalendarDate, DatePickerOptions, Node, Plain};
+use surface_material_html::{
+    date_picker, date_range_picker, CalendarDate, DatePickerOptions, DateRangePickerOptions, Node,
+    Plain,
+};
 use surface_material_tokens::typography::TypeRole;
 
 use crate::case::{
@@ -45,6 +48,8 @@ const OK: &str = "[data-sm-date-confirm]";
 const CANCEL: &str = "[data-sm-date-close]";
 const MODE: &str = "[data-sm-date-mode]";
 const FIELD_INPUT: &str = "[data-sm-date-field]";
+/// A field without the focus: input mode focuses the first one.
+const END_FIELD: &str = "[data-sm-date-field=\"end\"]";
 const LABEL: &str = ".sm-date-picker__input-field label";
 const ERROR: &str = ".sm-date-picker__field-error";
 
@@ -66,6 +71,14 @@ fn confirm_cases(f: &mut Family) {
     f.page("date-confirm-empty", &confirm("empty", 0));
     f.page("date-confirm-late", &confirm("late", 24));
     f.page_without_script("date-confirm-plain", &confirm("bare", 16));
+    let pair = DateRangePickerOptions::<Plain>::new("pair", "a", "b", "Stay")
+        .range(Some(day(9)), Some(day(16)))
+        .confirm(true)
+        .open(true);
+    f.page(
+        "date-confirm-range",
+        &date_range_picker(pair).into_iter().collect::<Vec<_>>(),
+    );
     let input = |check: Check| check.before(Action::Click(MODE));
     let invalid = |check: Check| {
         check
@@ -75,10 +88,18 @@ fn confirm_cases(f: &mut Family) {
     };
     for (name, selector, expect) in [
         ("ok-color", OK, Expect::color("color", role("primary"))),
-        ("cancel-color", CANCEL, Expect::color("color", role("primary"))),
+        (
+            "cancel-color",
+            CANCEL,
+            Expect::color("color", role("primary")),
+        ),
         ("ok-type", OK, Expect::Type(TypeRole::LabelLarge)),
         ("ok-height", OK, Expect::at_least("rect.height", 40.0)),
-        ("cancel-height", CANCEL, Expect::at_least("rect.height", 40.0)),
+        (
+            "cancel-height",
+            CANCEL,
+            Expect::at_least("rect.height", 40.0),
+        ),
         (
             "order",
             CANCEL,
@@ -102,16 +123,7 @@ fn confirm_cases(f: &mut Family) {
     );
     for (name, selector, expect) in [
         ("field-height", FIELD_INPUT, Expect::px("rect.height", 56.0)),
-        (
-            "field-edge",
-            FIELD_INPUT,
-            Expect::color("border-top-color", role("outline")),
-        ),
-        (
-            "field-type",
-            FIELD_INPUT,
-            Expect::Type(TypeRole::BodyLarge),
-        ),
+        ("field-type", FIELD_INPUT, Expect::Type(TypeRole::BodyLarge)),
         ("label-type", LABEL, Expect::Type(TypeRole::BodySmall)),
         (
             "label-color",
@@ -123,6 +135,16 @@ fn confirm_cases(f: &mut Family) {
             Check::new(FIELD, name, "date-confirm", selector, expect).modes(SCHEMES),
         ));
     }
+    f.check(input(
+        Check::new(
+            FIELD,
+            "field-edge",
+            "date-confirm-range",
+            END_FIELD,
+            Expect::color("border-top-color", role("outline")),
+        )
+        .modes(SCHEMES),
+    ));
     for (name, expect) in [
         (
             "field-focus-edge",
@@ -167,8 +189,8 @@ fn confirm_cases(f: &mut Family) {
         Check::new(
             FORCED_INPUT,
             "forced-field-edge",
-            "date-confirm",
-            FIELD_INPUT,
+            "date-confirm-range",
+            END_FIELD,
             Expect::color("border-top-color", "CanvasText"),
         )
         .modes(FORCED),
