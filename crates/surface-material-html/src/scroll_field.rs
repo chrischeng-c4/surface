@@ -28,6 +28,9 @@ impl ScrollFieldSize {
     }
 }
 
+/// A number range of more values than this draws no column.
+const MAX_COLUMN_VALUES: i128 = 201;
+
 /// A named choice inside [`ScrollFieldKind::Choices`].
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -150,7 +153,8 @@ impl<'a, H: Host> ScrollFieldOptions<'a, H> {
 ///
 /// Emits a zero-JS native `<input type="number" role="spinbutton">` (for
 /// `Numeric`) or `<select>` (for `Choices`) paired with step buttons and a
-/// snap-scroll drum wheel.
+/// snap-scroll drum wheel. The column has each value; a number range of more
+/// than 201 values draws none.
 ///
 /// Returns `None` for an invalid `id`, blank `name` or `label`, invalid numeric
 /// bounds (`min >= max` or `step <= 0`), empty choices, invalid choice entries,
@@ -180,7 +184,10 @@ pub fn scroll_field<H: Host>(options: ScrollFieldOptions<'_, H>) -> Option<Node<
 
     let mut wheel = Element::new("ul")
         .attr("class", "sm-scroll-field__wheel")
-        .flag("aria-hidden", true);
+        .flag("aria-hidden", true)
+        // A scroll box is a Tab stop in some browsers; the field is the stop.
+        .attr("tabindex", "-1");
+    let mut has_column = true;
     let mut native_control: Element<H>;
     let mut unit_label: Option<&str> = None;
 
@@ -212,9 +219,13 @@ pub fn scroll_field<H: Host>(options: ScrollFieldOptions<'_, H>) -> Option<Node<
                 .attr("aria-valuemax", max.to_string())
                 .attr("aria-valuenow", clamped.to_string());
 
-            let total_steps = ((max - min) / step).min(60);
-            for i in 0..=total_steps {
-                let v = min + i * step;
+            // In i128: a range of i64 can be wider than i64.
+            let count = (i128::from(max) - i128::from(min)) / i128::from(step) + 1;
+            has_column = count <= MAX_COLUMN_VALUES;
+            let count = if has_column { count } else { 0 };
+            for i in 0..count {
+                // Each value of the column is inside the range of i64.
+                let v = (i128::from(min) + i * i128::from(step)) as i64;
                 let item_class = if v == clamped {
                     "sm-scroll-field__option sm-scroll-field__option--active"
                 } else {
@@ -339,7 +350,9 @@ pub fn scroll_field<H: Host>(options: ScrollFieldOptions<'_, H>) -> Option<Node<
             .into_node(),
     );
     root.push_child(body.into_node());
-    root.push_child(wheel.into_node());
+    if has_column {
+        root.push_child(wheel.into_node());
+    }
 
     if let (Some(text), Some(sid)) = (support_text, support_id) {
         root.push_child(

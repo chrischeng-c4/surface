@@ -307,6 +307,41 @@ the track before. For an existing application:
 Markup of your own, without the Rust builders, gets the same behavior. Add
 `data-sm-value-format` on the input for a format.
 
+## Scroll field column
+
+The column of an HTML scroll field now shows the selected value in its middle
+row and selects with a wheel, a finger or a mouse
+([issue 509](https://github.com/chrischeng-c4/surface/issues/509)). Deploy
+`surface-material.css` and `surface-elements.js` from one revision. See the
+[scroll field rules](material-web/inputs-extended.md#behavior-and-keyboard-issue-509).
+For an existing application:
+
+- A scroll of the column changes the value. Your `change` listener now runs for
+  it.
+- A click on a row and a step button fire `input` and then `change`. They fired
+  only `change` before. A press that does not change the value, for example a
+  step button at the end, fires nothing.
+- A read-only number input is no longer changed by the step buttons or the rows.
+- PageUp and PageDown in the field move by 10 steps or choices. Home and End in
+  a choice field go to the first and last choice. None of them scrolls the page.
+- The column lists each value up to 201. It stopped at 61 before. A range of
+  more than 201 values has no column.
+- Without the script the column and the step buttons are not shown.
+- The column has `tabindex="-1"`, one empty row at each end, no scrollbar,
+  `position: relative` and `overscroll-behavior: contain`. A disabled column has
+  `overflow-y: hidden`. Check a rule of your own for
+  `.sm-scroll-field__wheel`.
+- The script sets `value` and `valueAsNumber` (or `selectedIndex`), `stepUp` and
+  `stepDown` on the control itself, to see your writes. They do what they did.
+  It may replace the rows of the column, so do not keep a reference to a row.
+  The column follows a write in a microtask, not at once.
+- The events from the script have `isTrusted` `false`. Shift does not change
+  PageUp and PageDown. A slow scroll with pauses of more than 150 ms picks
+  values on the way.
+
+Markup of your own, without the Rust builders, gets the same behavior. The
+column needs the rows as its direct children.
+
 ## Modals cover the page layers
 
 An open modal dialog, side sheet, bottom sheet, date picker or navigation drawer

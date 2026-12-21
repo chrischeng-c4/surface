@@ -78,11 +78,17 @@
   }
 
   .sm-scroll-field__wheel {
+    position: relative;
     display: flex;
     flex-direction: column;
+    box-sizing: content-box;
     max-block-size: calc(var(--sm-sf-row-h) * 3);
     overflow-y: auto;
+    /* At the ends of the column the page does not move. */
+    overscroll-behavior: contain;
     scroll-snap-type: y mandatory;
+    scrollbar-width: none;
+    user-select: none;
     padding: 0;
     margin: 0;
     list-style: none;
@@ -91,7 +97,24 @@
     background-color: var(--md-sys-color-surface);
   }
 
+  /* One empty row at each end, so the first and the last can be in the middle. */
+  .sm-scroll-field__wheel::before,
+  .sm-scroll-field__wheel::after {
+    content: "";
+    flex: 0 0 var(--sm-sf-row-h);
+  }
+
+  .sm-scroll-field__wheel[hidden] {
+    display: none;
+  }
+
+  .sm-scroll-field__wheel--dragging {
+    scroll-snap-type: none;
+    cursor: grabbing;
+  }
+
   .sm-scroll-field__option {
+    flex: none;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -147,6 +170,24 @@
 
   .sm-scroll-field--disabled .sm-scroll-field__option--active {
     background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 12%, transparent);
+  }
+
+  /* No scroll selection: the script still shows the value in the middle. */
+  .sm-scroll-field--disabled .sm-scroll-field__wheel {
+    overflow-y: hidden;
+  }
+
+  /* A script or a fieldset may disable the control alone. A rule of its own: a
+     browser without :has() keeps the rule above. */
+  .sm-scroll-field:has(:is(.sm-scroll-field__input, .sm-scroll-field__select):disabled)
+    .sm-scroll-field__wheel {
+    overflow-y: hidden;
+  }
+
+  /* Without the script the column and the step buttons do nothing. */
+  surface-scroll-field:not(:defined)
+    :is(.sm-scroll-field__wheel, .sm-scroll-field__step) {
+    display: none;
   }
 
   @media (forced-colors: active) {
