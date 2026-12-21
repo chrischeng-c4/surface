@@ -546,7 +546,7 @@ Source names: **APG** is the
 | Events | A value that the user commits fires `input` where the native control does, then one `change`. A draft that is cancelled fires none | Platform | Planned for the new paths |
 | Page behind a modal | It does not scroll. See below | [APG modal dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/): content outside is inert | Met for dialogs, sheets, date pickers and the modal drawer |
 | `aria-haspopup` | A menu trigger has `menu`, and the date picker toggle has `dialog`, as today. The script adds nothing to a trigger that the application owns, also not one that opens a dialog, sheet or drawer. The application may write `aria-haspopup="dialog"`, and the script keeps it | ARIA `aria-haspopup`: it fits a trigger that shows it opens a popup, and authors are advised to avoid it otherwise | Met |
-| Links in an overlay | A link that closes a dialog, sheet or modal drawer also goes to its address. See [links in overlays](#links-in-overlays-issue-553) | HTML link behavior; [APG modal dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/) | Planned |
+| Links in an overlay | A link that closes a dialog, sheet or modal drawer also goes to its address. See [links in overlays](#links-in-overlays-issue-553) | HTML link behavior; [APG modal dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/) | Met |
 
 ### How the one stop works
 
@@ -600,11 +600,12 @@ its own part.
 
 ### Links in overlays (issue 553)
 
-One rule for the HTML dialog, sheet and modal drawer
+One rule for the HTML dialog, the sheet (modal or standard) and the modal drawer
 ([issue 553](https://github.com/chrischeng-c4/surface/issues/553)). A *close
-link* is an `<a href>` that is, or is inside, the close control of the overlay
-(`data-sm-dialog-close`, `data-sm-sheet-close`, `data-sm-drawer-close`). A
-*destination* is a `.sm-drawer__link` with `href` in a modal drawer.
+link* is an `<a href>` that has the close attribute of the overlay
+(`data-sm-dialog-close`, `data-sm-sheet-close`, `data-sm-drawer-close`), or is
+inside or around the element that has it. A *destination* is a
+`.sm-drawer__link` with `href` in a modal drawer.
 
 - A plain click or Enter on a close link closes the overlay, and the browser
   follows the link. The script does not call `preventDefault()`. A close
@@ -626,7 +627,8 @@ link* is an `<a href>` that is, or is inside, the close control of the overlay
   the position and the start of the Tab order to the target. The focus does not
   return to the trigger, so neither is undone. It returns when the target is not
   shown, for example a hash route, and when the application called
-  `preventDefault()`.
+  `preventDefault()`. An empty `#` and `#top` count as shown: the browser goes to
+  the top of the page.
 - In the other cases the focus returns to the trigger, as before. After a link,
   that focus does not scroll the page. If the application moved the focus after
   the overlay closed, it stays there.

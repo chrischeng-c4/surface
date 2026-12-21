@@ -46,7 +46,7 @@ for `surface-material-html`:
 | Mode | Behavior |
 | --- | --- |
 | JavaScript off | Server-rendered `open(true)` modal `<dialog>` or standard `<aside>` displays in place; forms inside submit natively. |
-| JavaScript on (`<surface-sheet>`) | External `[data-sm-sheet-open="{id}"]` triggers open modal sheets via `showModal()` (or toggle `.sm-sheet--open` on standard sheets). Modal sheets trap focus, close on `[data-sm-sheet-close]`, backdrop click (unless disabled), or `Escape` (respecting **Escape layer isolation** when an inner menu/tooltip/select is open), and **restore focus to the invoking trigger** on close. The scrim of a modal sheet covers the other layers of the page, also a snackbar: see [modals cover the page layers](../consuming.md#modals-cover-the-page-layers). |
+| JavaScript on (`<surface-sheet>`) | External `[data-sm-sheet-open="{id}"]` triggers open modal sheets via `showModal()` (or toggle `.sm-sheet--open` on standard sheets). Modal sheets trap focus, close on `[data-sm-sheet-close]`, backdrop click (unless disabled), or `Escape` (respecting **Escape layer isolation** when an inner menu/tooltip/select is open), and **restore focus to the invoking trigger** on close. A link with `data-sm-sheet-close` closes a sheet, modal or standard, and is followed: see [links in overlays](../md3-ux-contract.md#links-in-overlays-issue-553). The scrim of a modal sheet covers the other layers of the page, also a snackbar: see [modals cover the page layers](../consuming.md#modals-cover-the-page-layers). |
 
 ### Material rules
 
@@ -84,7 +84,7 @@ the flow of the page.
 | Without JavaScript | The handle button is not shown. The strip of a sheet that does not close by its scrim stays | Shared rule | Planned |
 | Forced colors | The handle keeps its `CanvasText` fill and gets a system color focus ring | Platform | Planned |
 | Right-to-left | The handle is centered; nothing mirrors | Surface rule | Met |
-| Links | A close link closes the sheet, modal or standard, and the browser follows it. A click that opens somewhere else leaves it open | [Links in overlays](../md3-ux-contract.md#links-in-overlays-issue-553) | Planned |
+| Links | A close link closes the sheet, modal or standard, and the browser follows it. A click that opens somewhere else leaves it open | [Links in overlays](../md3-ux-contract.md#links-in-overlays-issue-553) | Met |
 
 The script moves the surface with a constructable stylesheet, not an inline
 style. Fling speed does not count. Under reduced motion the surface goes back at

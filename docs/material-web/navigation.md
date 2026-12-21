@@ -91,7 +91,7 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 
 - A modal drawer is a `<dialog id="{id}" class="sm-drawer sm-drawer--modal" aria-label="{label}">`, with `open` when the server renders it open. A standard drawer is a `div`.
 - A modal drawer holds `<div class="sm-drawer__scrim" data-sm-drawer-close aria-hidden="true">` and `<nav class="sm-drawer__panel">`, which has no `aria-label`: the name is given once.
-- External toggle buttons use `data-sm-drawer-toggle="{id}"`; close controls inside the drawer use `data-sm-drawer-close`. The script prevents the default action of a close control, so a link with `data-sm-drawer-close` closes the drawer and does not navigate.
+- External toggle buttons use `data-sm-drawer-toggle="{id}"`; close controls inside the drawer use `data-sm-drawer-close`. In a modal drawer, a link with `data-sm-drawer-close` closes it and the browser follows the link; a destination (`.sm-drawer__link`) closes it too. In a standard drawer the script prevents the default action of a close control, so such a link does not navigate. See [links in overlays](../md3-ux-contract.md#links-in-overlays-issue-553).
 - Drawer links use `.sm-drawer__link` (`--active`, `--disabled`), `.sm-drawer__icon`, `.sm-drawer__label`, and optional non-empty `.sm-drawer__badge`.
 
 ### Material rules
@@ -123,7 +123,7 @@ apply.
 | First focus | `autofocus`, else the current destination, else the first control. Also when the server renders it open. A current destination low in a long drawer is scrolled into view | Contract, pillar 5 | Met |
 | Return focus | To the toggle that opened it | Contract, pillar 5 | Met |
 | Escape | An inner overlay closes first | Contract, Escape layers | Met |
-| Links | A close link closes the modal drawer and the browser follows it. A click that opens somewhere else leaves it open. A destination (`.sm-drawer__link`) closes it too, also for `#section` and a route of the application, unless it has `data-sm-drawer-keep-open` | [Links in overlays](../md3-ux-contract.md#links-in-overlays-issue-553) | Planned |
+| Links | A close link closes the modal drawer and the browser follows it. A click that opens somewhere else leaves it open. A destination (`.sm-drawer__link`) closes it too, also for `#section` and a route of the application, unless it has `data-sm-drawer-keep-open` | [Links in overlays](../md3-ux-contract.md#links-in-overlays-issue-553) | Met |
 | Page behind | Inert, and it does not scroll. Tab does not reach it. At the last control Chrome may give the focus to its own toolbar; the script no longer wraps Tab | [Page lock](../md3-ux-contract.md#page-lock-behind-a-modal) | Met |
 | Without the script | A server-open modal drawer (`[open]`) sits in the page flow without a scrim, as a server-open dialog does; a closed one stays hidden, and `.sm-drawer--open` that a script of the application sets alone gives the overlay. An open `<dialog>` is `absolute` by default, so this state (`surface-drawer:not(:defined)`) sets `position: static`, no margin, border or own size, and a `relative` panel. Measured: the drawer is 300 wide and the next element follows it | [Dialog](dialog.md) | Met |
 | Right-to-left | Opens from the right | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
@@ -153,4 +153,4 @@ The drawer has no enter or exit motion, before or after this change.
 | Mode | Behavior |
 | --- | --- |
 | JavaScript off | Top app bar, rail, standard drawer, skip link, and all navigation `<a>` links work natively. A server-open modal drawer is in the page flow without a scrim; a closed one is hidden. |
-| JavaScript on (`<surface-drawer>`) | Syncs `aria-expanded` and `aria-controls="{id}"` on `[data-sm-drawer-toggle="{id}"]`. Toggling opens/closes `.sm-drawer--open` and `data-sm-open`. A modal drawer opens with `showModal()`: see [behavior and keyboard](#behavior-and-keyboard-issue-509). Clicking `[data-sm-drawer-close]` (including the scrim) or pressing `Escape` closes it, and closing restores focus to the trigger. |
+| JavaScript on (`<surface-drawer>`) | Syncs `aria-expanded` and `aria-controls="{id}"` on `[data-sm-drawer-toggle="{id}"]`. Toggling opens/closes `.sm-drawer--open` and `data-sm-open`. A modal drawer opens with `showModal()`: see [behavior and keyboard](#behavior-and-keyboard-issue-509). Clicking `[data-sm-drawer-close]` (including the scrim), a destination of a modal drawer, or pressing `Escape` closes it, and closing restores focus to the trigger, except after a `#section` link ([links in overlays](../md3-ux-contract.md#links-in-overlays-issue-553)). |
