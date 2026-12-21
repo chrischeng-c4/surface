@@ -681,6 +681,9 @@ What stays:
 - The target element and the scrollbar are read when the element upgrades and
   before each `showModal()` of the element, not before the application's own
   `showModal()` call. Such a modal is locked with what was read last.
+- Elements that upgrade together share one reading. If the CSS of the page
+  changes in that same task, a `showModal()` that the application calls uses
+  the older reading. Every modal that Surface opens reads again.
 - Safari, Firefox and touch hardware were not measured.
 
 The canvas track has its own rule: see
