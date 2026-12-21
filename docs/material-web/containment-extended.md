@@ -317,15 +317,17 @@ right-to-left), the page also scrolled sideways, to 1418 at 1280 and 528 at
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
 | Window edge, `Top` and `Bottom` | The open popup moves sideways until it is 8 px inside the window. Plain and rich, on hover, focus and server-open, after a resize, inside a scrolling dialog. No sideways scroll of the page | Canvas tooltip placement; the 8 px is a Surface rule | Met |
-| Scrolling dialog | The popup stays inside the content box of the dialog, which would cut it off. The box is the limit, with no 8 px of its own | Surface rule | Met |
-| No room for the width | A popup wider than the window less 16 px, or than the content box of a scrolling dialog, becomes narrower and its text wraps. A rich popup is 200 px at the least; if that is still too wide, the start side of the text stays inside (left, or right in right-to-left) | Surface rule | Met |
+| Box that clips | In the content of a scrolling dialog, the panel of a drawer or the surface of a sheet, the popup also stays inside that box, which would cut it off. The box has no 8 px of its own; the 8 px of the window still hold. `Top` and `Bottom` flip at the top and bottom of the box, and `Start` and `End` count the room inside it | Surface rule | Met |
+| No room for the width | A popup wider than the window less 16 px, or than the box that clips it, becomes narrower and its text wraps. A rich popup is 200 px at the least; if that is still too wide, the start side of the text stays inside (left, or right in right-to-left) | Surface rule | Met |
 | Window edge, `Start` and `End` | It flips as before. When neither side fits, it goes above, else below, and then follows the rule above | Surface rule | Met |
 | Right-to-left | The mirror image | Surface rule | Met |
 
 The script places a popup when it opens, when the window changes size, when the
 popup gets a box or another size, and when an enter animation around it ends.
 It does not follow a scroll of the page or of a container while the popup is
-open, and no container other than the content of a scrolling dialog limits it.
+open, and only the three boxes above limit it: a scrolling container of the
+application does not. Under pinch zoom the window is the layout viewport, so a
+popup can reach past the part on the screen.
 
 The move uses the constructable stylesheet that menus use: `left`, `right`,
 `translate: none` and the width, only for a popup that has to move. A popup that

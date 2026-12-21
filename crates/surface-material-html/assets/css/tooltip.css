@@ -54,6 +54,7 @@
       var(--sm-tooltip-rich-min-padding, 12px)
     );
     border-radius: var(--md-sys-shape-corner-medium, 12px);
+    overflow-wrap: anywhere;
     background-color: var(--md-sys-color-surface-container);
     color: var(--md-sys-color-on-surface-variant);
     box-shadow: var(--md-sys-elevation-level2);

@@ -309,6 +309,10 @@ export const tooltipTasks = ({ task, js, drawerMarkup }) => {
     await restore(tab);
   });
 
+  const limits = (tab, selector) =>
+    tab.evaluate(`(() => { const b = document.querySelector("${selector}"); const r = b.getBoundingClientRect(); const de = document.documentElement;
+      return { left: Math.max(r.left + b.clientLeft, 8), right: Math.min(r.left + b.clientLeft + b.clientWidth, de.clientWidth - 8),
+        edge: [Math.max(r.left, 0), Math.min(r.right, de.clientWidth)], top: Math.max(r.top, 0), bottom: Math.min(r.bottom, innerHeight), over: b.scrollWidth - b.clientWidth }; })()`);
   const sheet = (body) =>
     `<surface-sheet class="sm-sheet-host" data-sm-sheet-id="ss"><dialog id="ss" class="sm-sheet sm-sheet--side sm-sheet--modal sm-sheet--open" aria-label="Filter" open><div class="sm-sheet__surface"><div class="sm-sheet__body">${body}</div></div></dialog></surface-sheet>`;
   task("tooltip edge, server-open in a sheet that slides in", async (tab, check) => {
@@ -318,7 +322,10 @@ export const tooltipTasks = ({ task, js, drawerMarkup }) => {
     for (const id of ["l", "r"]) {
       const p = await at(tab, id);
       check(`509 tooltip in a sheet, ${id}: 8 px inside`, inside(p), detail(p));
-      if (id === "l") check("509 tooltip in a sheet, l: centered where there is room", centered(p), `${p.center} vs ${p.trigger}`);
+      if (id === "l") {
+        const box = await limits(tab, "#ss .sm-sheet__surface");
+        check("509 tooltip in a sheet, l: inside the sheet", inside(p, box.left, box.right), `${detail(p)}, box ${box.left}..${box.right}`);
+      }
     }
     await restore(tab);
   });
@@ -388,10 +395,6 @@ export const tooltipTasks = ({ task, js, drawerMarkup }) => {
     "side sheet": [sheetBox("side"), "#box .sm-sheet__surface"],
     "start side sheet": [sheetBox("side sm-sheet--edge-start"), "#box .sm-sheet__surface"],
   };
-  const limits = (tab, selector) =>
-    tab.evaluate(`(() => { const b = document.querySelector("${selector}"); const r = b.getBoundingClientRect(); const de = document.documentElement;
-      return { left: Math.max(r.left + b.clientLeft, 8), right: Math.min(r.left + b.clientLeft + b.clientWidth, de.clientWidth - 8),
-        top: Math.max(r.top, 0), bottom: Math.min(r.bottom, innerHeight), over: b.scrollWidth - b.clientWidth }; })()`);
   const row = (cls, a, b) => `<div class="tt-line ${cls}">${a}${b}</div>`;
   for (const [kind, [markup, selector]] of Object.entries(BOXES)) {
     for (const width of [1280, 390]) {
@@ -412,7 +415,10 @@ export const tooltipTasks = ({ task, js, drawerMarkup }) => {
             const p = await at(tab, id);
             const box = await limits(tab, selector);
             const name = `509 tooltip in a ${kind} ${width} ${dir}, ${id}`;
-            check(`${name}: inside sideways`, inside(p, box.left, box.right), `${detail(p)}, box ${box.left}..${box.right}`);
+            // Beside its trigger a popup keeps no 8 px: it is only not cut.
+            const beside = p.placement === "start" || p.placement === "end";
+            const fits = beside ? inside(p, box.edge[0], box.edge[1]) : inside(p, box.left, box.right);
+            check(`${name}: inside sideways`, fits, `${detail(p)}, box ${box.left}..${box.right}`);
             check(`${name}: not cut at the top or bottom`, p.top >= box.top - 0.5 && p.bottom <= box.bottom + 0.5, `${p.top}..${p.bottom}, box ${box.top}..${box.bottom}, ${p.placement}`);
             check(`${name}: the box does not scroll sideways`, box.over === 0, `over=${box.over}`);
             await blur(tab);

@@ -268,7 +268,13 @@ What changes for an existing page:
   script adds. If your own CSS moves the popup, or sets one of these, check it
   at the edges: a more specific rule of yours wins over the script, and the
   two can add up. Remove a rule that was only there to keep the popup inside.
-- A popup with no room for its width wraps in a narrower box.
+- A popup with no room for its width wraps in a narrower box. A long word in a
+  rich popup now breaks too, as in a plain one.
+- In a drawer, a sheet or a scrolling dialog the popup stays inside that box,
+  and flips at its edges.
+- The script computes `data-sm-placement` again each time it places a popup,
+  from the value at the upgrade. A value that your code sets later does not
+  stay.
 - A popup that the server rendered open is now placed when the script starts,
   so it can also flip then.
 - A `start` or `end` popup with no room on either side now goes above or below.
