@@ -76,19 +76,22 @@ apply. A standard bottom sheet sits in the flow of the page.
 | Server-open modal sheet | Becomes modal when the element upgrades | [APG modal dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/) | Met |
 | Handle | On a modal bottom sheet with `show_drag_handle` and `close_on_backdrop`, the handle is a `<button class="sm-sheet__handle-wrap">` around the same `span.sm-sheet__handle`, 64 wide and centered, with a full corner. Click, Enter and Space close the sheet. The sheet has one height, so there is nothing to cycle | [Material 3 bottom sheet accessibility](https://m3.material.io/components/bottom-sheets/accessibility): the handle is a focusable button; Compose `BottomSheet`: the handle of an expanded sheet dismisses; the board | Met |
 | States | Hover 8%, press 10% and drag 16% of `on-surface-variant` behind the pill. The class `sm-sheet__handle-wrap--dragging` marks a drag. The pointer is `grab`, then `grabbing` | [State layers](../md3-ux-contract.md#pillar-3-interaction-state-layers--strict-focus-visible); the board | Met |
-| Drag | Dragging the handle down moves the surface with the pointer, for touch, mouse and pen, with pointer capture. A release more than 56 px down closes it, else it goes back. A drag up or sideways does nothing. A pointer that stays within 8 px of its start is a press, not a drag. A cancelled pointer goes back. A second finger or another mouse button does nothing. `touch-action: none` is on the handle only, so the content still scrolls. It applies to every sheet that closes by its scrim, with no option | Compose `SheetDefaults.PositionalThreshold` 56 dp; owner, 2026-12-20 | Met |
+| Drag | Dragging the handle down moves the surface with the pointer, for touch, mouse and pen, with pointer capture. A release more than 56 px down closes it, else it goes back. A drag up or sideways does nothing. A pointer that moves under 6 px on each axis is a press, not a drag, [as on the canvas](../md3-ux-contract.md#behavior-and-keyboard-issue-509). A cancelled pointer goes back. A second finger or another mouse button does nothing. `touch-action: none` is on the handle only, so the content still scrolls. It applies to every sheet that closes by its scrim, with no option | Compose `SheetDefaults.PositionalThreshold` 56 dp; owner, 2026-12-20 | Met |
 | Name | `aria-label` from the option `BottomSheetOptions::handle_label(&str)`, default `"Dismiss sheet"` | Canvas `handle_label` | Met |
 | Events | `returnValue` is `dismiss` for the button and `drag` for a drag. One `close` event | Platform | Met |
 | Focus | First focus stays on `autofocus`, else the close button. The handle is in the Tab order, before the close button. Its ring is drawn inside (offset -3 px), because the surface cuts what stands outside its corners. Closing returns focus to the trigger | Material 3 bottom sheet accessibility; contract pillar 5 | Met |
 | Other sheets | A standard sheet, and a modal sheet with `close_on_backdrop(false)`, keep today's handle: an `aria-hidden` strip with no action. `show_drag_handle(false)` removes it, as today | Owner, 2026-12-20: sheets that do not close by their scrim do not change | Met |
-| Without JavaScript | The handle button is not shown (`surface-sheet:not(:defined)`). The strip of a sheet that does not close by its scrim stays. A server-open sheet gets the handle when its element upgrades; the shift for a late script was not measured | Shared rule | Met |
+| Without JavaScript | The handle button is not shown (`surface-sheet:not(:defined)`). The strip of a sheet that does not close by its scrim stays. A server-open sheet gets the handle when its element upgrades. With a script 600 ms late, its layout shift is 0.096 with the button, 0.098 with no handle and 0.105 with the strip: the shift comes from the dialog that becomes modal, not from the button (Chrome only, one run each) | Shared rule | Met |
 | Forced colors | The handle keeps its `CanvasText` fill and gets a `CanvasText` focus ring. The hover, press and drag layers are the browser's | Platform | Met |
 | Right-to-left | The handle is centered; nothing mirrors | Surface rule | Met |
 | Links | A close link closes the sheet, modal or standard, and the browser follows it. A click that opens somewhere else leaves it open | [Links in overlays](../md3-ux-contract.md#links-in-overlays-issue-553) | Met |
 
-The script moves the surface with a constructable stylesheet, not an inline
-style, so a strict `style-src` policy allows it. During a drag the dialog has
-`overflow: visible`, so it gets no scroll box. A sheet that goes back slides for
+The script writes the distance of a drag to the property `--sm-sheet-drag` of
+the surface through CSSOM, which a strict `style-src` policy allows; the markup
+has no `style` attribute. While it is dragged, and while it slides back, the
+dialog has the class `sm-sheet--dragged` and `overflow: visible`, so it gets no
+scroll box. The property and the classes are removed when the drag ends. A sheet
+that goes back slides for
 200 ms with a Web Animation; under reduced motion it goes back at once. Fling
 speed does not count. The handle scrolls with the content of a long sheet, as
 before. `scripts/lib/sheet.mjs` covers the drag and the keys with real input in

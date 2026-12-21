@@ -245,6 +245,12 @@ What changes for an existing page:
   `BottomSheetOptions::handle_label`.
 - A rule of your application for `button` now also matches the handle.
 - Without the script the button is not shown.
+- The handle has `touch-action: none`, so a finger that starts on it does not
+  scroll the sheet. Its pointer is `grab`, then `grabbing`.
+- A drag puts the class `sm-sheet__handle-wrap--dragging` on the handle, the
+  class `sm-sheet--dragged` on the dialog and the property `--sm-sheet-drag` on
+  `.sm-sheet__surface`. All three are removed when the drag ends. Do not set
+  them in your application.
 - If you added your own drag or click handler to the handle, remove it.
 
 ## Modals cover the page layers
