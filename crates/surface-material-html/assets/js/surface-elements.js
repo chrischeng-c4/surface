@@ -3348,8 +3348,8 @@ export class SurfaceTooltipElement extends SurfaceElement {
       // A frame asked for before the element left the document does nothing.
       if (!signal.aborted && !popup.hidden) flipPlacement();
     };
-    // After the layout settled: a dialog or sheet around the tooltip opens and
-    // measures itself first.
+    // After the layout settled: a dialog around the tooltip measures itself
+    // first.
     const placeLater = () => requestAnimationFrame(() => requestAnimationFrame(place));
     window.addEventListener("resize", placeLater, { signal });
     // The enter animation of a dialog or sheet around the tooltip has ended.
@@ -3360,10 +3360,9 @@ export class SurfaceTooltipElement extends SurfaceElement {
       },
       { signal }
     );
-    // A popup that the server rendered open: at the upgrade, after the layout,
-    // and when it gets a box or another size.
+    // A popup that the server rendered open: at the upgrade, and when it gets a
+    // box or another size.
     place();
-    placeLater();
     if (typeof ResizeObserver === "function") {
       // In the next frame: `place` may change the size of the observed box.
       const observer = new ResizeObserver(() => requestAnimationFrame(place));
