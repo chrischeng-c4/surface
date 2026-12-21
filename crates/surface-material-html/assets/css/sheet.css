@@ -89,6 +89,44 @@
     opacity: 0.4;
   }
 
+  /* A sheet that closes by its scrim has a button as its handle: it closes on a
+     press and follows a drag down (issue 509). The surface cuts what stands
+     outside its corners, so the focus ring is inside. */
+  button.sm-sheet__handle-wrap {
+    flex: none;
+    align-self: center;
+    inline-size: 64px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--md-sys-shape-corner-full, 9999px);
+    background: transparent;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+  }
+
+  @media (hover: hover) {
+    button.sm-sheet__handle-wrap:hover {
+      background-color: color-mix(in srgb, var(--md-sys-color-on-surface-variant) 8%, transparent);
+    }
+  }
+
+  button.sm-sheet__handle-wrap:active {
+    background-color: color-mix(in srgb, var(--md-sys-color-on-surface-variant) 10%, transparent);
+    cursor: grabbing;
+  }
+
+  button.sm-sheet__handle-wrap:focus-visible {
+    outline: var(--md-sys-state-focus-ring-width, 3px) solid var(--md-sys-color-secondary);
+    outline-offset: calc(-1 * var(--md-sys-state-focus-ring-width, 3px));
+  }
+
+  /* Without the script the button does nothing. */
+  surface-sheet:not(:defined) button.sm-sheet__handle-wrap {
+    display: none;
+  }
+
   .sm-sheet__header {
     display: flex;
     align-items: center;
@@ -156,6 +194,10 @@
       forced-color-adjust: none;
       background-color: CanvasText;
       opacity: 1;
+    }
+
+    button.sm-sheet__handle-wrap:focus-visible {
+      outline-color: CanvasText;
     }
   }
 
