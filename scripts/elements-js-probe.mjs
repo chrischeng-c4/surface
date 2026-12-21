@@ -622,28 +622,85 @@ await same("509 search: one stop after a late script", "se-input");
 await evaluate(`{ const list = document.querySelector(".sm-search__list"); list.replaceChildren(...[...list.children].map((li) => { const next = li.cloneNode(true); next.querySelector("a, button").removeAttribute("tabindex"); return next; })); } true`);
 await same("509 search: one stop after the suggestions are replaced", "se-input");
 
-// A server-open dialog focuses the stop of its group: on the first load, and
-// when the application inserts it later.
-const openDialog = (name) => `<surface-dialog data-sm-dialog-id="od"><dialog class="sm-dialog" id="od" open><div class="sm-dialog__surface">${family[name]}</div></dialog></surface-dialog>`;
-const insert = (name, then = "") =>
-  evaluate(`document.getElementById("before").after(document.createRange().createContextualFragment(${JSON.stringify(openDialog(name))})); ${then} true`);
-for (const [name, stop] of [["segmented-single", "sg-2"], ["list-options", "ls-2"], ["button-group", "bg-2"]]) {
-  await loadScripted(openDialog(name));
-  check(`509 dialog on load: ${name} focuses the stop`, (await focused()) === stop, await focused());
+// A server-open dialog is modal at once and focuses the stop of its group: on
+// the first load, and when the application inserts it later.
+const openDialog = (body) => `<surface-dialog data-sm-dialog-id="od"><dialog class="sm-dialog" id="od" open><div class="sm-dialog__surface">${body}</div></dialog></surface-dialog>`;
+const collectErrors = () => evaluate(`window.errors = []; window.onerror = (message) => { window.errors.push(String(message)); }; true`);
+const noErrors = async (name) => {
+  await sleep(20);
+  const errors = await evaluate(`window.errors.join("; ")`);
+  check(`509 ${name}: no error`, errors === "", errors);
+};
+const dialogOnLoad = async (body) => {
+  await loadPlain(openDialog(body));
+  await collectErrors();
+  await upgrade();
+};
+const insertDialog = async (body, then = "") => {
   await loadScripted("");
-  await insert(name);
+  await collectErrors();
+  await evaluate(`document.getElementById("before").after(document.createRange().createContextualFragment(${JSON.stringify(openDialog(body))})); ${then} true`);
+};
+// Read in the task that made the dialog: modal, the application may call
+// showModal(), and the page behind takes no focus.
+const MODAL_NOW = `(() => { const d = document.getElementById("od"); const modal = d.matches(":modal");
+  let threw = ""; try { d.showModal(); } catch (e) { threw = e.name; }
+  const behind = document.getElementById("before"); behind.focus();
+  return [modal, threw, document.activeElement === behind].join(); })()`;
+const isModalNow = (name, got) => check(`509 ${name}: modal in the same task`, got === "true,,false", got);
+for (const [name, stop] of [["segmented-single", "sg-2"], ["list-options", "ls-2"], ["button-group", "bg-2"]]) {
+  await dialogOnLoad(family[name]);
+  check(`509 dialog on load: ${name} focuses the stop`, (await focused()) === stop, await focused());
+  await noErrors(`dialog on load, ${name}`);
+
+  await loadPlain(openDialog(family[name]));
+  await collectErrors();
+  isModalNow(`dialog on load, ${name}`, await evaluate(`(() => { ${js}\n;defineSurfaceElements(); return ${MODAL_NOW}; })()`));
+  await noErrors(`dialog on load, ${name}, read at once`);
+
+  await insertDialog(family[name]);
   check(`509 inserted dialog: ${name} focuses the stop`, (await focused()) === stop, await focused());
   check(`509 inserted dialog: ${name} is modal`, await evaluate(`document.getElementById("od").matches(":modal")`));
+  await noErrors(`inserted dialog, ${name}`);
+
+  await loadScripted("");
+  await collectErrors();
+  isModalNow(
+    `inserted dialog, ${name}`,
+    await evaluate(`document.getElementById("before").after(document.createRange().createContextualFragment(${JSON.stringify(openDialog(family[name]))})); ${MODAL_NOW}`)
+  );
+  await noErrors(`inserted dialog, ${name}, read at once`);
 }
-await loadScripted("");
-await insert("segmented-single", `document.getElementById("sg-4").focus();`);
+await insertDialog(family["segmented-single"], `document.getElementById("sg-4").focus();`);
 check("509 inserted dialog keeps the focus that the application set", (await focused()) === "sg-4" && (await evaluate(`document.getElementById("od").matches(":modal")`)), await focused());
-await loadScripted("");
-await insert("segmented-single", `document.getElementById("od").removeAttribute("open");`);
-check("509 a dialog closed before it became modal stays closed", !(await evaluate(`document.getElementById("od").open`)));
-await loadScripted("");
-await insert("segmented-single", `window.gone = document.getElementById("od"); gone.closest("surface-dialog").remove();`);
-check("509 a dialog removed before it became modal is left alone", await evaluate(`!gone.matches(":modal")`));
+await noErrors("inserted dialog with the focus of the application");
+
+await loadPlain(openDialog(family["segmented-single"]));
+await collectErrors();
+await evaluate(`document.getElementById("sg-4").focus(); true`);
+await upgrade();
+check("509 a late script keeps the focus in a server-open dialog", (await focused()) === "sg-4", await focused());
+await noErrors("late script in a server-open dialog");
+
+await insertDialog(family["segmented-single"], `document.getElementById("od").removeAttribute("open");`);
+check("509 a dialog closed in the same task stays closed", !(await evaluate(`document.getElementById("od").open`)));
+await noErrors("dialog closed in the same task");
+
+await insertDialog(family["segmented-single"], `window.gone = document.getElementById("od"); gone.closest("surface-dialog").remove();`);
+check(
+  "509 a dialog removed before the microtask keeps open and takes no focus",
+  await evaluate(`gone.hasAttribute("open") && !gone.contains(document.activeElement)`)
+);
+await noErrors("dialog removed before the microtask");
+
+// With no control, the focus that the browser chose stays in the dialog.
+await dialogOnLoad(`<div class="sm-dialog__content">${"<p>Text</p>".repeat(80)}</div>`);
+check("509 a server-open dialog with text only holds the focus", await evaluate(`document.getElementById("od").contains(document.activeElement)`), await focused());
+await noErrors("dialog with text only");
+// A long text before the actions: the first action gets the focus.
+await insertDialog(`<div class="sm-dialog__content">${"<p>Text</p>".repeat(80)}</div><button id="od-ok">OK</button>`);
+check("509 a server-open dialog with a long text focuses the action", (await focused()) === "od-ok", await focused());
+await noErrors("dialog with a long text");
 
 console.log(results.join("\n"));
 await close();
