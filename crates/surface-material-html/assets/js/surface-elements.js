@@ -4094,6 +4094,9 @@ export class SurfaceDatePickerElement extends SurfaceElement {
           [".sm-date-picker__panel [role='grid'], .sm-date-picker__dialog [role='grid']", grid],
           [".sm-date-picker__month-label", monthLabel],
         ].some(([selector, node]) => this.querySelector(selector) !== (node ?? null));
+        // This mounts again: all that `mount` holds is lost. A draft that the
+        // user has not confirmed (`confirm`, item 10 of issue 509) must live
+        // on the element, or be carried over here.
         if (moved) this.connectedCallback();
       });
       replaced.observe(this, { childList: true, subtree: true });
@@ -4359,8 +4362,20 @@ export class SurfaceDatePickerElement extends SurfaceElement {
       const table = document.createElement("table");
       table.className = "sm-date-picker__year-grid";
       table.setAttribute("role", "grid");
-      titleButton.id ||= `${panel.id}-title`;
-      table.setAttribute("aria-labelledby", titleButton.id);
+      // The grid is named "year", in the language of the picker: the browser
+      // has the word. Without it, the month title names the grid.
+      let name = "";
+      try {
+        name = new Intl.DisplayNames(locale || "en", { type: "dateTimeField" }).of("year") || "";
+      } catch (_error) {
+        // An old browser, or a `lang` that is no locale.
+      }
+      if (name) {
+        table.setAttribute("aria-label", name);
+      } else {
+        titleButton.id ||= `${panel.id}-title`;
+        table.setAttribute("aria-labelledby", titleButton.id);
+      }
       const body = document.createElement("tbody");
       let row = null;
       let target = null;
@@ -4408,6 +4423,9 @@ export class SurfaceDatePickerElement extends SurfaceElement {
         ArrowLeft: at - side,
         ArrowDown: at + 3,
         ArrowUp: at - 3,
+        // Five rows.
+        PageDown: Math.min(all.length - 1, at + 15),
+        PageUp: Math.max(0, at - 15),
         Home: 0,
         End: all.length - 1,
       }[event.key];
@@ -4419,13 +4437,26 @@ export class SurfaceDatePickerElement extends SurfaceElement {
     signal.addEventListener("abort", closeYears, { once: true });
 
     /**
+     * The month of today, or the nearest one with a day inside `min` and
+     * `max`, as `[year, month]`.
+     */
+    const monthOfToday = () => {
+      const now = todayIso().split("-").map(Number).slice(0, 2);
+      const [min, max] = bounds();
+      const at = ([year, month]) => year * 12 + month;
+      if (min && at(now) < at(min)) return min;
+      if (max && at(now) > at(max)) return max;
+      return now;
+    };
+
+    /**
      * Each opening shows the days, marks the day it is now and puts the Tab
      * stop. A picker that follows today moves to the month of a new day.
      */
     const refresh = () => {
       closeYears();
       readView();
-      const [year, month] = todayIso().split("-").map(Number);
+      const [year, month] = monthOfToday();
       if (followsToday() && (year !== viewYear || month !== viewMonth)) {
         viewYear = year;
         viewMonth = month;

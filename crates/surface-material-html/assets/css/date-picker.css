@@ -313,7 +313,8 @@
   }
 
   /* The fields are the control until the script runs. */
-  surface-date-picker:not(:defined) .sm-date-picker__toggle {
+  surface-date-picker:not(:defined) .sm-date-picker__toggle,
+  surface-date-picker:not(:defined) .sm-date-picker__title-icon {
     display: none;
   }
 
