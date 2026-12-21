@@ -378,6 +378,8 @@ export const scrollFieldTasks = ({ task, js }) => {
       await wheel(tab, id, 112);
       await rest(tab);
       await shows(tab, check, `509 scroll field, ${id}, disabled by the application`, id, 50);
+      const scrolls = await tab.evaluate(`getComputedStyle(document.querySelector("#${id}-box .sm-scroll-field__wheel")).overflowY`);
+      check(`509 scroll field, ${id}, disabled by the application: the column does not scroll`, scrolls === "hidden", scrolls);
     }
     await events(tab, check, "509 scroll field, disabled", "", null);
   });
@@ -575,6 +577,130 @@ export const scrollFieldTasks = ({ task, js }) => {
     check("509 scroll field, late script: column and buttons", (await shown()) === 6, `${await shown()}`);
     await shows(tab, check, "509 scroll field, late script", "n", 51);
     await shows(tab, check, "509 scroll field, late script", "c", "c12");
+  });
+
+  // React defines `value` on the node, and its `onChange` runs for an `input`
+  // or a `change` only when the value differs from what that setter last saw.
+  const TRACKER = `(() => { window.heard = []; const node = document.getElementById("n");
+    const real = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value"); let seen = node.value;
+    Object.defineProperty(node, "value", { configurable: true,
+      get() { return real.get.call(this); }, set(v) { seen = String(v); real.set.call(this, v); } });
+    for (const type of ["input", "change"]) document.addEventListener(type, () => {
+      if (node.value !== seen) { seen = node.value; window.heard.push(seen); } }, true);
+  })(); true`;
+  for (const when of ["before", "after"]) {
+    task(`scroll field, a value tracker mounted ${when} the element`, async (tab, check) => {
+      await tab.open("plain", page("ltr", number("n")), { script: false });
+      if (when === "before") await tab.evaluate(TRACKER);
+      await tab.evaluate(`import("/elements.js").then(() => true)`);
+      await next(tab);
+      if (when === "after") await tab.evaluate(TRACKER);
+      const heard = async (how) => {
+        const value = (await at(tab, "n")).value;
+        const got = await tab.evaluate(`window.heard.splice(0).join()`);
+        check(`509 scroll field, tracker ${when}: ${how} is heard once`, got === value, `"${got}", value ${value}`);
+      };
+      await tab.clickOn("#n-inc");
+      await next(tab);
+      await heard("a step button");
+      await clickRow(tab, "n", 52);
+      await heard("a row");
+      await focus(tab, "n");
+      await tab.press("PageUp");
+      await next(tab);
+      await heard("PageUp");
+      await wheel(tab, "n", 112);
+      await rest(tab);
+      await heard("the wheel");
+    });
+  }
+
+  task("scroll field, a control that cannot be wrapped", async (tab, check) => {
+    await tab.open("plain", page("ltr", number("frozen") + number("own")), { script: false });
+    await tab.evaluate(`window.errors = []; window.onerror = (m) => { window.errors.push(String(m)); };
+      Object.freeze(document.getElementById("frozen"));
+      const own = document.getElementById("own"); const real = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+      Object.defineProperty(own, "value", { configurable: false, get() { return real.get.call(this); }, set(v) { real.set.call(this, v); } }); true`);
+    await tab.evaluate(`import("/elements.js").then(() => true)`);
+    await next(tab);
+    await record(tab);
+    for (const id of ["frozen", "own"]) {
+      await shows(tab, check, `509 scroll field, ${id} control`, id, 50);
+      await clickRow(tab, id, 51);
+      await shows(tab, check, `509 scroll field, ${id} control, a row`, id, 51);
+      await events(tab, check, `509 scroll field, ${id} control, a row`, id, 51);
+    }
+    const errors = await tab.evaluate(`window.errors.concat(window.problems || []).join("; ")`);
+    check("509 scroll field, a control that cannot be wrapped: no error", errors === "", errors);
+  });
+
+  task("scroll field, many writes of a script", async (tab, check) => {
+    await open(tab, page("ltr", number("n")));
+    // Each sync toggles the class of each row, so the calls count the syncs.
+    const rows = 101;
+    await tab.evaluate(`window.toggles = 0; const real = DOMTokenList.prototype.toggle;
+      DOMTokenList.prototype.toggle = function (...a) { window.toggles += 1; return real.apply(this, a); }; true`);
+    const toggles = await tab.evaluate(`(async () => { const n = document.getElementById("n");
+      for (let i = 0; i < 2000; i += 1) n.value = String(i % 101);
+      await null; await null; return window.toggles; })()`);
+    check("509 scroll field, 2000 writes in one task: the column follows once", toggles <= rows, `${toggles} rows marked`);
+    await next(tab);
+    await shows(tab, check, "509 scroll field, the last write", "n", 1999 % 101);
+    // Gone before the microtask: nothing runs.
+    const after = await tab.evaluate(`(async () => { const n = document.getElementById("n"); window.toggles = 0;
+      n.value = "7"; n.closest("surface-scroll-field").remove(); await null; await null; return window.toggles; })()`);
+    check("509 scroll field, removed after a write: nothing runs", after === 0, `${after}`);
+  });
+
+  task("scroll field, choices with the same value", async (tab, check) => {
+    await open(tab, page("ltr", choice("c", { selected: 2, count: 6 })));
+    await tab.evaluate(`document.querySelectorAll("#c option")[3].value = "c1"; true`);
+    const index = () => tab.evaluate(`document.getElementById("c").selectedIndex`);
+    const row = async (n) => {
+      await tab.clickOn(`#c-box li:nth-child(${n + 1})`);
+      await next(tab);
+    };
+    await row(3);
+    check("509 scroll field, same value: a click picks its own row", (await index()) === 3, `${await index()}`);
+    check("509 scroll field, same value: events", (await log(tab)) === "input c c1, change c c1");
+    await row(2);
+    await log(tab);
+    await row(1);
+    check("509 scroll field, same value: the other row is a change", (await index()) === 1 && (await log(tab)) === "input c c1, change c c1", `${await index()}`);
+    await tab.clickOn("#c-inc");
+    await next(tab);
+    await tab.clickOn("#c-inc");
+    await next(tab);
+    check("509 scroll field, same value: the step button moves by rows", (await index()) === 3, `${await index()}`);
+  });
+
+  task("scroll field, hidden while it scrolls", async (tab, check) => {
+    await open(tab, page("ltr", number("n")));
+    await wheel(tab, "n", 112);
+    // Hidden before the scroll settled, and shown again before that time.
+    await tab.evaluate(`new Promise((r) => { const box = document.getElementById("n-box"); box.classList.add("sf-gone");
+      requestAnimationFrame(() => requestAnimationFrame(() => { box.classList.remove("sf-gone"); r(true); })); })`);
+    await rest(tab);
+    const p = await at(tab, "n");
+    await shows(tab, check, "509 scroll field, hidden while it scrolls", "n", p.value);
+    await events(tab, check, "509 scroll field, hidden while it scrolls: no pick", "n", null);
+  });
+
+  task("scroll field, a press at the edge dragged out", async (tab, check) => {
+    await open(tab, page("ltr", number("n")));
+    const box = await tab.evaluate(`(() => { const r = document.querySelector("#n-box .sm-scroll-field__wheel").getBoundingClientRect(); return [r.x + r.width / 2, r.y]; })()`);
+    // 3 px inside the upper edge, then up and out.
+    await drag(tab, [box[0], box[1] + 3], -120);
+    await rest(tab);
+    const p = await at(tab, "n");
+    check("509 scroll field, dragged out from the edge: a new value", Number(p.value) > 50, p.value);
+    await shows(tab, check, "509 scroll field, dragged out from the edge", "n", p.value);
+    await events(tab, check, "509 scroll field, dragged out from the edge", "n", p.value);
+    // A press at the edge without a drag still clicks its row.
+    await tab.clickAt(box[0], box[1] + 3);
+    await next(tab);
+    const row = Number(p.value) - 1;
+    await events(tab, check, "509 scroll field, a click at the edge", "n", row);
   });
 
   task("scroll field, 20 fields of 201 values", async (tab, check) => {
