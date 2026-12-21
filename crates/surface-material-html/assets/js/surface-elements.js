@@ -1703,6 +1703,14 @@ export class SurfaceDrawerElement extends SurfaceElement {
           } else {
             closeByControl(this, event, close);
           }
+          return;
+        }
+        // A destination closes the modal drawer, also when the application
+        // routes it and calls preventDefault().
+        if (!modal || !isOpen()) return;
+        const clicked = clickedLink(event);
+        if (clicked?.here && clicked.link.matches(".sm-drawer__link:not([data-sm-drawer-keep-open])")) {
+          closeForLink(this, event, clicked.link, close);
         }
       },
       { signal }
