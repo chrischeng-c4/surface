@@ -597,16 +597,16 @@
   /* The page does not scroll behind a modal (issue 509). The lock is on the
      element that gives the viewport its overflow; the script reads which one.
      `!important` in a layer wins over the unlayered rules of a page. */
-  :root:not([data-sm-scroll-lock="body"]):has(:is(.sm-dialog, .sm-sheet, .sm-date-picker__dialog):modal) {
+  :root:not([data-sm-scroll-lock="body"]):has(:is(.sm-dialog, .sm-sheet, .sm-date-picker__dialog, .sm-drawer--modal):modal) {
     overflow: hidden !important;
   }
 
-  :root[data-sm-scroll-lock="body"]:has(:is(.sm-dialog, .sm-sheet, .sm-date-picker__dialog):modal) > body {
+  :root[data-sm-scroll-lock="body"]:has(:is(.sm-dialog, .sm-sheet, .sm-date-picker__dialog, .sm-drawer--modal):modal) > body {
     overflow: hidden !important;
   }
 
   /* A scrollbar that takes width keeps its room, so the page does not jump. */
-  :root[data-sm-scrollbar]:has(:is(.sm-dialog, .sm-sheet, .sm-date-picker__dialog):modal) {
+  :root[data-sm-scrollbar]:has(:is(.sm-dialog, .sm-sheet, .sm-date-picker__dialog, .sm-drawer--modal):modal) {
     scrollbar-gutter: stable !important;
   }
 
@@ -4104,6 +4104,23 @@
     inset: 0;
     z-index: 60;
     display: none;
+    /* A `<dialog>`: none of the box of the browser. */
+    box-sizing: border-box;
+    inline-size: 100%;
+    block-size: 100%;
+    max-inline-size: none;
+    max-block-size: none;
+    margin: 0;
+    border: 0;
+    padding: 0;
+    overflow: visible;
+    background: transparent;
+    color: inherit;
+  }
+
+  /* The scrim is an element of the drawer. */
+  .sm-drawer--modal::backdrop {
+    background: transparent;
   }
 
   .sm-drawer--modal.sm-drawer--open {
@@ -4140,6 +4157,22 @@
     border-start-end-radius: var(--sm-drawer-radius);
     border-end-end-radius: var(--sm-drawer-radius);
     box-shadow: var(--md-sys-elevation-level1);
+  }
+
+  /* Without the script a server-open modal drawer is in the page flow, as a
+     server-open dialog is: a scrim would cover the page and not close. */
+  surface-drawer:not(:defined) .sm-drawer--modal {
+    position: static;
+    inline-size: fit-content;
+    block-size: auto;
+  }
+
+  surface-drawer:not(:defined) .sm-drawer__scrim {
+    display: none;
+  }
+
+  surface-drawer:not(:defined) .sm-drawer--modal .sm-drawer__panel {
+    position: relative;
   }
 
   .sm-drawer__header,
