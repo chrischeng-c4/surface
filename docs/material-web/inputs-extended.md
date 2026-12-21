@@ -87,11 +87,22 @@ size, wavy and time parity only. These three modes are a separate follow-up.
 | Mode | Behavior |
 | --- | --- |
 | JavaScript off | Native `<input type="range">` handles pointer drag, keyboard `ArrowLeft`/`ArrowRight`/`ArrowUp`/`ArrowDown`/`Home`/`End`/`PageUp`/`PageDown`, right-to-left mirroring of the native input, and form submission. |
-| JavaScript on (`<surface-slider>`) | Keeps `.sm-slider__bubble` text in sync on `input`, toggles `.sm-slider--active` while dragging or keyboard-focused, and updates discrete active stop markers using CSS classes/data attributes (no inline styles; active fill ratio uses CSS range styling or discrete stop attributes). |
+| JavaScript on (`<surface-slider>`) | Keeps the place and text of `.sm-slider__bubble` and `aria-valuetext` in sync on `input` and form reset, toggles `.sm-slider--active` while dragging or keyboard-focused, and updates discrete active stop markers using CSS classes/data attributes (no inline styles; active fill ratio uses CSS range styling or discrete stop attributes). |
 
-Today the bubble stays at the end of the track at each value. The script writes
-the bare number into it, and `aria-valuetext` keeps the server's text: with
-`value_text` "20 percent", the value 100 is still read as "20 percent".
+The bubble stands over the handle. CSS places it from the ratio that the script
+sets together with the fill, so it follows a change of the width with no script.
+
+```rust
+SliderOptions::new("disk", "disk", "Disk use").value(40.0).value_format("{value} %")
+```
+
+`value_format` takes the place of `value_text`. A blank format and one without
+`{value}` are ignored: they would read the same text at each value. The number
+is the value of the input, and the server writes the format too.
+
+A value that the application sets by script, without an event, changes neither
+the fill, the bubble nor `aria-valuetext`. The application dispatches `input`
+on the slider after it.
 
 ### Material rules
 
@@ -112,13 +123,14 @@ confirmed it on 2026-12-21.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
-| Bubble place | Centered over the handle at each value, held inside the control at both ends. No sideways scroll | Surface rule | Planned |
-| Value format | New option `SliderOptions::value_format(&str)`, default none, writes `data-sm-value-format`. `{value}` in it is the number. The script writes the result to the bubble and `aria-valuetext` | Surface rule; the contract allows no script callback | Planned |
-| `value_text` without a format | It stays while the value is the server's value. At another value the bubble shows the number and `aria-valuetext` is removed; back at the server's value both return. Text that the application writes during `input` is kept | ARIA `aria-valuetext`: it must match the value | Planned |
+| Bubble place | Centered over the handle at each value, held between the ends of the track, so also inside the control and clear of its icons. A long text wraps. No sideways scroll | Surface rule | Met |
+| Text order | The text of the bubble has the direction of its first letter: "35 %" and "-20" keep their order in a right-to-left page | [Unicode bidirectional algorithm](https://www.w3.org/TR/css-writing-modes-4/#unicode-bidi) | Met |
+| Value format | New option `SliderOptions::value_format(&str)`, default none, writes `data-sm-value-format` on the input. `{value}` in it is the number. The script writes the result to the bubble and `aria-valuetext` | Surface rule; the contract allows no script callback | Met |
+| `value_text` without a format | It stays while the value is the server's value. At another value the bubble shows the number and `aria-valuetext` is removed; back at the server's value both return, also after a form reset. Text that the application writes during `input`, or later, is kept until the next `input`, and the bubble shows it | ARIA `aria-valuetext`: it must match the value | Met |
 | Events | `input` and `change` stay those of the native range | Platform | Met |
-| Without the script | The bubble is not shown | Shared rule | Planned |
-| `value_text` without the script | The server's `aria-valuetext` stays after the value changes. HTML has no way to update it | Platform | Stays |
-| Right-to-left | The bubble follows the mirrored handle | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Planned |
+| Without the script | The bubble is not shown | Shared rule | Met |
+| `value_text` without the script | The server's `aria-valuetext` stays after the value changes. HTML has no way to update it. The same holds for a format | Platform | Stays |
+| Right-to-left | The bubble follows the mirrored handle | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Forced colors | The bubble has a `CanvasText` edge | Platform | Met |
 
 A media player keeps its time and volume controls left-to-right ([Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl)). The page does that with `dir="ltr"` around the slider.
