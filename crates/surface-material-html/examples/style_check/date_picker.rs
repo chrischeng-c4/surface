@@ -38,7 +38,7 @@ pub fn family() -> Family {
     f.page("date-today-selected", &node("both", 10, true));
     f.page_without_script("date-plain", &node("plain", 16, false));
     for (name, expect) in [
-        ("edge", Expect::color("border-top-color", &role("primary"))),
+        ("edge", Expect::color("border-top-color", role("primary"))),
         ("edge-width", Expect::px("border-top-width", 1.0)),
         ("number", Expect::color("color", role("primary"))),
         ("size", Expect::px("rect.width", 40.0)),
@@ -153,10 +153,19 @@ pub fn family() -> Family {
             .modes(FORCED),
         );
     }
-    for (name, page) in [("today-width", "date-today"), ("today-selected-width", "date-today-selected")] {
+    for (name, page) in [
+        ("today-width", "date-today"),
+        ("today-selected-width", "date-today-selected"),
+    ] {
         f.check(
-            Check::new(FORCED_TODAY, name, page, DAY, Expect::px("border-top-width", 1.0))
-                .modes(FORCED),
+            Check::new(
+                FORCED_TODAY,
+                name,
+                page,
+                DAY,
+                Expect::px("border-top-width", 1.0),
+            )
+            .modes(FORCED),
         );
     }
     for (name, prop, value) in [
