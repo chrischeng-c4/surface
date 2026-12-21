@@ -583,9 +583,11 @@ pub fn nav_drawer<H: Host>(options: NavDrawerOptions<'_, H>) -> Option<Node<H>> 
         );
     }
 
-    let mut panel = Element::new("nav")
-        .attr("class", "sm-drawer__panel")
-        .attr("aria-label", options.label.to_owned());
+    let mut panel = Element::new("nav").attr("class", "sm-drawer__panel");
+    // The dialog of a modal drawer has the name already.
+    if !modal {
+        panel.push_attr("aria-label", options.label.to_owned());
+    }
 
     if let Some(header) = options.header {
         panel.push_child(

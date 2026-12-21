@@ -314,18 +314,19 @@
   }
 
   /* Without the script a server-open modal drawer is in the page flow, as a
-     server-open dialog is: a scrim would cover the page and not close. */
-  surface-drawer:not(:defined) .sm-drawer--modal {
+     server-open dialog is: a scrim would cover the page and not close. A page
+     with its own script sets only the class, and keeps the overlay. */
+  surface-drawer:not(:defined) .sm-drawer--modal[open] {
     position: static;
     inline-size: fit-content;
     block-size: auto;
   }
 
-  surface-drawer:not(:defined) .sm-drawer__scrim {
+  surface-drawer:not(:defined) .sm-drawer--modal[open] .sm-drawer__scrim {
     display: none;
   }
 
-  surface-drawer:not(:defined) .sm-drawer--modal .sm-drawer__panel {
+  surface-drawer:not(:defined) .sm-drawer--modal[open] .sm-drawer__panel {
     position: relative;
   }
 
