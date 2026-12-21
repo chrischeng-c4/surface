@@ -592,7 +592,8 @@ fn navigation_components_and_app_scaffold() {
     ));
     assert!(drw_html.contains("sm-drawer--modal"));
     assert!(drw_html.contains("sm-drawer__scrim"));
-    assert!(drw_html.contains("aria-modal=\"true\""));
+    assert!(drw_html.contains("<dialog id=\"main-drawer\""));
+    assert!(!drw_html.contains("aria-modal"));
     assert!(drw_html.contains("<hr class=\"sm-drawer__divider\">"));
 
     let scaffold = app_scaffold::<Plain>(

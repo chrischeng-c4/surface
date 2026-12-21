@@ -91,6 +91,7 @@ apply.
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
 | Page behind | It does not scroll while the dialog is modal | [Page lock](../md3-ux-contract.md#page-lock-behind-a-modal) | Met |
+| Layers | The scrim covers the other layers of the page, also a snackbar | [Modals cover the page layers](../consuming.md#modals-cover-the-page-layers) | Met |
 | Trigger | No `aria-haspopup` is added to the application's trigger | ARIA `aria-haspopup` | Met |
 
 ## Material rules

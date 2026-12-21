@@ -140,8 +140,8 @@ surface-platform = { git = "https://github.com/chrischeng-c4/surface", rev = "<c
 
 An open Surface modal of the HTML track locks the scroll of the viewport
 ([issue 509](https://github.com/chrischeng-c4/surface/issues/509)): dialogs,
-modal side and bottom sheets and modal date pickers. The modal drawer does not
-yet. The element sets `data-sm-scroll-lock` and `data-sm-scrollbar` on
+modal side and bottom sheets, modal date pickers and modal navigation drawers.
+The element sets `data-sm-scroll-lock` and `data-sm-scrollbar` on
 `<html>`, and the style sheet sets `overflow` with `!important`. Take the style
 sheet and the script from the same revision. Not locked:
 
@@ -161,6 +161,44 @@ else its first control; before, the focus went to the surface that scrolls.
 Removing the `open` attribute of a modal that a Surface element manages closes
 it, with one `close` event and an empty `returnValue`. See the
 [page lock](md3-ux-contract.md#page-lock-behind-a-modal).
+
+## Modal drawer
+
+The modal navigation drawer of the HTML track is a `<dialog>`
+([issue 509](https://github.com/chrischeng-c4/surface/issues/509)). Take the
+markup, the style sheet and the script from the same revision. What changes for
+an existing page:
+
+- The element with the `id` and `.sm-drawer--modal` is a `dialog`, not a `div`.
+  It has `aria-label`, and `open` when the server renders it open. The panel has
+  no `aria-modal`. A selector such as `div.sm-drawer` no longer matches it.
+- Markup that you write yourself must use `<dialog>` too.
+- An old `div` fragment, for example from a cache or a server that is not
+  updated yet, still opens as an overlay with the new script, and its toggle,
+  close controls and scrim work. It has no Escape, no focus move into it, no
+  inert page and no page lock. Before, it had Escape, the first focus and a Tab
+  trap. Update the markup, the script and the style sheet together.
+- The open drawer is in the top layer and the page behind is inert. See
+  [modals cover the page layers](#modals-cover-the-page-layers).
+- The panel `<nav>` of a modal drawer has no `aria-label`. The dialog has the
+  name.
+- Tab is no longer wrapped by the script. It does not reach the page, and Chrome
+  may give the focus to its own toolbar after the last control.
+- The first focus is `autofocus`, else the current destination, else the first
+  control. A drawer that the server renders open takes the focus when its
+  element upgrades.
+- `close` fires on the dialog when the drawer closes.
+- Without `surface-elements.js` a server-open modal drawer, which has `open`,
+  is in the page flow without a scrim. A closed one that your own script opens
+  with `.sm-drawer--open` is an overlay with its scrim, as before.
+
+## Modals cover the page layers
+
+An open modal dialog, side sheet, bottom sheet, date picker or navigation drawer
+of the HTML track is in the top layer of the browser. Its scrim covers the rest
+of the page, also a snackbar, and the page takes no input, whatever the
+`z-index` of a layer. Put a message that the user must see or act on inside the
+modal, or show it after the modal closes.
 
 ## API stability
 

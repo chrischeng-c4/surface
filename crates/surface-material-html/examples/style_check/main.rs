@@ -7,6 +7,7 @@
 
 mod case;
 mod dialog;
+mod drawer;
 mod extended_fab;
 mod forced_colors;
 mod list;
@@ -33,6 +34,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         text_field::family(),
         switch::family(),
         dialog::family(),
+        drawer::family(),
         menu::family(),
         tabs::family(),
         snackbar::family(),

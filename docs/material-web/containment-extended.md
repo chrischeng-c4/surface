@@ -46,7 +46,7 @@ for `surface-material-html`:
 | Mode | Behavior |
 | --- | --- |
 | JavaScript off | Server-rendered `open(true)` modal `<dialog>` or standard `<aside>` displays in place; forms inside submit natively. |
-| JavaScript on (`<surface-sheet>`) | External `[data-sm-sheet-open="{id}"]` triggers open modal sheets via `showModal()` (or toggle `.sm-sheet--open` on standard sheets). Modal sheets trap focus, close on `[data-sm-sheet-close]`, backdrop click (unless disabled), or `Escape` (respecting **Escape layer isolation** when an inner menu/tooltip/select is open), and **restore focus to the invoking trigger** on close. |
+| JavaScript on (`<surface-sheet>`) | External `[data-sm-sheet-open="{id}"]` triggers open modal sheets via `showModal()` (or toggle `.sm-sheet--open` on standard sheets). Modal sheets trap focus, close on `[data-sm-sheet-close]`, backdrop click (unless disabled), or `Escape` (respecting **Escape layer isolation** when an inner menu/tooltip/select is open), and **restore focus to the invoking trigger** on close. The scrim of a modal sheet covers the other layers of the page, also a snackbar: see [modals cover the page layers](../consuming.md#modals-cover-the-page-layers). |
 
 ### Material rules
 

@@ -406,7 +406,7 @@ enhancement and Content Security Policy rules:
      tabs display. Their links and submit buttons work. Their other controls do
      nothing: a close button, a tab button, a calendar day. A closed menu,
      modal drawer or modal sheet cannot be opened. A server-open modal drawer
-     covers the page with a scrim that does not close (planned: see
+     is in the page flow without a scrim (see
      [navigation](material-web/navigation.md)).
    - Custom element wrappers (`<surface-*>`) live in the Light DOM with **zero
      Shadow DOM** so native `<label for>`, form participation, and
@@ -541,10 +541,10 @@ Source names: **APG** is the
 | One Tab stop with the script | Each list, menu, segmented button and button group has one. The script sets it when the element upgrades | Pillar 4; [APG listbox](https://www.w3.org/WAI/ARIA/apg/patterns/listbox/), [APG menu](https://www.w3.org/WAI/ARIA/apg/patterns/menubar/). For a button group without selection it is a Surface rule | Met |
 | Items added later | Each of those elements watches its own subtree with a `MutationObserver` (children, `disabled`, `hidden`, `aria-disabled`, and `open` for a disclosure) and sets `tabindex` again. The stop is the focused item, else the current one if it is still there, enabled and shown, else the selected one, else the first | Surface rule | Met for lists, menus, split buttons, FAB menus, segmented buttons and button groups; also the toolbar |
 | Parts that need the script | A part that does nothing without the script has `display: none` until its custom element is defined (`:not(:defined)`). See [parts that need the script](#parts-that-need-the-script) | Surface rule | Planned |
-| Server-open modals | A modal sheet, drawer or date picker that the server rendered open becomes modal when its element upgrades, as a dialog does. It happens in the same task as the upgrade; only the first focus waits a microtask | [APG modal dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/) | Met for dialogs, sheets and date pickers. Planned for the drawer |
-| Server changes | An element that the application re-renders in place follows the new open state and value | Pillar 6 | Planned |
+| Server-open modals | A modal sheet, drawer or date picker that the server rendered open becomes modal when its element upgrades, as a dialog does. It happens in the same task as the upgrade; only the first focus waits a microtask | [APG modal dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/) | Met for dialogs, sheets, date pickers and the modal drawer |
+| Server changes | An element that the application re-renders in place follows the new open state and value | Pillar 6 | Met for the open state of the modal drawer. Planned for the rest |
 | Events | A value that the user commits fires `input` where the native control does, then one `change`. A draft that is cancelled fires none | Platform | Planned for the new paths |
-| Page behind a modal | It does not scroll. See below | [APG modal dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/): content outside is inert | Met for dialogs, sheets and date pickers. Planned for the drawer |
+| Page behind a modal | It does not scroll. See below | [APG modal dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/): content outside is inert | Met for dialogs, sheets, date pickers and the modal drawer |
 | `aria-haspopup` | A menu trigger has `menu`, and the date picker toggle has `dialog`, as today. The script adds nothing to a trigger that the application owns, also not one that opens a dialog, sheet or drawer. The application may write `aria-haspopup="dialog"`, and the script keeps it | ARIA `aria-haspopup`: it fits a trigger that shows it opens a popup, and authors are advised to avoid it otherwise | Met |
 
 ### How the one stop works
@@ -599,9 +599,8 @@ its own part.
 
 ### Page lock behind a modal
 
-The page does not scroll behind a modal dialog, side sheet, bottom sheet or
-date picker of the HTML track. The modal drawer is not a dialog yet, so the
-page behind it still scrolls.
+The page does not scroll behind a modal dialog, side sheet, bottom sheet,
+date picker or navigation drawer of the HTML track.
 
 - The lock acts on the element that gives the viewport its overflow: `<html>`,
   or `<body>` when the computed overflow of `<html>` is `visible` and that of
@@ -614,8 +613,8 @@ page behind it still scrolls.
   `data-sm-scroll-lock="body"` on `<html>`, or removes it. While a Surface
   modal is open it reads nothing, because the lock itself changes the answer.
 - Two rules in `base.css` set `overflow: hidden !important` on that element
-  while `:root` `:has()` a `.sm-dialog`, `.sm-sheet` or
-  `.sm-date-picker__dialog` that matches `:modal`. An `!important` declaration
+  while `:root` `:has()` a `.sm-dialog`, `.sm-sheet`,
+  `.sm-date-picker__dialog` or `.sm-drawer--modal` that matches `:modal`. An `!important` declaration
   in a cascade layer wins over every application rule outside a layer. No
   inline style is used, so a strict `style-src` policy allows it.
 - The lock follows the modals that are open, not a count. It ends when the last
@@ -634,8 +633,8 @@ page behind it still scrolls.
   inert in that moment too.
 - A browser hides a modal `<dialog>` whose `open` attribute is removed, and
   keeps it modal: the page would stay inert and locked. A re-render of the
-  server can do that. The dialog, sheet and date picker elements watch the
-  attribute: they set it again and call `close("")`, so `close` fires and the
+  server can do that. The dialog, sheet, date picker and drawer elements watch
+  the attribute: they set it again and call `close("")`, so `close` fires and the
   focus returns once. It holds however the modal was opened.
 - When `showModal()` throws on a server-open modal, it keeps its `open`
   attribute and stays as the server rendered it.

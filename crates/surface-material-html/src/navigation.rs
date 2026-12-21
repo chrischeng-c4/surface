@@ -543,6 +543,9 @@ impl<'a, H: Host> NavDrawerOptions<'a, H> {
 /// Build a Material 3 navigation drawer wrapped in `<surface-drawer class="sm-drawer-host">`.
 ///
 /// Any trigger button can toggle this drawer via `data-sm-drawer-toggle="<id>"`.
+/// A [`NavDrawerKind::Modal`] drawer is a `<dialog>` that
+/// `surface-elements.js` opens with `showModal()`, also one that the server
+/// rendered open.
 ///
 /// Returns `None` for an invalid `id`, blank `label`, empty `sections` (or a
 /// section with no destinations), any invalid destination, or invalid `data-*`
@@ -557,14 +560,20 @@ pub fn nav_drawer<H: Host>(options: NavDrawerOptions<'_, H>) -> Option<Node<H>> 
         classes.push("sm-drawer--open");
     }
 
-    let mut root = Element::new("div")
+    // A modal drawer is a dialog: the script opens it with `showModal()`.
+    let modal = options.kind == NavDrawerKind::Modal;
+    let mut root = Element::new(if modal { "dialog" } else { "div" })
         .attr("id", options.id.to_owned())
         .attr("class", classes.join(" "))
         .flag("data-sm-open", options.open);
     root.push_density(options.density);
     root.push_data_attrs(options.data_attrs)?;
 
-    if options.kind == NavDrawerKind::Modal {
+    if modal {
+        root.push_attr("aria-label", options.label.to_owned());
+        if options.open {
+            root.push_flag("open", true);
+        }
         root.push_child(
             Element::new("div")
                 .attr("class", "sm-drawer__scrim")
@@ -574,11 +583,10 @@ pub fn nav_drawer<H: Host>(options: NavDrawerOptions<'_, H>) -> Option<Node<H>> 
         );
     }
 
-    let mut panel = Element::new("nav")
-        .attr("class", "sm-drawer__panel")
-        .attr("aria-label", options.label.to_owned());
-    if options.kind == NavDrawerKind::Modal {
-        panel.push_flag("aria-modal", true);
+    let mut panel = Element::new("nav").attr("class", "sm-drawer__panel");
+    // The dialog of a modal drawer has the name already.
+    if !modal {
+        panel.push_attr("aria-label", options.label.to_owned());
     }
 
     if let Some(header) = options.header {
