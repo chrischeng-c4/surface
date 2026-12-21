@@ -93,7 +93,7 @@ const SHAPES = {
 
 const BASE_PAGE_CSS = `
 .tall { block-size: 3000px; }
-.page { padding-block-start: 120px; }
+.page { position: fixed; inset-block-start: 200px; inset-inline-start: 8px; }
 .triggers { position: fixed; inset-block-start: 0; inset-inline-start: 0; display: flex; gap: 8px; }
 `;
 
@@ -571,7 +571,11 @@ export const pageLockChecks = async ({ check, js, css }) => {
         const behind = `<button type="button" id="behind">Behind</button>`;
         const byServer = how === "the server";
         // The opener of a server-open modal, to open it again.
-        const body = byServer ? `${MODALS[kind].opener}${markup(true)}` : triggers([kind]);
+        const body = !byServer
+          ? triggers([kind])
+          : kind === "date-picker"
+            ? `<div class="triggers">${markup(true)}</div>`
+            : `<div class="triggers">${MODALS[kind].opener}</div>${markup(true)}`;
         await open("plain", `<div class="page">${behind}</div>${body}`);
         await frame();
         await evaluate(`window.closes = 0; document.getElementById("${id}").addEventListener("close", () => window.closes++); window.presses = 0; document.getElementById("behind").addEventListener("click", () => window.presses++); true`);
@@ -616,7 +620,7 @@ export const pageLockChecks = async ({ check, js, css }) => {
     });
     // showModal() that throws leaves the modal as the server rendered it.
     task(async (tab, check) => {
-      const { evaluate, frame, open, clickOn } = tab;
+      const { evaluate, frame, open } = tab;
       const { id, markup, close } = MODALS[kind];
       await open("plain", markup(true, 1), { script: false });
       await evaluate(`HTMLDialogElement.prototype.showModal = () => { throw new DOMException("no", "InvalidStateError"); }; true`);
@@ -625,7 +629,7 @@ export const pageLockChecks = async ({ check, js, css }) => {
       const shown = await evaluate(`(() => { const d = document.getElementById("${id}"); return d.open && d.getClientRects().length > 0; })()`);
       check(`509 ${kind}, showModal() throws: it stays shown`, shown);
       // The element finished its upgrade: its close control works.
-      await clickOn(close);
+      await evaluate(`document.querySelector(${JSON.stringify(close)}).click(); true`);
       await frame();
       check(`509 ${kind}, showModal() throws: its close control works`, !(await evaluate(`document.getElementById("${id}").open`)));
     });

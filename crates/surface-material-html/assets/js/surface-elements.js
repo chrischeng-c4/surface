@@ -1024,6 +1024,40 @@ function readScrollLock() {
   );
 }
 
+let scrollLockReadAtUpgrade = false;
+
+/**
+ * The read at upgrade. Elements that upgrade together share one: each read
+ * makes the browser compute styles again.
+ */
+function readScrollLockAtUpgrade() {
+  if (scrollLockReadAtUpgrade) return;
+  scrollLockReadAtUpgrade = true;
+  queueMicrotask(() => {
+    scrollLockReadAtUpgrade = false;
+  });
+  readScrollLock();
+}
+
+/**
+ * A re-render of the server may remove `open` from a modal. The browser then
+ * hides it and keeps it modal: the page stays inert and `close()` does nothing.
+ * Set `open` again and close it, so `close` fires and the focus returns once.
+ * @param {HTMLDialogElement} dialog
+ * @param {AbortSignal} signal
+ */
+function closeWhenOpenIsRemoved(dialog, signal) {
+  if (typeof MutationObserver !== "function") return;
+  const observer = new MutationObserver(() => {
+    if (dialog.hasAttribute("open") || !dialog.matches(":modal")) return;
+    dialog.setAttribute("open", "");
+    // No value: an earlier one would say that the user chose it again.
+    dialog.close("");
+  });
+  observer.observe(dialog, { attributeFilter: ["open"] });
+  signal.addEventListener("abort", () => observer.disconnect());
+}
+
 /**
  * A dialog that the server rendered open becomes modal at once; only the focus
  * waits a microtask. Removing the attribute first fires no `close` event.
@@ -1060,7 +1094,14 @@ function makeServerOpenModal(dialog, signal, show, focusStart) {
 function showServerOpen(dialog, signal, show, focusStart) {
   const before = document.activeElement;
   dialog.removeAttribute("open");
-  show();
+  try {
+    show();
+  } catch (error) {
+    // It stays as the server rendered it.
+    dialog.setAttribute("open", "");
+    console.warn(error);
+    return;
+  }
   if (before instanceof HTMLElement && dialog.contains(before)) {
     // The application, or the user, put the focus there.
     before.focus({ preventScroll: true });
@@ -1124,7 +1165,8 @@ export class SurfaceDialogElement extends SurfaceElement {
       signal.addEventListener("abort", () => observer.disconnect());
     }
 
-    readScrollLock();
+    readScrollLockAtUpgrade();
+    closeWhenOpenIsRemoved(dialog, signal);
     const showModal = () => {
       readScrollLock();
       dialog.showModal();
@@ -2521,7 +2563,8 @@ export class SurfaceSheetElement extends SurfaceElement {
 
     if (isModal) {
       const dlg = /** @type {HTMLDialogElement} */ (sheet);
-      readScrollLock();
+      readScrollLockAtUpgrade();
+      closeWhenOpenIsRemoved(dlg, signal);
       makeServerOpenModal(
         dlg,
         signal,
@@ -3298,7 +3341,20 @@ export class SurfaceDatePickerElement extends SurfaceElement {
 
     if (isModal) {
       const dlg = /** @type {HTMLDialogElement} */ (panel);
-      readScrollLock();
+      readScrollLockAtUpgrade();
+      closeWhenOpenIsRemoved(dlg, signal);
+      // Closed without `setOpen`: by the browser, or by the removal of `open`.
+      dlg.addEventListener(
+        "close",
+        () => {
+          if (dlg.open) return;
+          root.classList.remove("sm-date-picker--open");
+          toggle.setAttribute("aria-expanded", "false");
+          const focused = document.activeElement;
+          if (!focused || focused === document.body || dlg.contains(focused)) toggle.focus();
+        },
+        { signal }
+      );
       makeServerOpenModal(dlg, signal, showModal, () => {
         focusDay();
         // Every day is out of range: the first control.
