@@ -100,6 +100,7 @@ pub(crate) struct Binding<M> {
     pub(crate) visual_overlay: bool,
     pub(crate) modal_layer: Option<ModalLayer>,
     pub(crate) modal_descendants_only: bool,
+    pub(crate) modal_leaves_page_input: bool,
     pub(crate) modal_panel_opacity: Option<Box<dyn Fn() -> f32>>,
     pub(crate) modal_panel_transform: Option<PaintTransformPainter>,
 }
@@ -308,6 +309,7 @@ impl<M> View<M> {
                     visual_overlay: view.visual_overlay,
                     modal_layer: view.modal_layer,
                     modal_descendants_only: view.modal_descendants_only,
+                    modal_leaves_page_input: rare.modal_leaves_page_input,
                     modal_panel_opacity: view.modal_panel_opacity,
                     modal_panel_transform: view.modal_panel_transform,
                     interaction_suppression: suppression.cloned(),

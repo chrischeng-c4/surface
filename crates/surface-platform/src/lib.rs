@@ -6,6 +6,8 @@ mod close;
 mod cursor;
 #[cfg(feature = "devtools")]
 mod devtools;
+#[cfg(any(target_arch = "wasm32", test))]
+mod embed_rules;
 #[cfg(all(feature = "devtools", not(target_arch = "wasm32")))]
 mod headless;
 mod host_config;
