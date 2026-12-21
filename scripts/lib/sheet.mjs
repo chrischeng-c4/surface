@@ -25,6 +25,11 @@ export const sheetTasks = ({ task }) => {
   const top = (tab) => tab.evaluate(`Math.round(document.querySelector("#bs .sm-sheet__surface").getBoundingClientRect().top)`);
   const closes = (tab) => tab.evaluate("window.closes");
   const value = (tab) => tab.evaluate(`document.getElementById("bs").returnValue`);
+  /** What a drag may leave on the sheet: nothing. */
+  const leftovers = (tab) =>
+    tab.evaluate(`(() => { const d = document.getElementById("bs"); const s = d.querySelector(".sm-sheet__surface");
+      return [d.matches(".sm-sheet--dragged"), !!d.querySelector(".sm-sheet__handle-wrap--dragging"), s.getAttribute("style"), d.getAttribute("data-sm-drag"), document.adoptedStyleSheets.length].join(); })()`);
+  const NOTHING = "false,false,,,0";
   const state = async (tab) => `open=${await isOpen(tab)} closes=${await closes(tab)} returnValue=${await value(tab)}`;
 
   /** Count `close` events, and record the pointer events that reach the handle. */
@@ -104,6 +109,7 @@ export const sheetTasks = ({ task }) => {
       check(`509 sheet, ${name}: control, the input reaches the handle`, seen.includes(seen.find((s) => s.startsWith(`pointermove:${name}:`))), seen.slice(0, 4).join());
       check(`509 sheet, ${name}: the sheet moves with a drag of 40 px`, during === rested + 40, `${rested}->${during}`);
       check(`509 sheet, ${name}: 40 px goes back`, (await isOpen(tab)) && (await top(tab)) === rested, `${await state(tab)} top=${await top(tab)}`);
+      check(`509 sheet, ${name}: nothing stays after it went back`, (await leftovers(tab)) === NOTHING, await leftovers(tab));
       check(`509 sheet, ${name}: 40 px fires no close`, (await closes(tab)) === 0, await state(tab));
 
       for (const [what, moves] of [
@@ -130,6 +136,7 @@ export const sheetTasks = ({ task }) => {
         check(`509 sheet, ${name}: ${what} fires close once`, (await closes(tab)) === 1, await state(tab));
         check(`509 sheet, ${name}: ${what} has returnValue drag`, (await value(tab)) === "drag", await state(tab));
         check(`509 sheet, ${name}: ${what} returns the focus`, (await focused()) === "opener", await focused());
+        check(`509 sheet, ${name}: nothing stays after ${what}`, (await leftovers(tab)) === NOTHING, await leftovers(tab));
       }
       await reopen(tab);
       check(`509 sheet, ${name}: reopened, it starts at its place`, (await top(tab)) === rested, `${rested}->${await top(tab)}`);
@@ -155,6 +162,47 @@ export const sheetTasks = ({ task }) => {
       check(`509 sheet, ${name}: the focus returns`, (await focused()) === "opener", await focused());
     });
   }
+
+  // The canvas rule: under 6 px on each axis is a press (`drag_motion.rs`).
+  for (const [name, drag] of [["mouse", INPUTS.mouse], ["touch", byTouch]]) {
+    for (const [what, move, closed] of [
+      ["5 px down", [0, 5], true],
+      ["5 px on each axis", [5, 5], true],
+      ["6 px down", [0, 6], false],
+      ["6 px sideways", [6, 0], false],
+    ]) {
+      task(`sheet handle, ${name}, a pointer that moves ${what}`, async (tab, check) => {
+        await start(tab);
+        const from = await handleAt(tab);
+        if (!from) return check(`509 sheet, ${name}, ${what}: the handle is shown`, false);
+        await drag(tab, from, [move]);
+        const ok = closed
+          ? !(await isOpen(tab)) && (await closes(tab)) === 1 && (await value(tab)) === "dismiss"
+          : (await isOpen(tab)) && (await closes(tab)) === 0;
+        check(`509 sheet, ${name}: ${what} is ${closed ? "a press and closes once" : "a drag and keeps it open"}`, ok, await state(tab));
+      });
+    }
+  }
+
+  task("sheet handle, a second finger on it while the first is on the text", async (tab, check) => {
+    await start(tab);
+    const rested = await top(tab);
+    const from = await handleAt(tab);
+    if (!from) return check("509 sheet, finger on the text: the handle is shown", false);
+    const [x, y] = from;
+    const text = [...(await tab.center("#bs .sm-sheet__body p")).map(Math.round), 0];
+    const second = (dy) => [x, y + dy, 1];
+    await touches(tab, "touchStart", [text]);
+    await touches(tab, "touchStart", [text, second(0)]);
+    for (const dy of [40, 80, 120]) await touches(tab, "touchMove", [text, second(dy)]);
+    await tab.frame();
+    const onHandle = await tab.evaluate(`window.seen.some((s) => s.startsWith("pointerdown:touch"))`);
+    check("509 sheet: control, the second finger reaches the sheet", onHandle);
+    check("509 sheet: a second finger on the handle does not move it", (await top(tab)) === rested, `${rested}->${await top(tab)}`);
+    await touches(tab, "touchEnd", []);
+    await rest(tab);
+    check("509 sheet: and the sheet stays open", (await isOpen(tab)) && (await closes(tab)) === 0, await state(tab));
+  });
 
   task("sheet handle, a click after a drag that went back", async (tab, check) => {
     await start(tab);
@@ -303,12 +351,19 @@ export const sheetTasks = ({ task }) => {
         await at("mouseMoved", 50, 1);
         await frame();
         // Animations that the release starts, the CSS enter animation aside.
-        await evaluate(`window.started = 0; const real = Element.prototype.animate; Element.prototype.animate = function (...a) { window.started++; return real.apply(this, a); }; true`);
+        await evaluate(`window.started = 0; const real = Element.prototype.animate; Element.prototype.animate = function (...a) { window.started++; window.slide = real.apply(this, a); window.slide.pause(); window.slide.currentTime = 0; return window.slide; }; true`);
         await at("mouseReleased", 50, 0);
         await frame();
         const started = await evaluate("window.started");
         check(`509 sheet: ${reduced ? "no slide back under reduced motion" : "it slides back"}`, started === (reduced ? 0 : 1), `${started}`);
+        if (started) {
+          const overflow = await evaluate(`getComputedStyle(document.getElementById("bs")).overflowY`);
+          check("509 sheet: the slide starts where the finger left it", (await top(tab)) === rested + 50, `${rested}->${await top(tab)}`);
+          check("509 sheet: no scroll box while it slides", overflow === "visible", overflow);
+          await evaluate(`window.slide.finish(); true`);
+        }
         await rest(tab);
+        check(`509 sheet, reduced=${reduced}: nothing stays`, (await leftovers(tab)) === NOTHING, await leftovers(tab));
         check(`509 sheet, reduced=${reduced}: at its place`, (await top(tab)) === rested, `${rested}->${await top(tab)}`);
       } finally {
         await send("Emulation.setEmulatedMedia", { features: [] });
