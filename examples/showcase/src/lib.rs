@@ -1,5 +1,5 @@
 //! Exactly the same state and view are used on desktop and the web.
-use surface::{Length, Node, Role, Style};
+use surface::{Insets, Length, Node, Role, Style};
 use surface_app::{Application, View};
 use surface_material::Theme;
 
@@ -8,6 +8,9 @@ type Action = Box<dyn FnOnce()>;
 // A browser test sets this to run code inside the app's `wake`.
 #[cfg(target_arch = "wasm32")]
 thread_local! {static ON_WAKE: std::cell::RefCell<Option<Action>> = const { std::cell::RefCell::new(None) };}
+// A browser test sets the layers that the next `wake` shows.
+#[cfg(target_arch = "wasm32")]
+thread_local! {static LAYERS: std::cell::Cell<Option<u8>> = const { std::cell::Cell::new(None) };}
 // Text written from outside the event loop (a browser timer). `wake` reads it.
 #[cfg(target_arch = "wasm32")]
 thread_local! {static MAILBOX: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };}
@@ -18,6 +21,9 @@ pub struct Showcase {
     pub dark: bool,
     pub name: String,
     pub scroll_name: String,
+    /// Browser-test layers over the page: 1 is a modal dialog, 2 adds a
+    /// second one on it, 3 is a layer that is not modal. 0 shows none.
+    pub layers: u8,
 }
 #[derive(Clone)]
 pub enum Message {
@@ -27,6 +33,7 @@ pub enum Message {
     Name(String),
     ScrollName(String),
     Noop,
+    CloseLayer,
 }
 impl Application for Showcase {
     type Message = Message;
@@ -41,9 +48,14 @@ impl Application for Showcase {
             Message::Name(name) => self.name = name,
             Message::ScrollName(name) => self.scroll_name = name,
             Message::Noop => {}
+            Message::CloseLayer => self.layers = self.layers.saturating_sub(1),
         }
     }
     fn wake(&mut self) {
+        #[cfg(target_arch = "wasm32")]
+        if let Some(layers) = LAYERS.with(|slot| slot.take()) {
+            self.layers = layers;
+        }
         #[cfg(target_arch = "wasm32")]
         if let Some(text) = MAILBOX.with(|slot| slot.borrow_mut().take()) {
             self.name = text;
@@ -59,7 +71,7 @@ impl Application for Showcase {
         } else {
             Theme::light()
         };
-        theme.page([
+        let mut children = vec![
             theme.heading("title", "Surface"),
             theme.text("subtitle", "One Rust app. Desktop GPU and WebGPU."),
             theme.card(
@@ -116,8 +128,51 @@ impl Application for Showcase {
                 "footer",
                 "Use Tab to move focus. Press Enter or Space to activate a control.",
             ),
-        ])
+        ];
+        match self.layers {
+            0 => {}
+            3 => children.push(
+                View::new(
+                    Node::new(Role::Group, "Popup")
+                        .id("popup")
+                        .styled(popup_style(&theme)),
+                )
+                .visual_overlay(),
+            ),
+            layers => {
+                children.push(layer(&theme, "modal"));
+                if layers == 2 {
+                    children.push(layer(&theme, "nested"));
+                }
+            }
+        }
+        theme.page(children)
     }
+}
+
+/// A layer that paints over the page and opens no modal scope.
+fn popup_style(theme: &Theme) -> Style {
+    Style::default()
+        .fixed(Insets::all(200.))
+        .background(theme.container)
+}
+
+/// A dialog with a scroll box that is longer than its height.
+fn layer(theme: &Theme, id: &str) -> View<Message> {
+    let body = View::new(
+        Node::new(Role::Group, "Dialog scroll")
+            .id(format!("{id}-box"))
+            .styled(Style::column().height(Length::Px(160.)).clip(true)),
+    )
+    .vertical_touch_scroll()
+    .children([
+        theme.text(&format!("{id}-first"), "First line"),
+        View::new(
+            Node::new(Role::Group, "Dialog spacer")
+                .styled(Style::default().height(Length::Px(320.))),
+        ),
+    ]);
+    theme.dialog(id, "Layer", [body], [], Message::CloseLayer)
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -308,6 +363,11 @@ mod web {
         }
         /// Browser-test hook: wake the app, as a timer or a socket does.
         pub fn wake(&self) {
+            self.wake.wake();
+        }
+        /// Browser-test hook: show the layers of [`Showcase::layers`].
+        pub fn show_layers(&self, layers: u8) {
+            LAYERS.with(|slot| slot.set(Some(layers)));
             self.wake.wake();
         }
         /// Browser-test hook: unmount from inside the app's own wake callback.
