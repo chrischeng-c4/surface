@@ -40,6 +40,7 @@ const BOTH: Rule = Rule::met("Selected and disabled: no fill, GrayText, still to
 const RING_OUTER: Rule = Rule::met("Selected, forced colors: a CanvasText focus ring");
 const ONCE: Rule = Rule::met("Disabled, forced colors: GrayText is not dimmed again");
 const EXTRA: Rule = Rule::met("Forced colors: ring, stops and edges in system colors");
+const HANDLE_RING: Rule = Rule::met("Sheet handle, forced colors: a CanvasText focus ring");
 const MET_EDGE: Rule = Rule::met("Forced colors: an edge in a system color");
 
 fn submit() -> ButtonAction<Plain> {
@@ -1051,6 +1052,15 @@ fn surfaces(f: &mut Family) {
             differs: false,
         },
     );
+    ring_in(
+        f,
+        HANDLE_RING,
+        "sheet-handle",
+        "fc-sheet",
+        "#bs button.sm-sheet__handle-wrap",
+        None,
+        "CanvasText",
+    );
     check(
         f,
         MET_EDGE,
@@ -1291,8 +1301,20 @@ fn ring(
     selector: &str,
     pseudo: Option<&'static str>,
 ) {
+    ring_in(f, RING, id, page, selector, pseudo, "HighlightText");
+}
+
+fn ring_in(
+    f: &mut Family,
+    rule: Rule,
+    id: &str,
+    page: &'static str,
+    selector: &str,
+    pseudo: Option<&'static str>,
+    color: &'static str,
+) {
     for (part, expect) in [
-        ("color", Expect::color("outline-color", "HighlightText")),
+        ("color", Expect::color("outline-color", color)),
         ("width", Expect::px("outline-width", 3.0)),
         (
             "style",
@@ -1302,7 +1324,7 @@ fn ring(
             },
         ),
     ] {
-        let mut case = Check::new(RING, format!("{id}-ring-{part}"), page, selector, expect)
+        let mut case = Check::new(rule, format!("{id}-ring-{part}"), page, selector, expect)
             .state(State::Focus)
             .modes(FORCED);
         if let Some(pseudo) = pseudo {

@@ -15,6 +15,7 @@ mod menu;
 mod progress;
 mod rtl;
 mod shared;
+mod sheet;
 mod snackbar;
 mod switch;
 mod tabs;
@@ -35,6 +36,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         switch::family(),
         dialog::family(),
         drawer::family(),
+        sheet::family(),
         menu::family(),
         tabs::family(),
         snackbar::family(),
