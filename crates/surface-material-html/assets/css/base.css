@@ -197,6 +197,7 @@
         .sm-search__option--active,
         .sm-scroll-field__option--active,
         .sm-date-picker__day--selected,
+        .sm-date-picker__year--selected,
         .sm-time-picker__period-btn--active,
         .sm-time-picker__dial-mark--active
       ):not(:disabled, [aria-disabled="true"], .sm-list__item--disabled, .sm-scroll-field--disabled *) {
@@ -261,6 +262,7 @@
         .sm-search__option--active,
         .sm-scroll-field__option--active,
         .sm-date-picker__day--selected,
+        .sm-date-picker__year--selected,
         .sm-time-picker__period-btn--active,
         .sm-time-picker__dial-mark--active
       ):is(:disabled, [aria-disabled="true"], .sm-list__item--disabled, .sm-scroll-field--disabled *) {
@@ -288,6 +290,7 @@
         .sm-list__item--selected,
         .sm-search__option--active,
         .sm-date-picker__day--selected,
+        .sm-date-picker__year--selected,
         .sm-time-picker__period-btn--active,
         .sm-time-picker__dial-mark--active
       ):is(:disabled, [aria-disabled="true"], .sm-list__item--disabled):not(:focus-visible) {
