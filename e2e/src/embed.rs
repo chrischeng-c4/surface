@@ -684,8 +684,19 @@ async fn modal_input(chrome: &Chrome, url: &str) -> Result<()> {
         ("swipe past the start of the scroll box", list, -300.0),
         ("swipe at the start of the scroll box", list, -80.0),
     ] {
+        // A swipe on the scrim closes the dialog, so each case opens it.
+        show(&tab, 1).await?;
         cases.expect(name, swipe_page(&tab, at, place, up).await? == at);
     }
+    show(&tab, 1).await?;
+    swipe_page(&tab, at, scrim, 150.0).await?;
+    cases.expect(
+        "a swipe on the scrim is a press outside the dialog",
+        tab.eval("host.first.control_bounds('modal').length === 0")
+            .await?
+            == true,
+    );
+    show(&tab, 1).await?;
     let y = swipe_page(&tab, at, outside, 150.0).await?;
     cases.expect("swipe beside the canvas", y > at);
     // Two fingers still zoom the page.
@@ -709,7 +720,13 @@ async fn modal_input(chrome: &Chrome, url: &str) -> Result<()> {
     show(&tab, 2).await?;
     let y = swipe_page(&tab, at, scrim, 150.0).await?;
     cases.expect("swipe with a nested modal", y == at);
-    show(&tab, 0).await?;
+    // A tap on the scrim closes the top dialog, then the other one.
+    show(&tab, 1).await?;
+    scroll_to(&tab, at).await?;
+    swipe(&tab, scrim.0, scrim.1, 0.0).await?;
+    tab.wait_for("host.first.control_bounds('modal').length === 0")
+        .await?;
+    tab.settle().await?;
     let y = swipe_page(&tab, at, scrim, 150.0).await?;
     cases.expect("swipe right after the close", y > at);
     show(&tab, 3).await?;
