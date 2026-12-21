@@ -2354,61 +2354,402 @@ export class SurfaceSliderElement extends SurfaceElement {
   }
 }
 
+/** A scroll has settled after this long with no scroll event and no finger. */
+const SCROLL_SETTLE_MS = 150;
+/** A pointer that moves less than this on each axis presses; more drags. */
+const PRESS_SLOP_PX = 6;
+
 /**
- * `<surface-scroll-field>`: Step buttons, wheel selection, and looping sync.
+ * A scroll snap column that shows one row in its middle and picks the row that
+ * a scroll of the user leaves there. A scroll of a script picks nothing.
+ *
+ * It does not use `scrollend`, which some browsers do not have: a scroll has
+ * settled when no scroll event came for `SCROLL_SETTLE_MS` and no finger or
+ * mouse holds the column.
+ *
+ * @param {HTMLElement} column The box that scrolls; its children are the rows.
+ * @param {object} options
+ * @param {AbortSignal} options.signal
+ * @param {() => number} options.selected Index of the row to show, or -1 to stay.
+ * @param {() => boolean} options.isLocked The user may not pick.
+ * @param {(index: number) => void} options.pick The user left this row in the middle.
+ */
+function attachScrollColumn(column, { signal, selected, isLocked, pick }) {
+  // The user asked to scroll, and the column then moved.
+  let intent = false;
+  let byUser = false;
+  let fingers = false;
+  /** @type {{ id: number, y: number, top: number, moved: boolean } | null} */
+  let drag = null;
+  let timer = 0;
+
+  /** The scroll position that puts the row in the middle. */
+  const topOf = (row) => row.offsetTop + row.offsetHeight / 2 - column.clientHeight / 2;
+  const behaviorOf = (behavior) => (prefersReducedMotion() ? "instant" : behavior);
+  const scrollToRow = (row, behavior) => {
+    const top = topOf(row);
+    if (Math.abs(column.scrollTop - top) > 1) {
+      column.scrollTo({ top, behavior: behaviorOf(behavior) });
+    }
+  };
+  const middle = () => {
+    const rows = column.children;
+    if (rows.length < 2) return 0;
+    const first = topOf(rows[0]);
+    const pitch = (topOf(rows[rows.length - 1]) - first) / (rows.length - 1);
+    if (!(pitch > 0)) return -1;
+    return Math.min(rows.length - 1, Math.max(0, Math.round((column.scrollTop - first) / pitch)));
+  };
+
+  /** Put the selected row in the middle. A column with no size waits. */
+  const show = (behavior = "instant") => {
+    intent = false;
+    byUser = false;
+    clearTimeout(timer);
+    const row = column.children[selected()];
+    if (row && column.clientHeight) scrollToRow(row, behavior);
+  };
+
+  const settle = () => {
+    if (fingers || drag) return;
+    if (!byUser || isLocked()) {
+      show();
+      return;
+    }
+    intent = false;
+    byUser = false;
+    const index = middle();
+    if (index >= 0 && column.clientHeight) pick(index);
+  };
+  const settleLater = () => {
+    clearTimeout(timer);
+    timer = setTimeout(settle, SCROLL_SETTLE_MS);
+  };
+  signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
+
+  column.addEventListener(
+    "scroll",
+    () => {
+      if (intent) byUser = true;
+      settleLater();
+    },
+    { signal, passive: true }
+  );
+  column.addEventListener(
+    "wheel",
+    (event) => {
+      // With Ctrl the wheel zooms.
+      if (!event.ctrlKey && event.deltaY) intent = true;
+    },
+    { signal, passive: true }
+  );
+  column.addEventListener("touchstart", () => (fingers = true), { signal, passive: true });
+  column.addEventListener("touchmove", () => (intent = true), { signal, passive: true });
+  const lift = (event) => {
+    if (event.touches.length) return;
+    fingers = false;
+    settleLater();
+  };
+  column.addEventListener("touchend", lift, { signal, passive: true });
+  column.addEventListener("touchcancel", lift, { signal, passive: true });
+
+  // The column takes no focus: the field keeps it, and with it the keys.
+  column.addEventListener("mousedown", (event) => event.preventDefault(), { signal });
+
+  // A mouse drags the column as a finger does.
+  let dragged = false;
+  column.addEventListener(
+    "pointerdown",
+    (event) => {
+      dragged = false;
+      if (event.pointerType !== "mouse" || event.button !== 0 || isLocked()) return;
+      drag = { id: event.pointerId, y: event.clientY, top: column.scrollTop, moved: false };
+    },
+    { signal }
+  );
+  column.addEventListener(
+    "pointermove",
+    (event) => {
+      if (!drag || event.pointerId !== drag.id) return;
+      // The button came up where this column did not see it.
+      if (!(event.buttons & 1)) {
+        drop(event);
+        return;
+      }
+      const dy = event.clientY - drag.y;
+      if (!drag.moved) {
+        if (Math.abs(dy) < PRESS_SLOP_PX) return;
+        drag.moved = true;
+        column.setPointerCapture?.(event.pointerId);
+        column.classList.add("sm-scroll-field__wheel--dragging");
+      }
+      intent = true;
+      column.scrollTop = drag.top - dy;
+    },
+    { signal }
+  );
+  const drop = (event) => {
+    if (!drag || event.pointerId !== drag.id) return;
+    dragged = drag.moved;
+    drag = null;
+    if (!dragged) return;
+    column.classList.remove("sm-scroll-field__wheel--dragging");
+    const row = column.children[middle()];
+    if (row) scrollToRow(row, "smooth");
+    settleLater();
+  };
+  column.addEventListener("pointerup", drop, { signal });
+  // Out of the column before the drag began: it is no drag.
+  column.addEventListener(
+    "pointerleave",
+    (event) => {
+      if (drag && !drag.moved) drop(event);
+    },
+    { signal }
+  );
+  column.addEventListener("pointercancel", drop, { signal });
+  // The click that ends a drag is not a click on a row.
+  column.addEventListener(
+    "click",
+    (event) => {
+      if (dragged) event.stopPropagation();
+      dragged = false;
+    },
+    { signal }
+  );
+
+  // A field in a closed dialog or a hidden panel has no size yet.
+  if (typeof ResizeObserver === "function") {
+    const observer = new ResizeObserver(() => {
+      if (!column.clientHeight) intent = byUser = false;
+      else if (!byUser) show();
+    });
+    observer.observe(column);
+    signal.addEventListener("abort", () => observer.disconnect(), { once: true });
+  } else {
+    show();
+  }
+
+  return { show };
+}
+
+/**
+ * Call `after` when a script writes the property or calls the method of this
+ * one element: neither fires an event.
+ */
+function watchWrites(el, name, signal, after) {
+  const own = Object.getOwnPropertyDescriptor(el, name);
+  let found = own;
+  for (let from = el; !found && (from = Object.getPrototypeOf(from)); ) {
+    found = Object.getOwnPropertyDescriptor(from, name);
+  }
+  if (!found || !(found.set || typeof found.value === "function")) return;
+  const wrapped = { configurable: true, enumerable: found.enumerable };
+  if (found.set) {
+    wrapped.get = function () {
+      return found.get.call(this);
+    };
+    wrapped.set = function (value) {
+      found.set.call(this, value);
+      if (!signal.aborted) after();
+    };
+  } else {
+    wrapped.writable = true;
+    wrapped.value = function (...args) {
+      const result = found.value.apply(this, args);
+      if (!signal.aborted) after();
+      return result;
+    };
+  }
+  Object.defineProperty(el, name, wrapped);
+  signal.addEventListener(
+    "abort",
+    () => {
+      const now = Object.getOwnPropertyDescriptor(el, name);
+      // Another script may have wrapped this one since.
+      if (now?.set !== wrapped.set || now?.value !== wrapped.value) return;
+      if (own) Object.defineProperty(el, name, own);
+      else delete el[name];
+    },
+    { once: true }
+  );
+}
+
+/** A column of more values than this is not drawn, as in the Rust builder. */
+const SCROLL_COLUMN_MAX_VALUES = 201;
+/** PageUp and PageDown move this many steps or choices. */
+const SCROLL_PAGE_STEPS = 10;
+
+/**
+ * `<surface-scroll-field>`: the column, the step buttons and the keys of a
+ * scroll field. The input or select stays the one control and the form value.
  */
 export class SurfaceScrollFieldElement extends SurfaceElement {
   mount(signal) {
     const root = this.querySelector(".sm-scroll-field");
-    if (!root) return;
-
     const input = /** @type {HTMLInputElement | null} */ (
-      root.querySelector("input.sm-scroll-field__input")
+      root?.querySelector("input.sm-scroll-field__input") ?? null
     );
     const select = /** @type {HTMLSelectElement | null} */ (
-      root.querySelector("select.sm-scroll-field__select")
+      root?.querySelector("select.sm-scroll-field__select") ?? null
     );
-    const wheel = root.querySelector(".sm-scroll-field__wheel");
-    const looping = root.getAttribute("data-sm-looping") === "true";
+    const control = input || select;
+    const wheel = /** @type {HTMLElement | null} */ (
+      root?.querySelector(".sm-scroll-field__wheel") ?? null
+    );
 
-    const syncWheel = (val) => {
-      if (!wheel) return;
-      for (const opt of wheel.querySelectorAll(".sm-scroll-field__option")) {
-        const active = opt.getAttribute("data-sm-scroll-value") === String(val);
-        opt.classList.toggle("sm-scroll-field__option--active", active);
+    // A server may render new content into the same element.
+    if (typeof MutationObserver === "function") {
+      const replaced = new MutationObserver(() => {
+        const now = this.querySelector(".sm-scroll-field");
+        const stale =
+          now !== root ||
+          (control && !root.contains(control)) ||
+          (wheel && !root.contains(wheel));
+        if (stale) this.connectedCallback();
+      });
+      replaced.observe(this, { childList: true, subtree: true });
+      signal.addEventListener("abort", () => replaced.disconnect(), { once: true });
+    }
+    if (!root || !control) return;
+
+    const looping = root.getAttribute("data-sm-looping") === "true";
+    const isLocked = () => control.matches(":disabled") || Boolean(input?.readOnly);
+    /** The range of a number field. Parts that are missing are not finite. */
+    const range = () => {
+      const min = Number.parseFloat(input.min);
+      const max = Number.parseFloat(input.max);
+      const rawStep = Number.parseFloat(input.step);
+      const step = Number.isFinite(rawStep) && rawStep > 0 ? rawStep : 1;
+      // Round to the step's decimals so 0.1 steps do not drift.
+      const decimals = Math.max(
+        (String(step).split(".")[1] || "").length,
+        (String(min).split(".")[1] || "").length
+      );
+      return { min, max, step, round: (value) => Number(value.toFixed(decimals)) };
+    };
+
+    const rows = () => (wheel ? Array.from(wheel.children) : []);
+    const valueOf = (row) => row.getAttribute("data-sm-scroll-value") ?? "";
+    /** Whether the row is the value of the field. */
+    const isValue = (row, index) => {
+      if (select) return index === select.selectedIndex;
+      return input.value !== "" && Number(valueOf(row)) === Number(input.value);
+    };
+    /** The row to show: the value, else the nearest one. */
+    const shownRow = () => {
+      if (select) return select.selectedIndex;
+      const value = Number.parseFloat(input.value);
+      if (!Number.isFinite(value)) return -1;
+      let best = -1;
+      let away = Infinity;
+      rows().forEach((row, index) => {
+        const distance = Math.abs(Number(valueOf(row)) - value);
+        if (distance < away) [best, away] = [index, distance];
+      });
+      return best;
+    };
+    const mark = () => {
+      rows().forEach((row, index) => {
+        row.classList.toggle("sm-scroll-field__option--active", isValue(row, index));
+      });
+      if (!input) return;
+      if (input.value === "") input.removeAttribute("aria-valuenow");
+      else input.setAttribute("aria-valuenow", input.value);
+    };
+
+    let column = null;
+    const sync = (behavior) => {
+      mark();
+      column?.show(behavior);
+    };
+
+    // The value that the user commits: one `input`, then one `change`.
+    let committing = false;
+    const commit = (value) => {
+      const same = select
+        ? select.value === String(value)
+        : input.value !== "" && Number(input.value) === Number(value);
+      if (!same) {
+        committing = true;
+        control.value = String(value);
+        mark();
+        control.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+        control.dispatchEvent(new Event("change", { bubbles: true }));
+        committing = false;
       }
+    };
+    /** Commit from a press or a key: the column moves to the value. */
+    const choose = (value) => {
+      commit(value);
+      sync("smooth");
     };
 
     const stepBy = (delta) => {
-      if (input && !input.disabled) {
-        const min = Number.parseFloat(input.min);
-        const max = Number.parseFloat(input.max);
-        const hasMin = Number.isFinite(min);
-        const hasMax = Number.isFinite(max);
-        const rawStep = Number.parseFloat(input.step);
-        const step = Number.isFinite(rawStep) && rawStep > 0 ? rawStep : 1;
+      if (isLocked()) return;
+      if (input) {
+        const { min, max, step, round } = range();
         const parsed = Number.parseFloat(input.value);
         // 0 is a value, not a missing one. Without a value, start at min or 0.
-        const cur = Number.isFinite(parsed) ? parsed : hasMin ? min : 0;
-        // Round to the step's decimals so 0.1 steps do not drift.
-        const decimals = (String(step).split(".")[1] || "").length;
-        let next = Number((cur + delta * step).toFixed(decimals));
-        if (hasMax && next > max) next = looping && hasMin ? min : max;
-        if (hasMin && next < min) next = looping && hasMax ? max : min;
-        input.value = String(next);
-        input.setAttribute("aria-valuenow", String(next));
-        syncWheel(next);
-        input.dispatchEvent(new Event("change", { bubbles: true }));
-      } else if (select && !select.disabled && select.options.length > 0) {
+        const cur = Number.isFinite(parsed) ? parsed : Number.isFinite(min) ? min : 0;
+        let next = round(cur + delta * step);
+        if (next > max) next = looping && Number.isFinite(min) ? min : max;
+        if (next < min) next = looping && Number.isFinite(max) ? max : min;
+        choose(next);
+      } else if (select.options.length > 0) {
         const len = select.options.length;
         let next = select.selectedIndex + delta;
         if (next >= len) next = looping ? 0 : len - 1;
         if (next < 0) next = looping ? len - 1 : 0;
-        select.selectedIndex = next;
-        syncWheel(select.value);
-        select.dispatchEvent(new Event("change", { bubbles: true }));
+        choose(select.options[next].value);
       }
     };
+
+    /** PageUp, PageDown, and Home and End of a select. It stops at the ends. */
+    const jump = (key) => {
+      if (select) {
+        const last = select.options.length - 1;
+        if (last < 0) return;
+        const to = {
+          Home: 0,
+          End: last,
+          PageUp: select.selectedIndex - SCROLL_PAGE_STEPS,
+          PageDown: select.selectedIndex + SCROLL_PAGE_STEPS,
+        }[key];
+        choose(select.options[Math.min(last, Math.max(0, to))].value);
+        return;
+      }
+      const { min, max, step, round } = range();
+      const base = Number.isFinite(min) ? min : 0;
+      const parsed = Number.parseFloat(input.value);
+      // In steps from the base. A value between steps counts from its neighbor.
+      const at = Number.isFinite(parsed) ? round((parsed - base) / step) : 0;
+      let steps =
+        key === "PageUp"
+          ? Math.floor(at + 1e-7) + SCROLL_PAGE_STEPS
+          : Math.ceil(at - 1e-7) - SCROLL_PAGE_STEPS;
+      if (Number.isFinite(max)) steps = Math.min(steps, Math.floor((max - base) / step + 1e-7));
+      if (Number.isFinite(min)) steps = Math.max(steps, 0);
+      choose(round(base + steps * step));
+    };
+
+    control.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return;
+        // An input method that composes owns its keys.
+        if (event.isComposing || event.keyCode === 229) return;
+        // Home and End move the caret of a number field.
+        const ours =
+          event.key === "PageUp" ||
+          event.key === "PageDown" ||
+          (select && (event.key === "Home" || event.key === "End"));
+        if (!ours || control.matches(":disabled")) return;
+        event.preventDefault();
+        if (!isLocked()) jump(event.key);
+      },
+      { signal }
+    );
 
     root.addEventListener(
       "click",
@@ -2421,39 +2762,106 @@ export class SurfaceScrollFieldElement extends SurfaceElement {
           if (dir !== 0) stepBy(dir);
           return;
         }
-        const opt = target.closest(".sm-scroll-field__option");
-        if (opt) {
-          const val = opt.getAttribute("data-sm-scroll-value");
-          if (val !== null) {
-            if (input && !input.disabled) {
-              input.value = val;
-              input.setAttribute("aria-valuenow", val);
-              syncWheel(val);
-              input.dispatchEvent(new Event("change", { bubbles: true }));
-            } else if (select && !select.disabled) {
-              select.value = val;
-              syncWheel(val);
-              select.dispatchEvent(new Event("change", { bubbles: true }));
-            }
-          }
-        }
+        const row = target.closest(".sm-scroll-field__option");
+        if (row && !isLocked()) choose(valueOf(row));
       },
       { signal }
     );
 
-    if (input) {
-      input.addEventListener(
-        "change",
+    for (const type of ["input", "change"]) {
+      control.addEventListener(
+        type,
         () => {
-          input.setAttribute("aria-valuenow", input.value);
-          syncWheel(input.value);
+          if (!committing) sync();
         },
         { signal }
       );
     }
-    if (select) {
-      select.addEventListener("change", () => syncWheel(select.value), { signal });
+    // A script writes the value without an event.
+    for (const name of input
+      ? ["value", "valueAsNumber", "stepUp", "stepDown"]
+      : ["value", "selectedIndex"]) {
+      watchWrites(control, name, signal, () => {
+        if (!committing) sync();
+      });
     }
+    // The value changes after the event, and only if nobody stops it. The
+    // form may be outside the element.
+    control.getRootNode().addEventListener(
+      "reset",
+      (event) => {
+        if (event.target !== control.form) return;
+        setTimeout(() => {
+          if (!event.defaultPrevented && !signal.aborted) sync();
+        });
+      },
+      { capture: true, signal }
+    );
+
+    /** The rows of the range or the choices that the field has now. */
+    const rebuild = () => {
+      if (!wheel) return;
+      let wanted;
+      if (select) {
+        wanted = Array.from(select.options, (option) => [option.value, option.label]);
+      } else {
+        const { min, max, step, round } = range();
+        if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min) return;
+        const count = Math.floor((max - min) / step + 1e-7) + 1;
+        wheel.hidden = count > SCROLL_COLUMN_MAX_VALUES;
+        wanted = wheel.hidden
+          ? []
+          : Array.from({ length: count }, (_, i) => {
+              const value = String(round(min + i * step));
+              return [value, value];
+            });
+      }
+      const now = rows();
+      if (
+        now.length === wanted.length &&
+        now.every((row, i) => valueOf(row) === wanted[i][0] && row.textContent === wanted[i][1])
+      ) {
+        return;
+      }
+      wheel.replaceChildren(
+        ...wanted.map(([value, label]) => {
+          const row = document.createElement("li");
+          row.className = "sm-scroll-field__option";
+          row.setAttribute("data-sm-scroll-value", value);
+          row.textContent = label;
+          return row;
+        })
+      );
+    };
+
+    // Changes of the application and of a re-render of the server.
+    if (typeof MutationObserver === "function") {
+      const changed = new MutationObserver((records) => {
+        const domain = records.some(
+          (record) =>
+            record.type === "childList" ||
+            ["min", "max", "step", "label"].includes(record.attributeName)
+        );
+        if (domain) rebuild();
+        sync();
+      });
+      changed.observe(control, {
+        attributeFilter: ["min", "max", "step", "value", "selected", "label"],
+        childList: Boolean(select),
+        subtree: Boolean(select),
+      });
+      signal.addEventListener("abort", () => changed.disconnect(), { once: true });
+    }
+
+    if (wheel) {
+      column = attachScrollColumn(wheel, {
+        signal,
+        selected: shownRow,
+        isLocked,
+        pick: (index) => choose(valueOf(wheel.children[index])),
+      });
+    }
+    mark();
   }
 }
 
