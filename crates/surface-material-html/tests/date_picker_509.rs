@@ -104,6 +104,44 @@ fn a_value_or_display_month_wins_over_today() {
 }
 
 #[test]
+fn a_month_of_today_outside_the_bounds_gives_the_nearest_month_inside() {
+    let today = date(2027, 3, 9);
+    // `min` after the month of today, then `max` before it.
+    for (min, max, title, stop) in [
+        (
+            date(2030, 6, 12),
+            date(2030, 8, 1),
+            "June 2030",
+            "2030-06-12",
+        ),
+        (
+            date(2020, 1, 1),
+            date(2020, 3, 15),
+            "March 2020",
+            "2020-03-01",
+        ),
+    ] {
+        for html in [
+            html(date_picker(modal().today(today).min(min).max(max))),
+            html(docked_date_picker(docked().today(today).min(min).max(max))),
+            html(date_range_picker(range().today(today).min(min).max(max))),
+        ] {
+            assert!(html.contains(&format!(">{title}<")), "{html}");
+            assert!(html.contains("data-sm-follows-today"), "{html}");
+            assert!(day_tag(&html, stop).contains("tabindex=\"0\""), "{html}");
+        }
+    }
+    // A value and `display_month` stay, also outside the bounds.
+    let html = html(date_picker(
+        modal()
+            .today(today)
+            .min(date(2030, 6, 12))
+            .display_month(2027, 3),
+    ));
+    assert!(html.contains(">March 2027<"), "{html}");
+}
+
+#[test]
 fn the_tab_stop_is_the_selected_day_then_today_then_the_first_enabled() {
     let stop = |options: DatePickerOptions<'static, Plain>, iso: &str| {
         let html = html(date_picker(options));

@@ -35,6 +35,7 @@ fn fixture() -> String {
             "empty",
             date_picker(modal("empty").min(date(2030, 6, 1)).max(date(2030, 6, 30))),
         ),
+        ("past", date_picker(modal("past").max(date(2020, 3, 15)))),
         (
             "one-year",
             date_picker(

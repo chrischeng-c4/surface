@@ -31,6 +31,21 @@ fn without_a_clock_the_constant_month_stays() {
 }
 
 #[test]
+fn the_month_of_the_clock_and_the_constant_stay_inside_the_bounds() {
+    let month = |seconds: Option<u64>, year: i32| {
+        set_test_clock(seconds);
+        let bound = CalendarDate::new(year, 5, 5).expect("valid date");
+        let options = DatePickerOptions::new("m", "d", "Date")
+            .min(bound)
+            .max(bound);
+        let picker = date_picker::<Plain>(options).expect("picker");
+        render_node(&picker)
+    };
+    assert!(month(Some(0), 2030).contains(">May 2030<"));
+    assert!(month(None, 2020).contains(">May 2020<"));
+}
+
+#[test]
 fn a_clock_draws_no_mark_for_today() {
     set_test_clock(Some(0));
     let picker = date_picker::<Plain>(DatePickerOptions::new("m", "d", "Date")).expect("picker");

@@ -93,7 +93,8 @@ fn date_picker_calendar_helpers_and_all_variants() {
             .today(CalendarDate::new(2026, 12, 1).unwrap()),
     )
     .expect("valid fallback modal date picker");
-    assert!(format!("{modal_fallback:?}").contains("December 2026"));
+    // The nearest month inside `min`.
+    assert!(format!("{modal_fallback:?}").contains("January 2027"));
 
     let docked_host = docked_date_picker(
         DockedDatePickerOptions::<TestHost>::new("dp-dock-h", "dock_date", "Dock date")

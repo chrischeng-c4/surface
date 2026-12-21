@@ -13,7 +13,8 @@ const TITLE: Rule = Rule::met("Month title: a button in Title Small with a state
 const YEARS: Rule = Rule::met("Year selection: 3 in a row, the selected year filled");
 const FORCED_TODAY: Rule = Rule::met("Forced colors: today has a 1 px ButtonText edge");
 const FORCED_YEAR: Rule = Rule::met("Forced colors: the selected year is Highlight");
-const NO_SCRIPT: Rule = Rule::met("Without the script: the calendar toggle is not shown");
+const NO_SCRIPT: Rule =
+    Rule::met("Without the script: no calendar toggle and no arrow on the title");
 
 const DAY: &str = "[data-sm-date=\"2026-12-10\"]";
 const TITLE_BUTTON: &str = ".sm-date-picker__title";
@@ -184,6 +185,16 @@ pub fn family() -> Family {
             .modes(FORCED),
         );
     }
+    f.check(Check::new(
+        NO_SCRIPT,
+        "title-icon",
+        "date-plain",
+        ".sm-date-picker__title-icon",
+        Expect::Style {
+            prop: "display",
+            equals: "none",
+        },
+    ));
     f.check(Check::new(
         NO_SCRIPT,
         "toggle",
