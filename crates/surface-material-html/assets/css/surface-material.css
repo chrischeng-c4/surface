@@ -6006,6 +6006,9 @@
     max-inline-size: 100cqi;
     overflow-wrap: anywhere;
     text-align: center;
+    /* The text has the direction of its first letter, so that "35 %" and "-20"
+       keep their order in a right-to-left page. */
+    unicode-bidi: plaintext;
     align-items: center;
     justify-content: center;
     min-inline-size: 40px;
