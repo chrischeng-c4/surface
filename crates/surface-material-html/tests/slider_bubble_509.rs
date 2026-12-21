@@ -29,6 +29,7 @@ fn a_format_uses_the_number_as_the_input_has_it() {
     let negative = html(
         options()
             .range(-2.0, 2.0)
+            .step(0.5)
             .value(-0.5)
             .value_format("{value} dB"),
     );
@@ -78,4 +79,44 @@ fn a_slider_has_no_format_and_no_style_attribute_by_default() {
     assert!(!html.contains("data-sm-value-format"));
     assert!(!html.contains("aria-valuetext"));
     assert!(!html.contains("style="));
+}
+
+/// `min`, `max`, `step`, the value given and the value that the browser shows.
+/// The probe of the elements (`scripts/lib/slider.mjs`) has the same table.
+const STEPS: &[(f64, f64, Option<f64>, f64, &str)] = &[
+    (0.0, 100.0, Some(5.0), 42.0, "40"),
+    (0.0, 100.0, Some(5.0), 42.5, "45"),
+    (10.0, 60.0, Some(20.0), 45.0, "50"),
+    (0.0, 100.0, Some(30.0), 100.0, "90"),
+    (-1.0, 1.0, Some(0.1), -0.35, "-0.3"),
+    (0.0, 1.0, Some(0.1), 0.3, "0.3"),
+    (-2.0, 2.0, None, -0.5, "0"),
+    (0.5, 10.0, None, 3.0, "3.5"),
+];
+
+#[test]
+fn the_text_of_the_server_is_of_the_value_at_a_step() {
+    for &(min, max, step, value, shown) in STEPS {
+        let mut options = options()
+            .range(min, max)
+            .value(value)
+            .value_format("v={value}");
+        options.step = step;
+        let html = html(options);
+        let case = format!("{min}..{max} by {step:?} at {value}: {html}");
+        assert!(
+            html.contains(&format!(r#"aria-valuetext="v={shown}""#)),
+            "{case}"
+        );
+        assert!(html.contains(&format!(">v={shown}</output>")), "{case}");
+    }
+}
+
+#[test]
+fn the_bubble_and_the_stops_are_of_the_value_at_a_step() {
+    let html = html(options().step(20.0).value(52.0));
+    // The attribute stays as given: the browser moves it.
+    assert!(html.contains(r#"value="52""#));
+    assert!(html.contains(">60</output>"));
+    assert!(html.contains(r#"sm-slider__stop--active" data-sm-stop-value="60""#));
 }

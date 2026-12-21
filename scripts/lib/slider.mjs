@@ -15,14 +15,21 @@ export const SLIDER_PAGE_CSS = `
 .sl-narrow { inline-size: 160px; }
 .sl-row { display: flex; gap: 16px; }
 .sl-shrink { display: inline-block; }
+.sl-flex { display: flex; inline-size: 300px; }
+.sl-200 { flex: none; inline-size: 200px; }
+.sl-auto, .sl-minmax, .sl-min { display: grid; inline-size: 300px; }
+.sl-auto { grid-template-columns: auto 200px; }
+.sl-minmax { grid-template-columns: minmax(auto, 1fr) 200px; }
+.sl-min { grid-template-columns: min-content 200px; }
 `;
 
 /** A slider, as the Rust builder writes it. */
-const slider = (id, { min = 0, max = 100, value = 40, step, size = "small", text, format, icons = false, cls = "", extra = "" } = {}) => {
+const slider = (id, { min = 0, max = 100, value = 40, step, size = "small", text, format, icons = false, cls = "", extra = "", bare = false } = {}) => {
   const spoken = format ? format.replaceAll("{value}", String(value)) : text;
   const attr = (name, v) => (v === undefined ? "" : ` ${name}="${v}"`);
   const icon = (side) => (icons ? `<span class="sm-slider__icon sm-slider__icon--${side}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4z"></path></svg></span>` : "");
-  return `<div class="${cls}"><surface-slider class="sm-slider-host"><div class="sm-slider sm-slider--${size}${step ? " sm-slider--discrete" : ""}"><label class="sm-slider__label" for="${id}">Volume</label><div class="sm-slider__control">${icon("leading")}<div class="sm-slider__track-wrap"><input id="${id}" class="sm-slider__input" type="range" name="${id}" min="${min}" max="${max}" value="${value}"${attr("step", step)}${attr("aria-valuetext", spoken)}${attr("data-sm-value-format", format)}${extra}><output class="sm-slider__bubble" for="${id}" aria-hidden="true">${spoken ?? value}</output></div>${icon("trailing")}</div></div></surface-slider></div>`;
+  const host = `<surface-slider class="sm-slider-host"><div class="sm-slider sm-slider--${size}${step ? " sm-slider--discrete" : ""}"><label class="sm-slider__label" for="${id}">Volume</label><div class="sm-slider__control">${icon("leading")}<div class="sm-slider__track-wrap"><input id="${id}" class="sm-slider__input" type="range" name="${id}" min="${min}" max="${max}" value="${value}"${attr("step", step)}${attr("aria-valuetext", spoken)}${attr("data-sm-value-format", format)}${extra}><output class="sm-slider__bubble" for="${id}" aria-hidden="true">${spoken ?? value}</output></div>${icon("trailing")}</div></div></surface-slider>`;
+  return bare ? host : `<div class="${cls}">${host}</div>`;
 };
 const page = (dir, body) => `<div class="sl-page" dir="${dir}">${body}</div>`;
 
@@ -165,6 +172,40 @@ export const sliderTasks = ({ task }) => {
     await restore(tab);
   });
 
+  // A row narrower than the native width of a range: the slider takes what the
+  // row leaves, as before the bubble. The row is 300 px, its other part 200 px.
+  task("slider in a narrow row", async (tab, check) => {
+    const beside = `<div class="sl-200">x</div>`;
+    const row = (cls, id, bare = true) => `<div class="${cls}" id="${id}-box">${slider(id, { bare })}${beside}</div>`;
+    const nested = `<div class="sl-flex" id="deep-box"><div><div>${slider("deep", {})}</div></div>${beside}</div>`;
+    await tab.open("plain", page("ltr", row("sl-flex", "flex") + row("sl-auto", "auto") + row("sl-minmax", "minmax") + row("sl-flex", "wrap", false) + nested + row("sl-min", "min") + `<div><div class="sl-shrink">${slider("fit", { bare: true })}</div></div>` + slider("gap", { icons: true })));
+    const width = (id) => tab.evaluate(`(() => { const e = document.getElementById("${id}").closest(".sm-slider"); const box = document.getElementById("${id}-box"); return { slider: Math.round(e.getBoundingClientRect().width * 100) / 100, over: box ? box.scrollWidth - box.clientWidth : 0 }; })()`);
+    for (const id of ["flex", "auto", "minmax", "wrap", "deep"]) {
+      const w = await width(id);
+      check(`509 slider narrow row, ${id}: takes what is left`, Math.abs(w.slider - 100) <= 0.5, `${w.slider}`);
+      check(`509 slider narrow row, ${id}: the row does not overflow`, w.over <= 0, `${w.over}`);
+      placed(check, `509 slider narrow row, ${id}`, await at(tab, id));
+    }
+    // As wide as the label, as before.
+    const min = await width("min");
+    check("509 slider in a min-content column: as wide as its label", min.slider >= 40 && min.slider < 100, `${min.slider}`);
+    const fit = await width("fit");
+    check("509 slider in a parent that shrinks to it: the native width", Math.abs(fit.slider - 129) <= 0.5, `${fit.slider}`);
+    const gaps = await tab.evaluate(`(() => { const c = document.getElementById("gap").closest(".sm-slider__control"); const [a, t, b] = [...c.children].map((e) => e.getBoundingClientRect()); const o = c.getBoundingClientRect(); return [a.left - o.left, t.left - a.right, b.left - t.right, o.right - b.right].map(Math.round).join(); })()`);
+    check("509 slider with icons: 12 px between icon and track", gaps === "0,12,12,0", gaps);
+  });
+
+  // The server's text is of the value that the browser shows. The Rust test
+  // slider_bubble_509 has the same table: [min, max, step, value, shown].
+  const steps = [[0, 100, 5, 42, "40"], [0, 100, 5, 42.5, "45"], [10, 60, 20, 45, "50"], [0, 100, 30, 100, "90"], [-1, 1, 0.1, -0.35, "-0.3"], [0, 1, 0.1, 0.3, "0.3"], [-2, 2, undefined, -0.5, "0"], [0.5, 10, undefined, 3, "3.5"]];
+  task("slider value at a step, as the browser", async (tab, check) => {
+    await tab.open("plain", page("ltr", steps.map(([min, max, step, value], n) => slider(`st${n}`, { min, max, step, value })).join("")), { script: false });
+    for (const [n, [min, max, step, value, shown]] of steps.entries()) {
+      const got = await tab.evaluate(`document.getElementById("st${n}").value`);
+      check(`509 slider step ${min}..${max} by ${step ?? 1} at ${value}`, got === shown, `browser ${got}, server ${shown}`);
+    }
+  });
+
   task("slider spoken value, value_text", async (tab, check) => {
     await tab.open("plain", page("ltr", slider("v", { value: 20, step: 20, text: "20 percent" }) + slider("s", { value: 42, step: 5, text: "42 percent" })));
     await says(tab, check, "509 slider value_text, at the start", "v", "20 percent");
@@ -200,13 +241,21 @@ export const sliderTasks = ({ task }) => {
         await tab.evaluate(`${where}.addEventListener("input", (e) => { if (e.target.value !== "60") e.target.setAttribute("aria-valuetext", "level " + e.target.value); }); true`);
         await focus(tab, "v");
         await tab.press("ArrowRight");
+        const attribute = async (what, expected) => {
+          const got = (await at(tab, "v")).spoken;
+          check(`${name}, ${what}: aria-valuetext`, got === expected, `${got}, expected ${expected}`);
+        };
         await says(tab, check, `${name}, kept`, "v", "level 40");
+        await attribute("kept", "level 40");
         await tab.press("ArrowRight");
         await says(tab, check, `${name}, none for this value`, "v", format ? "60 %" : "60");
+        await attribute("none for this value", format ? "60 %" : null);
         await tab.press("ArrowRight");
         await says(tab, check, `${name}, kept again`, "v", "level 80");
+        await attribute("kept again", "level 80");
         await tab.evaluate(`document.getElementById("v").setAttribute("aria-valuetext", "loaded later"); true`);
         await says(tab, check, `${name}, written later`, "v", "loaded later");
+        await attribute("written later", "loaded later");
       });
     }
   }
