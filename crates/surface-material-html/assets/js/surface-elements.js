@@ -731,30 +731,6 @@ function attachMenuController(cfg) {
   return { setOpen, isOpen };
 }
 
-/**
- * Trap Tab focus within a modal panel element.
- * @param {Element} panel
- * @param {KeyboardEvent} event
- */
-function trapFocusInPanel(panel, event) {
-  if (event.key !== "Tab") return;
-  const focusables = /** @type {HTMLElement[]} */ (
-    Array.from(panel.querySelectorAll(FOCUSABLE_SELECTOR)).filter(
-      (el) => el instanceof HTMLElement && !el.hidden
-    )
-  );
-  if (focusables.length === 0) return;
-  const first = focusables[0];
-  const last = focusables[focusables.length - 1];
-  if (event.shiftKey && document.activeElement === first) {
-    event.preventDefault();
-    last.focus();
-  } else if (!event.shiftKey && document.activeElement === last) {
-    event.preventDefault();
-    first.focus();
-  }
-}
-
 // ---------------------------------------------------------------------------
 // Core 10 Custom Elements
 // ---------------------------------------------------------------------------
@@ -973,11 +949,13 @@ function dialogClipRect(el) {
 }
 
 /**
- * Focus for a dialog that just opened: `autofocus`, else the first control.
- * Without one, the browser's choice stays (the scroll box or the dialog).
+ * Focus for a dialog that just opened: `autofocus`, else `preferred`, else the
+ * first control. Without one, the browser's choice stays (the scroll box or the
+ * dialog).
  * @param {HTMLDialogElement} dialog
+ * @param {string | null} [preferred] A selector, for the current destination.
  */
-function focusDialogStart(dialog) {
+function focusDialogStart(dialog, preferred = null) {
   const usable = (/** @type {Element} */ el) =>
     el instanceof HTMLElement &&
     !el.matches(":disabled") &&
@@ -985,18 +963,21 @@ function focusDialogStart(dialog) {
     el.getClientRects().length > 0;
   const target =
     Array.from(dialog.querySelectorAll("[autofocus]")).find(usable) ||
+    (preferred && Array.from(dialog.querySelectorAll(preferred)).find(usable)) ||
     Array.from(dialog.querySelectorAll(FOCUSABLE_SELECTOR)).find(
       (el) => usable(el) && /** @type {HTMLElement} */ (el).tabIndex >= 0
     );
   if (!(target instanceof HTMLElement)) return;
   target.focus({ preventScroll: true });
+  // A current destination low in a long drawer comes into view.
+  if (preferred) target.scrollIntoView({ block: "nearest", inline: "nearest" });
   // The start of the text stays in view.
   const content = dialog.querySelector(".sm-dialog__content");
   if (content) content.scrollTop = 0;
 }
 
 // The modals that lock the page; `base.css` names the same ones.
-const SURFACE_MODAL = ":is(.sm-dialog, .sm-sheet, .sm-date-picker__dialog):modal";
+const SURFACE_MODAL = ":is(.sm-dialog, .sm-sheet, .sm-date-picker__dialog, .sm-drawer--modal):modal";
 
 /**
  * Tell the style sheet what to lock while a modal is open: the element that
@@ -1502,11 +1483,13 @@ export class SurfaceDrawerElement extends SurfaceElement {
 
   mount(signal) {
     const drawer = this.querySelector(".sm-drawer");
-    const panel = this.querySelector(".sm-drawer__panel");
-    if (!drawer || !panel) return;
+    if (!drawer) return;
 
     const drawerId = this.getAttribute("data-sm-drawer-id") || drawer.id;
-    const isModal = drawer.classList.contains("sm-drawer--modal");
+    const modal =
+      drawer.tagName === "DIALOG" && drawer.classList.contains("sm-drawer--modal")
+        ? /** @type {HTMLDialogElement} */ (drawer)
+        : null;
 
     const isOpen = () => drawer.classList.contains("sm-drawer--open");
 
@@ -1521,26 +1504,66 @@ export class SurfaceDrawerElement extends SurfaceElement {
       }
     };
 
-    const setOpen = (next, trigger) => {
-      const wasOpen = isOpen();
-      drawer.classList.toggle("sm-drawer--open", next);
-      drawer.setAttribute("data-sm-open", next ? "true" : "false");
-      syncToggleAttrs(next);
+    /** The class, the attribute and the toggles say the same. */
+    const mark = (open) => {
+      drawer.classList.toggle("sm-drawer--open", open);
+      drawer.setAttribute("data-sm-open", open ? "true" : "false");
+      syncToggleAttrs(open);
+    };
 
-      if (next && !wasOpen) {
-        this._returnFocus = trigger instanceof HTMLElement ? trigger : null;
-        if (isModal) {
-          const firstFocusable = panel.querySelector(FOCUSABLE_SELECTOR);
-          if (firstFocusable instanceof HTMLElement) {
-            firstFocusable.focus();
-          }
-        }
-      } else if (!next && wasOpen) {
-        if (this._returnFocus && this._returnFocus.isConnected) {
-          this._returnFocus.focus();
-        }
-        this._returnFocus = null;
+    const returnFocus = () => {
+      if (this._returnFocus && this._returnFocus.isConnected) {
+        this._returnFocus.focus();
       }
+      this._returnFocus = null;
+    };
+
+    const focusStart = () => {
+      if (modal) focusDialogStart(modal, '[aria-current="page"][href]');
+    };
+
+    const show = () => {
+      // Before showModal(): a hidden drawer takes no focus.
+      mark(true);
+      readScrollLock();
+      modal?.showModal();
+      // The panel scrolls, so Chrome may choose it. The focus of a server-open
+      // drawer would stay there.
+      if (document.activeElement === drawer.querySelector(".sm-drawer__panel")) {
+        modal?.focus({ preventScroll: true });
+      }
+    };
+
+    /** Make the modal drawer follow `open`. */
+    const follow = (open) => {
+      if (!modal) return;
+      mark(open);
+      if (!open) {
+        // `close` returns the focus.
+        if (modal.open) modal.close();
+      } else if (modal.matches(":modal")) {
+        // The application called showModal() on a drawer that was hidden.
+        if (!modal.contains(document.activeElement)) focusStart();
+      } else if (modal.open) {
+        // The server rendered it open.
+        makeServerOpenModal(modal, signal, show, focusStart);
+      } else {
+        show();
+        focusStart();
+      }
+    };
+
+    const setOpen = (next, trigger) => {
+      if (next && !isOpen()) {
+        this._returnFocus = trigger instanceof HTMLElement ? trigger : null;
+      }
+      if (modal) {
+        follow(next);
+        return;
+      }
+      const wasOpen = isOpen();
+      mark(next);
+      if (!next && wasOpen) returnFocus();
     };
 
     syncToggleAttrs(isOpen());
@@ -1576,29 +1599,67 @@ export class SurfaceDrawerElement extends SurfaceElement {
       { signal }
     );
 
-    panel.addEventListener(
-      "keydown",
-      (event) => {
-        if (isOpen() && isModal) {
-          trapFocusInPanel(panel, event);
-        }
-      },
+    if (!modal) return;
+
+    readScrollLockAtUpgrade();
+    closeWhenOpenIsRemoved(modal, signal);
+    modal.addEventListener(
+      "cancel",
+      (event) => closeInnerOverlayOnCancel(modal, event),
       { signal }
     );
-
-    document.addEventListener(
+    modal.addEventListener(
       "keydown",
       (event) => {
-        if (event.key === "Escape" && isOpen() && isModal) {
-          if (event.defaultPrevented || hasOpenInnerOverlay(drawer)) {
-            return;
-          }
+        if (event.key === "Escape" && modal.open) {
+          if (event.defaultPrevented || hasOpenInnerOverlay(modal)) return;
           event.preventDefault();
           setOpen(false, null);
         }
       },
       { signal }
     );
+    modal.addEventListener(
+      "close",
+      () => {
+        // Opened again before this event arrived.
+        if (modal.open) return;
+        mark(false);
+        returnFocus();
+      },
+      { signal }
+    );
+
+    // The application, or a re-render of the server, changes the class,
+    // `data-sm-open` or `open`. Only a net change counts.
+    if (typeof MutationObserver === "function") {
+      const observer = new MutationObserver((records) => {
+        const before = new Map();
+        for (const { attributeName, oldValue } of records) {
+          if (!before.has(attributeName)) before.set(attributeName, oldValue);
+        }
+        let next = null;
+        if (before.has("open") && before.get("open") === null && modal.open) {
+          next = true;
+        }
+        const value = modal.getAttribute("data-sm-open");
+        if (before.has("data-sm-open") && before.get("data-sm-open") !== value) {
+          next = value === "true";
+        }
+        const classes = (before.get("class") || "").split(/\s+/);
+        if (before.has("class") && classes.includes("sm-drawer--open") !== isOpen()) {
+          next = isOpen();
+        }
+        if (next !== null) follow(next);
+      });
+      observer.observe(modal, {
+        attributeFilter: ["class", "data-sm-open", "open"],
+        attributeOldValue: true,
+      });
+      signal.addEventListener("abort", () => observer.disconnect());
+    }
+
+    if (isOpen() || modal.open) follow(true);
   }
 }
 
