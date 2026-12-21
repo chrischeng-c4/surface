@@ -178,15 +178,22 @@ export const pageLockChecks = async ({ check, js, css }) => {
     await mouse("mouseWheel", x, y, { deltaX: 0, deltaY: 300 });
     await frame();
   };
+  // A finger that moves 150 px, up where there is room, with a frame between
+  // the moves. It rests before it lifts, so that there is no fling.
   const touch = async (x, y) => {
-    await send("Input.synthesizeScrollGesture", {
-      x: Math.round(x),
-      y: Math.round(y),
-      yDistance: -150,
-      gestureSourceType: "touch",
-      speed: 4000,
-      preventFling: true,
-    });
+    const distance = y >= 150 ? -150 : 150;
+    const at = (type, dy) =>
+      send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: dy === null ? [] : [{ x: Math.round(x), y: Math.round(y + dy) }],
+      });
+    await at("touchStart", 0);
+    for (let step = 1; step <= 10; step += 1) {
+      await at("touchMove", (distance * step) / 10);
+      await frame();
+    }
+    await sleep(100);
+    await at("touchEnd", null);
     await frame();
   };
   const scrimPoint = async (kind) => {
@@ -207,7 +214,7 @@ export const pageLockChecks = async ({ check, js, css }) => {
       await reset(shape);
       await run();
       const at = await settled(shape);
-      if (at !== START) moved.push(`${name}:${at}`);
+      if (at !== START) moved.push(`${name}:${START}->${at}`);
     };
     for (const [where, point] of [
       ["scrim", await scrimPoint(kind)],
@@ -233,6 +240,7 @@ export const pageLockChecks = async ({ check, js, css }) => {
   /** The inputs move the page while no modal is open: the test can fail. */
   const control = async (shape) => {
     const still = [];
+    const seen = [];
     for (const [name, run] of [
       ["wheel", () => wheel(400, 400)],
       ["touch", () => touch(400, 400)],
@@ -240,11 +248,13 @@ export const pageLockChecks = async ({ check, js, css }) => {
     ]) {
       await reset(shape);
       await run();
-      if ((await settled(shape)) === START) still.push(name);
+      const at = await settled(shape);
+      if (at === START) still.push(name);
+      seen.push(`${name}:${START}->${at}`);
     }
     // A box that scrolls moves with the pointer over it; its keys need the focus.
     const wanted = SHAPES[shape].inner ? "PageDown" : "";
-    check(`509 lock, ${shape}: the input moves the page before`, still.join() === wanted, still.join());
+    check(`509 lock, ${shape}: the input moves the page before`, still.join() === wanted, seen.join(", "));
     await reset(shape);
   };
 
@@ -340,7 +350,7 @@ export const pageLockChecks = async ({ check, js, css }) => {
         check(
           `509 lock, ${shape}, ${kind}: the panel scrolls itself`,
           byWheel > 0 && byTouch > 0,
-          `wheel=${byWheel} touch=${byTouch}`
+          `wheel=0->${byWheel} touch=0->${byTouch}`
         );
       }
       await closeByButton(kind);
