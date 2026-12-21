@@ -88,7 +88,9 @@ fn date_picker_calendar_helpers_and_all_variants() {
 
     let modal_fallback = date_picker(
         DatePickerOptions::<TestHost>::new("dp-fb", "d", "Date")
-            .min(CalendarDate::new(2027, 1, 1).unwrap()),
+            .min(CalendarDate::new(2027, 1, 1).unwrap())
+            // Without it the month is that of the clock (issue 509).
+            .today(CalendarDate::new(2026, 12, 1).unwrap()),
     )
     .expect("valid fallback modal date picker");
     assert!(format!("{modal_fallback:?}").contains("December 2026"));
