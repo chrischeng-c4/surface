@@ -1,0 +1,302 @@
+{
+  "commit": "3dba9d2e51fe31cd6e23c5910284f232ad1f40cb",
+  "date": "2026-12-14",
+  "differences": [
+    {
+      "constant": "button::BASELINE_ICON_SIZE",
+      "token": "BaselineButton.IconSize",
+      "surface": "18",
+      "google": "20",
+      "reason": "The Baseline size has 18. Compose also draws 18 there and does not use this token (`ButtonDefaults.IconSize`).",
+      "place": "docs/material-web/button.md#baseline-size"
+    },
+    {
+      "constant": "button::BASELINE_DISABLED_FILL_OPACITY",
+      "token": "BaselineButton.DisabledContainerOpacity",
+      "surface": "0.12",
+      "google": "0.1",
+      "reason": "Baseline keeps the 12% that its state table records. The Expressive buttons have 10%.",
+      "place": "docs/material-web/button.md"
+    },
+    {
+      "constant": "button_group::STANDARD_GAP",
+      "token": "StandardButtonGroupSmall.BetweenSpace",
+      "surface": "8",
+      "google": "12",
+      "reason": "A fault of the HTML component. The canvas has 12.",
+      "place": "#510"
+    },
+    {
+      "constant": "split_button::CHEVRON_SIZE",
+      "token": "SplitButtonSmall.TrailingIconSize",
+      "surface": "20",
+      "google": "22",
+      "reason": "A fault of the HTML component. The canvas has 22.",
+      "place": "#510"
+    },
+    {
+      "constant": "split_button::PRESSED_CORNER_RADIUS",
+      "token": "SplitButtonSmall.InnerPressedCornerCornerSize",
+      "surface": "corner 8",
+      "google": "corner 12",
+      "reason": "A fault of the HTML component. The canvas has 12.",
+      "place": "#510"
+    },
+    {
+      "constant": "fab::EXTENDED_GAP",
+      "token": "ExtendedFabSmall.IconLabelSpace",
+      "surface": "12",
+      "google": "8",
+      "reason": "A fault of the HTML component. The canvas has 8.",
+      "place": "#581"
+    },
+    {
+      "constant": "progress::CIRCULAR_SIZE",
+      "token": "CircularProgressIndicator.Size",
+      "surface": "48",
+      "google": "40",
+      "reason": "A fault of the HTML component. The canvas has 40 for the flat form and 48 for the wavy one.",
+      "place": "#510"
+    },
+    {
+      "constant": "list::PADDING_BLOCK",
+      "token": "List.ItemTopSpace",
+      "surface": "8",
+      "google": "10",
+      "reason": "The constant is the Baseline row. Google's file has the Expressive row, which the canvas draws with 10.",
+      "place": "docs/stitch-md3/lists.md"
+    },
+    {
+      "constant": "list::PADDING_BLOCK",
+      "token": "List.ItemBottomSpace",
+      "surface": "8",
+      "google": "10",
+      "reason": "The constant is the Baseline row. Google's file has the Expressive row, which the canvas draws with 10.",
+      "place": "docs/stitch-md3/lists.md"
+    },
+    {
+      "constant": "list::GAP",
+      "token": "List.ItemBetweenSpace",
+      "surface": "16",
+      "google": "12",
+      "reason": "The constant is the Baseline row. Google's file has the Expressive row, which the canvas draws with 12.",
+      "place": "docs/stitch-md3/lists.md"
+    },
+    {
+      "constant": "select::BORDER_WIDTH_FOCUSED",
+      "token": "OutlinedAutocomplete.FocusOutlineWidth",
+      "surface": "3",
+      "google": "2",
+      "reason": "The canvas draws 3 on focus, like its outlined text field. The HTML select draws 2, as Google's token has it.",
+      "place": "docs/material-web/selection.md#select"
+    },
+    {
+      "constant": "slider::VALUE_TYPE_ROLE",
+      "token": "Slider.ValueIndicatorLabelLabelTextFont",
+      "surface": "LabelMedium",
+      "google": "LabelLarge",
+      "reason": "A fault of the HTML component. The canvas has Label Large.",
+      "place": "#581"
+    },
+    {
+      "constant": "nav_bar::INDICATOR_WIDTH",
+      "token": "NavigationBarVerticalItem.ActiveIndicatorWidth",
+      "surface": "64",
+      "google": "56",
+      "reason": "The constant is the Baseline bar. Google's file has the flexible bar, which the canvas draws with 56.",
+      "place": "docs/stitch-md3/navigation-bar.md"
+    },
+    {
+      "constant": "date_picker::WEEKDAY_TYPE_ROLE",
+      "token": "DatePickerModal.WeekdaysLabelTextFont",
+      "surface": "BodySmall",
+      "google": "BodyLarge",
+      "reason": "A fault of the HTML component. The canvas has Body Large.",
+      "place": "#581"
+    },
+    {
+      "constant": "button::BASELINE_DISABLED_FILL_ALPHA",
+      "token": "BaselineButton.DisabledContainerOpacity",
+      "surface": "alpha 31",
+      "google": "0.1",
+      "reason": "Baseline keeps the 12% that its state table records. This is the same value as 8 bits.",
+      "place": "docs/material-web/button.md"
+    },
+    {
+      "constant": "text_field::BORDER_WIDTH_FOCUSED",
+      "token": "FilledTextField.FocusActiveIndicatorHeight",
+      "surface": "3",
+      "google": "2",
+      "reason": "Surface uses 3 on focus for the outline and for the Filled indicator.",
+      "place": "docs/stitch-md3/text-fields.md"
+    },
+    {
+      "constant": "chip::PADDING_INLINE",
+      "token": "Chips.PaddingTrailing",
+      "surface": "16",
+      "google": "8",
+      "reason": "The constant is the Baseline padding. Google's `Chips` file is the Expressive form.",
+      "place": "docs/stitch-md3/chips.md"
+    },
+    {
+      "constant": "chip::PADDING_INLINE",
+      "token": "Chips.InputPaddingLeading",
+      "surface": "16",
+      "google": "12",
+      "reason": "The constant is the Baseline padding. Google's `Chips` file is the Expressive form. The canvas starts an Input chip without an icon at 12.",
+      "place": "docs/stitch-md3/chips.md"
+    },
+    {
+      "constant": "chip::PADDING_INLINE",
+      "token": "Chips.InputPaddingTrailing",
+      "surface": "16",
+      "google": "12",
+      "reason": "The constant is the Baseline padding. Google's `Chips` file is the Expressive form.",
+      "place": "docs/stitch-md3/chips.md"
+    },
+    {
+      "constant": "app_bar::ACTION_GAP",
+      "token": "AppBar.IconButtonSpace",
+      "surface": "4",
+      "google": "0",
+      "reason": "Not decided. Compose's `AppBar.kt` does not read this token, so its meaning is to be confirmed. The HTML app bar draws 8.",
+      "place": "#581"
+    },
+    {
+      "constant": "nav_rail::ITEM_GAP",
+      "token": "NavigationRailCollapsed.ItemVerticalSpace",
+      "surface": "12",
+      "google": "4",
+      "reason": "A fault of the HTML component. The canvas has 4.",
+      "place": "#581"
+    },
+    {
+      "constant": "time_picker::FIELD_HEIGHT",
+      "token": "TimePicker.TimeSelectorContainerHeight",
+      "surface": "72",
+      "google": "80",
+      "reason": "The constant is the input field. Google's value is for the dial's selector.",
+      "place": "docs/material-web/pickers.md#time-input-size-parity-with-canvas-issue-446"
+    },
+    {
+      "constant": "time_picker::PERIOD_SELECTOR_HEIGHT",
+      "token": "TimeInput.PeriodSelectorContainerHeight",
+      "surface": "80",
+      "google": "72",
+      "reason": "The constant is the dial's period selector. Google's value is for the input form. No component reads the constant.",
+      "place": "docs/material-web/pickers.md#time-input-size-parity-with-canvas-issue-446"
+    },
+    {
+      "constant": "time_picker::DISPLAY_TYPE_ROLE",
+      "token": "TimePicker.TimeSelectorLabelTextFont",
+      "surface": "DisplayMedium",
+      "google": "DisplayLarge",
+      "reason": "The constant is the input field. Google's value is for the dial's selector.",
+      "place": "docs/material-web/pickers.md#time-input-size-parity-with-canvas-issue-446"
+    },
+    {
+      "constant": "chip::CORNER_RADIUS",
+      "token": "Chips.UnselectedShape",
+      "surface": "corner 8",
+      "google": "corner 12",
+      "reason": "The constant is the Baseline shape. Google's `Chips` file is the Expressive form.",
+      "place": "docs/stitch-md3/chips.md"
+    },
+    {
+      "constant": "menu::ITEM_HEIGHT",
+      "token": "SegmentedMenu.Item",
+      "surface": "48",
+      "google": "44",
+      "reason": "The constant is the Baseline menu. Google's `SegmentedMenu` file is the Expressive form.",
+      "place": "docs/stitch-md3/menus.md"
+    },
+    {
+      "constant": "menu::ICON_SIZE",
+      "token": "SegmentedMenu.ItemLeadingIconSize",
+      "surface": "24",
+      "google": "20",
+      "reason": "The constant is the Baseline menu. Google's `SegmentedMenu` file is the Expressive form.",
+      "place": "docs/stitch-md3/menus.md"
+    },
+    {
+      "constant": "menu::ICON_SIZE",
+      "token": "SegmentedMenu.ItemTrailingIconSize",
+      "surface": "24",
+      "google": "20",
+      "reason": "The constant is the Baseline menu. Google's `SegmentedMenu` file is the Expressive form.",
+      "place": "docs/stitch-md3/menus.md"
+    },
+    {
+      "constant": "menu::ITEM_PADDING_INLINE",
+      "token": "SegmentedMenu.ItemLeadingSpace",
+      "surface": "12",
+      "google": "16",
+      "reason": "The constant is the Baseline menu. Google's `SegmentedMenu` file is the Expressive form.",
+      "place": "docs/stitch-md3/menus.md"
+    },
+    {
+      "constant": "menu::ITEM_PADDING_INLINE",
+      "token": "SegmentedMenu.ItemTrailingSpace",
+      "surface": "12",
+      "google": "16",
+      "reason": "The constant is the Baseline menu. Google's `SegmentedMenu` file is the Expressive form.",
+      "place": "docs/stitch-md3/menus.md"
+    },
+    {
+      "constant": "menu::LABEL_TYPE_ROLE",
+      "token": "SegmentedMenu.ItemLabelTextFont",
+      "surface": "LabelLarge",
+      "google": "BodyLarge",
+      "reason": "The constant is the Baseline menu. Google's `SegmentedMenu` file is the Expressive form.",
+      "place": "docs/stitch-md3/menus.md"
+    },
+    {
+      "constant": "menu::SHORTCUT_TYPE_ROLE",
+      "token": "SegmentedMenu.ItemTrailingSupportingTextFont",
+      "surface": "LabelMedium",
+      "google": "LabelSmall",
+      "reason": "The constant is the Baseline menu. Google's `SegmentedMenu` file is the Expressive form.",
+      "place": "docs/stitch-md3/menus.md"
+    },
+    {
+      "constant": "app_bar::MEDIUM_TITLE_TYPE_ROLE",
+      "token": "AppBarMediumFlexible.TitleFont",
+      "surface": "HeadlineSmall",
+      "google": "HeadlineMedium",
+      "reason": "The constant is the Baseline bar. Google's token is for the flexible bar.",
+      "place": "docs/stitch-md3/app-bars.md"
+    },
+    {
+      "constant": "app_bar::LARGE_HEIGHT",
+      "token": "AppBarLargeFlexible.ContainerHeight",
+      "surface": "152",
+      "google": "120",
+      "reason": "The constant is the Baseline bar. Google's token is for the flexible bar.",
+      "place": "docs/stitch-md3/app-bars.md"
+    },
+    {
+      "constant": "app_bar::LARGE_TITLE_TYPE_ROLE",
+      "token": "AppBarLargeFlexible.TitleFont",
+      "surface": "HeadlineMedium",
+      "google": "DisplaySmall",
+      "reason": "The constant is the Baseline bar. Google's token is for the flexible bar.",
+      "place": "docs/stitch-md3/app-bars.md"
+    },
+    {
+      "constant": "list::LEADING_ICON_SIZE",
+      "token": "List.ItemLeadingIconExpressiveSize",
+      "surface": "24",
+      "google": "20",
+      "reason": "The constant is the Baseline row. Google's token is for the Expressive row.",
+      "place": "docs/stitch-md3/lists.md"
+    },
+    {
+      "constant": "nav_rail::COLLAPSED_WIDTH",
+      "token": "NavigationRailCollapsed.ContainerWidth",
+      "surface": "80",
+      "google": "96",
+      "reason": "The constant is the narrow rail, which Google also has as 80 (`NarrowContainerWidth`).",
+      "place": "docs/stitch-md3/navigation-rail.md"
+    }
+  ]
+}

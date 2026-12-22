@@ -16,6 +16,9 @@ on press or keyboard focus. Selected corners stay 16 dp.
 [Expressive measurements](https://m3.material.io/components/lists/specs#35e1b570-1ad0-45ed-9741-56552efffa79) ·
 [Shape](https://m3.material.io/components/lists/specs#6e157edf-0603-4d4d-bcd4-75b5b7e3d152)
 
+`list::LEADING_ICON_SIZE` (24) is the Baseline row. Google's Expressive
+token for the leading icon is 20.
+
 ## Stitch screens
 
 | Screen | What the audit checks |
