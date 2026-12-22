@@ -12,19 +12,22 @@ const { evaluate, close } = await launch({ name: "surface-small-assets" });
 const { results, check } = checker();
 
 // The browser writes each rule in its own form, so only a real difference shows.
-const rules = (css) =>
-  evaluate(`(() => {
+// It keeps the spaces of custom properties, so runs of spaces count as one, but
+// not in a string. The text of a rule holds the rules inside it.
+const rules = async (css) => {
+  const text = await evaluate(`(() => {
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(${JSON.stringify(css)});
-    const flat = (text) => text.replace(/\\s+/g, " ");
-    const all = (list) => [...list].flatMap((rule) =>
-      rule.cssRules?.length && !rule.selectorText ? [flat(rule.cssText.split("{")[0]), ...all(rule.cssRules)] : [flat(rule.cssText)]);
-    return all(sheet.cssRules);
+    return [...sheet.cssRules].map((rule) => rule.cssText).join(" ");
   })()`);
+  return text
+    .replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\s+/g, (part) => (part.trim() ? part : " "))
+    .split(/(?<=[{};])/);
+};
 const [full, small] = [await rules(read("css/surface-material.css")), await rules(read("css/surface-material.min.css"))];
 const at = full.findIndex((rule, i) => rule !== small[i]);
-check("the style sheet has rules", full.length > 1000, `${full.length}`);
-check("the small style sheet has the same rules", at < 0 && full.length === small.length, `${full.length} and ${small.length}, first difference: ${full[at]} | ${small[at]}`);
+check("the style sheet has rules and values", full.length > 1000, `${full.length}`);
+check("the small style sheet has the same rules and values", at < 0 && full.length === small.length, `${full.length} and ${small.length}, first difference: ${full[at]} | ${small[at]}`);
 
 // `import()` parses the file as a module, as a page does.
 const exports = (js) =>

@@ -194,6 +194,48 @@ fn js_knows_a_regular_expression_from_a_division() {
 }
 
 #[test]
+fn js_knows_more_values_that_a_division_follows() {
+    js(&[
+        (
+            "let q = i++ / 2;\nlet t = `a/b\n    // c\n    d`;",
+            "let q = i++ / 2;\nlet t = `a/b\n    // c\n    d`;\n",
+        ),
+        ("a = i-- / 2; // '", "a = i-- / 2;\n"),
+        ("a = o.in / 2; // '", "a = o.in / 2;\n"),
+        ("a = 1. / 2; // '", "a = 1. / 2;\n"),
+        ("a = b + /'/.source; // x", "a = b + /'/.source;\n"),
+    ]);
+}
+
+/// What the scanner cannot read must stop it: a wrong file would be silent.
+#[test]
+fn text_that_the_scanner_cannot_read_stops_it() {
+    let stops = |make: fn(&str) -> String, text: &'static str| {
+        assert!(std::panic::catch_unwind(|| make(text)).is_err(), "{text:?}");
+    };
+    // A regular expression after `)` is read as a division.
+    stops(small_js, "if (a) /'/.test(b);\nlet t = '  // x';");
+    stops(small_js, "a = {} / 2;\nb = 3;");
+    stops(small_js, "a = \"b\nc\";");
+    stops(small_js, "a = `b");
+    stops(small_js, "a /* b");
+    stops(small_css, "a { content: \"b\n\"; }");
+    stops(small_css, "a { } /* b");
+    stops(small_css, "a { background: url(b");
+}
+
+#[test]
+fn css_keeps_escaped_characters() {
+    css(&[
+        (
+            "a { background: url(x\\)/*y*/z); }",
+            "a { background: url(x\\)/*y*/z); }\n",
+        ),
+        (".a\\\"b { } /* it's */", ".a\\\"b { }\n"),
+    ]);
+}
+
+#[test]
 fn a_small_file_stays_the_same_when_it_is_made_small_again() {
     let css = small_css(COMBINED_CSS);
     let js = small_js(ELEMENTS_JS);
