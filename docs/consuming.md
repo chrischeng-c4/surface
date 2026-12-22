@@ -133,10 +133,11 @@ no Surface crate. The page needs two files:
 | By tag, for example [`surface-material.css`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.16.0/crates/surface-material-html/assets/css/surface-material.css) and [`surface-elements.js`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.16.0/crates/surface-material-html/assets/js/surface-elements.js) of `v0.16.0` | Fixed | Your application |
 | The files of the docs site: [`surface-material.css`](https://chrischeng-c4.github.io/surface/assets/surface-material.css) and [`surface-elements.js`](https://chrischeng-c4.github.io/surface/assets/surface-elements.js) | They follow `main` and change without notice | A trial, together with markup from the site |
 
-Each file also has a small copy in the same folder:
-`surface-material.min.css` and `surface-elements.min.js`
-([issue 569](https://github.com/chrischeng-c4/surface/issues/569)). It has no
-comments and no indentation. Names, rules and code are the same, so the look and
+From `v0.18.0` on, each file also has a small copy in the same folder of the
+tag: `surface-material.min.css` and `surface-elements.min.js`
+([issue 569](https://github.com/chrischeng-c4/surface/issues/569)). The docs
+site has the full files only. A small copy has no indentation and no comments,
+but for the line with the version. Names, rules and code are the same, so the look and
 the behavior are the same too.
 
 - Serve the small copies to users. Read the full files.

@@ -5,6 +5,10 @@
 //! rename or join anything, and it keeps the line ends, because a line end can
 //! end a statement. It knows the CSS and JavaScript that this crate has, and is
 //! not meant for other files.
+//!
+//! It stops with a panic when a string, a regular expression, a comment or a
+//! template literal does not end where it must. Text that it reads wrongly
+//! mostly ends that way, so a wrong file is not written.
 
 /// The start of the one comment that stays: it names the version.
 const BANNER: &str = "/* surface-material-html v";
@@ -27,7 +31,9 @@ pub fn small_css(css: &str) -> String {
             text.copy(quoted_len(text.rest, c));
         } else if text.starts_url() {
             // An address without quotes can hold `/*`.
-            text.copy(text.rest.find(')').map_or(text.rest.len(), |end| end + 1));
+            text.copy(end_of(text.rest, 4, ')'));
+        } else if c == '\\' {
+            text.copy_escape();
         } else {
             text.copy_code(c);
         }
@@ -38,8 +44,9 @@ pub fn small_css(css: &str) -> String {
 /// `js` without comments and indentation.
 ///
 /// A `/` after a value is a division, and starts a regular expression anywhere
-/// else. After `)` it is a division, so a regular expression right after
-/// `if (…)` is not known.
+/// else. Two cases need the whole grammar, and this does not know them: after
+/// `)` a `/` is always a division, also after `if (…)`, and after `}` it always
+/// starts a regular expression.
 pub fn small_js(js: &str) -> String {
     let mut text = Text::new(js);
     // The open braces of each `${` around this place.
@@ -161,7 +168,13 @@ impl<'a> Text<'a> {
                 return self.copy(at + 2);
             }
         }
-        self.copy(self.rest.len());
+        panic!("a template literal does not end: {}", start_of(self.rest));
+    }
+
+    /// Copy a backslash and the character that it escapes.
+    fn copy_escape(&mut self) {
+        let len = self.rest.chars().take(2).map(char::len_utf8).sum();
+        self.copy(len);
     }
 
     /// True when the code so far ends with a value, so a `/` divides it.
@@ -185,10 +198,14 @@ impl<'a> Text<'a> {
         let code = self.out.trim_end();
         let in_name = |c: char| is_name(c) && c != '-';
         if code.ends_with(in_name) {
-            let start = code.trim_end_matches(in_name).len();
-            return !BEFORE_A_VALUE.contains(&&code[start..]);
+            let (before, word) = code.split_at(code.trim_end_matches(in_name).len());
+            // `a.in` is a property.
+            return before.ends_with('.') || !BEFORE_A_VALUE.contains(&word);
         }
-        code.ends_with([')', ']', '"', '\'', '`'])
+        // `1.` is a number, and `a++ / 2` divides.
+        code.ends_with([')', ']', '"', '\'', '`', '.'])
+            || code.ends_with("++")
+            || code.ends_with("--")
     }
 
     fn finish(mut self) -> String {
@@ -204,19 +221,14 @@ fn is_name(c: char) -> bool {
 }
 
 fn comment_len(text: &str) -> usize {
-    text[2..].find("*/").map_or(text.len(), |end| end + 4)
+    match text[2..].find("*/") {
+        Some(end) => end + 4,
+        None => panic!("a comment does not end: {}", start_of(text)),
+    }
 }
 
 fn quoted_len(text: &str, quote: char) -> usize {
-    let mut chars = text.char_indices().skip(1);
-    while let Some((at, c)) = chars.next() {
-        if c == '\\' {
-            chars.next();
-        } else if c == quote {
-            return at + 1;
-        }
-    }
-    text.len()
+    end_of(text, 1, quote)
 }
 
 fn regex_len(text: &str) -> usize {
@@ -230,8 +242,30 @@ fn regex_len(text: &str) -> usize {
             '[' => in_class = true,
             ']' => in_class = false,
             '/' if !in_class => return at + 1,
+            '\n' => break,
             _ => {}
         }
     }
-    text.len()
+    panic!("a regular expression does not end: {}", start_of(text));
+}
+
+/// The length up to `end` with it, from the byte `from` on. A backslash escapes
+/// the next character, also a line end.
+fn end_of(text: &str, from: usize, end: char) -> usize {
+    let mut chars = text[from..].char_indices();
+    while let Some((at, c)) = chars.next() {
+        if c == '\\' {
+            chars.next();
+        } else if c == end {
+            return from + at + c.len_utf8();
+        } else if c == '\n' {
+            break;
+        }
+    }
+    panic!("no {end} on this line: {}", start_of(text));
+}
+
+/// Enough of `text` to find the place.
+fn start_of(text: &str) -> String {
+    text.chars().take(80).collect()
 }
