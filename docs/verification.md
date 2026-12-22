@@ -621,21 +621,34 @@ cargo xtask material-tokens --dir <folder>   # files that are already on disk
 ```
 
 It needs `git` and the network once for each commit. The files go to
-`target/material-tokens/<sha>/`. They are not part of this repository.
+`target/material-tokens/<sha>/`. They are not part of this repository. A fetch
+that did not finish is removed and started again by the next run.
 
 ### What it compares
 
 `xtask/src/material_tokens/map.rs` says which constant of ours has the same
 meaning as which token of Google. The command reads the Kotlin files, follows
 their references (`MeasurementTokens.Space100` is 8) and prints a line for each
-family with four counts:
+family.
+
+The command compares constants. It does not compare what a component draws. A
+component can write its own number, or not read the constant at all: the HTML
+select draws 2 on focus where the constant is 3. An equal line is therefore no
+proof that the screen is right. The computed style check and the canvas tests
+cover what is drawn.
+
+A line has these counts. "Different" counts each pair whose values differ, and
+says how many of them the list explains:
 
 | Result | Meaning |
 | --- | --- |
 | equal | Both have the same value |
-| different | The values differ and the list does not say so. The command fails |
-| intended | The values differ, and the list has a reason |
+| different | The values differ. If the list does not say so, the command fails |
+| intended | The part of "different" that the list explains |
 | missing | Google has a size, a shape, an opacity or a type role that no constant of ours stands for. It does not fail |
+
+A component corner is compared corner by corner. Where Google rounds only some
+corners, the map says which corners our radius is for.
 
 It also fails when a token of the map is gone at Google, when a file cannot be
 read, and when an entry of the list no longer applies.
