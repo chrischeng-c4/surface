@@ -548,4 +548,76 @@ export const timePickerChecks = async ({ check, js, css, send, evaluate, press, 
     await evaluate(`${by("empty-hour")}.blur(); true`);
     is("and leaving keeps it", await time("empty"), ["08", "15", "08:15"]);
   });
+
+  await section("dial: new markup, the ring and a canceled press", async () => {
+    const dial = `document.querySelector("#dial .sm-time-picker__dial")`;
+    const cancel = () => evaluate(`${dial}.dispatchEvent(new PointerEvent("pointercancel", { bubbles: true, pointerId: 1, isPrimary: true })); true`);
+    const hour = () => time("dial").then((t) => t[2]);
+    await load(["dial"]);
+    await evaluate(`${dial}.replaceWith(${dial}.cloneNode(true)); true`);
+    await sleep(20);
+    await tap("dial", 3 / 12, 100);
+    is("a replaced face works", await hour(), "03:30");
+    await evaluate(`window.__dial = ${dial}; __dial.remove(); true`);
+    await sleep(20);
+    await evaluate(`document.querySelector("#dial").append(__dial); true`);
+    await sleep(20);
+    await focus("dial-hour");
+    await tap("dial", 5 / 12, 100);
+    is("a face that is added later works", await hour(), "05:30");
+
+    await load(["dial"]);
+    await evaluate(`window.__old = ${dial}.cloneNode(true); true`);
+    await tap("dial", 3 / 12, 100);
+    // As a morph library: the attributes of the server on the same nodes.
+    await evaluate(`(() => { const copy = (to, from) => {
+      for (const { name } of [...to.attributes]) if (!from.hasAttribute(name)) to.removeAttribute(name);
+      for (const { name, value } of from.attributes) if (to.getAttribute(name) !== value) to.setAttribute(name, value);
+      [...to.children].forEach((c, i) => copy(c, from.children[i])); };
+      copy(${dial}, __old); return true; })()`);
+    await sleep(20);
+    is("old attributes from a server: the face still shows the minutes", await face("dial"), ["Minute", "0", "59", "30", "Minute 30 of 60", [128, 228]]);
+    await tap("dial", 6 / 12, 100);
+    is("and a press sets what it shows", await hour(), "03:30");
+
+    await load(["dial"]);
+    const ring = () => evaluate(`getComputedStyle(${dial}).outlineStyle`);
+    await focus("dial-hour");
+    await tap("dial", 3 / 12, 100);
+    const pressed = await ring();
+    await press("ArrowRight");
+    is("no ring after a press, a ring after the first key", [pressed, await ring()], ["none", "solid"]);
+    await tap("dial", 3 / 12, 100);
+    is("the next press takes the ring away", await ring(), "none");
+
+    await load(["dial"]);
+    await evaluate(`${by("dial-native")}.value = "09:30:45"; true`);
+    await down(await point("dial", 3 / 12, 100));
+    await cancel();
+    is("a canceled press keeps the seconds", [await hour(), await log()], ["09:30:45", ["input:dial", "input:dial"]]);
+    await up(await point("dial", 3 / 12, 100));
+    await down(await point("dial", 3 / 12, 100));
+    await evaluate(`${by("dial-native")}.value = "12:00"; true`);
+    await cancel();
+    is("a canceled press keeps what the application wrote", await time("dial"), ["12", "00", "12:00"]);
+    await up(await point("dial", 3 / 12, 100));
+    await down(await point("dial", 3 / 12, 100));
+    await evaluate(`${by("dial-native")}.addEventListener("input", (e) => { e.target.value = "10:00"; }, { once: true }); true`);
+    await cancel();
+    is("a write as the cancel is told shows in the fields", await time("dial"), ["10", "00", "10:00"]);
+    await up(await point("dial", 3 / 12, 100));
+    await focus("dial-hour");
+    await down(await point("dial", 3 / 12, 100));
+    await evaluate(`${by("dial-minute")}.focus(); true`);
+    await drag(await point("dial", 6 / 12, 100));
+    await up(await point("dial", 6 / 12, 100));
+    is("a focus elsewhere does not change the unit of a press", await hour(), "06:00");
+
+    is("touch: the face takes the drag, a disabled one lets the page scroll", [await evaluate(`getComputedStyle(${dial}).touchAction`), await evaluate(`${by("dial-native")}.disabled = true; new Promise((r) => setTimeout(() => r(getComputedStyle(${dial}).touchAction), 20))`)], ["none", "auto"]);
+
+    await load(["dial"], { before: "<button type='button' id='first'>First</button>" });
+    await evaluate(`${by("first")}.focus(); true`);
+    await after(["Tab", "Tab", "Tab"]);
+    is("Tab through the fields comes to the minutes of the face", [await onDial(), (await face("dial"))[0]], [true, "Minute"]);
+  });
 };

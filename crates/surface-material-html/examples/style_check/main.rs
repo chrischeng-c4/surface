@@ -23,6 +23,7 @@ mod snackbar;
 mod switch;
 mod tabs;
 mod text_field;
+mod time_picker;
 mod tooltip;
 
 use std::{env, error::Error, fs, path::PathBuf};
@@ -36,6 +37,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     // One line for each family.
     let families = [
         text_field::family(),
+        time_picker::family(),
         switch::family(),
         dialog::family(),
         drawer::family(),
