@@ -53,6 +53,16 @@ fn column_cases(f: &mut Family) {
             expect,
         ));
     }
+    f.check(
+        Check::new(
+            COLUMN_RULE,
+            "column-dense",
+            "time-columns",
+            ROW,
+            Expect::px("rect.height", 44.0),
+        )
+        .modes(&[DENSE]),
+    );
     let off = |opacity| role_at("on-surface", opacity);
     for (rule, page, name, selector, prop, color) in [
         (
