@@ -63,6 +63,25 @@ fn fixture() -> String {
         ),
         ("bare", options("bare").mode(TimePickerMode::Dial)),
         (
+            "cols",
+            options("cols")
+                .mode(TimePickerMode::Scroll)
+                .format(TimeClockFormat::Hour12)
+                .time(19, 24),
+        ),
+        (
+            "colday",
+            options("colday").mode(TimePickerMode::Scroll).time(9, 5),
+        ),
+        ("colnone", options("colnone").mode(TimePickerMode::Scroll)),
+        (
+            "coloff",
+            options("coloff")
+                .mode(TimePickerMode::Scroll)
+                .time(9, 30)
+                .disabled(true),
+        ),
+        (
             "still",
             options("still")
                 .mode(TimePickerMode::Dial)
@@ -188,4 +207,59 @@ fn a_disabled_face_has_no_tab_stop() {
     let tag = dial_tag(&html);
     assert!(tag.contains("aria-disabled=\"true\""), "{tag}");
     assert!(!tag.contains("tabindex"), "{tag}");
+}
+
+#[test]
+fn scroll_mode_has_columns_that_a_screen_reader_does_not_see() {
+    let columns = |options: TimePickerOptions<'_, Plain>| -> Vec<(String, Vec<String>, String)> {
+        let html = html(options.mode(TimePickerMode::Scroll));
+        let from = html
+            .find("<div class=\"sm-time-picker__columns\" aria-hidden=\"true\">")
+            .expect("the columns");
+        html[from..]
+            .split("data-sm-time-column=\"")
+            .skip(1)
+            .map(|column| {
+                let column = &column[..column.find("</ul>").expect("its end")];
+                assert!(column.contains("tabindex=\"-1\""), "{column}");
+                let rows = column
+                    .split("<li ")
+                    .skip(1)
+                    .map(|row| {
+                        row[row.find('>').expect("a text") + 1..row.find('<').expect("an end")]
+                            .to_owned()
+                    })
+                    .collect();
+                let active = column
+                    .split("sm-scroll-field__option--active\" data-sm-scroll-value=\"")
+                    .skip(1)
+                    .map(|row| row[..row.find('"').expect("a value")].to_owned())
+                    .collect();
+                (
+                    column[..column.find('"').expect("a name")].to_owned(),
+                    rows,
+                    active,
+                )
+            })
+            .collect()
+    };
+    let minutes: Vec<String> = (0..60).map(|m| format!("{m:02}")).collect();
+    let half = columns(options("a").format(TimeClockFormat::Hour12).time(19, 24));
+    let hours: Vec<String> = (1..=12).map(|h| h.to_string()).collect();
+    assert_eq!(
+        half,
+        [
+            ("hour".to_owned(), hours, "7".to_owned()),
+            ("minute".to_owned(), minutes.clone(), "24".to_owned()),
+            (
+                "period".to_owned(),
+                vec!["AM".to_owned(), "PM".to_owned()],
+                "pm".to_owned()
+            ),
+        ]
+    );
+    let day = columns(options("a"));
+    assert_eq!(day.len(), 2);
+    assert_eq!((day[0].1.len(), day[0].1[0].as_str()), (24, "00"));
+    assert_eq!((day[0].2.as_str(), day[1].2.as_str()), ("", ""));
 }
