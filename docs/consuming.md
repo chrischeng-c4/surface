@@ -391,7 +391,7 @@ same:
 
 - A modal picker keeps 16 px to each side of a narrow window.
 - On a narrow screen the days get smaller and the header may wrap, so the dialog
-  does not scroll sideways.
+  does not scroll sideways, also when its scrollbar takes width.
 - The two inputs of a range on the page are outlined fields like the single
   picker (a 1 px `outline` edge, `error` in the error state, a `CanvasText` edge
   in forced colors, the same height and density), in one row under their

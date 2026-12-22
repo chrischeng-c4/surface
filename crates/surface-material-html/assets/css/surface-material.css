@@ -7866,6 +7866,12 @@
     max-inline-size: calc(100% - 32px);
   }
 
+  /* A scrollbar that takes width makes the dialog narrower inside than the
+     surface, which is measured on the window. */
+  .sm-date-picker__dialog > .sm-date-picker__surface {
+    max-inline-size: 100%;
+  }
+
   .sm-date-picker__dialog::backdrop {
     background-color: color-mix(in srgb, var(--md-sys-color-scrim) 32%, transparent);
   }
