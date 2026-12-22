@@ -461,6 +461,36 @@ same:
   field; nothing leaves the window. This is style only: the markup has no new
   class.
 
+## Values that an element writes for the user
+
+A framework such as React defines `value` on the input node, and reports a
+change only when the value differs from the one that its own setter saw last. An
+element that writes for the user therefore uses the setter of the browser, and
+then fires its event
+([issue 561](https://github.com/chrischeng-c4/surface/issues/561)). The scroll
+field and the date picker with `confirm` did so before. Now these do too:
+
+| Element | What the user does | Events, as before |
+| --- | --- | --- |
+| Search | picks a suggestion | `change` |
+| Search | Escape in the field with no open list | `input` |
+| Search | presses the clear button | `input`, then `change` |
+| Date picker | presses a day | `change` |
+| Date range | presses the last day | `change` on the end input |
+| Time picker | keys, digits, AM or PM, dial | `change` on the time input |
+
+For an existing application:
+
+- A React `onChange` on such an input now runs, once for each pick. If you read
+  the value in another way because it did not run, remove that code.
+- The events and their order do not change. A write of your own fires nothing.
+- A setter of your own on the input node (`Object.defineProperty(input, "value",
+  …)`) no longer sees these writes. Listen to the events.
+- The first day of a range is written into the start input with no event, as
+  before. Read both inputs when the end input fires `change`, or use `confirm`,
+  which fires for each input. A controlled React start input gets its old value
+  back at the next render, so use `confirm` there.
+
 ## Modals cover the page layers
 
 An open modal dialog, side sheet, bottom sheet, date picker or navigation drawer
