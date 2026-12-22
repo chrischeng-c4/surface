@@ -468,9 +468,13 @@ impl Renderer {
         })
     }
     /// The number of GPU buffers that frames made since this renderer was
-    /// created: target, staging and text vertex buffers. A frame that needs
-    /// no more room than an earlier one adds nothing. The texture and
-    /// readback buffer of `capture` are not counted.
+    /// created: target, staging and text vertex buffers. A frame of the same
+    /// size as an earlier one adds no target or text buffer. It adds a staging
+    /// buffer only when all of them are still in use by the GPU.
+    ///
+    /// The count does not see allocations inside wgpu, such as the staging
+    /// buffer of each `write_texture` call for new glyphs. The texture and
+    /// readback buffer of `capture` are not counted either.
     pub fn gpu_buffers_created(&self) -> u64 {
         let text = self
             .text_renderers

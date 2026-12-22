@@ -288,21 +288,35 @@ frame, writes them into one staging buffer, and records
 
 - A staging buffer is used again only after the GPU is done with the frame
   that used it. So a frame in flight is never overwritten.
-- When no staging buffer is free, the renderer creates one. It never waits.
-  A late GPU therefore makes this ring longer, not the frame slower.
+- The renderer never waits for a staging buffer. When all of them are busy it
+  creates one, and that call can itself wait in the driver.
+- So the second of two identical frames creates a staging buffer when the
+  first is still in flight. Once the ring holds as many buffers as there are
+  frames in flight, a frame of the same size creates none. A host with a
+  swapchain has a small, limited number of frames in flight.
 - The vendored glyphon has `TextRenderer::prepare_with_upload`, so text
   vertices go the same way.
 - A frame that fails before its submit leaves nothing behind.
 
 A buffer grows when a frame needs more. The new size is the next power of
 two, limited by the device's largest buffer. Target and text vertex buffers
-never shrink. A free staging buffer is released only when a frame needs a
-larger one. All are freed with the renderer. Sizes and offsets are multiples
-of 4 (`COPY_BUFFER_ALIGNMENT`).
+never shrink. Staging buffers are released in two cases:
+
+- A frame needs a larger one than any free one. The free ones are released.
+- More than three are free, after a burst of frames. The three largest stay.
+
+All are freed with the renderer. Sizes and offsets are multiples of 4
+(`COPY_BUFFER_ALIGNMENT`).
+
+The vertex and instance data of one frame share one staging buffer. So their
+total must not be larger than the device's largest buffer (`max_buffer_size`,
+256 MiB with the default limits). A larger total is a wgpu validation error.
+The copy is not split, because no frame comes near this size.
 
 `Renderer::gpu_buffers_created` counts the buffers that frames made: target,
-staging and text vertex buffers. Two identical frames add nothing for the
-second one. It does not count the texture and readback buffer of `capture`.
+staging and text vertex buffers. It does not see allocations inside wgpu.
+For example, `write_texture` for new glyphs creates a staging buffer on every
+call. It does not count the texture and readback buffer of `capture`.
 
 A frame can still create other things:
 

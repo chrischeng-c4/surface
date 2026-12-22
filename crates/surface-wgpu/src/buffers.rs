@@ -7,6 +7,8 @@ use std::sync::{Arc, Mutex};
 
 const MIN_TARGET: u64 = 256;
 const MIN_STAGING: u64 = 64 * 1024;
+/// Free staging buffers kept after a burst of frames in flight.
+const MAX_FREE_STAGING: usize = 3;
 
 /// Room for `len` bytes and more: the next power of two, at least `min`,
 /// within the device's largest buffer.
@@ -77,6 +79,10 @@ impl Uploads {
         device.poll(wgpu::Maintain::Poll);
         let mut returned = self.returned.lock().unwrap_or_else(|e| e.into_inner());
         self.free.append(&mut returned);
+        // Keep the largest: they hold the most frames.
+        self.free
+            .sort_unstable_by_key(|buffer| std::cmp::Reverse(buffer.size()));
+        self.free.truncate(MAX_FREE_STAGING);
     }
 
     /// Queue a copy of `data` to the start of `target`. Each target is written
@@ -128,6 +134,7 @@ impl Uploads {
             encoder.copy_buffer_to_buffer(&staging, copy.offset, &copy.target, 0, copy.size);
         }
         self.sent = Some(staging);
+        self.bytes.clear();
     }
 
     /// Map the staging buffer again once the GPU is done with it. Call this
