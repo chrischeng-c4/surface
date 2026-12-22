@@ -1,0 +1,261 @@
+// Issue 549: an application replaces the part inside an element, as htmx does.
+// The keys, the one Tab stop and the focus of an overlay stay, and nothing
+// grows. Part of elements-js-probe.mjs.
+import { readFileSync } from "node:fs";
+import { sleep } from "./cdp.mjs";
+
+const markup = (file, attribute) => {
+  const html = readFileSync(
+    new URL(`../../crates/surface-material-html/tests/fixtures/${file}`, import.meta.url),
+    "utf8"
+  );
+  const sections = html.matchAll(new RegExp(`<section ${attribute}="([^"]+)">(.*?)</section>\\n`, "g"));
+  return Object.fromEntries([...sections].map((m) => [m[1], m[2]]));
+};
+const families = markup("tab_order_509.html", "data-family");
+const cases = { ...families, ...markup("replaced_container_549.html", "data-case") };
+
+const STOPS = `[...host.querySelectorAll("a[href], button, li, input, .sm-carousel__item")].filter((e) => e.tabIndex >= 0 && e.checkVisibility()).length`;
+const byId = (id) => `document.getElementById("${id}")`;
+const focus = (id) => `${byId(id)}.focus()`;
+
+// name, the part with the `id`, other parts that hold listeners, a first step,
+// keys (or a script in parentheses), what to read after each, and the result of
+// a page where nothing was replaced.
+const elements = [
+  ["list-actions", "#la", [], `host.querySelector("#la-1 .sm-list__action").focus()`, ["ArrowDown", "End", "Home"], STOPS, "la-1:2 la-2:2 la-4:2 la-1:2"],
+  ["list-options", "#ls", [], focus("ls-2"), ["ArrowDown", "Home", "Enter"], STOPS, "ls-2:1 ls-4:1 ls-1:1 ls-1:1"],
+  ["menu-closed", "#mn", ["[role=menu]", "[data-sm-menu-trigger]", "#mn-trigger"], focus("mn-trigger"), ["ArrowDown", "End", "Home", "Escape"], STOPS, "mn-trigger:1 mn-1:2 mn-3:2 mn-1:2 mn-trigger:1"],
+  ["split-button-closed", "#sp", ["[role=menu]", "[data-sm-split-trigger]"], focus("sp-trailing"), ["ArrowDown", "End", "Escape"], STOPS, "sp-trailing:2 sp-1:3 sp-3:3 sp-trailing:2"],
+  ["fab-menu-closed", "#fm", ["[role=menu]", "[data-sm-fab-toggle]"], `host.querySelector("[data-sm-fab-toggle]").focus()`, ["ArrowDown", "End", "Escape"], `host.querySelector("[data-sm-fab-toggle]").getAttribute("aria-label")`, "toggle:Create fm-1:Close menu fm-3:Close menu toggle:Create"],
+  ["segmented-single", "#sg", [], focus("sg-2"), ["ArrowRight", "Home"], STOPS, "sg-2:1 sg-4:1 sg-1:1"],
+  ["segmented-multi", "#sm", [], focus("sm-2"), ["ArrowRight", "Home"], STOPS, "sm-2:1 sm-4:1 sm-1:1"],
+  ["button-group", "#bg", [], focus("bg-2"), ["ArrowRight", "Home"], STOPS, "bg-2:1 bg-3:1 bg-1:1"],
+  ["search", "#se", ["[role=listbox]", ".sm-search__input", "[data-sm-search-clear]"], `host.querySelector(".sm-search__input").focus()`, ["ArrowDown", "ArrowDown", "Escape"], `host.querySelector(".sm-search__input").getAttribute("aria-activedescendant") + host.querySelector("[role=listbox]").hidden + ${STOPS}`, null],
+  ["button", "#bt", [], focus("bt"), [`(document.activeElement.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })))`], `/pressing/.test(document.activeElement.className)`, "bt:false bt:true"],
+  ["icon-button", "#ib", [], focus("ib"), [`(document.activeElement.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })))`], `/pressing/.test(document.activeElement.className)`, "ib:false ib:true"],
+  ["card", "#cd", [], focus("cd"), [`(document.activeElement.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })))`], `/pressing/.test(document.activeElement.className)`, "cd:false cd:true"],
+  ["text-field", ".sm-text-field", ["#tf", "[data-sm-counter]", ".sm-text-field__face"], focus("tf"), ["d", "e"], `host.querySelector("[data-sm-counter]").textContent`, "tf:0/20 tf:1/20 tf:2/20"],
+  ["checkbox", ".sm-checkbox", ["#cb"], focus("cb"), ["Space"], `${byId("cb")}.indeterminate`, "cb:true cb:false"],
+  ["slider", ".sm-slider", ["#sl", ".sm-slider__bubble"], focus("sl"), ["ArrowRight", "End"], `host.querySelector("output").textContent`, "sl:40 percent sl:41 percent sl:100 percent"],
+  ["tabs", "#tb", ["[role=tablist]"], focus("tb-tab-tb-1"), ["ArrowRight", "ArrowRight", "Home"], `[...host.querySelectorAll("[role=tabpanel]")].map((e) => Number(!e.hidden)).join("") + ${STOPS}`, null],
+  ["toolbar", "#tl", [".sm-toolbar-wrap"], focus("tl-1"), ["ArrowRight", "End", "Home"], STOPS, "tl-1:1 tl-2:1 tl-3:1 tl-1:1"],
+  ["carousel", "#cr", [".sm-carousel__track", "[data-sm-carousel-prev]", "[data-sm-carousel-next]"], focus("cr-1"), ["ArrowRight", `(host.querySelector("[data-sm-carousel-next]").click())`, `(host.querySelector("[data-sm-carousel-prev]").click())`], `host.querySelector('.sm-carousel__item[tabindex="0"]').id`, "cr-1:cr-1 cr-2:cr-2 cr-2:cr-3 cr-2:cr-2"],
+  ["table", "#ta", ["[data-sm-select-all]", "#ta-all"], focus("ta-all"), ["Space", `(${byId("ta-c1")}.click())`], `[${byId("ta-all")}.indeterminate, ${byId("ta-c1")}.checked, ${byId("ta-c2")}.checked].map(Number).join("")`, "ta-all:000 ta-all:011 ta-all:101"],
+  ["tooltip", "#tt", ["[role=tooltip]", "[data-sm-tooltip-trigger]", "#tt-b"], `${byId("open")}.focus()`, ["Tab", "Escape"], `${byId("tt-tip")}.hidden + (${byId("tt-b")}.getAttribute("aria-describedby") || "")`, "open:truett-tip tt-b:falsett-tip tt-b:truett-tip"],
+  ["dialog", "#dg", [".sm-dialog__surface", ".sm-dialog__content"], `${byId("open")}.focus(); ${byId("open")}.click()`, ["Escape"], `${byId("dg")}.matches(":modal")`, "dg-name:true open:false"],
+  ["sheet", "#sh", [".sm-sheet__surface"], `${byId("open")}.focus(); ${byId("open")}.click()`, ["Escape"], `${byId("sh")}.matches(":modal")`, null],
+  ["sheet-standard", "#st", [".sm-sheet__surface"], `host.querySelector(".sm-sheet__close").focus()`, ["Enter"], `${byId("st")}.hidden`, null],
+  ["drawer", "#dr", [".sm-drawer__panel"], `${byId("open")}.focus(); ${byId("open")}.click()`, ["Escape"], `${byId("dr")}.matches(":modal")`, "dr-2:true open:false"],
+  ["snackbar", "#sb", [], `host.querySelector("button").focus()`, ["Enter"], `${byId("sb")}.hidden`, null],
+];
+const OPENER = { dialog: `data-sm-dialog-open="dg"`, sheet: `data-sm-sheet-open="sh"`, drawer: `data-sm-drawer-toggle="dr"` };
+
+/** Counts what stays alive, and how often each element starts. */
+const COUNTERS = `
+window.live = { listeners: 0, observers: new Set() };
+const add = EventTarget.prototype.addEventListener;
+EventTarget.prototype.addEventListener = function (type, run, options) {
+  const signal = options && options.signal;
+  if (this instanceof AbortSignal) return add.call(this, type, run, options);
+  if (!signal || !signal.aborted) {
+    if (signal || this === document || this === window) live.listeners += 1;
+    if (signal) add.call(signal, "abort", () => (live.listeners -= 1), { once: true });
+  }
+  return add.call(this, type, run, options);
+};
+for (const Kind of [MutationObserver, ResizeObserver]) {
+  const { observe, disconnect } = Kind.prototype;
+  Kind.prototype.observe = function (...a) { live.observers.add(this); return observe.apply(this, a); };
+  Kind.prototype.disconnect = function () { live.observers.delete(this); return disconnect.call(this); };
+}
+window.alive = () => [live.listeners, live.observers.size, document.adoptedStyleSheets.length].join();`;
+
+export const replacedContainerChecks = async ({ check, js, css, send, evaluate, press }) => {
+  const is = (name, got, want) =>
+    check(`549 ${name}`, got === want, got === want ? "" : `got ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`);
+
+  const load = async (name, body = cases[name]) => {
+    await send("Page.navigate", { url: "about:blank" });
+    await sleep(30);
+    const html = `<!doctype html><html lang="en"><head><style>${css}</style></head><body><button id="before">before</button><button id="open" ${OPENER[name] || ""}>open</button>${body}<button id="after">after</button></body></html>`;
+    await evaluate(`document.open(); document.write(${JSON.stringify(html)}); document.close();
+      addEventListener("click", (e) => { if (e.target.closest("a")) e.preventDefault(); });
+      window.host = document.getElementById("open").nextElementSibling;
+      window.server = document.createElement("template");
+      server.innerHTML = ${JSON.stringify(body)};
+      window.fresh = (selector) => server.content.firstElementChild.querySelector(selector).cloneNode(true);
+      window.swap = (selector) => host.querySelector(selector).replaceWith(fresh(selector));
+      window.swapHost = () => { host.innerHTML = server.content.firstElementChild.innerHTML; };
+      window.at = () => { const e = document.activeElement; return e.dataset.key || e.id || (e.matches("[data-sm-fab-toggle]") ? "toggle" : e.closest("li")?.id) || e.className.split(" ")[0] || e.tagName; };
+      true`);
+    await evaluate(`(() => { ${COUNTERS} ${js}\n;defineSurfaceElements();
+      window.starts = [];
+      for (const Kind of SURFACE_ELEMENT_REGISTRY.values()) {
+        const mount = Kind.prototype.mount;
+        Kind.prototype.mount = function (...a) { starts.push(this); return mount.apply(this, a); };
+      }
+      window.startsOf = (el) => starts.filter((e) => e === el).length;
+    })(); true`);
+    await sleep(30);
+  };
+
+  const trace = async (start, keys, read) => {
+    const seen = [];
+    const look = async () => seen.push(await evaluate(`at() + ":" + (${read})`));
+    await evaluate(`${start}; true`);
+    await look();
+    for (const key of keys) {
+      if (key.startsWith("(")) await evaluate(`${key}; true`);
+      else await press(key);
+      await look();
+    }
+    return seen.join(" ");
+  };
+
+  for (const [name, container, parts, start, keys, read, expected] of elements) {
+    await load(name);
+    const right = await trace(start, keys, read);
+    if (expected === null) check(`549 ${name}: works without a replacement`, new Set(right.split(" ")).size > 1, right);
+    else is(`${name}: works without a replacement`, right, expected);
+    is(`${name}: its own changes do not start it again`, await evaluate("startsOf(host)"), 0);
+
+    const ways = [["the part with the id", `swap("${container}")`], ["the innerHTML of the host", "swapHost()"], ...parts.map((p) => [p, `swap("${p}")`])];
+    for (const [way, run] of ways) {
+      await load(name);
+      await evaluate(`${run}; true`);
+      await sleep(20);
+      is(`${name}: works after a new ${way}`, await trace(start, keys, read), right);
+      if (!parts.includes(way)) is(`${name}: starts once for a new ${way}`, await evaluate("startsOf(host)"), 1);
+    }
+
+    // Nothing grows. The first replacement may add what the later ones keep.
+    await load(name);
+    const [before, after, again] = await evaluate(`(async () => {
+      const round = async (i) => { i % 2 ? swapHost() : swap("${container}"); await Promise.resolve(); await Promise.resolve(); };
+      await round(0); await round(1);
+      const before = alive();
+      starts.length = 0;
+      for (let i = 0; i < 1000; i += 1) await round(i);
+      return [before, alive(), startsOf(host)];
+    })()`);
+    is(`${name}: nothing grows in 1000 replacements`, after, before);
+    is(`${name}: 1000 replacements start it 1000 times`, again, 1000);
+  }
+
+  // Changes that are not a new part.
+  for (const [name, change] of [
+    ["list-actions", `host.querySelector("li").remove()`],
+    ["menu", `host.querySelector("[role=menu]").append(host.querySelector(".sm-menu__item").cloneNode(true))`],
+    ["dialog", `host.querySelector(".sm-dialog__body").innerHTML = "<p>New</p>"`],
+    ["tabs", `host.querySelector("[role=tabpanel]").innerHTML = "<p>New</p>"`],
+    ["table", `host.querySelector("tbody").innerHTML = ""`],
+  ]) {
+    await load(name);
+    await evaluate(`${change}; true`);
+    await sleep(20);
+    is(`${name}: a change of its content does not start it again`, await evaluate("startsOf(host)"), 0);
+  }
+
+  // The focus. New ids, so that the rule and not the `id` finds the control.
+  const renamed = (html) => html.replace(/ (id|data-key)="(?!dg"|sh"|dr"|mn"|sp"|fm")([^"]+)"/g, ' $1="new-$2"');
+  const focusAfter = async (name, before, change, { rename = true, body = cases[name] } = {}) => {
+    await load(name, body);
+    await evaluate(`${before}; true`);
+    await sleep(30);
+    if (rename) await evaluate(`server.innerHTML = ${JSON.stringify(renamed(body))}; true`);
+    await evaluate(`${change}; true`);
+    await sleep(60);
+    return evaluate("at()");
+  };
+  const openIt = `${byId("open")}.focus(); ${byId("open")}.click()`;
+  const asOpen = `server.content.querySelector("dialog").setAttribute("open", "")`;
+  const overlay = [
+    ["dialog", "dg-ok", "new-dg-name", ".sm-dialog__content", ".sm-dialog__surface"],
+    ["sheet", "sh-ok", "sm-sheet__close", ".sm-sheet__body", ".sm-sheet__surface"],
+    ["drawer", "dr-1", "new-dr-2", ".sm-drawer__content", ".sm-drawer__panel"],
+  ];
+  for (const [name, last, first, content, surface] of overlay) {
+    const inside = `${openIt}; ${byId(last)}.focus()`;
+    is(`focus ${name}: new content, still open`, await focusAfter(name, inside, `swap("${surface}")`), first);
+    is(`focus ${name}: new content with the same id`, await focusAfter(name, inside, `swap("${surface}")`, { rename: false }), last);
+    is(`focus ${name}: replaced and closed`, await focusAfter(name, inside, "swapHost()"), "open");
+    is(`focus ${name}: replaced and open`, await focusAfter(name, inside, `${asOpen}; swapHost()`), first);
+    check(`549 focus ${name}: the new one is modal`, await evaluate(`host.querySelector("dialog").matches(":modal")`));
+    await press("Escape");
+    is(`focus ${name}: then Escape goes to the control that opened it`, await evaluate("at()"), "open");
+    is(`focus ${name}: the application's focus stays`, await focusAfter(name, inside, `swap("${surface}"); host.querySelector("button:not(.sm-sheet__handle-wrap), a").id = "mine"; ${byId("mine")}.focus()`), "mine");
+    check(`549 focus ${name}: a closed one takes no focus`, (await focusAfter(name, `${byId("before")}.focus()`, "swapHost()")) === "before");
+    await load(name);
+    await evaluate(`${openIt}; host.querySelector("${content}").innerHTML = ""; true`);
+    await sleep(40);
+    check(`549 focus ${name}: stays inside when the content is empty`, await evaluate(`host.querySelector("dialog").contains(document.activeElement)`), await evaluate("at()"));
+  }
+
+  const menus = [
+    ["menu", "mn-3", "new-mn-1", "new-mn-trigger"],
+    ["split-button", "sp-3", "new-sp-1", "new-sp-trailing"],
+    ["fab-menu", "fm-3", "new-fm-1", "toggle"],
+  ];
+  for (const [name, last, first, trigger] of menus) {
+    const inside = `host.querySelector('[data-key="${last}"]').focus()`;
+    is(`focus ${name}: new items`, await focusAfter(name, inside, `host.querySelector("[role=menu]").innerHTML = fresh("[role=menu]").innerHTML`), first);
+    is(`focus ${name}: replaced and open`, await focusAfter(name, inside, "swapHost()"), first);
+    await press("Escape");
+    is(`focus ${name}: then Escape goes to the trigger`, await evaluate("at()"), trigger);
+    is(
+      `focus ${name}: replaced and closed`,
+      await focusAfter(name, inside, `server.innerHTML = ${JSON.stringify(renamed(cases[`${name}-closed`]))}; swapHost()`),
+      trigger
+    );
+    is(`focus ${name}: outside stays outside`, await focusAfter(name, `${byId("before")}.focus()`, "swapHost()"), "before");
+  }
+
+  // Only a part is replaced: what the other parts say follows it.
+  is("focus menu: an open menu closes with a new closed list", await focusAfter("menu", `host.querySelector('[data-key="mn-3"]').focus()`,
+    `const list = fresh("[role=menu]"); list.hidden = true; host.querySelector("[role=menu]").replaceWith(list)`), "mn-trigger");
+  is("menu: the trigger and the class follow the new list", await evaluate(`host.querySelector("#mn-trigger").getAttribute("aria-expanded") + host.querySelector("#mn").classList.contains("sm-menu--open")`), "falsefalse");
+  await load("fab-menu-closed");
+  await evaluate(`host.querySelector("[data-sm-fab-toggle]").click(); swap("[data-sm-fab-toggle]"); true`);
+  await sleep(20);
+  is("fab-menu: a new toggle has the name and icon of the open menu", await evaluate(`host.querySelector("[data-sm-fab-toggle]").getAttribute("aria-label") + host.querySelector(".sm-fab-menu__icon-close").hidden`), "Close menufalse");
+  await load("search");
+  await evaluate(`host.querySelector(".sm-search__input").focus(); true`);
+  await press("ArrowDown");
+  await evaluate(`const list = fresh("[role=listbox]"); list.hidden = true; host.querySelector("[role=listbox]").replaceWith(list); true`);
+  await sleep(20);
+  is("search: the input follows a new closed list", await evaluate(`(() => { const i = host.querySelector(".sm-search__input"); return [i.getAttribute("aria-expanded"), i.getAttribute("aria-activedescendant"), host.querySelector(".sm-search").classList.contains("sm-search--open")].join(); })()`), "false,,false");
+
+  // A tooltip that was open for a trigger that is gone.
+  await load("tooltip");
+  await evaluate(`document.getElementById("open").focus(); true`);
+  await press("Tab");
+  is("tooltip: open", await evaluate(`${byId("tt-tip")}.hidden`), false);
+  await evaluate(`swap("[data-sm-tooltip-trigger]"); true`);
+  await sleep(100);
+  is("tooltip: closes when its trigger is replaced", await evaluate(`${byId("tt-tip")}.hidden`), true);
+
+  await load("snackbar");
+  await sleep(250);
+  await evaluate(`swapHost(); true`);
+  await sleep(250);
+  is("snackbar: a new one starts its time again", await evaluate(`${byId("sb")}.hidden`), false);
+  await sleep(300);
+  is("snackbar: a new one closes by itself", await evaluate(`${byId("sb")}.hidden`), true);
+
+  await load("carousel");
+  await evaluate(`${focus("cr-1")}; true`);
+  await press("ArrowRight");
+  await evaluate(`swap("[data-sm-carousel-next]"); true`);
+  await sleep(20);
+  await evaluate(`host.querySelector("[data-sm-carousel-next]").click(); true`);
+  is("carousel: a new button steps from the present slide", await evaluate(`host.querySelector('.sm-carousel__item[tabindex="0"]').id`), "cr-3");
+
+  // A menu in a dialog: the menu decides, not the dialog.
+  const nested = cases.dialog.replace(/<input id="dg-name"[^>]*>/, `<input id="dg-name">${families.menu}`);
+  await load("dialog", nested);
+  await evaluate(`${openIt}; host.querySelector('[data-key="mn-3"]').focus(); true`);
+  await evaluate(`host.querySelector("[role=menu]").innerHTML = fresh("[role=menu]").innerHTML.replaceAll('data-key="mn', 'data-key="new'); true`);
+  await sleep(40);
+  is("focus menu in a dialog: the menu keeps it", await evaluate("at()"), "new-1");
+};
