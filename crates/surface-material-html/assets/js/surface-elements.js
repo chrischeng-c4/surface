@@ -4595,7 +4595,7 @@ export class SurfaceDatePickerElement extends SurfaceElement {
       fieldsBox.hidden = !typing;
       if (heading) heading.hidden = typing;
       if (inputTitle) inputTitle.hidden = !typing;
-      if (navGroup) navGroup.hidden = typing;
+      if (navGroup) navGroup.hidden = typing || Boolean(yearsBox());
       modeButton.setAttribute("data-sm-mode", typing ? "input" : "calendar");
       modeButton.setAttribute(
         "aria-label",
@@ -4855,6 +4855,16 @@ export class SurfaceDatePickerElement extends SurfaceElement {
       const dlg = /** @type {HTMLDialogElement} */ (panel);
       readScrollLockAtUpgrade();
       closeWhenOpenIsRemoved(dlg, signal);
+      // Opened without `setOpen`: by `showModal()` or `open` of the application.
+      if (confirms && typeof MutationObserver === "function") {
+        const opened = new MutationObserver(() => {
+          if (!dlg.open || this._draft) return;
+          refresh();
+          seed(true);
+        });
+        opened.observe(dlg, { attributes: true, attributeFilter: ["open"] });
+        signal.addEventListener("abort", () => opened.disconnect(), { once: true });
+      }
       // Closed without `setOpen`: by the browser, or by the removal of `open`.
       dlg.addEventListener(
         "close",

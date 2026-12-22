@@ -48,7 +48,7 @@
     align-self: center;
   }
 
-  /* Under 360 px two fields do not fit in a row. Each label and field takes a
+  /* At 360 px and less two fields do not fit well in a row. Each label and field takes a
      row, the toggle stays at the end of the first field, and nothing leaves
      the window. */
   @media (max-width: 360px) {
@@ -521,6 +521,13 @@
     font-size: var(--md-sys-typescale-body-small-size);
     line-height: var(--md-sys-typescale-body-small-line-height);
     letter-spacing: var(--md-sys-typescale-body-small-tracking);
+  }
+
+  /* The default texts take up to two lines here. */
+  @media (max-width: 360px) {
+    .sm-date-picker__field-error {
+      min-block-size: calc(var(--md-sys-typescale-body-small-line-height) * 2);
+    }
   }
 
   .sm-date-picker__support {
