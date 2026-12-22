@@ -5116,6 +5116,38 @@ export class SurfaceDatePickerElement extends SurfaceElement {
   }
 }
 
+/** Over 0 while `checkValidity()` of a watched form or control runs. */
+let quietChecks = 0;
+/** @type {WeakSet<Element>} */
+const QUIET_CHECKED = new WeakSet();
+/**
+ * Know a `checkValidity()` call of this form or control. It fires `invalid` as
+ * a submit does, but it asks only: no focus may move and no message may show.
+ * @param {HTMLFormElement | HTMLInputElement | null} el
+ */
+function markQuietChecks(el) {
+  if (!el || QUIET_CHECKED.has(el)) return;
+  const check = el.checkValidity;
+  if (typeof check !== "function") return;
+  try {
+    Object.defineProperty(el, "checkValidity", {
+      configurable: true,
+      writable: true,
+      value() {
+        quietChecks += 1;
+        try {
+          return check.call(this);
+        } finally {
+          quietChecks -= 1;
+        }
+      },
+    });
+    QUIET_CHECKED.add(el);
+  } catch (_error) {
+    // A frozen node: its checks act as a submit.
+  }
+}
+
 /**
  * `<surface-time-picker>`: the hour and minute fields, AM and PM and the dial.
  * The native `<input type="time">` stays the form value and is hidden to the
@@ -5133,6 +5165,23 @@ export class SurfaceTimePickerElement extends SurfaceElement {
     const minuteInput = /** @type {HTMLInputElement | null} */ (
       this.querySelector("[data-sm-time-minute]")
     );
+    // A server may render new content into the same element, and a script that
+    // runs early finds no content yet.
+    if (typeof MutationObserver === "function") {
+      const parts = [
+        [".sm-time-picker", root],
+        ["[data-sm-time-native]", nativeInput],
+        ["[data-sm-time-hour]", hourInput],
+        ["[data-sm-time-minute]", minuteInput],
+      ];
+      const replaced = new MutationObserver(() => {
+        if (parts.some(([selector, el]) => this.querySelector(selector) !== el)) {
+          this.connectedCallback();
+        }
+      });
+      replaced.observe(this, { childList: true, subtree: true });
+      signal.addEventListener("abort", () => replaced.disconnect(), { once: true });
+    }
     if (!root || !nativeInput || !hourInput || !minuteInput) return;
 
     const is12h = root.getAttribute("data-sm-time-format") === "12h";
@@ -5149,13 +5198,21 @@ export class SurfaceTimePickerElement extends SurfaceElement {
     /** @type {number | null} */
     let minute = null;
     let pm = false;
+    /** The field with digits that are not committed. Its text is the user's. */
+    let editing = null;
 
     const pad2 = (n) => String(n).padStart(2, "0");
     const formValue = () => (hour24 === null ? "" : `${pad2(hour24)}:${pad2(minute ?? 0)}`);
+    /** The form has the time of the fields. It may have seconds too. */
+    const inStep = () => nativeInput.value.slice(0, 5) === formValue();
+
+    /** The digits of a field, also the full-width ones of an input method. */
+    const digitsOf = (field) => field.value.normalize("NFKC").replace(/\D/g, "");
+    const isBlank = (field) => field.value.trim() === "";
 
     const setField = (field, value) => {
       const text = value === null ? "" : pad2(value);
-      if (field.value !== text) field.value = text;
+      if (field.value !== text && field !== editing) field.value = text;
       if (value === null) field.removeAttribute("aria-valuenow");
       else field.setAttribute("aria-valuenow", String(value));
     };
@@ -5195,54 +5252,59 @@ export class SurfaceTimePickerElement extends SurfaceElement {
     /** What to put back when the time is valid again. */
     let undoMessage = null;
     const showMessage = () => {
-      if (!undoMessage) {
-        const made = !support;
-        if (!support) {
-          support = document.createElement("p");
-          support.className = "sm-time-picker__support";
-          support.id = `${root.id || nativeInput.id || "sm-time"}-support`;
-          root.append(support);
-        }
-        const box = support;
-        const text = box.textContent;
-        const hadError = root.classList.contains("sm-time-picker--error");
-        for (const field of [hourInput, minuteInput]) {
-          field.setAttribute("aria-invalid", "true");
-          field.setAttribute("aria-describedby", box.id);
-        }
-        root.classList.add("sm-time-picker--error");
-        undoMessage = () => {
-          for (const field of [hourInput, minuteInput]) {
-            if (!hadError) field.removeAttribute("aria-invalid");
-            if (made) field.removeAttribute("aria-describedby");
-          }
-          if (!hadError) root.classList.remove("sm-time-picker--error");
-          if (made) {
-            box.remove();
-            support = null;
-          } else {
-            box.textContent = text;
-          }
-        };
+      // A second try may have another reason.
+      dropMessage();
+      const made = !support;
+      if (!support) {
+        support = document.createElement("p");
+        support.className = "sm-time-picker__support";
+        support.id = `${root.id || nativeInput.id || "sm-time"}-support`;
+        root.append(support);
       }
-      if (support) support.textContent = nativeInput.validationMessage;
+      const box = support;
+      const text = box.textContent;
+      const { validationMessage } = nativeInput;
+      const hadError = root.classList.contains("sm-time-picker--error");
+      for (const field of [hourInput, minuteInput]) {
+        field.setAttribute("aria-invalid", "true");
+        field.setAttribute("aria-describedby", box.id);
+      }
+      root.classList.add("sm-time-picker--error");
+      box.textContent = validationMessage;
+      undoMessage = () => {
+        for (const field of [hourInput, minuteInput]) {
+          if (!hadError) field.removeAttribute("aria-invalid");
+          if (made) field.removeAttribute("aria-describedby");
+        }
+        if (!hadError) root.classList.remove("sm-time-picker--error");
+        if (made) {
+          box.remove();
+          support = null;
+        } else if (box.textContent === validationMessage) {
+          // Else the application has written a new text.
+          box.textContent = text;
+        }
+      };
     };
-    const checkMessage = () => {
-      if (!undoMessage || !nativeInput.validity.valid) return;
-      undoMessage();
+    const dropMessage = () => {
+      undoMessage?.();
       undoMessage = null;
     };
+    const checkMessage = () => {
+      if (nativeInput.validity.valid) dropMessage();
+    };
+    signal.addEventListener("abort", dropMessage, { once: true });
 
     // The value of the last commit. The form value itself is kept current on
     // every keystroke.
     let committed = nativeInput.value;
     const syncNative = () => {
-      const value = formValue();
-      if (nativeInput.value !== value) writeForUser(nativeInput, value);
+      if (!inStep()) writeForUser(nativeInput, formValue());
       checkMessage();
     };
     /** The user is done with a value: draw it, and one `change` if it is new. */
     const commit = () => {
+      editing = null;
       if (hour24 !== null) minute ??= 0;
       syncNative();
       show();
@@ -5250,12 +5312,17 @@ export class SurfaceTimePickerElement extends SurfaceElement {
       committed = nativeInput.value;
       nativeInput.dispatchEvent(new Event("change", { bubbles: true }));
     };
-    /** Take what the native input holds. */
+    /**
+     * Take what the native input holds. Digits that the user has not finished
+     * stay, and the next commit writes them: a framework writes its old value
+     * back at each render.
+     */
     const follow = () => {
       const [h, m] = nativeInput.value.split(":").map((part) => Number.parseInt(part, 10));
       const some = Number.isFinite(h) && Number.isFinite(m);
-      hour24 = some ? h : null;
-      minute = some ? m : null;
+      const typed = editing && /\d/.test(digitsOf(editing)) ? editing : null;
+      if (typed !== hourInput) hour24 = some ? h : null;
+      if (typed !== minuteInput && (some || typed !== hourInput)) minute = some ? m : null;
       committed = nativeInput.value;
       show();
       checkMessage();
@@ -5287,7 +5354,7 @@ export class SurfaceTimePickerElement extends SurfaceElement {
       (event) => {
         if (event.key === "ArrowUp" || event.key === "ArrowDown") {
           const up = event.key === "ArrowUp";
-          if (hour24 === null) setHour(up ? lowest : highest);
+          if (hour24 === null || isBlank(hourInput)) setHour(up ? lowest : highest);
           else hour24 = (hour24 + (up ? 1 : 23)) % 24;
           event.preventDefault();
           commit();
@@ -5309,7 +5376,7 @@ export class SurfaceTimePickerElement extends SurfaceElement {
         if (event.key === "ArrowUp" || event.key === "ArrowDown") {
           const up = event.key === "ArrowUp";
           event.preventDefault();
-          minute = minute === null ? (up ? 0 : 59) : (minute + (up ? 1 : 59)) % 60;
+          minute = minute === null || isBlank(minuteInput) ? (up ? 0 : 59) : (minute + (up ? 1 : 59)) % 60;
           commit();
         } else if ((event.key === "Home" || event.key === "End") && plain(event)) {
           event.preventDefault();
@@ -5346,38 +5413,58 @@ export class SurfaceTimePickerElement extends SurfaceElement {
       { signal }
     );
 
-    hourInput.addEventListener(
-      "input",
-      () => {
-        const digits = hourInput.value.replace(/\D/g, "");
-        if (!digits) return;
-        setHour(Math.max(lowest, Math.min(highest, Number.parseInt(digits, 10))));
-        syncNative();
-        if (digits.length >= 2) {
-          commit();
-          move(minuteInput);
-        }
-      },
-      { signal }
-    );
-
-    minuteInput.addEventListener(
-      "input",
-      () => {
-        const digits = minuteInput.value.replace(/\D/g, "");
-        if (!digits) return;
-        minute = Math.min(59, Number.parseInt(digits, 10));
-        syncNative();
-        if (digits.length >= 2) commit();
-      },
-      { signal }
-    );
+    const typeHour = () => {
+      editing = hourInput;
+      const digits = digitsOf(hourInput);
+      if (!digits) return;
+      setHour(Math.max(lowest, Math.min(highest, Number.parseInt(digits, 10))));
+      syncNative();
+      if (digits.length >= 2) {
+        commit();
+        move(minuteInput);
+      }
+    };
+    const typeMinute = () => {
+      editing = minuteInput;
+      const digits = digitsOf(minuteInput);
+      if (!digits) return;
+      minute = Math.min(59, Number.parseInt(digits, 10));
+      syncNative();
+      if (digits.length >= 2) commit();
+    };
+    for (const [field, type] of [
+      [hourInput, typeHour],
+      [minuteInput, typeMinute],
+    ]) {
+      // An input method is done at `compositionend`.
+      field.addEventListener(
+        "input",
+        (event) => {
+          if (!event.isComposing) type();
+        },
+        { signal }
+      );
+      field.addEventListener("compositionend", type, { signal });
+      // The field takes two digits, so a click must not leave the caret in a
+      // full one.
+      field.addEventListener(
+        "click",
+        () => {
+          // A click on selected text drops the selection after this event.
+          setTimeout(() => {
+            if (document.activeElement !== field) return;
+            if (field.selectionStart === field.selectionEnd) field.select();
+          });
+        },
+        { signal }
+      );
+    }
 
     // A single typed digit is a complete edit too. An emptied hour takes the
     // time back; an emptied minute gets its value again.
     for (const field of [hourInput, minuteInput]) {
       const done = () => {
-        if (field === hourInput && hour24 !== null && !/\d/.test(hourInput.value)) {
+        if (field === hourInput && hour24 !== null && isBlank(hourInput)) {
           hour24 = null;
           minute = null;
         }
@@ -5387,13 +5474,27 @@ export class SurfaceTimePickerElement extends SurfaceElement {
       field.addEventListener("blur", done, { signal });
     }
     // A minute without an hour is no time: it does not stay behind.
+    const dropMinute = () => {
+      if (hour24 !== null || minute === null) return;
+      minute = null;
+      show();
+    };
+    root.addEventListener(
+      "keydown",
+      (event) => {
+        // Enter sends the form.
+        if (event.key === "Enter" && !event.isComposing) {
+          commit();
+          dropMinute();
+        }
+      },
+      { signal }
+    );
     this.addEventListener(
       "focusout",
       (event) => {
         const to = event.relatedTarget;
-        if (hour24 !== null || minute === null || (to instanceof Node && this.contains(to))) return;
-        minute = null;
-        show();
+        if (!(to instanceof Node && this.contains(to))) dropMinute();
       },
       { signal }
     );
@@ -5409,14 +5510,33 @@ export class SurfaceTimePickerElement extends SurfaceElement {
       (event) => {
         if (event.target !== nativeInput.form) return;
         setTimeout(() => {
-          if (!event.defaultPrevented && !signal.aborted) follow();
+          if (event.defaultPrevented || signal.aborted) return;
+          editing = null;
+          follow();
+          dropMessage();
         });
       },
       { capture: true, signal }
     );
 
-    // Hidden to the eye by the style sheet: no Tab stop, nothing for a screen
-    // reader. A server may write the input again.
+    /** What the application sets on the native input counts for the fields. */
+    const copyState = () => {
+      for (const el of root.querySelectorAll(
+        "[data-sm-time-hour], [data-sm-time-minute], [data-sm-time-period], [data-sm-dial-value]"
+      )) {
+        if (el.hasAttribute("disabled") !== nativeInput.disabled) {
+          el.toggleAttribute("disabled", nativeInput.disabled);
+        }
+      }
+      if (nativeInput.required) hourInput.setAttribute("aria-required", "true");
+      else hourInput.removeAttribute("aria-required");
+      markQuietChecks(nativeInput);
+      markQuietChecks(nativeInput.form);
+    };
+    copyState();
+
+    // `aria-hidden` hides it to the eye too, in the style sheet, so an input
+    // that no script took over still shows. A server may write it again.
     const hide = () => {
       if (nativeInput.getAttribute("tabindex") !== "-1") nativeInput.setAttribute("tabindex", "-1");
       if (nativeInput.getAttribute("aria-hidden") !== "true") {
@@ -5425,20 +5545,25 @@ export class SurfaceTimePickerElement extends SurfaceElement {
     };
     hide();
     if (typeof MutationObserver === "function") {
-      const observer = new MutationObserver((records) => {
+      const observer = new MutationObserver(() => {
         hide();
-        if (records.some((record) => record.attributeName === "disabled")) {
-          for (const el of root.querySelectorAll(
-            "[data-sm-time-hour], [data-sm-time-minute], [data-sm-time-period], [data-sm-dial-value]"
-          )) {
-            el.toggleAttribute("disabled", nativeInput.disabled);
-          }
-        }
-        if (nativeInput.value !== formValue()) follow();
+        copyState();
+        if (!inStep()) follow();
+        checkMessage();
       });
       observer.observe(nativeInput, {
         attributes: true,
-        attributeFilter: ["value", "disabled", "tabindex", "aria-hidden"],
+        attributeFilter: [
+          "value",
+          "disabled",
+          "required",
+          "min",
+          "max",
+          "step",
+          "form",
+          "tabindex",
+          "aria-hidden",
+        ],
       });
       signal.addEventListener("abort", () => observer.disconnect(), { once: true });
     }
@@ -5459,6 +5584,7 @@ export class SurfaceTimePickerElement extends SurfaceElement {
     nativeInput.addEventListener(
       "invalid",
       (event) => {
+        if (quietChecks > 0) return;
         // Its bubble would point at nothing.
         event.preventDefault();
         showMessage();

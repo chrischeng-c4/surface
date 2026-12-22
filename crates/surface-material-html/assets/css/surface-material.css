@@ -8281,14 +8281,14 @@
     position: relative;
   }
 
-  /* Without the script the native input is the control. With it the fields are,
-     and the input stays in the form: hidden to the eye only. */
-  surface-time-picker:not(:defined) :is(.sm-time-picker__segments, .sm-time-picker__dial) {
+  /* The script sets `aria-hidden` on the native input when the fields work.
+     Until then, and without the script, the native input is the control. */
+  .sm-time-picker:has(> .sm-time-picker__native[data-sm-time-native]:not([aria-hidden="true"]))
+    > :is(.sm-time-picker__segments, .sm-time-picker__dial) {
     display: none;
   }
 
-  surface-time-picker:defined
-    .sm-time-picker__native[data-sm-time-native]:has(~ .sm-time-picker__segments) {
+  .sm-time-picker__native[data-sm-time-native][aria-hidden="true"] {
     position: absolute;
     inline-size: 1px;
     block-size: 1px;

@@ -480,7 +480,8 @@ For an existing application:
   the same time fired it before.
 - A missing or wrong time shows the message of the browser under the fields and
   puts the focus on the hour, if it is the first invalid control of the form.
-  `checkValidity()` does this too, as it fires the same event.
+  `checkValidity()` of the form or the input only asks: the script wraps it on
+  both nodes to know such a call. A call through the prototype acts as a submit.
 - Home and End set the lowest and highest value. AM and PM are one Tab stop with
   the arrow keys.
 - `.sm-time-picker` has `position: relative`. A picker with an error or a
