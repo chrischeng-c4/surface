@@ -1,7 +1,10 @@
 //! Frames in flight. The window thread skips a frame instead of waiting for a
 //! late GPU (issue 585). See "When the GPU is late" in
 //! `docs/architecture.md`.
-use std::time::Duration;
+use std::{
+    sync::{Arc, Mutex, MutexGuard},
+    time::Duration,
+};
 
 /// What the gate needs from the GPU. Neither call may wait for it.
 pub(crate) trait FrameGpu {
@@ -11,29 +14,76 @@ pub(crate) trait FrameGpu {
     fn on_work_done(&mut self, done: Box<dyn FnOnce() + Send>);
 }
 
-pub(crate) struct FrameGate {}
+/// How many frames may be in flight. A surface keeps 3 drawables at most: one
+/// on screen and 2 in flight. With 1, the CPU and GPU could not overlap.
+const LIMIT: u8 = 2;
+/// How long the loop sleeps before it polls again for a skipped frame.
+const POLL: Duration = Duration::from_millis(4);
+
+#[derive(Default)]
+struct State {
+    in_flight: u8,
+    skipped: bool,
+}
+
+pub(crate) struct FrameGate {
+    state: Arc<Mutex<State>>,
+    wake: Arc<dyn Fn() + Send + Sync>,
+}
+
+/// The state stays correct when a callback panicked.
+fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
+    state.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 impl FrameGate {
     /// `wake` asks for a redraw. It runs when a frame finishes after one was
     /// skipped.
-    pub(crate) fn new(_wake: impl Fn() + Send + Sync + 'static) -> Self {
-        Self {}
+    pub(crate) fn new(wake: impl Fn() + Send + Sync + 'static) -> Self {
+        Self {
+            state: Arc::default(),
+            wake: Arc::new(wake),
+        }
     }
 
     /// True when a frame may be drawn now. `configure` says that the surface
     /// must be configured first, which needs an idle GPU.
-    pub(crate) fn admit(&self, gpu: &mut impl FrameGpu, _configure: bool) -> bool {
+    pub(crate) fn admit(&self, gpu: &mut impl FrameGpu, configure: bool) -> bool {
+        // This call is the redraw that a finished frame would ask for.
+        lock(&self.state).skipped = false;
+        // The callbacks lock the state, so it is not held here.
         gpu.poll();
-        true
+        let mut state = lock(&self.state);
+        let limit = if configure { 1 } else { LIMIT };
+        state.skipped = state.in_flight >= limit;
+        !state.skipped
     }
 
     /// Count the frame that was just submitted.
-    pub(crate) fn submitted(&self, _gpu: &mut impl FrameGpu) {}
+    pub(crate) fn submitted(&self, gpu: &mut impl FrameGpu) {
+        lock(&self.state).in_flight += 1;
+        let state = self.state.clone();
+        let wake = self.wake.clone();
+        gpu.on_work_done(Box::new(move || {
+            let skipped = {
+                let mut state = lock(&state);
+                state.in_flight = state.in_flight.saturating_sub(1);
+                std::mem::take(&mut state.skipped)
+            };
+            if skipped {
+                wake();
+            }
+        }));
+    }
 
     /// While a frame is skipped, run finished callbacks and return how long
     /// the event loop may sleep before the next look.
-    pub(crate) fn poll_skipped(&self, _gpu: &mut impl FrameGpu) -> Option<Duration> {
-        None
+    pub(crate) fn poll_skipped(&self, gpu: &mut impl FrameGpu) -> Option<Duration> {
+        if !lock(&self.state).skipped {
+            return None;
+        }
+        gpu.poll();
+        lock(&self.state).skipped.then_some(POLL)
     }
 }
 
@@ -211,5 +261,38 @@ mod tests {
         assert_eq!(presented, ["", "", "abc"]);
         assert!(gate.poll_skipped(&mut gpu).is_none());
         assert_eq!(wakes.load(Ordering::SeqCst), 1);
+    }
+
+    /// The stand-in assumes that `poll` runs the callback of finished work.
+    /// This checks it on a real adapter, with the renderer of the host.
+    #[test]
+    #[ignore = "requires a native GPU; run explicitly, never skip a missing adapter"]
+    fn gpu_offscreen_polling_finishes_a_skipped_frame() {
+        pollster::block_on(async {
+            let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+            let adapter = surface_wgpu::Renderer::request(&instance, None)
+                .await
+                .expect("native GPU adapter is required");
+            let mut renderer =
+                surface_wgpu::Renderer::new(&adapter, wgpu::TextureFormat::Rgba8Unorm)
+                    .await
+                    .unwrap();
+            let (gate, wakes) = gate();
+            for _ in 0..2 {
+                assert!(gate.admit(&mut renderer, false));
+                renderer.queue.submit([]);
+                gate.submitted(&mut renderer);
+            }
+            // The first poll may already see both frames done.
+            if gate.admit(&mut renderer, true) {
+                return;
+            }
+            let start = std::time::Instant::now();
+            while let Some(sleep) = gate.poll_skipped(&mut renderer) {
+                assert!(start.elapsed().as_secs() < 10, "no frame finished");
+                std::thread::sleep(sleep);
+            }
+            assert_eq!(wakes.load(Ordering::SeqCst), 1);
+        });
     }
 }

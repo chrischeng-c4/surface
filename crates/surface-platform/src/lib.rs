@@ -150,6 +150,9 @@ struct Gpu {
     renderer: Renderer,
     config: wgpu::SurfaceConfiguration,
     clear: wgpu::Color,
+    /// Frames in flight. The browser paces frames itself.
+    #[cfg(not(target_arch = "wasm32"))]
+    gate: frame_gate::FrameGate,
     #[cfg(target_os = "macos")]
     composition: Option<macos_layer::Composition>,
 }
@@ -219,11 +222,15 @@ impl Gpu {
             .map_err(|e| HostError(e.to_string()))?;
         fonts.install(&mut renderer.text);
         surface.configure(&renderer.device, &config);
+        #[cfg(not(target_arch = "wasm32"))]
+        let gate = frame_gate::FrameGate::new(move || window.request_redraw());
         Ok(Self {
             surface,
             renderer,
             config,
             clear,
+            #[cfg(not(target_arch = "wasm32"))]
+            gate,
             #[cfg(target_os = "macos")]
             composition,
         })
@@ -235,6 +242,15 @@ impl Gpu {
         self.config.width = width;
         self.config.height = height;
         self.surface.configure(&self.renderer.device, &self.config);
+    }
+}
+#[cfg(not(target_arch = "wasm32"))]
+impl frame_gate::FrameGpu for Renderer {
+    fn poll(&mut self) {
+        self.device.poll(wgpu::Maintain::Poll);
+    }
+    fn on_work_done(&mut self, done: Box<dyn FnOnce() + Send>) {
+        self.queue.on_submitted_work_done(done);
     }
 }
 #[cfg(target_arch = "wasm32")]
@@ -1507,9 +1523,7 @@ impl<A: Application> Host<A> {
         if let Some(composition) = &gpu.composition {
             composition.resize(f64::from(scale));
         }
-        if gpu.config.width != size.width || gpu.config.height != size.height {
-            gpu.resize(size.width, size.height);
-        }
+        let reconfigure = gpu.config.width != size.width || gpu.config.height != size.height;
         let (result, animating) = {
             let mut runtime = self.runtime.borrow_mut();
             if let Some(now) = self.clock.now_ms() {
@@ -1534,6 +1548,33 @@ impl<A: Application> Host<A> {
         #[cfg(all(feature = "devtools", not(target_arch = "wasm32")))]
         {
             self.redraw_pending = animating;
+        }
+        // Layout ran, so input meets the current geometry. While the GPU is
+        // late, only the GPU work is skipped. A finished frame asks for a
+        // redraw, which draws the newest state.
+        #[cfg(not(target_arch = "wasm32"))]
+        if !gpu.gate.admit(&mut gpu.renderer, reconfigure) {
+            #[cfg(feature = "devtools")]
+            {
+                self.redraw_pending = true;
+                // A screenshot renders the list offscreen by itself.
+                if let Some(presented) = presented {
+                    *presented = Some(PresentedFrame {
+                        list,
+                        size: (size.width, size.height),
+                        scale,
+                    });
+                }
+            }
+            self.sync_title();
+            self.sync_text_input();
+            self.sync_cursor();
+            #[cfg(all(target_os = "macos", feature = "macos-accessibility"))]
+            self.publish_accessibility(size, scale);
+            return;
+        }
+        if reconfigure {
+            gpu.resize(size.width, size.height);
         }
         if animating {
             window.request_redraw();
@@ -1582,6 +1623,8 @@ impl<A: Application> Host<A> {
             );
         }
         frame.present();
+        #[cfg(not(target_arch = "wasm32"))]
+        gpu.gate.submitted(&mut gpu.renderer);
         #[cfg(all(feature = "devtools", not(target_arch = "wasm32")))]
         if let Some(presented) = presented {
             *presented = Some(PresentedFrame {
@@ -1987,6 +2030,17 @@ impl<A: Application> ApplicationHandler<UserEvent> for Host<A> {
             (a, b) => a.or(b),
         };
         #[cfg(not(target_arch = "wasm32"))]
+        let sleep = {
+            let skipped = self
+                .gpu
+                .as_mut()
+                .and_then(|gpu| gpu.gate.poll_skipped(&mut gpu.renderer));
+            match (sleep, skipped) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            }
+        };
+        #[cfg(not(target_arch = "wasm32"))]
         event_loop.set_control_flow(wake_control_flow(sleep));
         #[cfg(target_arch = "wasm32")]
         {
@@ -2032,9 +2086,13 @@ impl<A: Application> ApplicationHandler<UserEvent> for Host<A> {
                 host_preferences::refresh(&mut self.runtime.borrow_mut());
                 self.reset_pointer_route();
                 self.dispatch_input(event_loop, Runtime::pointer_geometry_changed);
+                // Native configures in the redraw, when no frame is in flight.
+                #[cfg(target_arch = "wasm32")]
                 if let Some(gpu) = &mut self.gpu {
                     gpu.resize(size.width, size.height);
                 }
+                #[cfg(not(target_arch = "wasm32"))]
+                let _ = size;
                 if let Some(window) = &self.window {
                     window.request_redraw();
                 }
