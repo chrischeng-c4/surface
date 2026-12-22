@@ -54,6 +54,8 @@ exported via `ELEMENTS_JS` and `ELEMENTS_JS_HASH` in
 | --- | --- | --- |
 | `ELEMENTS_JS` | `&'static str` | Embedded `surface-elements.js` ES module source |
 | `ELEMENTS_JS_HASH` | `&'static str` | 16-character lowercase FNV-1a hex content hash for cache-busted asset URLs |
+| `ELEMENTS_MIN_JS` | `&'static str` | The same module without comments and indentation, `surface-elements.min.js` |
+| `ELEMENTS_MIN_JS_HASH` | `&'static str` | The hash of that copy |
 
 ## Module exports (`surface-elements.js`)
 

@@ -588,7 +588,7 @@ get one.
 | Job | What it does |
 | --- | --- |
 | `build-and-behavior` | Format, Clippy, tests and wasm32 checks |
-| `html-checks` | The `surface-elements.js` probe and the HTML style checks |
+| `html-checks` | The `surface-elements.js` probe, with the full and with the small files, and the HTML style checks |
 | `e2e shard <n> of 6` | Builds its inputs and runs one shard |
 | `browser-e2e` | Passes only when each job above passed |
 
