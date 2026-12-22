@@ -90,6 +90,10 @@ impl Frame {
         self.instances.is_empty()
     }
 
+    pub(super) fn batches(&self) -> u64 {
+        self.points.len().div_ceil(PATHS_PER_BATCH) as u64
+    }
+
     pub(super) fn upload(&self, device: &wgpu::Device, pipeline: &Pipeline) -> FrameBuffers {
         let instances = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Surface path instances"),

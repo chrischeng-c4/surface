@@ -64,6 +64,20 @@ impl ImeSession {
     }
 }
 
+/// The IME cursor area the window has. Sending it is a call into the OS, so
+/// an unchanged area is not sent again.
+#[derive(Default)]
+pub(crate) struct CursorArea;
+
+impl CursorArea {
+    pub(crate) fn update(&mut self, area: [f32; 4], _scale: f64, send: impl FnOnce([f32; 4])) {
+        send(area);
+    }
+
+    /// The next area is sent even when it is the same.
+    pub(crate) fn forget(&mut self) {}
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -124,5 +138,25 @@ mod tests {
                 event: ImeEvent::Commit(text),
             }) if id == "term" && text == "中"
         ));
+    }
+
+    #[test]
+    fn an_unchanged_cursor_area_is_sent_once_and_a_moved_caret_again() {
+        let mut area = CursorArea;
+        let mut sent = Vec::new();
+        let mut update = |area: &mut CursorArea, caret, scale| {
+            area.update(caret, scale, |caret| sent.push((caret, scale)));
+        };
+        let first = [10., 20., 1., 16.];
+        let moved = [18., 20., 1., 16.];
+        update(&mut area, first, 2.);
+        update(&mut area, first, 2.);
+        update(&mut area, moved, 2.);
+        update(&mut area, moved, 2.);
+        // A new window scale moves the area in physical pixels.
+        update(&mut area, moved, 1.);
+        area.forget();
+        update(&mut area, moved, 1.);
+        assert_eq!(sent, [(first, 2.), (moved, 2.), (moved, 1.), (moved, 1.)]);
     }
 }

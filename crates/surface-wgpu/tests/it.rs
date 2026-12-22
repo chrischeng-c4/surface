@@ -8,6 +8,9 @@ mod badge_midfade;
 #[path = "it/basic_dialog_motion.rs"]
 mod basic_dialog_motion;
 #[cfg(feature = "bundled-fonts")]
+#[path = "it/buffer_reuse.rs"]
+mod buffer_reuse;
+#[cfg(feature = "bundled-fonts")]
 #[path = "it/cell_grid.rs"]
 mod cell_grid;
 #[path = "it/edge_fade.rs"]

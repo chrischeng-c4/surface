@@ -353,6 +353,7 @@ pub struct Renderer {
     grid_rows: cell_grid::Rows,
     srgb: bool,
     format: wgpu::TextureFormat,
+    buffers_created: u64,
 }
 impl Renderer {
     pub async fn request(
@@ -461,7 +462,13 @@ impl Renderer {
             grid_rows: cell_grid::Rows::default(),
             srgb: format.is_srgb(),
             format,
+            buffers_created: 0,
         })
+    }
+    /// The number of GPU buffers that frames made since this renderer was
+    /// created. The texture and readback buffer of `capture` are not counted.
+    pub fn gpu_buffers_created(&self) -> u64 {
+        self.buffers_created
     }
     /// Render offscreen in the renderer's own format and read back RGBA8.
     pub fn capture(
@@ -823,6 +830,7 @@ impl Renderer {
                     let index = next_text_renderer;
                     next_text_renderer += 1;
                     while self.text_renderers.len() <= index {
+                        self.buffers_created += 1;
                         self.text_renderers.push(TextRenderer::new(
                             &mut self.atlas,
                             &self.device,
@@ -936,6 +944,7 @@ impl Renderer {
         }
         self.grid_rows.end_frame();
         // wgpu disallows an empty buffer, but a list containing only text is valid.
+        let path_batches = paths.batches();
         let path_buffers = (!paths.is_empty()).then(|| {
             let pipeline = self
                 .path_pipeline
@@ -943,6 +952,10 @@ impl Renderer {
             (paths.upload(&self.device, pipeline), pipeline)
         });
         let raster_buffers = rasters.upload(&self.device);
+        self.buffers_created += u64::from(raster_buffers.is_some()) + 1;
+        if path_buffers.is_some() {
+            self.buffers_created += 1 + path_batches;
+        }
         let empty_vertex = Vertex::zeroed();
         let vertex_buffer = self
             .device
@@ -969,6 +982,7 @@ impl Renderer {
             if width > max || height > max {
                 return Err(RenderError::Dimensions.into());
             }
+            self.buffers_created += 1;
             Some(
                 self.opacity_compositor
                     .get_or_insert_with(|| opacity::Compositor::new(&self.device, self.format))
@@ -1137,6 +1151,7 @@ impl Renderer {
             let index = *next_renderer;
             *next_renderer += 1;
             while self.text_renderers.len() <= index {
+                self.buffers_created += 1;
                 self.text_renderers.push(TextRenderer::new(
                     &mut self.atlas,
                     &self.device,
@@ -1197,6 +1212,7 @@ impl Renderer {
             let index = *next_renderer;
             *next_renderer += 1;
             while self.text_renderers.len() <= index {
+                self.buffers_created += 1;
                 self.text_renderers.push(TextRenderer::new(
                     &mut self.atlas,
                     &self.device,
