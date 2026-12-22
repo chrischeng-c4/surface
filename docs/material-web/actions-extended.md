@@ -36,7 +36,7 @@ state layers, `:focus-visible` 3px rings, and `TargetMode::Auto` hit targets.
 | `id`, `accessible_name`, `icon` | Required | Valid ID; non-blank `aria-label` (icon-only control must be named); `IconSource` |
 | `selected_icon` | `None` | Replaces `icon` when `selected == Some(true)` |
 | `appearance`, `size`, `width`, `shape` | `Standard`, `Small`, `Default`, `Round` | Emits `.sm-icon-button--*` modifiers |
-| `action` | Required | `ButtonAction<H>` (`Submit`, `Link`, or `Command`) |
+| `action` | Required | `ButtonAction<H>` (`Submit`, `Link`, `Command` or `Script`; see [button](button.md#options)) |
 | `selected` | `None` | `Some(bool)` enables toggle semantics (`aria-pressed="true"|"false"`) and Expressive Round↔Square morph; rejected for `Link` |
 | `disabled` | `false` | Native `disabled` on `<button>`, or `role="link" aria-disabled="true"` (no `href`) on `<a>` |
 | `density` | `None` | Optional per-component `data-sm-density="0|-1|-2|-3"` (clamps Small to 28dp) |
@@ -75,7 +75,7 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 - Builder: `segmented_button<H: Host>(options: SegmentedButtonOptions<'_, H>) -> Option<Node<H>>`
 - Host wrapper: `<surface-segmented-button class="sm-segmented-button-host">`
 - `SegmentedSelection`: `Single` (default) or `Multiple`
-- `SegmentAction<H>`: `Submit(SubmitAction)` or `Command(H::Handler)`
+- `SegmentAction<H>`: `Submit(SubmitAction)`, `Command(H::Handler)` or `Script`, a `type="button"` with no handler that sends no form and does nothing without JavaScript
 
 ### `SegmentedButtonOptions<'a, H>` & `SegmentItem<'a, H>`
 
@@ -152,13 +152,13 @@ apply.
 | `kind` | `Standard` | `.sm-button-group--standard` or `.sm-button-group--connected` |
 | `size` | `Small` | Matches `ButtonSize` (`ExtraSmall`..`ExtraLarge`) |
 | `selection` | `None` | Controls toggle/radio management when upgraded |
-| `items` | `[]` | 2+ button items (label/icon, `action`, `selected`, `disabled`) |
+| `items` | `[]` | 2+ button items (label/icon, `action` (see [button](button.md#options)), `selected`, `disabled`) |
 | `density` | `None` | Optional `data-sm-density` (Small base 40dp, min 28dp) |
 | `data_attrs` | `[]` | Validated `data-*` on `.sm-button-group` |
 
 | Mode | Behavior |
 | --- | --- |
-| JavaScript off | Native buttons/links work directly with full visual grouping. |
+| JavaScript off | Native submit buttons and links work directly with full visual grouping. A `Command` or `Script` button does nothing. |
 | JavaScript on (`<surface-button-group>`) | Enforces roving `tabindex` (`ArrowLeft`/`ArrowRight` RTL-aware, `Home`/`End`, skipping disabled buttons), applies `.sm-button-group__item--pressing` for Expressive connected width/corner morph, and updates `aria-pressed` when `selection` is `Single` or `Multiple`. |
 
 ### Material rules
@@ -195,7 +195,7 @@ apply.
 
 | Option | Default | Notes |
 | --- | --- | --- |
-| `id`, `label`, `action` | Required | Valid ID; primary button label and `ButtonAction<H>` |
+| `id`, `label`, `action` | Required | Valid ID; primary button label and `ButtonAction<H>` (see [button](button.md#options)) |
 | `menu_label` | `"More options"` | Non-blank `aria-label` on trailing disclosure button and `[role="menu"]` |
 | `entries` | `[]` | At least one `MenuEntry::Item` for the trailing popup menu |
 | `appearance`, `size` | `Filled`, `Small` | `Elevated`, `Filled`, `Tonal`, `Outlined`; `ExtraSmall`..`ExtraLarge` |
@@ -207,7 +207,7 @@ apply.
 
 | Mode | Behavior |
 | --- | --- |
-| JavaScript off | Primary button submits/navigates normally; `open(true)` menu exposes links/submit items directly. |
+| JavaScript off | Primary button submits/navigates normally; `open(true)` menu exposes links/submit items directly. A `Command` or `Script` action does nothing. |
 | JavaScript on (`<surface-split-button>`) | Trailing button toggles `[role="menu"]` (`aria-expanded`, `aria-controls`), flips chevron rotation (respecting `prefers-reduced-motion`), applies full [Menu](menu.md) UX (roving `tabindex`, `ArrowDown`/`ArrowUp`/`Home`/`End`, 500ms typeahead, viewport collision flip), and restores focus to the trailing button on `Escape` or item activation. |
 
 ### Material rules
@@ -239,6 +239,9 @@ All three live in `crates/surface-material-html/src/fab.rs`:
 | `ExtendedFabOptions` | `id`, `label`, `action` | `icon` (`Option<IconSource>`), `size` (`Standard`), `palette`, `expanded` (`true`), `lowered`, `disabled`, `density`, `data_attrs` | 56→44dp |
 | `FabMenuOptions` | `id`, `accessible_name`, `icon`, `entries` (1–6 items) | `close_icon` (`MaterialSymbol::Close`), `close_label` (`"Close menu"`), `palette`, `open` (`false`), `density`, `data_attrs` | Items 56→44dp |
 
+The `action` of a FAB, an extended FAB and a menu entry is a `ButtonAction<H>`;
+see [button](button.md#options).
+
 ### `<surface-fab-menu>` HTML and behavior
 
 ```html
@@ -263,7 +266,7 @@ All three live in `crates/surface-material-html/src/fab.rs`:
 
 | Mode | Behavior |
 | --- | --- |
-| JavaScript off | Standalone `fab` and `extended_fab` are native `<button>`/`<a>`. An `open(true)` `fab_menu` displays its action pills directly for native link/submit use. |
+| JavaScript off | Standalone `fab` and `extended_fab` are native `<button>`/`<a>`. An `open(true)` `fab_menu` displays its action pills directly for native link/submit use. A `Command` or `Script` action does nothing. |
 | JavaScript on (`<surface-fab-menu>`) | Toggle button opens/closes `.sm-fab-menu__list`, swaps icon and `aria-label` to `close_label`, moves focus into the list (`ArrowUp`/`ArrowDown`/`Home`/`End` + 500ms typeahead), checks viewport bounds (`data-sm-placement`), and closes on `Escape`, item activation, or outside click while restoring focus to the toggle FAB. |
 
 ### Material rules

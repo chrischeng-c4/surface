@@ -50,6 +50,10 @@ pub enum MenuItemAction<H: Host> {
     Submit(SubmitAction),
     /// Command button (`<button type="button" role="menuitem">`) with a click handler.
     Command(H::Handler),
+    /// Native `<button type="button" role="menuitem">` with no handler: a `data-sm-*`
+    /// attribute or a script of the page gives it an action. It sends no form,
+    /// and without JavaScript it does nothing.
+    Script,
 }
 
 /// A single actionable item in a Material 3 menu.
@@ -296,6 +300,7 @@ pub(crate) fn build_menu_item<H: Host>(item: MenuItem<'_, H>) -> Option<Node<H>>
             el.push_attr("type", "button");
             el.push_event(Event::Click, handler);
         }
+        MenuItemAction::Script => el.push_attr("type", "button"),
     }
 
     if item.disabled {
