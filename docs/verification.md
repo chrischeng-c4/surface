@@ -605,6 +605,71 @@ CI runners differ in speed. In the first sharded run, the same entries took 1.0
 to 1.4 times their earlier time on different runners. That is why there are 6
 shards and not 4.
 
+## Comparison with Google's component tokens
+
+`cargo xtask material-tokens` compares `surface-material-tokens` with the
+component token files that Google generates for Compose
+([issue 512](https://github.com/chrischeng-c4/surface/issues/512)). Run it by
+hand, for example before a batch of Material work. It is no required check: a
+change at Google must not stop our merges.
+
+```sh
+cargo xtask material-tokens                  # the pinned commit, fetched once
+cargo xtask material-tokens --all            # also each equal and missing value
+cargo xtask material-tokens --commit <sha>   # another commit of androidx
+cargo xtask material-tokens --dir <folder>   # files that are already on disk
+```
+
+It needs `git` and the network once for each commit. The files go to
+`target/material-tokens/<sha>/`. They are not part of this repository.
+
+### What it compares
+
+`xtask/src/material_tokens/map.rs` says which constant of ours has the same
+meaning as which token of Google. The command reads the Kotlin files, follows
+their references (`MeasurementTokens.Space100` is 8) and prints a line for each
+family with four counts:
+
+| Result | Meaning |
+| --- | --- |
+| equal | Both have the same value |
+| different | The values differ and the list does not say so. The command fails |
+| intended | The values differ, and the list has a reason |
+| missing | Google has a size, a shape, an opacity or a type role that no constant of ours stands for. It does not fail |
+
+It also fails when a token of the map is gone at Google, when a file cannot be
+read, and when an entry of the list no longer applies.
+
+Not compared:
+
+- **Color roles.** The token crate has no color role for a component; the canvas
+  and the HTML components choose them. They are counted apart.
+- **The default color scheme.** It is generated from the seed color, and
+  Google's files have a palette that was made by hand.
+- **Elevation in dp.** Our levels are shadows. Google has one number for each.
+- **Our own constants**, for example the smallest height at the highest density.
+
+### The list of differences
+
+`docs/material-token-differences.json` has the pinned commit and one entry for
+each difference: the constant, the token, both values, the reason, and where it
+is recorded. An entry applies only while both values are the ones it names. A
+difference that is a fault has the number of its issue as the place.
+
+### Move the pin
+
+1. Find the last commit that changed the folder:
+   `gh api "repos/androidx/androidx/commits?path=compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens&per_page=1" --jq '.[0].sha'`
+2. Run `cargo xtask material-tokens --commit <sha>`.
+3. For each line that is different, decide with the Material specification: an
+   issue for a fault, or an entry with a reason.
+4. Write the new commit and its date in the list, and a line below.
+
+### Runs
+
+| Date | Commit | Result |
+| --- | --- | --- |
+
 ## HTML computed style check
 
 Status: in place, issues 505 and 508. All families of issue 505 have cases: text field,
