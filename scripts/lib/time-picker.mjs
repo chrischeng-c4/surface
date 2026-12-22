@@ -273,6 +273,38 @@ export const timePickerChecks = async ({ check, js, css, send, evaluate, press, 
     is("only passing through keeps the seconds", [(await time("day"))[2], await log()], ["09:30:15", []]);
   });
 
+  await section("review: Enter, composition and a waiting minute", async () => {
+    const empty = (id) => evaluate(`(() => { const f = ${by(id)}; f.focus(); f.select(); return document.execCommand("delete"); })()`);
+    await load(["day"]);
+    await empty("day-hour");
+    await press("Enter");
+    is("an emptied hour, then Enter: the time is cleared before the form is sent", [await time("day"), await log()], [["", "", ""], ["change:day", "submit:form"]]);
+    await load(["need"]);
+    await focus("need-hour");
+    await after(["0", "8"]);
+    await log();
+    await empty("need-hour");
+    await press("Enter");
+    await sleep(30);
+    is("a required one: the message shows and nothing is sent", [(await time("need"))[2], await evaluate(`${by("need")}.classList.contains("sm-time-picker--error")`), await focused(), await log()], ["", true, "need-hour", ["change:need"]]);
+    await load(["day"]);
+    await focus("day-hour");
+    await press("7");
+    await press("Enter");
+    is("one digit, then Enter: one change, then the submit", [(await time("day"))[2], await log()], ["07:30", ["change:day", "submit:form"]]);
+
+    await load(["day", "empty"]);
+    await focus("day-hour");
+    await send("Input.imeSetComposition", { text: "\uff11", selectionStart: 1, selectionEnd: 1 });
+    await evaluate(`${by("day-native")}.value = "09:30"; true`);
+    await send("Input.insertText", { text: "\uff11\uff11" });
+    is("a write during a composition keeps the digits", (await time("day"))[2], "11:30");
+    await focus("empty-minute");
+    await after(["4", "5"]);
+    await evaluate(`${by("empty-native")}.value = ""; true`);
+    is("an empty write keeps a minute that waits", await time("empty"), ["", "45", ""]);
+  });
+
   await section("review: message", async () => {
     const red = (id) => evaluate(`(() => { const r = ${by(id)}; return [r.classList.contains("sm-time-picker--error"), ${by(`${id}-hour`)}.getAttribute("aria-invalid"), r.querySelector(".sm-time-picker__support")?.textContent ?? null]; })()`);
     const calm = [false, null, "Opening time"];
