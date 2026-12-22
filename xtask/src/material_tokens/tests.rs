@@ -4,6 +4,7 @@ use super::compare::{compare, Difference, Entry, Outcome};
 use super::map::{self, Row};
 use super::parse::{Tokens, Value};
 use super::{check_list, parse_list, Options};
+use crate::workspace::Workspace;
 
 const MEASURES: &str = "\
 /*
@@ -406,6 +407,154 @@ fn the_map_has_each_pair_that_the_review_named() {
             "the map has no row for {ours} / {token}"
         );
     }
+}
+
+#[test]
+fn the_map_has_the_expressive_pairs_that_differ() {
+    let rows = map::rows();
+    for (ours, token) in [
+        ("chip::CORNER_RADIUS", "Chips.UnselectedShape"),
+        ("menu::ITEM_HEIGHT", "SegmentedMenu.Item"),
+        ("menu::ICON_SIZE", "SegmentedMenu.ItemLeadingIconSize"),
+        ("menu::ICON_SIZE", "SegmentedMenu.ItemTrailingIconSize"),
+        (
+            "menu::ITEM_PADDING_INLINE",
+            "SegmentedMenu.ItemLeadingSpace",
+        ),
+        (
+            "menu::ITEM_PADDING_INLINE",
+            "SegmentedMenu.ItemTrailingSpace",
+        ),
+        ("menu::LABEL_TYPE_ROLE", "SegmentedMenu.ItemLabelTextFont"),
+        (
+            "menu::SHORTCUT_TYPE_ROLE",
+            "SegmentedMenu.ItemTrailingSupportingTextFont",
+        ),
+        (
+            "app_bar::MEDIUM_TITLE_TYPE_ROLE",
+            "AppBarMediumFlexible.TitleFont",
+        ),
+        (
+            "app_bar::LARGE_HEIGHT",
+            "AppBarLargeFlexible.ContainerHeight",
+        ),
+        (
+            "app_bar::LARGE_TITLE_TYPE_ROLE",
+            "AppBarLargeFlexible.TitleFont",
+        ),
+        (
+            "list::LEADING_ICON_SIZE",
+            "List.ItemLeadingIconExpressiveSize",
+        ),
+        (
+            "nav_rail::COLLAPSED_WIDTH",
+            "NavigationRailCollapsed.ContainerWidth",
+        ),
+    ] {
+        assert!(
+            rows.iter().any(|r| r.ours == ours && r.token == token),
+            "the map has no row for {ours} / {token}"
+        );
+    }
+}
+
+/// Runs the command on the sample files, with a list of its own.
+fn run_on_samples(name: &str, differences: &str) -> anyhow::Result<()> {
+    let root = std::env::temp_dir().join(format!("material-tokens-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let tokens = root.join("tokens");
+    std::fs::create_dir_all(&tokens).unwrap();
+    std::fs::create_dir_all(root.join("docs")).unwrap();
+    for (file, text) in [
+        ("MeasurementTokens.kt", MEASURES),
+        ("ShapeTokens.kt", SHAPES),
+        ("ShapeKeyTokens.kt", SHAPE_KEYS),
+        ("DialogTokens.kt", DIALOG),
+    ] {
+        std::fs::write(tokens.join(file), text).unwrap();
+    }
+    let list = format!(
+        r#"{{"commit":"{}","date":"2026-12-22","differences":[{differences}]}}"#,
+        "a".repeat(40)
+    );
+    std::fs::write(root.join("docs/material-token-differences.json"), list).unwrap();
+    let ws = Workspace {
+        root: root.clone(),
+        target: root.join("target"),
+    };
+    let dir = tokens.to_str().unwrap().to_owned();
+    let result = super::run(&ws, vec!["--dir".into(), dir]);
+    std::fs::remove_dir_all(&root).unwrap();
+    result
+}
+
+#[test]
+fn the_command_fails_when_the_comparison_fails() {
+    let error = run_on_samples("report", "").unwrap_err().to_string();
+    assert!(error.contains("do not explain"), "{error}");
+}
+
+#[test]
+fn the_command_fails_on_a_bad_list() {
+    let entry = r#"{"constant":"dialog::ICON_SIZE","token":"Dialog.IconSize","surface":"24","google":"20","reason":"Because.","place":"docs/no-such-file.md"}"#;
+    let error = run_on_samples("list", entry).unwrap_err().to_string();
+    assert!(error.contains("does not exist"), "{error}");
+}
+
+/// Every file of a folder with its content.
+fn snapshot(dir: &std::path::Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
+    let mut files = Vec::new();
+    let mut folders = vec![dir.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+            } else {
+                let content = std::fs::read(&path).unwrap();
+                files.push((path, content));
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
+/// Git hooks, `git rebase --exec` and linked worktrees set these variables. The
+/// fetch test runs again in a process that has them.
+#[test]
+fn git_variables_do_not_reach_another_repository() {
+    let other = std::env::temp_dir().join(format!("material-tokens-other-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&other);
+    std::fs::create_dir_all(&other).unwrap();
+    let init = std::process::Command::new("git")
+        .args(["init", "--quiet"])
+        .arg(&other)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .status()
+        .unwrap();
+    assert!(init.success());
+    let before = snapshot(&other);
+
+    let git_dir = other.join(".git");
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "material_tokens::tests::a_fetch_that_was_killed_starts_again",
+        ])
+        .env("GIT_DIR", &git_dir)
+        .env("GIT_WORK_TREE", &other)
+        .env("GIT_INDEX_FILE", git_dir.join("index"))
+        .env("GIT_OBJECT_DIRECTORY", git_dir.join("objects"))
+        .env("GIT_COMMON_DIR", &git_dir)
+        .output()
+        .unwrap();
+    let after = snapshot(&other);
+    std::fs::remove_dir_all(&other).unwrap();
+    assert!(before == after, "the other repository changed");
+    let out = String::from_utf8_lossy(&child.stdout);
+    assert!(child.status.success() && out.contains("1 passed"), "{out}");
 }
 
 #[test]
