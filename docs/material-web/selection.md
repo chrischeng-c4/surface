@@ -130,6 +130,9 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 
 ## Select
 
+On focus the HTML select draws a 2 px outline or indicator, and the desktop
+select uses 3 (`select::BORDER_WIDTH_FOCUSED`).
+
 - Builder: `select<H: Host>(options: SelectOptions<'_, H>) -> Option<Node<H>>`
 - Host wrapper: `<surface-select class="sm-select-host">`
 - `SelectAppearance`: `Outlined` (default, `.sm-select--outlined`), `Filled` (`.sm-select--filled`)

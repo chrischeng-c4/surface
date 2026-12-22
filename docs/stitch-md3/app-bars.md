@@ -19,6 +19,10 @@ Google recommends the Flexible forms for new pages.
 | Expressive Large Flexible | 120 dp or 152 dp with subtitle | Display Small |
 | Expressive Search | 64 dp outer bar, 56 dp entry | Body Large search label |
 
+`app_bar::LARGE_HEIGHT` (152) and the medium and large title roles are the
+Baseline bars. Google's flexible bars have a large bar of 120 (152 with a
+subtitle) and the titles Headline Medium and Display Small.
+
 ## Stitch screens
 
 | Screen | What the audit checks |

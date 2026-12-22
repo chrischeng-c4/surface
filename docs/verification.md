@@ -621,8 +621,10 @@ cargo xtask material-tokens --dir <folder>   # files that are already on disk
 ```
 
 It needs `git` and the network once for each commit. The files go to
-`target/material-tokens/<sha>/`. They are not part of this repository. A fetch
-that did not finish is removed and started again by the next run.
+`target/material-tokens/<sha>/` in the checkout, about 14 MB for each commit.
+They are not part of this repository. A fetch that did not finish is removed and
+started again by the next run. The command ignores `GIT_DIR` and the other
+variables that point git at another repository.
 
 ### What it compares
 
@@ -646,6 +648,12 @@ says how many of them the list explains:
 | different | The values differ. If the list does not say so, the command fails |
 | intended | The part of "different" that the list explains |
 | missing | Google has a size, a shape, an opacity or a type role that no constant of ours stands for. It does not fail |
+
+Google often has a Baseline token and an Expressive token. If the Expressive
+token names the same part and property in the same layout as a constant, the map
+has the row, also when the constant has the Baseline value; the list then says
+why they differ. A token of another layout or size that has no constant of its
+own, for example the horizontal navigation item, counts as missing.
 
 A component corner is compared corner by corner. Where Google rounds only some
 corners, the map says which corners our radius is for.
