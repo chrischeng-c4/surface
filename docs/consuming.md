@@ -38,6 +38,10 @@ older version, read [v0.17.0](#upgrading-to-v0170) too. What to do:
   - An hour that the user empties clears the time.
   - `change` fires only when the time is new.
   - A missing or wrong time shows its message under the fields.
+  - A disabled picker has pale fields, also when your code disables the native
+    input.
+- Without the script, the time picker shows only the native time input. The
+  fields, AM and PM and the dial were visible before, and are hidden now.
 
 The `wasm-bindgen` pin does not change: it stays `=0.2.130`.
 
