@@ -2573,6 +2573,22 @@ function watchWrites(el, name, signal, after) {
   );
 }
 
+/**
+ * Write what the user picked, with the setter of the browser. A framework such
+ * as React defines `value` on the node and reports a change only when the value
+ * differs from what its own setter saw last. The caller fires the event.
+ *
+ * @param {HTMLInputElement | HTMLSelectElement} control
+ * @param {string | number} value
+ * @param {"value" | "selectedIndex"} [name]
+ */
+function writeForUser(control, value, name = "value") {
+  // The prototype of the element class: a customized built-in has more in its
+  // chain, and these setters take an element of another window too.
+  const proto = control.localName === "select" ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(proto, name).set.call(control, value);
+}
+
 /** A column of more values than this is not drawn, as in the Rust builder. */
 const SCROLL_COLUMN_MAX_VALUES = 201;
 /** PageUp and PageDown move this many steps or choices. */
@@ -2662,18 +2678,6 @@ export class SurfaceScrollFieldElement extends SurfaceElement {
       column?.show(behavior);
     };
 
-    /**
-     * Write with the setter of the browser. A framework such as React wraps
-     * `value` on the node and reports a change only when the value differs from
-     * what its own setter saw last.
-     */
-    const write = (name, value) => {
-      // The prototype of the element class: a customized built-in has more in
-      // its chain, and these setters take an element of another window too.
-      const proto = select ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
-      Object.getOwnPropertyDescriptor(proto, name).set.call(control, value);
-    };
-
     // What the user commits: one `input`, then one `change`. A number field
     // takes a number; a select takes the place of a choice, since two choices
     // may have the same value.
@@ -2684,8 +2688,8 @@ export class SurfaceScrollFieldElement extends SurfaceElement {
         : input.value !== "" && Number(input.value) === to;
       if (same) return;
       committing = true;
-      if (select) write("selectedIndex", to);
-      else write("value", String(to));
+      if (select) writeForUser(select, to, "selectedIndex");
+      else writeForUser(input, String(to));
       mark();
       control.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
       control.dispatchEvent(new Event("change", { bubbles: true }));
@@ -3002,7 +3006,7 @@ export class SurfaceSearchElement extends SurfaceElement {
         return;
       }
       const val = opt.getAttribute("data-sm-search-value") || opt.textContent || "";
-      input.value = val.trim();
+      writeForUser(input, val.trim());
       syncClear();
       setListOpen(false);
       input.dispatchEvent(new Event("change", { bubbles: true }));
@@ -3053,7 +3057,7 @@ export class SurfaceSearchElement extends SurfaceElement {
           if ((!list || list.hidden) && input.value.length > 0) {
             event.preventDefault();
             event.stopPropagation();
-            input.value = "";
+            writeForUser(input, "");
             syncClear();
             filterOptions();
             input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -3112,7 +3116,7 @@ export class SurfaceSearchElement extends SurfaceElement {
       clearBtn.addEventListener(
         "click",
         () => {
-          input.value = "";
+          writeForUser(input, "");
           syncClear();
           filterOptions();
           setListOpen(false);
@@ -4675,8 +4679,7 @@ export class SurfaceDatePickerElement extends SurfaceElement {
       this._draft = null;
       const changed = inputs.filter((field, at) => {
         if (field.value === state.values[at]) return false;
-        // The setter of the browser, or React does not see the change.
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, state.values[at]);
+        writeForUser(field, state.values[at]);
         return true;
       });
       for (const field of changed) {
@@ -4931,19 +4934,19 @@ export class SurfaceDatePickerElement extends SurfaceElement {
             pickDraft(iso);
           } else if (mode === "range" && startInput && endInput) {
             if (!awaitingEnd || !startInput.value || iso < startInput.value) {
-              startInput.value = iso;
-              endInput.value = "";
+              writeForUser(startInput, iso);
+              writeForUser(endInput, "");
               awaitingEnd = true;
               rebuildMonth(Number.parseInt(iso.slice(8, 10), 10));
             } else {
-              endInput.value = iso;
+              writeForUser(endInput, iso);
               awaitingEnd = false;
               endInput.dispatchEvent(new Event("change", { bubbles: true }));
               rebuildMonth(Number.parseInt(iso.slice(8, 10), 10));
               setOpen(false, true);
             }
           } else if (singleInput) {
-            singleInput.value = iso;
+            writeForUser(singleInput, iso);
             singleInput.dispatchEvent(new Event("change", { bubbles: true }));
             rebuildMonth(Number.parseInt(iso.slice(8, 10), 10));
             setOpen(false, true);
@@ -5134,7 +5137,7 @@ export class SurfaceTimePickerElement extends SurfaceElement {
       hourInput.setAttribute("aria-valuenow", String(dispHour));
       minuteInput.value = pad2(minute);
       minuteInput.setAttribute("aria-valuenow", String(minute));
-      nativeInput.value = `${pad2(hour24)}:${pad2(minute)}`;
+      writeForUser(nativeInput, `${pad2(hour24)}:${pad2(minute)}`);
       root.setAttribute("data-sm-hour", String(hour24));
       root.setAttribute("data-sm-minute", String(minute));
 
@@ -5165,7 +5168,7 @@ export class SurfaceTimePickerElement extends SurfaceElement {
     // The value the form would submit, kept current on every keystroke.
     let committed = nativeInput.value;
     const syncNative = () => {
-      nativeInput.value = `${pad2(hour24)}:${pad2(minute)}`;
+      writeForUser(nativeInput, `${pad2(hour24)}:${pad2(minute)}`);
     };
 
     hourInput.addEventListener(
