@@ -30,13 +30,18 @@ older version, read [v0.16.0](#upgrading-to-v0160) too. What to do:
 - Take `surface-material.css` and `surface-elements.js` from this tag, together.
   The first line of the style sheet names `v0.17.0`.
 - A pick in search, a date picker or a time picker now reaches a React
-  `onChange`. Remove code that read the value in another way. See
+  `onChange`. Remove code that read the value in another way. In a range without
+  `confirm` only the last day fires an event, as before: use `confirm(true)` for
+  a controlled start input. See
   [values that an element writes for the user](#values-that-an-element-writes-for-the-user).
-- Date pickers can have OK, Cancel and an input mode. This is off by default.
-  See [date picker: OK, Cancel and input mode](#date-picker-ok-cancel-and-input-mode).
+- A `value` setter of your own on such an input node no longer sees these picks.
+  Listen to the events.
+- Modal and range date pickers (`date_picker`, `date_range_picker`) can have OK,
+  Cancel and an input mode. This is off by default. See [date picker: OK, Cancel and input mode](#date-picker-ok-cancel-and-input-mode).
 - Check the look of date pickers, also without the new option: a narrow window
   has smaller days, and the two inputs of a range on the page are outlined
-  fields in one row. The markup did not change.
+  fields in one row, stacked in a window of 360 px or less. The markup did not
+  change.
 
 The `wasm-bindgen` pin does not change: it stays `=0.2.130`.
 
