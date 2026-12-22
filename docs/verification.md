@@ -26,6 +26,21 @@ stress runs of this kind.
 Run `sh scripts/check-gpu.sh` only on code you believe is correct, and only one
 GPU run at a time on a machine.
 
+## Frames in flight
+
+The tests in `crates/surface-platform/src/frame_gate.rs` use a stand-in GPU
+that finishes frames only when the test says so. They show the limit, the
+skip, one wake when a frame finishes, input applied in order while frames are
+skipped, and the newest state drawn once.
+
+One ignored test there, run by `scripts/check-gpu.sh`, checks on a real adapter
+that `poll` finishes a skipped frame. It passed on Apple M1 Max / Metal
+together with the other GPU tests.
+
+Did not run: a real window, a late GPU, a hidden or minimized window, a
+sleeping display, and live resize. The wiring of the gate into the redraw has
+no automated test, because it needs a window.
+
 ## Native coverage scope
 
 CI runs the tests of the selected packages. It has no line coverage
