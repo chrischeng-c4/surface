@@ -221,6 +221,125 @@ export const timePickerChecks = async ({ check, js, css, send, evaluate, press, 
     await send("Emulation.setEmulatedMedia", { features: [] });
   });
 
+  await section("review: typing", async () => {
+    const type = (id, text) => evaluate(`(() => { const f = ${by(id)}; f.focus(); f.value = ${JSON.stringify(text)}; f.dispatchEvent(new InputEvent("input", { bubbles: true })); return true; })()`);
+    await load(["day"]);
+    await clickOn("#day-hour");
+    await after(["1", "1"]);
+    is("a click on a filled hour, then two digits", await time("day"), ["11", "30", "11:30"]);
+    await clickOn("#day-minute");
+    await after(["4", "5"]);
+    is("a click on a filled minute, then two digits", await time("day"), ["11", "45", "11:45"]);
+    await log();
+    for (const [what, text, want, events] of [
+      ["a letter", "x", ["11", "45", "11:45"], []],
+      ["full-width digits", "\uff10\uff19", ["09", "45", "09:45"], ["change:day"]],
+    ]) {
+      await type("day-hour", text);
+      await focus("send");
+      is(`${what} in the hour`, [await time("day"), await log()], [want, events]);
+    }
+    await type("day-hour", "");
+    await press("ArrowUp");
+    is("ArrowUp in an emptied hour: the lowest", (await time("day"))[2], "00:45");
+    await type("day-minute", "");
+    await press("ArrowDown");
+    is("ArrowDown in an emptied minute: the highest", (await time("day"))[2], "00:59");
+
+    // The application writes between two digits, as a framework does at a render.
+    await load(["day", "empty"]);
+    for (const [id, old] of [["day", "09:30"], ["empty", ""]]) {
+      await focus(`${id}-hour`);
+      await press("0");
+      await evaluate(`${by(`${id}-native`)}.value = "${old}"; true`);
+      await press("7");
+      is(`${id}: a write of the old value between two digits keeps them`, [(await time(id))[2], await log()], [old ? "07:30" : "07:00", [`change:${id}`]]);
+    }
+    await focus("day-hour");
+    await press("1");
+    await evaluate(`${by("day-native")}.value = "15:55"; true`);
+    await focus("send");
+    is("a new value between: the digit stays, the other field follows", (await time("day"))[2], "01:55");
+
+    await load(["empty"]);
+    await focus("empty-minute");
+    await after(["4", "5", "Enter"]);
+    is("Enter with a minute only: the field does not keep what is not sent", [await time("empty"), await log()], [["", "", ""], ["submit:form"]]);
+    await load(["day"]);
+    await evaluate(`${by("day-native")}.value = "09:30:15"; true`);
+    await focus("day-hour");
+    await press("Tab");
+    await press("Tab");
+    is("only passing through keeps the seconds", [(await time("day"))[2], await log()], ["09:30:15", []]);
+  });
+
+  await section("review: message", async () => {
+    const red = (id) => evaluate(`(() => { const r = ${by(id)}; return [r.classList.contains("sm-time-picker--error"), ${by(`${id}-hour`)}.getAttribute("aria-invalid"), r.querySelector(".sm-time-picker__support")?.textContent ?? null]; })()`);
+    const calm = [false, null, "Opening time"];
+    const fail = async () => {
+      await clickOn("#send");
+      await sleep(30);
+      return (await red("need"))[0];
+    };
+    await load(["need"], { after: `<input id="text">` });
+    is("the message shows (control)", await fail(), true);
+    await evaluate(`${by("form")}.append(${by("need")}.closest("surface-time-picker")); true`);
+    await focus("need-hour");
+    await after(["0", "8"]);
+    is("a moved picker: the message goes with a valid time", await red("need"), calm);
+
+    await load(["need"]);
+    await fail();
+    await evaluate(`${by("need-native")}.required = false; new Promise((r) => setTimeout(() => r(true), 20))`);
+    is("no longer required: the message goes", [await red("need"), await evaluate(`${by("need-hour")}.hasAttribute("aria-required")`)], [calm, false]);
+    await load(["need"]);
+    await fail();
+    await evaluate(`${by("form")}.reset(); new Promise((r) => setTimeout(() => r(true), 20))`);
+    is("a form reset takes the message away", await red("need"), calm);
+    await load(["need"]);
+    await fail();
+    await evaluate(`document.querySelector("#need .sm-time-picker__support").textContent = "New help"; true`);
+    await focus("need-hour");
+    await after(["0", "8"]);
+    is("a new text of the application stays", await red("need"), [false, null, "New help"]);
+
+    // Live validation: no focus moves and no message shows.
+    await load(["need"], { after: `<input id="text">` });
+    await evaluate(`${by("form")}.addEventListener("input", (e) => { ${by("form")}.checkValidity(); ${by("need-native")}.checkValidity(); }); true`);
+    await focus("text");
+    await after(["1", "2", "3"]);
+    await sleep(30);
+    is("checkValidity() while the user types: focus and text stay, no message", [await focused(), await evaluate(`${by("text")}.value`), await red("need")], ["text", "123", calm]);
+    await evaluate(`${by("form")}.reportValidity(); new Promise((r) => setTimeout(() => r(true), 30))`);
+    is("reportValidity(): the hour has the focus, the message shows", [await focused(), (await red("need"))[0]], ["need-hour", true]);
+  });
+
+  await section("review: late and replaced parts", async () => {
+    const shown = (id) => evaluate(`[${by(`${id}-native`)}.getBoundingClientRect().height > 30, ${by(`${id}-hour`)}.checkVisibility()]`);
+    await load(["half"], { script: false });
+    await evaluate(`${by("half-native")}.disabled = true; (() => { ${js}\n;defineSurfaceElements(); })(); true`);
+    is("disabled before the script: copied", await evaluate(`[${by("half-hour")}.disabled, document.querySelector("#half [data-sm-time-period]").disabled]`), [true, true]);
+    await load(["off"], { script: false });
+    await evaluate(`${by("off-native")}.disabled = false; (() => { ${js}\n;defineSurfaceElements(); })(); true`);
+    is("enabled before the script: copied", await evaluate(`[${by("off-hour")}.disabled, document.querySelector("#off [data-sm-time-period]").disabled]`), [false, false]);
+
+    await load(["day"]);
+    for (const how of ["replaced", "added to an empty element"]) {
+      await evaluate(`(() => { const html = ${JSON.stringify(cases.half)}; const host = document.querySelector("surface-time-picker"); const inner = new DOMParser().parseFromString(html, "text/html").querySelector(".sm-time-picker");
+        if (${JSON.stringify(how)} === "replaced") host.replaceChildren(inner);
+        else { const next = document.createElement("surface-time-picker"); host.replaceWith(next); next.append(inner); } return true; })()`);
+      await sleep(30);
+      is(`content ${how}: the fields are the control`, await shown("half"), [false, true]);
+      await focus("half-hour");
+      await after(["1", "1"]);
+      is(`content ${how}: they work`, (await time("half"))[2], "11:30");
+    }
+    // A picker that the script cannot take over keeps its native input.
+    await load(["day"], { script: false });
+    await evaluate(`${by("day-minute")}.remove(); (() => { ${js}\n;defineSurfaceElements(); })(); true`);
+    is("a picker with a missing field keeps the native input", await shown("day"), [true, false]);
+  });
+
   await section("without the script", async () => {
     await load(["dial", "half"], { script: false });
     is("only the native input shows", await evaluate(`["dial", "half"].map((id) => [${`document.getElementById(id + "-native")`}.getBoundingClientRect().height > 30,
