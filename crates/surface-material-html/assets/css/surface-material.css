@@ -8374,7 +8374,7 @@
   .sm-time-picker__segment:focus-visible,
   .sm-time-picker__native:focus-visible,
   .sm-time-picker__period-btn:focus-visible,
-  .sm-time-picker__dial-mark:focus-visible {
+  .sm-time-picker__dial:is(:focus-visible, .sm-time-picker__dial--keys:focus) {
     outline: var(--md-sys-state-focus-ring-width, 3px) solid var(--md-sys-color-secondary);
     outline-offset: var(--md-sys-state-focus-ring-gap, 2px);
   }
@@ -8442,52 +8442,106 @@
     background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 12%, transparent);
   }
 
-  /* Dial mode (CSP-safe data-sm-dial-step hand rotation, zero inline styles) */
+  /* The clock face. The script writes the ends of the hand as attributes of the
+     drawing, so there are no inline styles. */
   .sm-time-picker__dial {
     --sm-dial-size: max(
-      calc(var(--sm-time-dial-size, 256px) + var(--sm-density-step, 0px) * 2.5),
+      calc(var(--sm-time-dial-size, 256px) + var(--sm-density-step, 0px) * 8 / 3),
       var(--sm-time-dial-min-size, 224px)
     );
 
-    position: relative;
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 6px;
-    align-items: center;
-    justify-items: center;
     box-sizing: border-box;
+    position: relative;
+    flex: none;
     inline-size: var(--sm-dial-size);
-    padding: 16px;
-    border-radius: var(--md-sys-shape-corner-extra-large, 28px);
+    block-size: var(--sm-dial-size);
+    border-radius: 50%;
     background-color: var(--md-sys-color-surface-container-highest);
+    cursor: pointer;
+    /* A drag moves the hand, not the page. */
+    touch-action: none;
+    user-select: none;
   }
 
   .sm-time-picker__dial:dir(rtl) {
     direction: ltr;
   }
 
+  /* The square around the outer ring, 28px inside the face at each size. */
+  .sm-time-picker__dial-face {
+    --sm-dial-ink: var(--md-sys-color-primary);
+
+    position: absolute;
+    inset: 28px;
+    inline-size: calc(100% - 56px);
+    block-size: calc(100% - 56px);
+    overflow: visible;
+    fill: var(--md-sys-color-on-surface);
+    pointer-events: none;
+  }
+
   .sm-time-picker__dial-hand {
-    display: none;
+    stroke: var(--sm-dial-ink);
+    stroke-width: 2px;
+  }
+
+  .sm-time-picker__dial-center,
+  .sm-time-picker__dial-handle {
+    fill: var(--sm-dial-ink);
+  }
+
+  .sm-time-picker__dial-base {
+    fill: var(--md-sys-color-surface-container-highest);
+  }
+
+  .sm-time-picker__dial-covered {
+    fill: var(--md-sys-color-on-primary);
   }
 
   .sm-time-picker__dial-mark {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    inline-size: 40px;
-    block-size: 40px;
-    border: 0;
-    border-radius: var(--md-sys-shape-corner-full, 9999px);
-    background: transparent;
-    color: var(--md-sys-color-on-surface);
     font-family: var(--md-sys-typescale-body-large-font);
     font-size: var(--md-sys-typescale-body-large-size);
-    cursor: pointer;
+    font-weight: var(--md-sys-typescale-body-large-weight);
+    line-height: var(--md-sys-typescale-body-large-line-height);
+    letter-spacing: var(--md-sys-typescale-body-large-tracking);
+    text-anchor: middle;
+    dominant-baseline: central;
   }
 
-  .sm-time-picker__dial-mark--active {
-    background-color: var(--md-sys-color-primary);
-    color: var(--md-sys-color-on-primary);
+  .sm-time-picker__dial-mark--inner {
+    font-family: var(--md-sys-typescale-body-medium-font);
+    font-size: var(--md-sys-typescale-body-medium-size);
+    font-weight: var(--md-sys-typescale-body-medium-weight);
+    line-height: var(--md-sys-typescale-body-medium-line-height);
+    letter-spacing: var(--md-sys-typescale-body-medium-tracking);
+  }
+
+  .sm-time-picker__dial[data-sm-dial-unit="hour"] [data-sm-dial-numbers="minute"],
+  .sm-time-picker__dial[data-sm-dial-unit="minute"] [data-sm-dial-numbers="hour"],
+  .sm-time-picker__dial[data-sm-dial-empty]
+    :is(
+      .sm-time-picker__dial-hand,
+      .sm-time-picker__dial-base,
+      .sm-time-picker__dial-handle,
+      .sm-time-picker__dial-covered
+    ) {
+    display: none;
+  }
+
+  .sm-time-picker__dial[aria-disabled="true"] {
+    cursor: default;
+    touch-action: auto;
+  }
+
+  .sm-time-picker__dial[aria-disabled="true"] .sm-time-picker__dial-face {
+    --sm-dial-ink: color-mix(in srgb, var(--md-sys-color-on-surface) 12%, transparent);
+
+    fill: color-mix(in srgb, var(--md-sys-color-on-surface) 38%, transparent);
+  }
+
+  /* The handle is pale then, so the number under it keeps its color. */
+  .sm-time-picker__dial[aria-disabled="true"] .sm-time-picker__dial-covered {
+    display: none;
   }
 
   .sm-time-picker__support {
@@ -8508,10 +8562,40 @@
       border: 1px solid CanvasText;
     }
 
-    .sm-time-picker__period-btn--active,
-    .sm-time-picker__dial-mark--active {
+    .sm-time-picker__period-btn--active {
       background-color: Highlight;
       color: HighlightText;
+    }
+
+    .sm-time-picker__dial-face {
+      --sm-dial-ink: Highlight;
+
+      forced-color-adjust: none;
+      fill: CanvasText;
+    }
+
+    .sm-time-picker__dial-base {
+      fill: Canvas;
+    }
+
+    .sm-time-picker__dial-covered {
+      fill: HighlightText;
+    }
+
+    .sm-time-picker__dial[aria-disabled="true"] {
+      border-color: GrayText;
+    }
+
+    .sm-time-picker__dial[aria-disabled="true"] .sm-time-picker__dial-face {
+      --sm-dial-ink: GrayText;
+
+      fill: GrayText;
+    }
+
+    /* An outline, so the number inside it can be read. */
+    .sm-time-picker__dial[aria-disabled="true"] .sm-time-picker__dial-handle {
+      fill: none;
+      stroke: GrayText;
     }
 
     .sm-time-picker:has(> .sm-time-picker__native:disabled)

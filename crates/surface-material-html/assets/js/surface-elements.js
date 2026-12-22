@@ -5156,6 +5156,9 @@ function markQuietChecks(el) {
 export class SurfaceTimePickerElement extends SurfaceElement {
   mount(signal) {
     const root = this.querySelector(".sm-time-picker");
+    const dial = /** @type {HTMLElement | null} */ (
+      this.querySelector(".sm-time-picker > .sm-time-picker__dial")
+    );
     const nativeInput = /** @type {HTMLInputElement | null} */ (
       this.querySelector("[data-sm-time-native]")
     );
@@ -5173,6 +5176,7 @@ export class SurfaceTimePickerElement extends SurfaceElement {
         ["[data-sm-time-native]", nativeInput],
         ["[data-sm-time-hour]", hourInput],
         ["[data-sm-time-minute]", minuteInput],
+        [".sm-time-picker > .sm-time-picker__dial", dial],
       ];
       const replaced = new MutationObserver(() => {
         if (parts.some(([selector, el]) => this.querySelector(selector) !== el)) {
@@ -5185,7 +5189,8 @@ export class SurfaceTimePickerElement extends SurfaceElement {
     if (!root || !nativeInput || !hourInput || !minuteInput) return;
 
     const is12h = root.getAttribute("data-sm-time-format") === "12h";
-    const dial = root.querySelector(".sm-time-picker__dial");
+    const lowest = is12h ? 1 : 0;
+    const highest = is12h ? 12 : 23;
     const periods = () =>
       /** @type {HTMLElement[]} */ (Array.from(root.querySelectorAll("[data-sm-time-period]")));
     const chosenPeriod = () =>
@@ -5216,6 +5221,48 @@ export class SurfaceTimePickerElement extends SurfaceElement {
       if (value === null) field.removeAttribute("aria-valuenow");
       else field.setAttribute("aria-valuenow", String(value));
     };
+
+    /** What the clock face shows: the field that had the focus last. */
+    let unit = dial?.getAttribute("data-sm-dial-unit") === "minute" ? "minute" : "hour";
+    const drawDial = (shownHour) => {
+      if (!dial) return;
+      const hours = unit === "hour";
+      const value = hours ? shownHour : minute;
+      const first = hours ? lowest : 0;
+      const last = hours ? highest : 59;
+      const name = hours ? "Hour" : "Minute";
+      const count = hours ? (is12h ? " of 12" : "") : " of 60";
+      const set = (el, attrs) => {
+        // Only what differs: the element watches these attributes.
+        for (const attr in attrs) {
+          const text = String(attrs[attr]);
+          if (el && el.getAttribute(attr) !== text) el.setAttribute(attr, text);
+        }
+      };
+      set(dial, {
+        "data-sm-dial-unit": unit,
+        "aria-label": name,
+        "aria-valuemin": first,
+        "aria-valuemax": last,
+        "aria-valuenow": value ?? first,
+        "aria-valuetext": value === null ? "No time" : `${name} ${value}${count}`,
+      });
+      dial.toggleAttribute("data-sm-dial-empty", value === null);
+      for (const mark of dial.querySelectorAll(`[data-sm-dial-numbers="${unit}"] > [data-sm-dial-value]`)) {
+        const active = value !== null && mark.getAttribute("data-sm-dial-value") === String(value);
+        mark.classList.toggle("sm-time-picker__dial-mark--active", active);
+      }
+      if (value === null) return;
+      // In percent of the square around the outer ring, as in the Rust builder.
+      const radius = hours && !is12h && value >= 12 ? 32 : 50;
+      const angle = (value / (hours ? 12 : 60)) * 2 * Math.PI;
+      const x = `${(50 + radius * Math.sin(angle)).toFixed(2)}%`;
+      const y = `${(50 - radius * Math.cos(angle)).toFixed(2)}%`;
+      set(dial.querySelector(".sm-time-picker__dial-hand"), { x2: x, y2: y });
+      for (const part of ["base", "handle", "clip"]) {
+        set(dial.querySelector(`.sm-time-picker__dial-${part}`), { cx: x, cy: y });
+      }
+    };
     /** Draw the state. It writes nothing to the form. */
     const show = () => {
       if (hour24 !== null) pm = hour24 >= 12;
@@ -5232,17 +5279,7 @@ export class SurfaceTimePickerElement extends SurfaceElement {
         btn.setAttribute("aria-pressed", btn === chosen ? "true" : "false");
       }
       if (chosen) applyRovingTabindex(periods(), periods().indexOf(chosen), false);
-      if (dial) {
-        const step = shownHour === null ? null : shownHour % 12;
-        if (step === null) dial.removeAttribute("data-sm-dial-step");
-        else dial.setAttribute("data-sm-dial-step", String(step));
-        for (const mark of dial.querySelectorAll("[data-sm-dial-value]")) {
-          const val = Number.parseInt(mark.getAttribute("data-sm-dial-value") || "0", 10);
-          const active = step !== null && val % 12 === step;
-          mark.classList.toggle("sm-time-picker__dial-mark--active", active);
-          mark.setAttribute("aria-selected", active ? "true" : "false");
-        }
-      }
+      drawDial(shownHour);
     };
 
     // The message of the browser, in the text under the fields.
@@ -5295,6 +5332,11 @@ export class SurfaceTimePickerElement extends SurfaceElement {
     };
     signal.addEventListener("abort", dropMessage, { once: true });
 
+    /**
+     * The press on the clock face that is not released: what it put aside, and
+     * the value under it.
+     */
+    let drag = null;
     // The value of the last commit. The form value itself is kept current on
     // every keystroke.
     let committed = nativeInput.value;
@@ -5318,8 +5360,16 @@ export class SurfaceTimePickerElement extends SurfaceElement {
      * back at each render.
      */
     const follow = () => {
+      // The release writes what the user picked on the clock face. A cancel
+      // goes back to what the application wrote.
+      if (drag) {
+        if (!inStep()) drag.text = nativeInput.value;
+        return;
+      }
       const [h, m] = nativeInput.value.split(":").map((part) => Number.parseInt(part, 10));
       const some = Number.isFinite(h) && Number.isFinite(m);
+      // Nothing was typed in an hour that had no time: it takes the new one.
+      if (some && hour24 === null && editing === hourInput && isBlank(hourInput)) editing = null;
       const typed = editing && /\d/.test(digitsOf(editing)) ? editing : null;
       // Still no time: a minute that waits for its hour stays.
       const waits = !some && hour24 === null;
@@ -5333,8 +5383,6 @@ export class SurfaceTimePickerElement extends SurfaceElement {
     const setHour = (shown) => {
       hour24 = is12h ? (shown % 12) + (pm ? 12 : 0) : shown;
     };
-    const lowest = is12h ? 1 : 0;
-    const highest = is12h ? 12 : 23;
     const setPeriod = (next) => {
       if (next === pm) return;
       pm = next;
@@ -5414,6 +5462,135 @@ export class SurfaceTimePickerElement extends SurfaceElement {
       },
       { signal }
     );
+
+    /** The value under a point of the clock face. A drag may leave the circle. */
+    const valueAt = (event) => {
+      const box = dial.getBoundingClientRect();
+      const size = dial.offsetWidth;
+      const scale = box.width / size || 1;
+      const x = (event.clientX - box.x - box.width / 2) / scale;
+      const y = (event.clientY - box.y - box.height / 2) / scale;
+      const radius = Math.hypot(x, y);
+      if (radius < 24 || (!drag && radius > size / 2)) return null;
+      const count = unit === "hour" ? 12 : 60;
+      const turn = Math.atan2(x, -y) / (2 * Math.PI) + 1;
+      const slot = Math.round(turn * count) % count;
+      if (unit === "minute") return slot;
+      if (is12h) return slot || 12;
+      // Half way between the two rings.
+      return radius < (size / 2 - 28) * 0.82 ? slot + 12 : slot;
+    };
+    const tellInput = (before) => {
+      if (formValue() !== before) nativeInput.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const pick = (value) => {
+      if (value === null || value === drag.value) return;
+      drag.value = value;
+      const before = formValue();
+      if (unit === "hour") setHour(value);
+      else minute = value;
+      syncNative();
+      show();
+      tellInput(before);
+    };
+    const cancelDrag = () => {
+      if (!drag) return;
+      const { text } = drag;
+      ({ hour24, minute } = drag);
+      drag = null;
+      const changed = nativeInput.value !== text;
+      if (changed) writeForUser(nativeInput, text);
+      follow();
+      if (changed) nativeInput.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    dial?.addEventListener(
+      "pointerdown",
+      (event) => {
+        if (drag || event.button !== 0 || !event.isPrimary || isDisabledEl(dial)) return;
+        const value = valueAt(event);
+        if (value === null) return;
+        // The field that had the focus is done before the press counts.
+        dial.focus({ preventScroll: true, focusVisible: false });
+        dial.classList.remove("sm-time-picker__dial--keys");
+        drag = { id: event.pointerId, hour24, minute, text: nativeInput.value, value: null };
+        // An event that a script made has no pointer to capture.
+        try {
+          dial.setPointerCapture(event.pointerId);
+        } catch (_error) {
+          // The drag then ends at the edge of the face.
+        }
+        pick(value);
+      },
+      { signal }
+    );
+    dial?.addEventListener(
+      "pointermove",
+      (event) => {
+        if (drag?.id === event.pointerId) pick(valueAt(event));
+      },
+      { signal }
+    );
+    dial?.addEventListener(
+      "pointerup",
+      (event) => {
+        if (drag?.id !== event.pointerId) return;
+        pick(valueAt(event));
+        drag = null;
+        unit = "minute";
+        commit();
+      },
+      { signal }
+    );
+    for (const type of ["pointercancel", "lostpointercapture"]) {
+      dial?.addEventListener(
+        type,
+        (event) => {
+          if (drag?.id === event.pointerId) cancelDrag();
+        },
+        { signal }
+      );
+    }
+    const DIAL_STEPS = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1, PageUp: 5, PageDown: -5 };
+    dial?.addEventListener(
+      "keydown",
+      (event) => {
+        const step = DIAL_STEPS[event.key];
+        const edge = event.key === "Home" || event.key === "End";
+        if (!(step || edge) || !plain(event) || isDisabledEl(dial)) return;
+        event.preventDefault();
+        // The browser does not show the ring for a focus that a press gave.
+        dial.classList.add("sm-time-picker__dial--keys");
+        const hours = unit === "hour";
+        if (drag || (hours && Math.abs(step) === 5)) return;
+        // From 0, also with 12 hours: 12 comes before 1, and AM or PM stays.
+        const count = hours ? (is12h ? 12 : 24) : 60;
+        const now = hours ? hour24 : minute;
+        let next = event.key === "End" ? count - 1 : 0;
+        if (step) {
+          if (now !== null) next = ((now % count) + step + count) % count;
+          else if (step < 0) next = count - 1;
+        }
+        if (hours) setHour(next);
+        else minute = next;
+        commit();
+      },
+      { signal }
+    );
+    for (const [field, name] of [
+      [hourInput, "hour"],
+      [minuteInput, "minute"],
+    ]) {
+      field.addEventListener(
+        "focus",
+        () => {
+          // A press keeps the unit that it started with.
+          if (drag) return;
+          unit = name;
+          show();
+        },
+        { signal }
+      );
+    }
 
     const typeHour = () => {
       editing = hourInput;
@@ -5526,10 +5703,21 @@ export class SurfaceTimePickerElement extends SurfaceElement {
     /** What the application sets on the native input counts for the fields. */
     const copyState = () => {
       for (const el of root.querySelectorAll(
-        "[data-sm-time-hour], [data-sm-time-minute], [data-sm-time-period], [data-sm-dial-value]"
+        "[data-sm-time-hour], [data-sm-time-minute], [data-sm-time-period]"
       )) {
         if (el.hasAttribute("disabled") !== nativeInput.disabled) {
           el.toggleAttribute("disabled", nativeInput.disabled);
+        }
+      }
+      if (dial) {
+        // A disabled `fieldset` counts too: the face is no form control.
+        const off = nativeInput.matches(":disabled");
+        if (off) cancelDrag();
+        if (off && !isDisabledEl(dial)) dial.setAttribute("aria-disabled", "true");
+        if (!off && isDisabledEl(dial)) dial.removeAttribute("aria-disabled");
+        if (dial.hasAttribute("tabindex") === off) {
+          if (off) dial.removeAttribute("tabindex");
+          else dial.setAttribute("tabindex", "0");
         }
       }
       if (nativeInput.required) hourInput.setAttribute("aria-required", "true");
@@ -5553,8 +5741,15 @@ export class SurfaceTimePickerElement extends SurfaceElement {
         hide();
         copyState();
         if (!inStep()) follow();
+        else if (dial) show();
         checkMessage();
       });
+      // A server may write its attributes again, and it knows only hours.
+      if (dial) {
+        observer.observe(dial, {
+          attributeFilter: ["data-sm-dial-unit", "aria-valuenow", "aria-disabled", "tabindex"],
+        });
+      }
       observer.observe(nativeInput, {
         attributes: true,
         attributeFilter: [
@@ -5569,6 +5764,9 @@ export class SurfaceTimePickerElement extends SurfaceElement {
           "aria-hidden",
         ],
       });
+      for (let set = root.closest("fieldset"); set; set = set.parentElement?.closest("fieldset")) {
+        observer.observe(set, { attributeFilter: ["disabled"] });
+      }
       signal.addEventListener("abort", () => observer.disconnect(), { once: true });
     }
     // The label, the application or the browser gives it the focus.
@@ -5613,13 +5811,6 @@ export class SurfaceTimePickerElement extends SurfaceElement {
         const periodBtn = target.closest("[data-sm-time-period]");
         if (periodBtn && !isDisabledEl(periodBtn)) {
           setPeriod(periodBtn.getAttribute("data-sm-time-period") === "pm");
-          return;
-        }
-        const dialMark = target.closest("[data-sm-dial-value]");
-        if (dialMark && !isDisabledEl(dialMark)) {
-          const v = Number.parseInt(dialMark.getAttribute("data-sm-dial-value") || "12", 10);
-          hour24 = (v % 12) + (pm ? 12 : 0);
-          commit();
         }
       },
       { signal }

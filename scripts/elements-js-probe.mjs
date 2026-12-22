@@ -722,10 +722,10 @@ await noErrors("dialog with a long text");
 await datePickerChecks({ check, js, css, send, evaluate, press, mouse, center, clickAt, clickOn });
 
 // Issue 547: the fields and the native input of the time picker.
-await timePickerChecks({ check, js, css, send, evaluate, press, clickOn });
+await timePickerChecks({ check, js, css, send, evaluate, press, clickOn, mouse });
 
 // Issue 561: a framework that tracks a value hears what the user picks.
-await valueWriteChecks({ check, js, css, send, evaluate, press, clickOn });
+await valueWriteChecks({ check, js, css, send, evaluate, press, clickOn, clickAt });
 
 console.log(results.join("\n"));
 await close();
