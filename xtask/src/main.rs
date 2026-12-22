@@ -13,6 +13,7 @@ mod docs_site;
 mod e2e;
 mod manifest;
 mod material_css;
+mod material_tokens;
 mod provenance;
 mod serve;
 mod tools;
@@ -40,6 +41,7 @@ Usage:
   cargo xtask provenance
   cargo xtask coverage
   cargo xtask material-css [--check]
+  cargo xtask material-tokens [--all] [--commit <sha> | --dir <folder>]
 
 Apps: showcase, material-gallery.
 
@@ -69,6 +71,10 @@ material-css
         and the small copies `surface-material.min.css` and
         `js/surface-elements.min.js` without comments and indentation.
         Pass `--check` to verify files are up to date without writing.
+material-tokens
+        Compares `surface-material-tokens` with the component tokens of Google at the
+        commit in docs/material-token-differences.json. Needs git, and the network once.
+        `--all` also lists equal and missing values.
 ";
 
 fn main() {
@@ -93,6 +99,7 @@ fn run(args: Vec<String>) -> Result<()> {
         Some("provenance") if args.next().is_none() => provenance::run(&Workspace::locate()?),
         Some("coverage") if args.next().is_none() => coverage::run(&Workspace::locate()?),
         Some("material-css") => material_css::run(&Workspace::locate()?, args.collect()),
+        Some("material-tokens") => material_tokens::run(&Workspace::locate()?, args.collect()),
         None | Some("help" | "--help" | "-h") => {
             print!("{USAGE}");
             Ok(())
