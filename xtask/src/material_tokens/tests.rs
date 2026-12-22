@@ -527,11 +527,8 @@ fn git_variables_do_not_reach_another_repository() {
     let other = std::env::temp_dir().join(format!("material-tokens-other-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&other);
     std::fs::create_dir_all(&other).unwrap();
-    let init = std::process::Command::new("git")
+    let init = super::git(&other)
         .args(["init", "--quiet"])
-        .arg(&other)
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
         .status()
         .unwrap();
     assert!(init.success());
@@ -570,9 +567,7 @@ fn a_fetch_that_was_killed_starts_again() {
     )
     .unwrap();
     let git = |dir: &std::path::Path, args: &[&str]| {
-        let out = std::process::Command::new("git")
-            .arg("-C")
-            .arg(dir)
+        let out = super::git(dir)
             .args([
                 "-c",
                 "user.name=test",

@@ -294,6 +294,13 @@ fn components(out: &mut Vec<Row>) {
     rows! { out, "menu":
         Value::corner, menu::CORNER_RADIUS => "Menu.ContainerShape";
         Value::corner, menu::EXPRESSIVE_CORNER_RADIUS => "SegmentedMenu.ContainerShape";
+        Value::number, menu::ITEM_HEIGHT => "SegmentedMenu.Item";
+        Value::number, menu::ICON_SIZE => "SegmentedMenu.ItemLeadingIconSize";
+        Value::number, menu::ICON_SIZE => "SegmentedMenu.ItemTrailingIconSize";
+        Value::number, menu::ITEM_PADDING_INLINE => "SegmentedMenu.ItemLeadingSpace";
+        Value::number, menu::ITEM_PADDING_INLINE => "SegmentedMenu.ItemTrailingSpace";
+        role, menu::LABEL_TYPE_ROLE => "SegmentedMenu.ItemLabelTextFont";
+        role, menu::SHORTCUT_TYPE_ROLE => "SegmentedMenu.ItemTrailingSupportingTextFont";
     }
     rows! { out, "search":
         Value::number, search::BAR_HEIGHT => "SearchBar.ContainerHeight";
@@ -330,6 +337,7 @@ fn components(out: &mut Vec<Row>) {
         Value::number, list::PADDING_BLOCK => "List.ItemBottomSpace";
         Value::number, list::GAP => "List.ItemBetweenSpace";
         Value::number, list::LEADING_ICON_SIZE => "List.ItemLeadingIconSize";
+        Value::number, list::LEADING_ICON_SIZE => "List.ItemLeadingIconExpressiveSize";
         Value::number, list::AVATAR_SIZE => "List.ItemLeadingAvatarSize";
         Value::number, list::THUMBNAIL_SIZE => "List.ItemLeadingImageWidth";
         Value::number, list::THUMBNAIL_SIZE => "List.ItemLeadingImageHeight";
@@ -431,6 +439,7 @@ fn components(out: &mut Vec<Row>) {
         Value::number, chip::AVATAR_SIZE => "InputChip.AvatarSize";
         Value::number, chip::EXPRESSIVE_GAP => "Chips.GapHorizontal";
         Value::number, chip::HEIGHT => "Chips.Height";
+        Value::corner, chip::CORNER_RADIUS => "Chips.UnselectedShape";
         Value::number, chip::PADDING_INLINE => "Chips.PaddingTrailing";
         Value::number, chip::PADDING_INLINE_WITH_ICON => "Chips.PaddingLeadingWithLeadingIcon";
         Value::number, chip::PADDING_INLINE => "Chips.FilterPaddingLeading";
@@ -449,6 +458,9 @@ fn components(out: &mut Vec<Row>) {
         role, app_bar::SMALL_TITLE_TYPE_ROLE => "AppBarSmall.TitleFont";
         role, app_bar::MEDIUM_TITLE_TYPE_ROLE => "AppBarMedium.TitleFont";
         role, app_bar::LARGE_TITLE_TYPE_ROLE => "AppBarLarge.TitleFont";
+        role, app_bar::MEDIUM_TITLE_TYPE_ROLE => "AppBarMediumFlexible.TitleFont";
+        Value::number, app_bar::LARGE_HEIGHT => "AppBarLargeFlexible.ContainerHeight";
+        role, app_bar::LARGE_TITLE_TYPE_ROLE => "AppBarLargeFlexible.TitleFont";
     }
     rows! { out, "nav_bar":
         Value::number, nav_bar::HEIGHT => "NavigationBar.TallContainerHeight";
@@ -462,6 +474,7 @@ fn components(out: &mut Vec<Row>) {
     }
     rows! { out, "nav_rail":
         Value::number, nav_rail::COLLAPSED_WIDTH => "NavigationRailCollapsed.NarrowContainerWidth";
+        Value::number, nav_rail::COLLAPSED_WIDTH => "NavigationRailCollapsed.ContainerWidth";
         Value::number, nav_rail::EXPANDED_MIN_WIDTH => "NavigationRailExpanded.ContainerWidthMinimum";
         Value::number, nav_rail::EXPANDED_MAX_WIDTH => "NavigationRailExpanded.ContainerWidthMaximum";
         Value::number, nav_rail::ITEM_HEIGHT => "NavigationRailBaselineItem.ShortContainerHeight";

@@ -88,7 +88,7 @@
       "surface": "3",
       "google": "2",
       "reason": "The canvas draws 3 on focus, like its outlined text field. The HTML select draws 2, as Google's token has it.",
-      "place": "docs/stitch-md3/text-fields.md"
+      "place": "docs/material-web/selection.md#select"
     },
     {
       "constant": "slider::VALUE_TYPE_ROLE",
@@ -193,6 +193,110 @@
       "google": "DisplayLarge",
       "reason": "The constant is the input field. Google's value is for the dial's selector.",
       "place": "docs/material-web/pickers.md#time-input-size-parity-with-canvas-issue-446"
+    },
+    {
+      "constant": "chip::CORNER_RADIUS",
+      "token": "Chips.UnselectedShape",
+      "surface": "corner 8",
+      "google": "corner 12",
+      "reason": "The constant is the Baseline shape. Google's `Chips` file is the Expressive form.",
+      "place": "docs/stitch-md3/chips.md"
+    },
+    {
+      "constant": "menu::ITEM_HEIGHT",
+      "token": "SegmentedMenu.Item",
+      "surface": "48",
+      "google": "44",
+      "reason": "The constant is the Baseline menu. Google's `SegmentedMenu` file is the Expressive form.",
+      "place": "docs/stitch-md3/menus.md"
+    },
+    {
+      "constant": "menu::ICON_SIZE",
+      "token": "SegmentedMenu.ItemLeadingIconSize",
+      "surface": "24",
+      "google": "20",
+      "reason": "The constant is the Baseline menu. Google's `SegmentedMenu` file is the Expressive form.",
+      "place": "docs/stitch-md3/menus.md"
+    },
+    {
+      "constant": "menu::ICON_SIZE",
+      "token": "SegmentedMenu.ItemTrailingIconSize",
+      "surface": "24",
+      "google": "20",
+      "reason": "The constant is the Baseline menu. Google's `SegmentedMenu` file is the Expressive form.",
+      "place": "docs/stitch-md3/menus.md"
+    },
+    {
+      "constant": "menu::ITEM_PADDING_INLINE",
+      "token": "SegmentedMenu.ItemLeadingSpace",
+      "surface": "12",
+      "google": "16",
+      "reason": "The constant is the Baseline menu. Google's `SegmentedMenu` file is the Expressive form.",
+      "place": "docs/stitch-md3/menus.md"
+    },
+    {
+      "constant": "menu::ITEM_PADDING_INLINE",
+      "token": "SegmentedMenu.ItemTrailingSpace",
+      "surface": "12",
+      "google": "16",
+      "reason": "The constant is the Baseline menu. Google's `SegmentedMenu` file is the Expressive form.",
+      "place": "docs/stitch-md3/menus.md"
+    },
+    {
+      "constant": "menu::LABEL_TYPE_ROLE",
+      "token": "SegmentedMenu.ItemLabelTextFont",
+      "surface": "LabelLarge",
+      "google": "BodyLarge",
+      "reason": "The constant is the Baseline menu. Google's `SegmentedMenu` file is the Expressive form.",
+      "place": "docs/stitch-md3/menus.md"
+    },
+    {
+      "constant": "menu::SHORTCUT_TYPE_ROLE",
+      "token": "SegmentedMenu.ItemTrailingSupportingTextFont",
+      "surface": "LabelMedium",
+      "google": "LabelSmall",
+      "reason": "The constant is the Baseline menu. Google's `SegmentedMenu` file is the Expressive form.",
+      "place": "docs/stitch-md3/menus.md"
+    },
+    {
+      "constant": "app_bar::MEDIUM_TITLE_TYPE_ROLE",
+      "token": "AppBarMediumFlexible.TitleFont",
+      "surface": "HeadlineSmall",
+      "google": "HeadlineMedium",
+      "reason": "The constant is the Baseline bar. Google's token is for the flexible bar.",
+      "place": "docs/stitch-md3/app-bars.md"
+    },
+    {
+      "constant": "app_bar::LARGE_HEIGHT",
+      "token": "AppBarLargeFlexible.ContainerHeight",
+      "surface": "152",
+      "google": "120",
+      "reason": "The constant is the Baseline bar. Google's token is for the flexible bar.",
+      "place": "docs/stitch-md3/app-bars.md"
+    },
+    {
+      "constant": "app_bar::LARGE_TITLE_TYPE_ROLE",
+      "token": "AppBarLargeFlexible.TitleFont",
+      "surface": "HeadlineMedium",
+      "google": "DisplaySmall",
+      "reason": "The constant is the Baseline bar. Google's token is for the flexible bar.",
+      "place": "docs/stitch-md3/app-bars.md"
+    },
+    {
+      "constant": "list::LEADING_ICON_SIZE",
+      "token": "List.ItemLeadingIconExpressiveSize",
+      "surface": "24",
+      "google": "20",
+      "reason": "The constant is the Baseline row. Google's token is for the Expressive row.",
+      "place": "docs/stitch-md3/lists.md"
+    },
+    {
+      "constant": "nav_rail::COLLAPSED_WIDTH",
+      "token": "NavigationRailCollapsed.ContainerWidth",
+      "surface": "80",
+      "google": "96",
+      "reason": "The constant is the narrow rail, which Google also has as 80 (`NarrowContainerWidth`).",
+      "place": "docs/stitch-md3/navigation-rail.md"
     }
   ]
 }

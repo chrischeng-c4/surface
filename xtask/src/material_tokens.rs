@@ -132,6 +132,37 @@ fn check_list(root: &Path, list: &List, rows: &[Row]) -> Result<()> {
     Ok(())
 }
 
+/// The variables that point git at another repository, its work tree, its
+/// objects or a configuration for it: `git rev-parse --local-env-vars`. Git
+/// hooks, `git rebase --exec` and linked worktrees set some of them.
+const GIT_REPOSITORY_VARIABLES: [&str; 15] = [
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_CONFIG",
+    "GIT_CONFIG_COUNT",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_DIR",
+    "GIT_GRAFT_FILE",
+    "GIT_IMPLICIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_NO_REPLACE_OBJECTS",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_PREFIX",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_SHALLOW_FILE",
+    "GIT_WORK_TREE",
+];
+
+/// Git in the repository of `dir`, whatever the environment names.
+fn git(dir: &Path) -> Command {
+    let mut command = Command::new("git");
+    command.arg("-C").arg(dir);
+    for variable in GIT_REPOSITORY_VARIABLES {
+        command.env_remove(variable);
+    }
+    command
+}
+
 /// Fetches only the token folder of one commit, once.
 fn fetch(ws: &Workspace, commit: &str) -> Result<PathBuf> {
     let checkout = ws.root.join("target/material-tokens").join(commit);
@@ -171,12 +202,7 @@ fn fetch_into(checkout: &Path, repository: &str, commit: &str) -> Result<PathBuf
         &["config", "remote.origin.partialclonefilter", "blob:none"],
         &["checkout", "--quiet", "--force", commit],
     ] {
-        let status = Command::new("git")
-            .arg("-C")
-            .arg(checkout)
-            .args(args)
-            .status()
-            .context("running git")?;
+        let status = git(checkout).args(args).status().context("running git")?;
         if !status.success() {
             bail!("`git {}` failed in {}", args.join(" "), checkout.display());
         }
