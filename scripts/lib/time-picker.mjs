@@ -737,4 +737,59 @@ export const timePickerChecks = async ({ check, js, css, send, evaluate, press, 
     await tap("dial", 3 / 12, 100);
     is("a dial in a box of the application works", (await time("dial"))[2], "03:30");
   });
+
+  await section("columns: findings of the review", async () => {
+    await load(["colnone", "colday"]);
+    await settled();
+    await wheel("colnone", "hour", 112);
+    await sleep(60);
+    await wheel("colnone", "minute", 168);
+    await settled();
+    is("no value: the hour and then quickly the minute", [await time("colnone"), await middles("colnone")], [["02", "03", "02:03"], ["2/2", "03/03"]]);
+    await load(["colnone"]);
+    await settled();
+    await focus("colnone-hour");
+    await wheel("colnone", "minute", 168);
+    await sleep(60);
+    await press("ArrowUp");
+    await settled();
+    is("no value: a key in the hour while the minutes scroll", await time("colnone"), ["00", "03", "00:03"]);
+
+    await load(["colnone"]);
+    await settled();
+    await wheel("colnone", "minute", 56);
+    await settled();
+    await evaluate(`${by("form")}.requestSubmit(); true`);
+    is("a minute without an hour goes when the form is sent", [await time("colnone"), await middles("colnone")].map((v) => v.slice(0, 2)), [["", ""], ["00/", "01/"]]);
+
+    await load(["colday"]);
+    await settled();
+    await evaluate(`(() => { const c = document.querySelector('${col("colday", "hour")}'); c.replaceChildren(...[...c.children].map((r) => r.cloneNode(true))); return true; })()`);
+    await wheel("colday", "hour", 56);
+    await settled();
+    is("new rows in the same column are marked", await middles("colday"), ["10/10", "05/05"]);
+    await focus("colday-hour");
+    await press("1");
+    await wheel("colday", "minute", 56);
+    await settled();
+    is("a digit that is not committed goes in with a pick", (await time("colday"))[2], "01:06");
+    await press("5");
+    await evaluate(`document.activeElement.blur(); true`);
+    is("and the next digit starts again", (await time("colday"))[2], "05:06");
+
+    const [x, y] = await middleOf("colday", "minute");
+    const touch = (type, dy) => send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y: y + dy }] });
+    await log();
+    await touch("touchStart", 40);
+    for (const dy of [20, -20, -60]) await touch("touchMove", dy);
+    await touch("touchEnd");
+    await settled();
+    const [, minute] = await time("colday");
+    is("a finger picks, with one change", [Number(minute) > 6, (await middles("colday"))[1], await log()], [true, `${minute}/${minute}`, ["change:colday"]]);
+
+    await load(["colday"], { before: "<div id='box' hidden>", after: "</div>" });
+    await evaluate(`${by("colday-native")}.value = "17:45"; ${by("box")}.hidden = false; true`);
+    await settled();
+    is("a picker that shows later has its time in the middle", await middles("colday"), ["17/17", "45/45"]);
+  });
 };
