@@ -25,7 +25,7 @@ revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
 
 The version jumps from `v0.1.139` to `v0.16.0`. There is no `v0.1.140`.
 Weave and Surface now release together with the same number, and the number
-counts finished components. A release of one side with no change still gets a
+counts joint releases. A release of one side with no change still gets a
 tag. See [releasing](releasing.md). Cargo reads `0.16.0` as newer than
 `0.1.139`, so a pin by tag or by `rev` needs no other change.
 

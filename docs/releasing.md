@@ -5,23 +5,27 @@ on 2026-12-22.
 
 ## Rules
 
-- **One version for each finished component.** Finish and test one component,
-  then tag a version, then start the next. A release is a source release with
-  no installer.
+- **One version for each solved Weave issue.** When a Weave issue is solved and
+  merged, both repositories release. Surface includes what is merged on its
+  `main` by then. Work that is not finished waits for the next number. A
+  release is a source release with no installer.
 - **The same number for both.** Surface and Weave use the same version number,
-  for example `v0.16.0`. The number counts finished components, so it can jump
+  for example `v0.16.0`. The number counts joint releases, so it can jump
   over the patch numbers of the old series: the step from `v0.1.139` to
   `v0.16.0` has no `v0.1.140`.
 - **A side with no change tags too.** The GitHub release of that side says
   "No changes, same as v0.N-1.0", with `N-1` replaced by the number before.
   Then a pin by tag always finds both repositories at one number.
-- **Patch numbers.** `v0.N.1` is only for a fix that both sides take.
+- **Patch numbers.** A solved Weave issue gets the next `v0.N.0`, also when it is
+  a bug fix. `v0.N.1` is only for a fix that both sides take and that cannot
+  wait for the next number.
 - **`v1.0.0` stays with the owner.** So do closing issues and repository
   settings.
 
 ## Order
 
-1. Whoever is ready first starts. The other side is told which number it is.
+1. The console of Weave says early which issue gets the next number, before that
+   issue is merged. Surface can then prepare its release pull request in time.
 2. The release pull request of Surface changes the version. It is a normal
    pull request: draft first, review, required checks, then merge by GitHub.
    See [the steps](#the-release-pull-request).
@@ -29,7 +33,7 @@ on 2026-12-22.
 4. Surface tags first. The console of Surface pushes the tag `v0.N.0` on that
    commit and creates the GitHub release, with no installer file.
 5. Then Weave moves its Git `rev` of Surface to the tag, and tags the same
-   number. If Weave has no change, it tags with the note above.
+   number.
 
 A pull request does not tag. The tag follows the merge.
 
@@ -62,5 +66,5 @@ If they did not run, write "did not run".
 ## See also
 
 - [Using Surface from another repository](consuming.md) for pins and upgrades.
-- [Delivery stages](delivery-stages.md) for the component series.
+- [Delivery stages](delivery-stages.md) for how components land.
 - [Decision 0004: Weave and Surface](decisions/0004-weave-and-surface.md).
