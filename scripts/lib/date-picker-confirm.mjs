@@ -27,11 +27,17 @@ export const confirmChecks = async (tools) => {
   const log = () => evaluate("window.__log.splice(0)");
   const data = () => evaluate(`[...new FormData(document.getElementById("form"))].map(([k, v]) => k + "=" + v)`);
   const toggle = (id) => clickOn(`#${id} [data-sm-date-toggle]`);
-  const day = (id, iso) => clickOn(`#${id} [data-sm-date="${iso}"]`);
-  const ok = (id) => clickOn(`#${id} [data-sm-date-confirm]`);
-  const cancel = (id) => clickOn(`#${id} [data-sm-date-close]`);
-  const mode = (id) => clickOn(`#${id} [data-sm-date-mode]`);
-  const next = (id) => clickOn(`#${id} [data-sm-date-next]`);
+  /** Scroll as a user does, then click: in a low window a month of six rows
+      puts OK and Cancel under the edge of the dialog. */
+  const reachAndClick = async (selector) => {
+    await evaluate(`document.querySelector(${JSON.stringify(selector)})?.scrollIntoView({ block: "nearest" }); true`);
+    await clickOn(selector);
+  };
+  const day = (id, iso) => reachAndClick(`#${id} [data-sm-date="${iso}"]`);
+  const ok = (id) => reachAndClick(`#${id} [data-sm-date-confirm]`);
+  const cancel = (id) => reachAndClick(`#${id} [data-sm-date-close]`);
+  const mode = (id) => reachAndClick(`#${id} [data-sm-date-mode]`);
+  const next = (id) => reachAndClick(`#${id} [data-sm-date-next]`);
   const okOff = (id) => evaluate(`${q(id, "[data-sm-date-confirm]")}.disabled`);
   const chosen = (id) => evaluate(`${all(id, ".sm-date-picker__day--selected")}.map((e) => e.dataset.smDate)`);
   const between = (id) => evaluate(`${all(id, ".sm-date-picker__day--in-range")}.length`);
@@ -405,7 +411,8 @@ export const confirmChecks = async (tools) => {
 
   await section("confirm: phone, low window, touch and right-to-left", async () => {
     await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 420, deviceScaleFactor: 1, mobile: false });
-    await start(`<style>body { min-height: 2000px; }</style>` + form("pair"));
+    // A scrollbar that takes width, as on Windows and Linux, on every machine.
+    await start(`<style>body { min-height: 2000px; } ::-webkit-scrollbar { width: 15px; height: 15px; }</style>` + form("pair"));
     await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
     const touch = (type, x, y) => send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
     const tap = async (selector) => {
@@ -418,6 +425,7 @@ export const confirmChecks = async (tools) => {
     await until("the dialog", () => open("pair"), 2000).catch(() => {});
     is("a tap opens (control of the touch input)", await open("pair"), true);
     is("390 px: the dialog does not scroll sideways", await evaluate(`(() => { const d = ${q("pair", "dialog")}; return d.scrollWidth - d.clientWidth; })()`), 0);
+    is("390 px: the scrollbar of the dialog takes width (control)", await evaluate(`(() => { const d = ${q("pair", "dialog")}; return d.offsetWidth - d.clientWidth; })()`), 15);
     const reach = (selector) =>
       evaluate(`(() => { const e = ${q("pair", selector)}; e.scrollIntoView({ block: "nearest" }); const r = e.getBoundingClientRect();
         return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth; })()`);
