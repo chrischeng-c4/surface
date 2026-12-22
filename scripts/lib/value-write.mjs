@@ -88,6 +88,8 @@ export const valueWriteChecks = async ({ check, js, css, send, evaluate, press, 
     await evaluate(`document.getElementById("mm").blur(); true`);
     is("one digit in the minute is heard once, as the field is left", await heard(), ["t=17:07"]);
 
+    // The clock face is tall: without it the days are in the window.
+    await evaluate(`document.getElementById("face").hidden = true; true`);
     await clickOn(`#${single} [data-sm-date-toggle]`);
     await clickOn(`#${single} [data-sm-date="2027-03-22"]`);
     is("a day is heard once", await heard(), [`${single}=2027-03-22`]);
