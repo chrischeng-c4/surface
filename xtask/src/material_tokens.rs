@@ -135,13 +135,17 @@ fn check_list(root: &Path, list: &List, rows: &[Row]) -> Result<()> {
 /// Fetches only the token folder of one commit, once.
 fn fetch(ws: &Workspace, commit: &str) -> Result<PathBuf> {
     let checkout = ws.root.join("target/material-tokens").join(commit);
+    fetch_into(&checkout, REPOSITORY, commit)
+}
+
+fn fetch_into(checkout: &Path, repository: &str, commit: &str) -> Result<PathBuf> {
     let folder = checkout.join(FOLDER);
     // Written last, so a fetch that was stopped starts again.
     let done = checkout.join("complete");
     if done.is_file() {
         return Ok(folder);
     }
-    std::fs::create_dir_all(&checkout)
+    std::fs::create_dir_all(checkout)
         .with_context(|| format!("creating {}", checkout.display()))?;
     let pattern = format!("/{FOLDER}/");
     for args in [
@@ -153,18 +157,18 @@ fn fetch(ws: &Workspace, commit: &str) -> Result<PathBuf> {
             "--depth",
             "1",
             "--filter=blob:none",
-            REPOSITORY,
+            repository,
             commit,
         ],
         // The blobs come from the address of the remote.
-        &["config", "remote.origin.url", REPOSITORY],
+        &["config", "remote.origin.url", repository],
         &["config", "remote.origin.promisor", "true"],
         &["config", "remote.origin.partialclonefilter", "blob:none"],
         &["checkout", "--quiet", "--force", commit],
     ] {
         let status = Command::new("git")
             .arg("-C")
-            .arg(&checkout)
+            .arg(checkout)
             .args(args)
             .status()
             .context("running git")?;
