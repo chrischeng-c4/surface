@@ -2668,7 +2668,9 @@ export class SurfaceScrollFieldElement extends SurfaceElement {
      * what its own setter saw last.
      */
     const write = (name, value) => {
-      const proto = Object.getPrototypeOf(control);
+      // The prototype of the element class: a customized built-in has more in
+      // its chain, and these setters take an element of another window too.
+      const proto = select ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
       Object.getOwnPropertyDescriptor(proto, name).set.call(control, value);
     };
 
@@ -4082,6 +4084,14 @@ export class SurfaceDatePickerElement extends SurfaceElement {
     const navGroup = /** @type {HTMLElement | null} */ (
       panel?.querySelector(".sm-date-picker__nav-group") ?? null
     );
+    // The parts of `confirm`.
+    const confirmButton = /** @type {HTMLButtonElement | null} */ (
+      panel?.querySelector("[data-sm-date-confirm]") ?? null
+    );
+    const fieldsBox = /** @type {HTMLElement | null} */ (
+      panel?.querySelector(".sm-date-picker__fields") ?? null
+    );
+    this._endInput = this.querySelector("[data-sm-date-end]");
 
     // A server may render new content into the same element.
     if (typeof MutationObserver === "function") {
@@ -4093,10 +4103,13 @@ export class SurfaceDatePickerElement extends SurfaceElement {
           ["[data-sm-date-input], [data-sm-date-start]", input],
           [".sm-date-picker__panel [role='grid'], .sm-date-picker__dialog [role='grid']", grid],
           [".sm-date-picker__month-label", monthLabel],
+          ["[data-sm-date-confirm]", confirmButton],
+          [".sm-date-picker__fields", fieldsBox],
+          // With `confirm` the draft is compared with both inputs.
+          ...(confirmButton ? [["[data-sm-date-end]", this._endInput]] : []),
         ].some(([selector, node]) => this.querySelector(selector) !== (node ?? null));
-        // This mounts again: all that `mount` holds is lost. A draft that the
-        // user has not confirmed (`confirm`, item 10 of issue 509) must live
-        // on the element, or be carried over here.
+        // This mounts again: all that `mount` holds is lost. The draft of
+        // `confirm` lives on the element, in `_draft`.
         if (moved) this.connectedCallback();
       });
       replaced.observe(this, { childList: true, subtree: true });
@@ -4165,6 +4178,16 @@ export class SurfaceDatePickerElement extends SurfaceElement {
     readView();
     let awaitingEnd = false;
 
+    // With `confirm`, a day press and the fields change a draft on the
+    // element; only OK writes the inputs.
+    const inputs = /** @type {HTMLInputElement[]} */ (
+      (mode === "range" ? [startInput, endInput] : [singleInput]).filter(Boolean)
+    );
+    const confirms = Boolean(confirmButton) && inputs.length > 0;
+    if (!confirms) this._draft = null;
+    const committed = () => inputs.map((field) => field.value);
+    const draft = () => (confirms ? this._draft : null);
+
     const isOpen = () => (isModal ? panel.hasAttribute("open") : !panel.hidden);
 
     const enabledDays = () =>
@@ -4228,8 +4251,12 @@ export class SurfaceDatePickerElement extends SurfaceElement {
       const blanks = (firstWd + 7 - firstDay) % 7;
       const minVal = (singleInput || startInput)?.min || "";
       const maxVal = (singleInput || endInput)?.max || "";
-      const selStart = mode === "range" ? startInput?.value || "" : singleInput?.value || "";
-      const selEnd = mode === "range" ? endInput?.value || "" : "";
+      const [selStart, selEnd = ""] = draft()?.values ?? [
+        mode === "range" ? startInput?.value || "" : singleInput?.value || "",
+        mode === "range" ? endInput?.value || "" : "",
+      ];
+      const shown = draft();
+      if (shown) shown.view = [viewYear, viewMonth];
 
       const rows = Math.ceil((blanks + daysInMonth) / 7);
       let d = 1;
@@ -4466,10 +4493,309 @@ export class SurfaceDatePickerElement extends SurfaceElement {
         setStop();
       }
     };
+    // `confirm`: the draft, OK and the input mode.
+    const modeButton = panel.querySelector("[data-sm-date-mode]");
+    const cancelButton = /** @type {HTMLElement | null} */ (
+      panel.querySelector("[data-sm-date-close]")
+    );
+    const heading = /** @type {HTMLElement | null} */ (
+      panel.querySelector(".sm-date-picker__heading")
+    );
+    const inputTitle = /** @type {HTMLElement | null} */ (
+      panel.querySelector(".sm-date-picker__input-title")
+    );
+    const fields = /** @type {HTMLInputElement[]} */ (
+      Array.from(fieldsBox?.querySelectorAll("[data-sm-date-field]") ?? [])
+    );
+    const errorText = fieldsBox?.querySelector(".sm-date-picker__field-error");
+    const errorDate = makeFormat({ month: "long", day: "numeric", year: "numeric" });
+
+    /** A date before another: a longer year is a later one. */
+    const before = (a, b) => a.length - b.length < 0 || (a.length === b.length && a < b);
+    /** `max`, and never over 9999: a form and a server take four digits. */
+    const lastDay = (at) => {
+      const { max } = inputs[at];
+      return max && before(max, "9999-12-31") ? max : "9999-12-31";
+    };
+    /** Why the draft of one field cannot be confirmed, or "". */
+    const problem = (values, at) => {
+      const value = values[at];
+      const { min } = inputs[at];
+      if (fields[at]?.validity.badInput) return "incomplete";
+      if (!value) return "empty";
+      if (min && before(value, min)) return "min";
+      if (before(lastDay(at), value)) return "max";
+      return at === 1 && values[0] && before(value, values[0]) ? "order" : "";
+    };
+    const message = (kind, at) => {
+      const text = fieldsBox?.getAttribute(`data-sm-error-${kind}`) || "";
+      const iso = kind === "min" ? inputs[at].min : kind === "max" ? lastDay(at) : "";
+      if (!iso) return text;
+      const [y, m, d] = iso.split("-").map(Number);
+      const date = errorDate
+        ? errorDate.format(new Date(Date.UTC(y, m - 1, d)))
+        : `${MONTH_NAMES[m - 1]} ${d}, ${y}`;
+      return text.replace("{date}", () => date);
+    };
+    /** OK, and the errors of the fields that the user has left. */
+    const check = () => {
+      const state = draft();
+      if (!state || !confirmButton) return false;
+      const problems = state.values.map((_value, at) => problem(state.values, at));
+      const complete = problems.every((kind) => !kind);
+      // A disabled button drops its focus to the page.
+      if (!complete && document.activeElement === confirmButton) cancelButton?.focus();
+      confirmButton.disabled = !complete;
+      let text = "";
+      for (const [at, field] of fields.entries()) {
+        // The order is about both fields.
+        const left = state.touched[at] || (problems[at] === "order" && state.touched.some(Boolean));
+        const kind = left ? problems[at] : "";
+        if (kind) {
+          field.setAttribute("aria-invalid", "true");
+          if (errorText) field.setAttribute("aria-describedby", errorText.id);
+          text ||= message(kind, at);
+        } else {
+          field.removeAttribute("aria-invalid");
+          field.removeAttribute("aria-describedby");
+        }
+      }
+      // Written only when it changes, or a screen reader says it again.
+      if (errorText && errorText.textContent !== text) errorText.textContent = text;
+      return complete;
+    };
+    /** The classes of the days, also on rows that a server wrote. */
+    const markDraft = () => {
+      const state = draft();
+      if (!state) return;
+      const [start, end = ""] = state.values;
+      for (const day of panel.querySelectorAll(".sm-date-picker__day")) {
+        const iso = day.getAttribute("data-sm-date") || "";
+        const on = iso === start || iso === end;
+        day.classList.toggle("sm-date-picker__day--selected", on);
+        day.classList.toggle("sm-date-picker__day--in-range", !on && Boolean(start && end) && iso > start && iso < end);
+        day.closest("td")?.setAttribute("aria-selected", on ? "true" : "false");
+      }
+    };
+    const fillFields = () => {
+      const state = draft();
+      if (!state) return;
+      for (const [at, field] of fields.entries()) {
+        field.min = inputs[at].min;
+        field.max = lastDay(at);
+        // A partly typed date reads as "" and stays.
+        if (field.value !== state.values[at]) field.value = state.values[at];
+      }
+    };
+    /** The days, or the fields. */
+    const showMode = () => {
+      if (!modeButton || !fieldsBox) return;
+      const typing = Boolean(draft()?.input);
+      if (grid instanceof HTMLElement) grid.hidden = typing;
+      fieldsBox.hidden = !typing;
+      if (heading) heading.hidden = typing;
+      if (inputTitle) inputTitle.hidden = !typing;
+      if (navGroup) navGroup.hidden = typing || Boolean(yearsBox());
+      modeButton.setAttribute("data-sm-mode", typing ? "input" : "calendar");
+      modeButton.setAttribute(
+        "aria-label",
+        modeButton.getAttribute(typing ? "data-sm-label-calendar" : "data-sm-label-input") || ""
+      );
+    };
+    /** Show the month of the draft, when it has a date. */
+    const viewDraft = () => {
+      const iso = draft()?.values.find(
+        (value) => value && Number.parseInt(value, 10) >= 100 && Number.parseInt(value, 10) <= 9999
+      );
+      if (!iso) return;
+      viewYear = Number.parseInt(iso, 10);
+      viewMonth = Number.parseInt(iso.slice(-5, -3), 10);
+    };
+    /** An input no longer holds what the draft started from. */
+    const stale = () => committed().some((value, at) => value !== draft()?.base[at]);
+    // `stepUp`, or the setter of the prototype, changes an input and nothing
+    // reports it. So the inputs are compared while a draft is open.
+    let watching = 0;
+    const watchDraft = () => {
+      watching ||= setInterval(() => {
+        if (!draft()) {
+          clearInterval(watching);
+          watching = 0;
+        } else if (stale()) {
+          follow();
+        }
+      }, 100);
+    };
+    signal.addEventListener("abort", () => clearInterval(watching), { once: true });
+    /** Draw all that the draft says. The focus stays in the grid. */
+    const paint = () => {
+      watchDraft();
+      const stop = grid?.contains(document.activeElement)
+        ? Number.parseInt(document.activeElement?.getAttribute("data-sm-date")?.slice(-2) || "1", 10)
+        : undefined;
+      rebuildMonth(stop);
+      fillFields();
+      showMode();
+      check();
+    };
+    /** A draft of what the inputs hold now. */
+    const seed = (showMonth) => {
+      const values = committed();
+      const typing = Boolean(this._draft?.input);
+      this._draft = { base: values, values: [...values], view: null, input: typing, touched: values.map(() => false) };
+      // Also a partly typed date goes.
+      for (const field of fields) field.value = "";
+      if (showMonth) viewDraft();
+      else readView();
+      paint();
+    };
+    /** The inputs changed under an open draft: the application wins. */
+    const follow = () => {
+      const state = draft();
+      if (!state) return;
+      if (stale()) {
+        closeYears();
+        seed(true);
+      } else {
+        // `min` or `max` may have changed.
+        paint();
+      }
+    };
+    /** OK: write the inputs that differ, one `input` and one `change` each. */
+    const accept = () => {
+      const state = draft();
+      if (!state) return;
+      // A write since the last comparison: show it first.
+      if (stale()) {
+        follow();
+        return;
+      }
+      state.touched.fill(true);
+      if (!check()) return;
+      this._draft = null;
+      const changed = inputs.filter((field, at) => {
+        if (field.value === state.values[at]) return false;
+        // The setter of the browser, or React does not see the change.
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, state.values[at]);
+        return true;
+      });
+      for (const field of changed) {
+        field.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+        field.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      setOpen(false, true);
+    };
+    /** A day press marks the draft. */
+    const pickDraft = (iso) => {
+      const state = draft();
+      if (!state) return;
+      const [start, end] = state.values;
+      if (mode !== "range") state.values = [iso];
+      else state.values = !start || end || iso < start ? [iso, ""] : [start, iso];
+      state.touched.fill(false);
+      for (const field of fields) field.value = "";
+      rebuildMonth(Number.parseInt(iso.slice(-2), 10));
+      fillFields();
+      check();
+    };
+    const toggleMode = () => {
+      const state = draft();
+      if (!state) return;
+      closeYears();
+      state.input = !state.input;
+      if (!state.input) {
+        viewDraft();
+        rebuildMonth();
+      }
+      showMode();
+      check();
+      if (state.input) fields[0]?.focus();
+    };
+
+    // The month of an open draft; `refresh` may draw another one first.
+    const kept = draft()?.view;
     refresh();
+    if (confirms) {
+      const state = this._draft;
+      if (!isOpen()) {
+        this._draft = null;
+      } else if (!state) {
+        seed(false);
+      } else if (stale()) {
+        seed(true);
+      } else {
+        // The element was moved or written again: the draft stays.
+        if (kept) [viewYear, viewMonth] = kept;
+        paint();
+      }
+      for (const field of inputs) {
+        for (const name of ["value", "valueAsDate", "valueAsNumber"]) {
+          watchWrites(field, name, signal, follow);
+        }
+        if (typeof MutationObserver === "function") {
+          const written = new MutationObserver(follow);
+          written.observe(field, { attributeFilter: ["value", "min", "max"] });
+          signal.addEventListener("abort", () => written.disconnect(), { once: true });
+        }
+      }
+      document.addEventListener(
+        "reset",
+        (event) => {
+          if (!inputs.some((field) => field.form === event.target)) return;
+          // The values change after the event.
+          setTimeout(() => {
+            if (signal.aborted || event.defaultPrevented || !draft()) return;
+            closeYears();
+            seed(true);
+          });
+        },
+        { signal }
+      );
+      for (const [at, field] of fields.entries()) {
+        // The draft is not the value: nothing outside hears of it.
+        for (const type of ["input", "change"]) {
+          field.addEventListener(
+            type,
+            (event) => {
+              event.stopPropagation();
+              const state = draft();
+              if (!state) return;
+              state.values[at] = field.value;
+              check();
+            },
+            { signal }
+          );
+        }
+        // A partly typed date fires no `input`.
+        field.addEventListener("keyup", () => check(), { signal });
+        field.addEventListener(
+          "focusout",
+          () => {
+            const state = draft();
+            if (!state || !isOpen()) return;
+            state.touched[at] = true;
+            check();
+          },
+          { signal }
+        );
+        field.addEventListener(
+          "keydown",
+          (event) => {
+            if (event.key !== "Enter" || event.isComposing) return;
+            event.preventDefault();
+            // A held key: the press that opened the fields must not confirm.
+            if (!event.repeat) accept();
+          },
+          { signal }
+        );
+      }
+    }
     // Rows that a server writes again while the picker is open.
     if (grid && typeof MutationObserver === "function") {
-      const rows = new MutationObserver(markToday);
+      const rows = new MutationObserver(() => {
+        markToday();
+        markDraft();
+      });
       rows.observe(grid, { childList: true, subtree: true });
       signal.addEventListener("abort", () => rows.disconnect(), { once: true });
     }
@@ -4486,14 +4812,21 @@ export class SurfaceDatePickerElement extends SurfaceElement {
       }
     };
     const focusDay = () => {
+      if (draft()?.input) {
+        fields[0]?.focus();
+        return;
+      }
       const target =
         panel.querySelector('.sm-date-picker__day[tabindex="0"]:not(:disabled)') ||
         enabledDays()[0];
       if (target instanceof HTMLElement) target.focus();
     };
     const setOpen = (next, restoreFocus) => {
+      // Closing drops the draft; each opening starts from the inputs.
+      this._draft = null;
       if (next) refresh();
       else closeYears();
+      if (next && confirms) seed(true);
       if (isModal) {
         const dlg = /** @type {HTMLDialogElement} */ (panel);
         if (next && !dlg.hasAttribute("open")) {
@@ -4522,11 +4855,22 @@ export class SurfaceDatePickerElement extends SurfaceElement {
       const dlg = /** @type {HTMLDialogElement} */ (panel);
       readScrollLockAtUpgrade();
       closeWhenOpenIsRemoved(dlg, signal);
+      // Opened without `setOpen`: by `showModal()` or `open` of the application.
+      if (confirms && typeof MutationObserver === "function") {
+        const opened = new MutationObserver(() => {
+          if (!dlg.open || this._draft) return;
+          refresh();
+          seed(true);
+        });
+        opened.observe(dlg, { attributes: true, attributeFilter: ["open"] });
+        signal.addEventListener("abort", () => opened.disconnect(), { once: true });
+      }
       // Closed without `setOpen`: by the browser, or by the removal of `open`.
       dlg.addEventListener(
         "close",
         () => {
           if (dlg.open) return;
+          this._draft = null;
           closeYears();
           root.classList.remove("sm-date-picker--open");
           toggle.setAttribute("aria-expanded", "false");
@@ -4581,11 +4925,21 @@ export class SurfaceDatePickerElement extends SurfaceElement {
           setOpen(false, true);
           return;
         }
+        if (target.closest("[data-sm-date-confirm]")) {
+          accept();
+          return;
+        }
+        if (target.closest("[data-sm-date-mode]")) {
+          toggleMode();
+          return;
+        }
         const dayBtn = target.closest(".sm-date-picker__day");
         if (dayBtn instanceof HTMLButtonElement && !dayBtn.disabled) {
           const iso = dayBtn.getAttribute("data-sm-date");
           if (!iso) return;
-          if (mode === "range" && startInput && endInput) {
+          if (confirms) {
+            pickDraft(iso);
+          } else if (mode === "range" && startInput && endInput) {
             if (!awaitingEnd || !startInput.value || iso < startInput.value) {
               startInput.value = iso;
               endInput.value = "";
@@ -4608,6 +4962,25 @@ export class SurfaceDatePickerElement extends SurfaceElement {
       },
       { signal }
     );
+
+    if (confirms && isModal) {
+      // The backdrop cancels: a press and a release outside the dialog.
+      const outside = (event) => {
+        const box = panel.getBoundingClientRect();
+        return event.target === panel &&
+          (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom);
+      };
+      let pressed = false;
+      panel.addEventListener("pointerdown", (event) => (pressed = outside(event)), { signal });
+      panel.addEventListener(
+        "click",
+        (event) => {
+          if (pressed && outside(event)) setOpen(false, true);
+          pressed = false;
+        },
+        { signal }
+      );
+    }
 
     // Handle Escape on `root` so any focused control inside `.sm-date-picker--open`
     // (day button, month nav, toggle button, or date input) closes the picker

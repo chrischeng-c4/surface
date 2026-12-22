@@ -3,6 +3,7 @@
 // set, so no case depends on the day of the machine.
 import { readFileSync } from "node:fs";
 import { sleep, until } from "./cdp.mjs";
+import { confirmChecks } from "./date-picker-confirm.mjs";
 
 const fixture = readFileSync(
   new URL("../../crates/surface-material-html/tests/fixtures/date_picker_509.html", import.meta.url),
@@ -305,6 +306,9 @@ export const datePickerChecks = async ({ check, js, css, send, evaluate, press, 
     is("without the script: no calendar toggle", await evaluate(`getComputedStyle(${q("follow", "[data-sm-date-toggle]")}).display`), "none");
     is("without the script: an open calendar shows the server's mark", await evaluate(`[${q("open", ".sm-date-picker__grid")}.checkVisibility(), ${q("open", '[aria-current="date"]')}.dataset.smDate, ${q("open", ".sm-date-picker__month-label")}.textContent]`), [true, "2026-03-10", "March 2026"]);
   });
+
+  // Issue 509, item 10: OK, Cancel and the input mode.
+  await confirmChecks({ is, load, section, js, send, evaluate, press, center, clickAt, clickOn, q, all, title, focused, open, keys });
 
   await send("Emulation.setTouchEmulationEnabled", { enabled: false });
   await send("Emulation.clearDeviceMetricsOverride");

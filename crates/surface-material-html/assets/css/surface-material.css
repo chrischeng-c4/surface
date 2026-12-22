@@ -7705,11 +7705,61 @@
     gap: 4px;
   }
 
+  /* The labels in the first row, the inputs and the toggle in the second. */
   .sm-date-picker__field--range {
     display: grid;
-    grid-template-columns: 1fr 1fr auto;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    grid-auto-flow: column;
     align-items: end;
-    gap: 8px;
+    gap: 4px 8px;
+  }
+
+  /* Each input is an outlined field, as the control of the single picker. */
+  .sm-date-picker__field--range .sm-date-picker__input {
+    box-sizing: border-box;
+    inline-size: 100%;
+    align-self: center;
+    padding-inline: 12px;
+    min-block-size: max(
+      calc(var(--sm-text-field-min-height, 56px) + var(--sm-density-step, 0px)),
+      var(--sm-text-field-min-visual-height, 40px)
+    );
+    border: 1px solid var(--md-sys-color-outline);
+    border-radius: var(--md-sys-shape-corner-extra-small, 4px);
+    background-color: var(--md-sys-color-surface);
+  }
+
+  .sm-date-picker--error .sm-date-picker__field--range .sm-date-picker__input {
+    border-color: var(--md-sys-color-error);
+  }
+
+  .sm-date-picker__field--range .sm-date-picker__toggle {
+    grid-row: 2;
+    align-self: center;
+  }
+
+  /* At 360 px and less two fields do not fit well in a row. Each label and field takes a
+     row, the toggle stays at the end of the first field, and nothing leaves
+     the window. */
+  @media (max-width: 360px) {
+    .sm-date-picker__field--range {
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-rows: none;
+      grid-auto-flow: row;
+    }
+
+    .sm-date-picker__field--range .sm-date-picker__label {
+      grid-column: 1 / -1;
+    }
+
+    .sm-date-picker__field--range .sm-date-picker__input {
+      grid-column: 1;
+    }
+
+    .sm-date-picker__field--range .sm-date-picker__toggle {
+      grid-column: 2;
+    }
   }
 
   .sm-date-picker__label {
@@ -7749,6 +7799,7 @@
   .sm-date-picker__input:focus-visible,
   .sm-date-picker__toggle:focus-visible,
   .sm-date-picker__nav:focus-visible,
+  .sm-date-picker__mode:focus-visible,
   .sm-date-picker__day:focus-visible,
   .sm-date-picker__title:focus-visible,
   .sm-date-picker__year:focus-visible,
@@ -7758,7 +7809,8 @@
   }
 
   .sm-date-picker__toggle,
-  .sm-date-picker__nav {
+  .sm-date-picker__nav,
+  .sm-date-picker__mode {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -7772,7 +7824,8 @@
   }
 
   .sm-date-picker__toggle-icon,
-  .sm-date-picker__nav-icon {
+  .sm-date-picker__nav-icon,
+  .sm-date-picker__mode-icon {
     inline-size: 20px;
     block-size: 20px;
   }
@@ -7808,6 +7861,17 @@
     background: transparent;
   }
 
+  /* The browser's own limit is narrower than the surface on a small screen. */
+  .sm-date-picker__dialog:modal {
+    max-inline-size: calc(100% - 32px);
+  }
+
+  /* A scrollbar that takes width makes the dialog narrower inside than the
+     surface, which is measured on the window. */
+  .sm-date-picker__dialog > .sm-date-picker__surface {
+    max-inline-size: 100%;
+  }
+
   .sm-date-picker__dialog::backdrop {
     background-color: color-mix(in srgb, var(--md-sys-color-scrim) 32%, transparent);
   }
@@ -7825,15 +7889,19 @@
     box-shadow: var(--md-sys-elevation-level3);
   }
 
+  /* On a narrow screen a long month title pushes the last button to a second
+     row, which stays at the end. */
   .sm-date-picker__header {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-end;
     gap: 8px;
   }
 
   /* The month title: a button that opens the years. */
   .sm-date-picker__title {
+    margin-inline-end: auto;
     display: inline-flex;
     align-items: center;
     gap: 4px;
@@ -7882,9 +7950,11 @@
     visibility: hidden;
   }
 
-  /* The years lie over the days, so the panel keeps its size. */
+  /* The years lie over the days, so the panel keeps its size. The days
+     measure its width. */
   .sm-date-picker__body {
     position: relative;
+    container-type: inline-size;
   }
 
   .sm-date-picker__body:has(> .sm-date-picker__years) > .sm-date-picker__grid {
@@ -7942,22 +8012,26 @@
     font-weight: 500;
   }
 
+  /* Seven days fit a narrow panel: the circle gets smaller, and the row and
+     the touch target keep the height of the full day. */
   .sm-date-picker__cell {
-    padding: 2px;
-  }
-
-  .sm-date-picker__day {
     --sm-day-size: max(
       calc(var(--sm-date-cell-size, 40px) + var(--sm-density-step, 0px)),
       var(--sm-date-cell-min-size, 32px)
     );
+    --sm-day-fit: min(var(--sm-day-size), calc(100cqi / 7 - 2px));
 
+    padding: max(2px, calc((var(--sm-day-size) - var(--sm-day-fit)) / 2)) 1px;
+  }
+
+  .sm-date-picker__day {
     position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    inline-size: var(--sm-day-size);
-    block-size: var(--sm-day-size);
+    inline-size: var(--sm-day-fit);
+    block-size: var(--sm-day-fit);
+    padding: 0;
     border: 0;
     border-radius: var(--md-sys-shape-corner-full, 9999px);
     background: transparent;
@@ -7974,7 +8048,7 @@
     left: 50%;
     transform: translate(-50%, -50%);
     min-inline-size: max(100%, var(--sm-hit-target-min, 0px));
-    min-block-size: max(100%, var(--sm-hit-target-min, 0px));
+    min-block-size: max(100%, var(--sm-day-size), var(--sm-hit-target-min, 0px));
   }
 
   @media (hover: hover) {
@@ -8003,9 +8077,12 @@
     border-color: transparent;
   }
 
-  /* The fields are the control until the script runs. */
+  /* The fields are the control until the script runs. OK, Cancel and the
+     mode toggle of `confirm` do nothing without it either. */
   surface-date-picker:not(:defined) .sm-date-picker__toggle,
-  surface-date-picker:not(:defined) .sm-date-picker__title-icon {
+  surface-date-picker:not(:defined) .sm-date-picker__title-icon,
+  surface-date-picker:not(:defined) .sm-date-picker__mode,
+  surface-date-picker:not(:defined) .sm-date-picker--confirm .sm-date-picker__action-btn {
     display: none;
   }
 
@@ -8031,6 +8108,119 @@
     cursor: pointer;
   }
 
+  /* `confirm`: OK, Cancel and the input mode. */
+  .sm-date-picker--confirm .sm-date-picker__nav-group {
+    margin-inline-start: auto;
+  }
+
+  .sm-date-picker__input-title {
+    padding-inline: 12px;
+    font-family: var(--md-sys-typescale-title-small-font);
+    font-size: var(--md-sys-typescale-title-small-size);
+    font-weight: var(--md-sys-typescale-title-small-weight);
+    line-height: var(--md-sys-typescale-title-small-line-height);
+    letter-spacing: var(--md-sys-typescale-title-small-tracking);
+  }
+
+  .sm-date-picker__mode[data-sm-mode="input"] .sm-date-picker__mode-edit,
+  .sm-date-picker__mode:not([data-sm-mode="input"]) .sm-date-picker__mode-calendar {
+    display: none;
+  }
+
+  .sm-date-picker--confirm .sm-date-picker__action-btn {
+    min-block-size: max(40px, var(--sm-hit-target-min, 0px));
+    font-weight: var(--md-sys-typescale-label-large-weight);
+    line-height: var(--md-sys-typescale-label-large-line-height);
+    letter-spacing: var(--md-sys-typescale-label-large-tracking);
+  }
+
+  .sm-date-picker--confirm .sm-date-picker__action-btn:disabled {
+    color: color-mix(in srgb, var(--md-sys-color-on-surface) 38%, transparent);
+    cursor: default;
+  }
+
+  .sm-date-picker__fields {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    padding-block-start: 8px;
+  }
+
+  .sm-date-picker__fields[hidden],
+  .sm-date-picker__input-title[hidden] {
+    display: none;
+  }
+
+  .sm-date-picker__input-field {
+    position: relative;
+  }
+
+  /* The label lies on the edge of the field. */
+  .sm-date-picker__input-field label {
+    position: absolute;
+    inset-block-start: calc(var(--md-sys-typescale-body-small-line-height) / -2);
+    inset-inline-start: 12px;
+    padding-inline: 4px;
+    background-color: var(--md-sys-color-surface-container-high);
+    color: var(--md-sys-color-on-surface-variant);
+    font-family: var(--md-sys-typescale-body-small-font);
+    font-size: var(--md-sys-typescale-body-small-size);
+    line-height: var(--md-sys-typescale-body-small-line-height);
+    letter-spacing: var(--md-sys-typescale-body-small-tracking);
+  }
+
+  .sm-date-picker__field-input {
+    box-sizing: border-box;
+    inline-size: 100%;
+    min-block-size: max(56px, var(--sm-hit-target-min, 0px));
+    padding-inline: 16px 12px;
+    border: 1px solid var(--md-sys-color-outline);
+    border-radius: var(--md-sys-shape-corner-extra-small, 4px);
+    background: transparent;
+    color: var(--md-sys-color-on-surface);
+    font-family: var(--md-sys-typescale-body-large-font);
+    font-size: var(--md-sys-typescale-body-large-size);
+    font-weight: var(--md-sys-typescale-body-large-weight);
+    line-height: var(--md-sys-typescale-body-large-line-height);
+    letter-spacing: var(--md-sys-typescale-body-large-tracking);
+  }
+
+  /* A 2 px edge: the border and an outline. */
+  .sm-date-picker__field-input:focus {
+    border-color: var(--md-sys-color-primary);
+    outline: 1px solid var(--md-sys-color-primary);
+    outline-offset: 0;
+  }
+
+  .sm-date-picker__field-input[aria-invalid="true"] {
+    border-color: var(--md-sys-color-error);
+    outline: 1px solid var(--md-sys-color-error);
+    outline-offset: 0;
+  }
+
+  .sm-date-picker__input-field:has([aria-invalid="true"]) label {
+    color: var(--md-sys-color-error);
+  }
+
+  /* One line is kept: an error that appears as the focus leaves a field would
+     move Cancel from under the pointer. */
+  .sm-date-picker__field-error {
+    min-block-size: var(--md-sys-typescale-body-small-line-height);
+    margin: -12px 0 0;
+    color: var(--md-sys-color-error);
+    font-family: var(--md-sys-typescale-body-small-font);
+    font-size: var(--md-sys-typescale-body-small-size);
+    line-height: var(--md-sys-typescale-body-small-line-height);
+    letter-spacing: var(--md-sys-typescale-body-small-tracking);
+  }
+
+  /* The default texts take up to two lines here. */
+  @media (max-width: 360px) {
+    .sm-date-picker__field-error {
+      min-block-size: calc(var(--md-sys-typescale-body-small-line-height) * 2);
+    }
+  }
+
   .sm-date-picker__support {
     margin: 0;
     color: var(--md-sys-color-on-surface-variant);
@@ -8048,8 +8238,17 @@
       opacity: 1;
     }
 
+    .sm-date-picker--confirm .sm-date-picker__action-btn:disabled {
+      color: GrayText;
+    }
+
+    .sm-date-picker__field-input {
+      border-color: CanvasText;
+    }
+
     .sm-date-picker__surface,
-    .sm-date-picker__control {
+    .sm-date-picker__control,
+    .sm-date-picker__field--range .sm-date-picker__input {
       border: 1px solid CanvasText;
       box-shadow: none;
     }
@@ -8066,7 +8265,7 @@
     }
 
     .sm-date-picker__cell:has(> .sm-date-picker__day--in-range) {
-      padding-block: 1px;
+      padding-block: max(1px, calc((var(--sm-day-size) - var(--sm-day-fit)) / 2 - 1px));
       border-block: 1px solid Highlight;
     }
   }

@@ -41,7 +41,9 @@ export const KEYS = {
   PageDown: { code: "PageDown", keyCode: 34 },
   d: { code: "KeyD", keyCode: 68, text: "d" },
   e: { code: "KeyE", keyCode: 69, text: "e" },
-  7: { code: "Digit7", keyCode: 55, text: "7" },
+  ...Object.fromEntries(
+    Array.from("0123456789", (d) => [d, { code: `Digit${d}`, keyCode: 48 + Number(d), text: d }])
+  ),
 };
 
 /** Collects PASS and FAIL lines. */

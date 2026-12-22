@@ -465,6 +465,20 @@ export const scrollFieldTasks = ({ task, js }) => {
     await shows(tab, check, "509 scroll field, choices replaced", "c", "y");
   });
 
+  task("scroll field, customized built-in elements", async (tab, check) => {
+    await open(tab, page("ltr", number("n").replace("<input ", '<input is="x-number" ') + choice("c").replace("<select ", '<select is="x-select" ')));
+    await tab.evaluate(`customElements.define("x-number", class extends HTMLInputElement {}, { extends: "input" });
+      customElements.define("x-select", class extends HTMLSelectElement {}, { extends: "select" }); true`);
+    check("509 scroll field, customized: the controls are upgraded (control)", await tab.evaluate(`document.getElementById("n").constructor !== HTMLInputElement && document.getElementById("c").constructor !== HTMLSelectElement`));
+    await log(tab);
+    await tab.clickOn("#n-inc");
+    await next(tab);
+    await events(tab, check, "509 scroll field, customized input", "n", 51);
+    await tab.clickOn("#c-inc");
+    await next(tab);
+    await events(tab, check, "509 scroll field, customized select", "c", "c13");
+  });
+
   task("scroll field, replaced by the server", async (tab, check) => {
     await open(tab, page("ltr", number("n") + number("m")));
     // A new element.

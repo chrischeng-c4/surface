@@ -432,6 +432,35 @@ The HTML date pickers mark today and have a year selection (issue 509). See the
 - Without the script the calendar toggle and the arrow of the month title are
   not shown.
 
+## Date picker: OK, Cancel and input mode
+
+`confirm(true)` on `date_picker` and `date_range_picker` is new and off by
+default (issue 509). Without it the markup and the behavior do not change. See
+the [options](material-web/pickers.md#confirm-modal-and-range-builders).
+
+- A day press no longer closes the picker: `input` and `change` come when the
+  user presses OK. The first day of a range is not written into the start input.
+- OK fires one `input` and one `change` for each input that changes. Without
+  `confirm`, a day press fires `change` only, as before.
+- All new texts are options. Set them for a page that is not in English.
+- The input mode uses the browser's date field, so the order of day, month and
+  year is the browser's.
+- Update the markup, the script and the style sheet together.
+
+The style sheet also changes date pickers without `confirm`; their markup is the
+same:
+
+- A modal picker keeps 16 px to each side of a narrow window.
+- On a narrow screen the days get smaller and the header may wrap, so the dialog
+  does not scroll sideways, also when its scrollbar takes width.
+- The two inputs of a range on the page are outlined fields like the single
+  picker (a 1 px `outline` edge, `error` in the error state, a `CanvasText` edge
+  in forced colors, the same height and density), in one row under their
+  labels, with the toggle in that row. In a window of 360 px or less they
+  stack, each under its label, and the toggle stays at the end of the first
+  field; nothing leaves the window. This is style only: the markup has no new
+  class.
+
 ## Modals cover the page layers
 
 An open modal dialog, side sheet, bottom sheet, date picker or navigation drawer

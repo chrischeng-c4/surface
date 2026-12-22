@@ -92,6 +92,142 @@ const WEEKDAY_ABBRS: [(&str, &str); 7] = [
 ];
 
 // ---------------------------------------------------------------------------
+// OK, Cancel and the input mode
+// ---------------------------------------------------------------------------
+
+/// The texts of a picker with `confirm`. `None` and a blank text give the
+/// English default. The modal and range builders set them one by one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct DatePickerTexts<'a> {
+    /// The button that writes the dates. `"OK"`.
+    pub confirm_label: Option<&'a str>,
+    /// The button that closes without them. `"Cancel"`.
+    pub cancel_label: Option<&'a str>,
+    /// The name of the toggle to the fields. `"Switch to text input"`.
+    pub input_mode_label: Option<&'a str>,
+    /// The name of the toggle back. `"Switch to calendar"`.
+    pub calendar_mode_label: Option<&'a str>,
+    /// The title over the fields. `"Enter date"`, or `"Enter dates"` for a
+    /// range.
+    pub input_title: Option<&'a str>,
+    /// `"Enter a date"`.
+    pub empty_date_error: Option<&'a str>,
+    /// `"Enter a complete date"`.
+    pub incomplete_date_error: Option<&'a str>,
+    /// `{date}` is `min`. `"Choose a date from {date}."`.
+    pub min_date_error: Option<&'a str>,
+    /// `{date}` is `max`. `"Choose a date up to {date}."`.
+    pub max_date_error: Option<&'a str>,
+    /// Range only. `"Choose an end date on or after the start date."`.
+    pub end_before_start_error: Option<&'a str>,
+}
+
+macro_rules! confirm_methods {
+    () => {
+        /// OK and Cancel, and an input mode. A day press then marks a draft,
+        /// and only OK writes the inputs. Off by default.
+        pub fn confirm(mut self, confirm: bool) -> Self {
+            self.confirm = confirm;
+            self
+        }
+
+        /// See [`DatePickerTexts::confirm_label`].
+        pub fn confirm_label(mut self, text: &'a str) -> Self {
+            self.texts.confirm_label = Some(text);
+            self
+        }
+
+        /// See [`DatePickerTexts::cancel_label`].
+        pub fn cancel_label(mut self, text: &'a str) -> Self {
+            self.texts.cancel_label = Some(text);
+            self
+        }
+
+        /// See [`DatePickerTexts::input_mode_label`].
+        pub fn input_mode_label(mut self, text: &'a str) -> Self {
+            self.texts.input_mode_label = Some(text);
+            self
+        }
+
+        /// See [`DatePickerTexts::calendar_mode_label`].
+        pub fn calendar_mode_label(mut self, text: &'a str) -> Self {
+            self.texts.calendar_mode_label = Some(text);
+            self
+        }
+
+        /// See [`DatePickerTexts::input_title`].
+        pub fn input_title(mut self, text: &'a str) -> Self {
+            self.texts.input_title = Some(text);
+            self
+        }
+
+        /// See [`DatePickerTexts::empty_date_error`].
+        pub fn empty_date_error(mut self, text: &'a str) -> Self {
+            self.texts.empty_date_error = Some(text);
+            self
+        }
+
+        /// See [`DatePickerTexts::incomplete_date_error`].
+        pub fn incomplete_date_error(mut self, text: &'a str) -> Self {
+            self.texts.incomplete_date_error = Some(text);
+            self
+        }
+
+        /// See [`DatePickerTexts::min_date_error`].
+        pub fn min_date_error(mut self, text: &'a str) -> Self {
+            self.texts.min_date_error = Some(text);
+            self
+        }
+
+        /// See [`DatePickerTexts::max_date_error`].
+        pub fn max_date_error(mut self, text: &'a str) -> Self {
+            self.texts.max_date_error = Some(text);
+            self
+        }
+    };
+}
+
+/// One field of the input mode.
+struct DraftField {
+    id: String,
+    label: String,
+    part: &'static str,
+    value: Option<CalendarDate>,
+}
+
+/// What a panel with `confirm` adds.
+struct ConfirmParts<'a> {
+    texts: DatePickerTexts<'a>,
+    /// One field, or the start and the end.
+    fields: Vec<DraftField>,
+    error_id: String,
+}
+
+impl ConfirmParts<'_> {
+    /// OK is off until each date is there, allowed and in order.
+    fn complete(&self, min: Option<CalendarDate>, max: Option<CalendarDate>) -> bool {
+        // A date field of a form and a server take four digits of a year.
+        let allowed = |field: &DraftField| {
+            field
+                .value
+                .is_some_and(|date| date.year <= 9999 && !is_out_of_bounds(date, min, max))
+        };
+        self.fields.iter().all(allowed)
+            && self
+                .fields
+                .windows(2)
+                .all(|pair| pair[0].value <= pair[1].value)
+    }
+}
+
+fn text_or<'a>(text: Option<&'a str>, default: &'a str) -> String {
+    text.filter(|text| !text.trim().is_empty())
+        .unwrap_or(default)
+        .to_owned()
+}
+
+// ---------------------------------------------------------------------------
 // Modal Date Picker
 // ---------------------------------------------------------------------------
 
@@ -116,9 +252,14 @@ pub struct DatePickerOptions<'a, H: Host> {
     pub density: Option<Density>,
     pub on_change: Option<H::Handler>,
     pub data_attrs: Vec<(Cow<'static, str>, Cow<'static, str>)>,
+    /// OK, Cancel and the input mode. See [`Self::confirm`].
+    pub confirm: bool,
+    pub texts: DatePickerTexts<'a>,
 }
 
 impl<'a, H: Host> DatePickerOptions<'a, H> {
+    confirm_methods!();
+
     pub fn new(id: &'a str, name: &'a str, label: &'a str) -> Self {
         Self {
             id,
@@ -138,6 +279,8 @@ impl<'a, H: Host> DatePickerOptions<'a, H> {
             density: None,
             on_change: None,
             data_attrs: Vec::new(),
+            confirm: false,
+            texts: DatePickerTexts::default(),
         }
     }
 
@@ -241,6 +384,7 @@ pub fn date_picker<H: Host>(options: DatePickerOptions<'_, H>) -> Option<Node<H>
         options.on_change,
         options.data_attrs,
         true,
+        options.confirm.then_some(options.texts),
     )
 }
 
@@ -394,6 +538,7 @@ pub fn docked_date_picker<H: Host>(options: DockedDatePickerOptions<'_, H>) -> O
         options.on_change,
         options.data_attrs,
         false,
+        None,
     )
 }
 
@@ -424,9 +569,20 @@ pub struct DateRangePickerOptions<'a, H: Host> {
     pub density: Option<Density>,
     pub on_change: Option<H::Handler>,
     pub data_attrs: Vec<(Cow<'static, str>, Cow<'static, str>)>,
+    /// OK, Cancel and the input mode. See [`Self::confirm`].
+    pub confirm: bool,
+    pub texts: DatePickerTexts<'a>,
 }
 
 impl<'a, H: Host> DateRangePickerOptions<'a, H> {
+    confirm_methods!();
+
+    /// See [`DatePickerTexts::end_before_start_error`].
+    pub fn end_before_start_error(mut self, text: &'a str) -> Self {
+        self.texts.end_before_start_error = Some(text);
+        self
+    }
+
     pub fn new(id: &'a str, start_name: &'a str, end_name: &'a str, label: &'a str) -> Self {
         Self {
             id,
@@ -448,6 +604,8 @@ impl<'a, H: Host> DateRangePickerOptions<'a, H> {
             density: None,
             on_change: None,
             data_attrs: Vec::new(),
+            confirm: false,
+            texts: DatePickerTexts::default(),
         }
     }
 
@@ -637,6 +795,21 @@ pub fn date_range_picker<H: Host>(options: DateRangePickerOptions<'_, H>) -> Opt
         .child(end_input.into_node())
         .child(toggle.into_node());
 
+    let confirm = options.confirm.then(|| {
+        let field = |part: &'static str, value| DraftField {
+            id: format!("{}-field-{part}", options.id),
+            label: format!("{} {part}", options.label),
+            part,
+            value,
+        };
+        ConfirmParts {
+            texts: options.texts,
+            fields: vec![field("start", options.start), field("end", options.end)],
+            error_id: format!("{}-field-error", options.id),
+        }
+    });
+    let confirms = confirm.is_some();
+
     let panel = build_calendar_panel(
         &panel_id,
         options.label,
@@ -649,6 +822,7 @@ pub fn date_range_picker<H: Host>(options: DateRangePickerOptions<'_, H>) -> Opt
         options.max,
         options.open,
         true,
+        confirm,
     );
 
     let mut classes = vec![
@@ -661,6 +835,9 @@ pub fn date_range_picker<H: Host>(options: DateRangePickerOptions<'_, H>) -> Opt
     }
     if options.disabled {
         classes.push("sm-date-picker--disabled");
+    }
+    if confirms {
+        classes.push("sm-date-picker--confirm");
     }
 
     let mut root = Element::new("div")
@@ -711,6 +888,7 @@ fn build_single_date_picker<H: Host>(
     on_change: Option<H::Handler>,
     data_attrs: Vec<(Cow<'static, str>, Cow<'static, str>)>,
     is_modal: bool,
+    texts: Option<DatePickerTexts<'_>>,
 ) -> Option<Node<H>> {
     if !is_valid_id(id)
         || name.trim().is_empty()
@@ -784,6 +962,18 @@ fn build_single_date_picker<H: Host>(
                 .into_node(),
         );
 
+    let confirm = texts.map(|texts| ConfirmParts {
+        texts,
+        fields: vec![DraftField {
+            id: format!("{id}-field"),
+            label: label.to_owned(),
+            part: "date",
+            value,
+        }],
+        error_id: format!("{id}-field-error"),
+    });
+    let confirms = confirm.is_some();
+
     let panel = build_calendar_panel(
         &panel_id,
         label,
@@ -796,6 +986,7 @@ fn build_single_date_picker<H: Host>(
         max,
         open,
         is_modal,
+        confirm,
     );
 
     let mode_class = if is_modal {
@@ -812,6 +1003,9 @@ fn build_single_date_picker<H: Host>(
     }
     if disabled {
         classes.push("sm-date-picker--disabled");
+    }
+    if confirms {
+        classes.push("sm-date-picker--confirm");
     }
 
     let mut root = Element::new("div")
@@ -998,6 +1192,7 @@ fn build_calendar_panel<H: Host>(
     max: Option<CalendarDate>,
     open: bool,
     is_modal: bool,
+    confirm: Option<ConfirmParts<'_>>,
 ) -> Element<H> {
     let ShownMonth {
         year,
@@ -1045,24 +1240,42 @@ fn build_calendar_panel<H: Host>(
             ))
             .into_node()
     };
-    let header = Element::new("div")
+    let range_fields = confirm.as_ref().is_some_and(|c| c.fields.len() > 1);
+    let mut header = Element::new("div")
         .attr("class", "sm-date-picker__header")
-        .child(heading.into_node())
-        .child(
-            Element::new("div")
-                .attr("class", "sm-date-picker__nav-group")
-                .child(nav(
-                    "Previous month",
-                    "data-sm-date-prev",
-                    MaterialSymbol::ChevronLeft,
-                ))
-                .child(nav(
-                    "Next month",
-                    "data-sm-date-next",
-                    MaterialSymbol::ChevronRight,
-                ))
+        .child(heading.into_node());
+    if let Some(confirm) = &confirm {
+        let default = if range_fields {
+            "Enter dates"
+        } else {
+            "Enter date"
+        };
+        header.push_child(
+            Element::new("span")
+                .attr("class", "sm-date-picker__input-title")
+                .flag("hidden", true)
+                .text(text_or(confirm.texts.input_title, default))
                 .into_node(),
         );
+    }
+    let mut header = header.child(
+        Element::new("div")
+            .attr("class", "sm-date-picker__nav-group")
+            .child(nav(
+                "Previous month",
+                "data-sm-date-prev",
+                MaterialSymbol::ChevronLeft,
+            ))
+            .child(nav(
+                "Next month",
+                "data-sm-date-next",
+                MaterialSymbol::ChevronRight,
+            ))
+            .into_node(),
+    );
+    if let Some(confirm) = &confirm {
+        header.push_child(mode_toggle(&confirm.texts));
+    }
 
     let mut head_row = Element::new("tr");
     for offset in 0..7u8 {
@@ -1184,27 +1397,41 @@ fn build_calendar_panel<H: Host>(
         .child(thead.into_node())
         .child(tbody.into_node());
 
-    let footer = Element::new("div")
+    let action = |marker: &'static str, text: String| {
+        Element::new("button")
+            .attr("type", "button")
+            .attr("class", "sm-date-picker__action-btn")
+            .flag(marker, true)
+            .text(text)
+    };
+    let dismiss = match &confirm {
+        Some(confirm) => text_or(confirm.texts.cancel_label, "Cancel"),
+        None => "Close".to_owned(),
+    };
+    let mut footer = Element::new("div")
         .attr("class", "sm-date-picker__actions")
-        .child(
-            Element::new("button")
-                .attr("type", "button")
-                .attr("class", "sm-date-picker__action-btn")
-                .flag("data-sm-date-close", true)
-                .text("Close")
-                .into_node(),
-        );
+        .child(action("data-sm-date-close", dismiss).into_node());
+    if let Some(confirm) = &confirm {
+        let label = text_or(confirm.texts.confirm_label, "OK");
+        let mut ok = action("data-sm-date-confirm", label);
+        if !confirm.complete(min, max) {
+            ok.push_flag("disabled", true);
+        }
+        footer.push_child(ok.into_node());
+    }
+
+    let mut body = Element::new("div")
+        .attr("class", "sm-date-picker__body")
+        .child(grid.into_node());
+    if let Some(confirm) = confirm {
+        body.push_child(draft_fields(confirm, min, max));
+    }
 
     let surface = Element::new("div")
         .attr("class", "sm-date-picker__surface")
         .child(header.into_node())
         // The years cover this box, so the panel keeps its size.
-        .child(
-            Element::new("div")
-                .attr("class", "sm-date-picker__body")
-                .child(grid.into_node())
-                .into_node(),
-        )
+        .child(body.into_node())
         .child(footer.into_node());
 
     if is_modal {
@@ -1229,6 +1456,104 @@ fn build_calendar_panel<H: Host>(
         }
         panel
     }
+}
+
+/// The toggle between the days and the fields. The script swaps its name.
+fn mode_toggle<H: Host>(texts: &DatePickerTexts<'_>) -> Node<H> {
+    let to_input = text_or(texts.input_mode_label, "Switch to text input");
+    let to_calendar = text_or(texts.calendar_mode_label, "Switch to calendar");
+    let icon = |symbol: MaterialSymbol, class: &'static str| {
+        icon_node(&IconSource::Symbol(symbol), Some(class))
+    };
+    Element::new("button")
+        .attr("type", "button")
+        .attr("class", "sm-date-picker__mode")
+        .attr("aria-label", to_input.clone())
+        .flag("data-sm-date-mode", true)
+        .attr("data-sm-label-input", to_input)
+        .attr("data-sm-label-calendar", to_calendar)
+        .child(icon(
+            MaterialSymbol::Edit,
+            "sm-date-picker__mode-icon sm-date-picker__mode-edit",
+        ))
+        .child(icon(
+            MaterialSymbol::CalendarToday,
+            "sm-date-picker__mode-icon sm-date-picker__mode-calendar",
+        ))
+        .into_node()
+}
+
+/// The fields of the input mode, hidden until the toggle. They have no `name`,
+/// and `form=""` keeps them out of each form: they are never sent, stop no
+/// submit and submit nothing on Enter.
+fn draft_fields<H: Host>(
+    confirm: ConfirmParts<'_>,
+    min: Option<CalendarDate>,
+    max: Option<CalendarDate>,
+) -> Node<H> {
+    let texts = confirm.texts;
+    let mut fields = Element::new("div")
+        .attr("class", "sm-date-picker__fields")
+        .flag("hidden", true)
+        .attr(
+            "data-sm-error-empty",
+            text_or(texts.empty_date_error, "Enter a date"),
+        )
+        .attr(
+            "data-sm-error-incomplete",
+            text_or(texts.incomplete_date_error, "Enter a complete date"),
+        )
+        .attr(
+            "data-sm-error-min",
+            text_or(texts.min_date_error, "Choose a date from {date}."),
+        )
+        .attr(
+            "data-sm-error-max",
+            text_or(texts.max_date_error, "Choose a date up to {date}."),
+        );
+    if confirm.fields.len() > 1 {
+        fields.push_attr(
+            "data-sm-error-order",
+            text_or(
+                texts.end_before_start_error,
+                "Choose an end date on or after the start date.",
+            ),
+        );
+    }
+    for field in confirm.fields {
+        let mut input = Element::new("input")
+            .attr("id", field.id.clone())
+            .attr("class", "sm-date-picker__field-input")
+            .attr("type", "date")
+            .attr("form", "")
+            .attr("data-sm-date-field", field.part);
+        for (name, date) in [("value", field.value), ("min", min), ("max", max)] {
+            if let Some(date) = date {
+                input.push_attr(name, date.format_iso());
+            }
+        }
+        fields.push_child(
+            Element::new("div")
+                .attr("class", "sm-date-picker__input-field")
+                .child(
+                    Element::new("label")
+                        .attr("for", field.id)
+                        .text(field.label)
+                        .into_node(),
+                )
+                .child(input.into_node())
+                .into_node(),
+        );
+    }
+    fields
+        .child(
+            Element::new("p")
+                .attr("id", confirm.error_id)
+                .attr("class", "sm-date-picker__field-error")
+                .attr("aria-live", "polite")
+                .into_node(),
+        )
+        .into_node()
 }
 
 fn is_out_of_bounds(
