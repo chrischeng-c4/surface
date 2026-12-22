@@ -398,6 +398,8 @@ struct Host<A: Application> {
     clipboard: Option<arboard::Clipboard>,
     #[cfg(not(target_arch = "wasm32"))]
     ime: ime_session::ImeSession,
+    #[cfg(not(target_arch = "wasm32"))]
+    ime_area: ime_session::CursorArea,
 }
 impl<A: Application> Host<A> {
     fn new(
@@ -481,6 +483,8 @@ impl<A: Application> Host<A> {
             clipboard: None,
             #[cfg(not(target_arch = "wasm32"))]
             ime: ime_session::ImeSession::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            ime_area: ime_session::CursorArea::default(),
         }
     }
     /// End this app. On the web the event loop can serve other apps.
@@ -1466,12 +1470,17 @@ impl<A: Application> Host<A> {
             let allowed = target.is_some();
             for allowed in self.ime.focus(target) {
                 window.set_ime_allowed(allowed);
+                self.ime_area.forget();
             }
             if let Some(caret) = input.and_then(|i| i.caret).filter(|_| allowed) {
-                window.set_ime_cursor_area(
-                    winit::dpi::LogicalPosition::new(caret.x, caret.y),
-                    winit::dpi::LogicalSize::new(caret.width.max(1.), caret.height.max(1.)),
-                );
+                let area = [caret.x, caret.y, caret.width.max(1.), caret.height.max(1.)];
+                self.ime_area
+                    .update(area, window.scale_factor(), |[x, y, width, height]| {
+                        window.set_ime_cursor_area(
+                            winit::dpi::LogicalPosition::new(x, y),
+                            winit::dpi::LogicalSize::new(width, height),
+                        );
+                    });
             }
         }
     }
@@ -2300,6 +2309,10 @@ impl<A: Application> ApplicationHandler<UserEvent> for Host<A> {
             }
             #[cfg(not(target_arch = "wasm32"))]
             WindowEvent::Ime(event) => {
+                if matches!(event, winit::event::Ime::Enabled) {
+                    // A new input context on the platform has no area yet.
+                    self.ime_area.forget();
+                }
                 if let Some(event) = self.ime.event(event) {
                     self.input(event_loop, event);
                 }

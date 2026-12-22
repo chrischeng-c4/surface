@@ -2,7 +2,8 @@ use std::num::NonZeroU64;
 
 use bytemuck::Zeroable;
 use surface::{FillContour, PathFill};
-use wgpu::util::DeviceExt;
+
+use super::buffers::{Target, Uploads};
 
 // Each 2 KiB dynamic binding fits downlevel uniform-buffer limits and needs
 // no fragment storage feature. The offset advances by a whole point block.
@@ -90,37 +91,56 @@ impl Frame {
         self.instances.is_empty()
     }
 
-    pub(super) fn batches(&self) -> u64 {
-        self.points.len().div_ceil(PATHS_PER_BATCH) as u64
-    }
-
-    pub(super) fn upload(&self, device: &wgpu::Device, pipeline: &Pipeline) -> FrameBuffers {
-        let instances = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Surface path instances"),
-            contents: bytemuck::cast_slice(&self.instances),
-            usage: wgpu::BufferUsages::VERTEX,
-        });
+    pub(super) fn upload(
+        &self,
+        device: &wgpu::Device,
+        uploads: &mut Uploads,
+        pipeline: &mut Pipeline,
+    ) -> FrameBuffers {
+        let (instances, _) = pipeline.instances.upload(
+            device,
+            uploads,
+            "Surface path instances",
+            wgpu::BufferUsages::VERTEX,
+            bytemuck::cast_slice(&self.instances),
+        );
         let points = self
             .points
             .chunks(PATHS_PER_BATCH)
-            .map(|chunk| {
-                let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("Surface path point batch"),
-                    contents: bytemuck::cast_slice(chunk),
-                    usage: wgpu::BufferUsages::UNIFORM,
-                });
-                device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("Surface path point batch"),
-                    layout: &pipeline.points_layout,
-                    entries: &[wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                            buffer: &buffer,
-                            offset: 0,
-                            size: NonZeroU64::new(POINT_BYTES),
-                        }),
-                    }],
-                })
+            .enumerate()
+            .map(|(index, chunk)| {
+                if index == pipeline.batches.len() {
+                    pipeline.batches.push(Batch::default());
+                }
+                let batch = &mut pipeline.batches[index];
+                let (buffer, grown) = batch.points.upload(
+                    device,
+                    uploads,
+                    "Surface path point batch",
+                    wgpu::BufferUsages::UNIFORM,
+                    bytemuck::cast_slice(chunk),
+                );
+                if grown {
+                    batch.binding = None;
+                }
+                let layout = &pipeline.points_layout;
+                batch
+                    .binding
+                    .get_or_insert_with(|| {
+                        device.create_bind_group(&wgpu::BindGroupDescriptor {
+                            label: Some("Surface path point batch"),
+                            layout,
+                            entries: &[wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                    buffer: &buffer,
+                                    offset: 0,
+                                    size: NonZeroU64::new(POINT_BYTES),
+                                }),
+                            }],
+                        })
+                    })
+                    .clone()
             })
             .collect();
         FrameBuffers { instances, points }
@@ -147,6 +167,15 @@ impl FrameBuffers {
 pub(super) struct Pipeline {
     render: wgpu::RenderPipeline,
     points_layout: wgpu::BindGroupLayout,
+    instances: Target,
+    batches: Vec<Batch>,
+}
+
+/// The points of up to `PATHS_PER_BATCH` paths, kept between frames.
+#[derive(Default)]
+struct Batch {
+    points: Target,
+    binding: Option<wgpu::BindGroup>,
 }
 
 impl Pipeline {
@@ -205,6 +234,8 @@ impl Pipeline {
         Self {
             render,
             points_layout,
+            instances: Target::default(),
+            batches: Vec::new(),
         }
     }
 }

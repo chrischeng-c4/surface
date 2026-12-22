@@ -1,8 +1,8 @@
 use std::collections::VecDeque;
 
 use surface::{RasterImage, RasterPaint};
-use wgpu::util::DeviceExt;
 
+use super::buffers::{Target, Uploads};
 use super::{corner_array, RasterSpace};
 
 /// Limits for raster textures retained between frames.
@@ -114,14 +114,24 @@ impl Frame {
         binding
     }
 
-    pub(super) fn upload(self, device: &wgpu::Device) -> Option<FrameBuffers> {
-        (!self.instances.is_empty()).then(|| FrameBuffers {
-            instances: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("Surface raster instances"),
-                contents: bytemuck::cast_slice(&self.instances),
-                usage: wgpu::BufferUsages::VERTEX,
-            }),
-            textures: self.textures,
+    pub(super) fn upload(
+        self,
+        device: &wgpu::Device,
+        uploads: &mut Uploads,
+        pipeline: &mut Pipeline,
+    ) -> Option<FrameBuffers> {
+        (!self.instances.is_empty()).then(|| {
+            let (instances, _) = pipeline.instances.upload(
+                device,
+                uploads,
+                "Surface raster instances",
+                wgpu::BufferUsages::VERTEX,
+                bytemuck::cast_slice(&self.instances),
+            );
+            FrameBuffers {
+                instances,
+                textures: self.textures,
+            }
         })
     }
 }
@@ -153,6 +163,7 @@ pub(super) struct Pipeline {
     limits: RasterCacheLimits,
     cache: VecDeque<CachedTexture>,
     cached_bytes: usize,
+    instances: Target,
 }
 
 impl Pipeline {
@@ -223,6 +234,7 @@ impl Pipeline {
             limits,
             cache: VecDeque::new(),
             cached_bytes: 0,
+            instances: Target::default(),
         }
     }
 

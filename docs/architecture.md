@@ -282,21 +282,23 @@ each. No two uses in a frame share a buffer, so a later upload cannot change
 what an earlier pass reads.
 
 `Queue::write_buffer` is not used for these uploads. In wgpu 24 it creates a
-staging buffer on every call. The renderer instead copies from its own ring
-of staging buffers, with `copy_buffer_to_buffer` in the frame's command
-encoder, before the first pass:
+staging buffer on every call. The renderer instead collects the bytes of the
+frame, writes them into one staging buffer, and records
+`copy_buffer_to_buffer` for each target before the first pass:
 
-- A staging buffer returns to the ring when the GPU is done with the frame
+- A staging buffer is used again only after the GPU is done with the frame
   that used it. So a frame in flight is never overwritten.
-- When no buffer has returned, the renderer creates one. It never waits.
-  A late GPU therefore makes the ring longer, not the frame slower.
+- When no staging buffer is free, the renderer creates one. It never waits.
+  A late GPU therefore makes this ring longer, not the frame slower.
 - The vendored glyphon has `TextRenderer::prepare_with_upload`, so text
-  vertices use the same ring.
+  vertices go the same way.
+- A frame that fails before its submit leaves nothing behind.
 
 A buffer grows when a frame needs more. The new size is the next power of
-two, limited by the device's largest buffer. No buffer shrinks. The memory
-is as large as the largest frame so far, and it is freed with the renderer.
-Sizes and offsets are multiples of 4 (`COPY_BUFFER_ALIGNMENT`).
+two, limited by the device's largest buffer. Target and text vertex buffers
+never shrink. A free staging buffer is released only when a frame needs a
+larger one. All are freed with the renderer. Sizes and offsets are multiples
+of 4 (`COPY_BUFFER_ALIGNMENT`).
 
 `Renderer::gpu_buffers_created` counts the buffers that frames made: target,
 staging and text vertex buffers. Two identical frames add nothing for the
