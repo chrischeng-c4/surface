@@ -562,14 +562,12 @@ leaves the page.
   disclosure take no stop, and the arrow keys skip them.
 - The combobox of a search has one stop, its input. Without the script, Tab
   reaches the link or button of each suggestion of an open search.
-- The elements watch the list, menu or group inside them. An application that
-  replaces that whole container, and not its items, gets no upgrade of the new
-  one: the server markup then keeps each control a Tab stop.
-- The same limit holds for a search: an application that replaces the whole
-  `listbox` element, and not its options, gets no `tabindex="-1"` on the new
-  suggestions.
+- The elements watch the list, menu or group inside them. An application may
+  replace the items or the whole container; the new one gets one stop too. See
+  [content that the application replaces](material-web/web-components.md#content-that-the-application-replaces-issue-549).
 - An application that replaces the focused item loses its focus, as with any
-  DOM change. The group keeps one stop.
+  DOM change. The group keeps one stop. A menu and the other overlays put the
+  focus back.
 - A dialog that the server rendered open becomes modal at once. Only the focus
   waits a microtask, until the groups inside it upgraded, so it goes to the stop
   of a group. That also holds for a dialog that the application inserts later.
