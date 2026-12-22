@@ -129,8 +129,8 @@ fn values_are_read_through_their_references() {
         ("Dialog.LeadingSpace", Value::number(24.)),
         ("Dialog.DisabledOpacity", Value::number(0.38)),
         ("Dialog.ContainerShape", Value::corner(28.)),
-        // The corners that are round count.
-        ("Dialog.SheetShape", Value::corner(28.)),
+        // Each corner counts.
+        ("Dialog.SheetShape", Value::Corners([28., 28., 0., 0.])),
         ("Dialog.InnerCorner", Value::corner(8.)),
         ("Dialog.OuterCornerSizePercent", Value::Full),
         ("Shape.CornerFull", Value::Full),
@@ -216,8 +216,7 @@ fn each_result_is_shown() {
     for part in [
         "dialog",
         "equal 1",
-        "different 2",
-        "intended 1",
+        "different 3 (intended 1",
         "missing 6",
         "PADDING",
         "16",
@@ -264,6 +263,202 @@ fn an_entry_that_no_longer_applies_is_reported() {
         assert!(report.failed(), "{case}");
         assert!(report.text(false).contains("no longer applies"), "{case}");
     }
+}
+
+#[test]
+fn an_entry_that_no_longer_applies_fails_alone() {
+    let rows = [row("ICON", Value::number(24.), "Dialog.IconSize")];
+    let list = [entry("OTHER", "Dialog.IconSize", "20", "24")];
+    let report = compare(&sample(), &rows, &list).unwrap();
+    assert_eq!(outcome(&report.rows, "ICON"), &Outcome::Equal);
+    assert!(report.failed());
+}
+
+#[test]
+fn a_token_that_is_gone_fails_alone() {
+    let rows = [
+        row("ICON", Value::number(24.), "Dialog.IconSize"),
+        row("GONE", Value::number(1.), "Dialog.OldSize"),
+    ];
+    let report = compare(&sample(), &rows, &[]).unwrap();
+    assert_eq!(outcome(&report.rows, "ICON"), &Outcome::Equal);
+    assert!(report.failed());
+}
+
+#[test]
+fn corners_are_compared_one_by_one() {
+    let top = Value::Corners([28., 28., 0., 0.]);
+    let rows = [
+        row("ALL", Value::corner(28.), "Dialog.ContainerShape"),
+        row("ALL_ON_TOP_ONLY", Value::corner(28.), "Dialog.SheetShape"),
+        row("TOP", top, "Dialog.SheetShape"),
+    ];
+    let report = compare(&sample(), &rows, &[]).unwrap();
+    assert_eq!(outcome(&report.rows, "ALL"), &Outcome::Equal);
+    assert_eq!(
+        outcome(&report.rows, "ALL_ON_TOP_ONLY"),
+        &Outcome::Different
+    );
+    assert_eq!(outcome(&report.rows, "TOP"), &Outcome::Equal);
+}
+
+#[test]
+fn a_difference_with_a_reason_is_still_counted_as_different() {
+    let rows = [row("PADDING", Value::number(16.), "Dialog.LeadingSpace")];
+    let list = [entry("PADDING", "Dialog.LeadingSpace", "16", "24")];
+    let report = compare(&sample(), &rows, &list).unwrap();
+    assert!(!report.failed());
+    let text = report.text(false);
+    assert!(text.contains("different 1 (intended 1"), "{text}");
+    assert!(!text.contains("different 0"), "{text}");
+}
+
+#[test]
+fn the_map_has_each_pair_that_the_review_named() {
+    let rows = map::rows();
+    let mut pairs = vec![
+        (
+            "text_field::BORDER_WIDTH_FOCUSED",
+            "FilledTextField.FocusActiveIndicatorHeight",
+        ),
+        (
+            "nav_rail::ITEM_GAP",
+            "NavigationRailCollapsed.ItemVerticalSpace",
+        ),
+        ("app_bar::ACTION_GAP", "AppBar.IconButtonSpace"),
+        (
+            "time_picker::PERIOD_SELECTOR_HEIGHT",
+            "TimeInput.PeriodSelectorContainerHeight",
+        ),
+        (
+            "time_picker::PERIOD_SELECTOR_WIDTH",
+            "TimeInput.PeriodSelectorContainerWidth",
+        ),
+        (
+            "time_picker::PERIOD_CORNER_RADIUS",
+            "TimeInput.PeriodSelectorContainerShape",
+        ),
+        (
+            "time_picker::DISPLAY_TYPE_ROLE",
+            "TimePicker.TimeSelectorLabelTextFont",
+        ),
+        (
+            "time_picker::FIELD_HEIGHT",
+            "TimePicker.TimeSelectorContainerHeight",
+        ),
+        (
+            "time_picker::INPUT_WIDTH",
+            "TimeInput.TimeFieldContainerWidth",
+        ),
+        (
+            "time_picker::INPUT_WIDTH",
+            "TimePicker.TimeSelectorContainerWidth",
+        ),
+        (
+            "time_picker::INPUT_CORNER_RADIUS",
+            "TimePicker.TimeSelectorContainerShape",
+        ),
+        (
+            "button::BASELINE_LABEL_PADDING",
+            "BaselineButton.TrailingSpace",
+        ),
+        (
+            "button::BASELINE_DISABLED_FILL_ALPHA",
+            "BaselineButton.DisabledContainerOpacity",
+        ),
+        (
+            "button::EXPRESSIVE_DISABLED_FILL_ALPHA",
+            "FilledButton.DisabledContainerOpacity",
+        ),
+        (
+            "button::EXPRESSIVE_DISABLED_FILL_ALPHA",
+            "FilledTonalButton.DisabledContainerOpacity",
+        ),
+        (
+            "button::EXPRESSIVE_DISABLED_FILL_ALPHA",
+            "ElevatedButton.DisabledContainerOpacity",
+        ),
+        (
+            "button::EXPRESSIVE_DISABLED_FILL_ALPHA",
+            "OutlinedButton.DisabledContainerOpacity",
+        ),
+        (
+            "button::EXPRESSIVE_DISABLED_FILL_ALPHA",
+            "TextButton.DisabledContainerOpacity",
+        ),
+        (
+            "chip::PADDING_INLINE_WITH_ICON",
+            "Chips.PaddingLeadingWithLeadingIcon",
+        ),
+    ];
+    for token in [
+        "Chips.PaddingTrailing",
+        "Chips.FilterPaddingLeading",
+        "Chips.FilterPaddingTrailing",
+        "Chips.InputPaddingLeading",
+        "Chips.InputPaddingTrailing",
+    ] {
+        pairs.push(("chip::PADDING_INLINE", token));
+    }
+    for (ours, token) in pairs {
+        assert!(
+            rows.iter().any(|r| r.ours == ours && r.token == token),
+            "the map has no row for {ours} / {token}"
+        );
+    }
+}
+
+#[test]
+fn a_fetch_that_was_killed_starts_again() {
+    let root = std::env::temp_dir().join(format!("material-tokens-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let source = root.join("source");
+    let folder = source.join(super::FOLDER);
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join("CardTokens.kt"),
+        "internal object CardTokens {}\n",
+    )
+    .unwrap();
+    let git = |dir: &std::path::Path, args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args([
+                "-c",
+                "user.name=test",
+                "-c",
+                "user.email=test@example.com",
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "core.hooksPath=/dev/null",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}");
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    };
+    git(&source, &["init", "--quiet"]);
+    git(&source, &["config", "uploadpack.allowFilter", "true"]);
+    git(&source, &["add", "."]);
+    git(&source, &["commit", "--quiet", "-m", "tokens"]);
+    let commit = git(&source, &["rev-parse", "HEAD"]);
+
+    // What a fetch that was killed leaves behind.
+    let checkout = root.join("checkout");
+    std::fs::create_dir_all(&checkout).unwrap();
+    git(&checkout, &["init", "--quiet"]);
+    for lock in ["index.lock", "shallow.lock", "config.lock"] {
+        std::fs::write(checkout.join(".git").join(lock), "").unwrap();
+    }
+
+    let url = format!("file://{}", source.display());
+    let fetched = super::fetch_into(&checkout, &url, &commit);
+    let found = fetched.map(|dir| dir.join("CardTokens.kt").is_file());
+    std::fs::remove_dir_all(&root).unwrap();
+    assert!(found.expect("the next run works"));
 }
 
 #[test]
