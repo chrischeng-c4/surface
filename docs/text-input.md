@@ -101,6 +101,11 @@ distinct transition rules:
 - **`Some(id) -> None` (blur) and `Ime::Disabled`:** clears `owner` so late
   commits after blur are dropped.
 
+The native host calls `set_ime_cursor_area` only when the area or the window
+scale changes. It syncs text input after each event and frame, and each call
+goes to the OS on the same thread. The host sends the area again after IME
+input is switched on or off, because a platform can drop it then.
+
 ### macOS Command chords under non-Latin IMEs
 
 On macOS (`crates/surface-platform/src/macos_key_layout.rs`), when a key press

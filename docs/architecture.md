@@ -269,6 +269,61 @@ that no registered face carries shapes like the default family.
 The editor and renderer share shaped caret and selection geometry.
 See [text input](text-input.md) for the tested input paths and remaining gates.
 
+### GPU buffers between frames
+
+A normal frame creates no GPU buffer. Creating a buffer is a call into the
+driver. When the GPU is busy that call can wait, and it runs on the thread
+that also takes the keys.
+
+The renderer keeps one target buffer for each use: quad vertices, path
+instances, one point buffer for each batch of 256 paths, raster instances,
+and the instances of isolated groups. Text renderers keep one vertex buffer
+each. No two uses in a frame share a buffer, so a later upload cannot change
+what an earlier pass reads.
+
+`Queue::write_buffer` is not used for these uploads. In wgpu 24 it creates a
+staging buffer on every call. The renderer instead copies from its own ring
+of staging buffers, with `copy_buffer_to_buffer` in the frame's command
+encoder, before the first pass:
+
+- A staging buffer returns to the ring when the GPU is done with the frame
+  that used it. So a frame in flight is never overwritten.
+- When no buffer has returned, the renderer creates one. It never waits.
+  A late GPU therefore makes the ring longer, not the frame slower.
+- The vendored glyphon has `TextRenderer::prepare_with_upload`, so text
+  vertices use the same ring.
+
+A buffer grows when a frame needs more. The new size is the next power of
+two, limited by the device's largest buffer. No buffer shrinks. The memory
+is as large as the largest frame so far, and it is freed with the renderer.
+Sizes and offsets are multiples of 4 (`COPY_BUFFER_ALIGNMENT`).
+
+`Renderer::gpu_buffers_created` counts the buffers that frames made: target,
+staging and text vertex buffers. Two identical frames add nothing for the
+second one. It does not count the texture and readback buffer of `capture`.
+
+A frame can still create other things:
+
+- A raster image over the cache limit is uploaded again in each frame.
+- A new image, new glyphs, a larger glyph atlas and a new surface size for
+  isolated groups create or write textures.
+- A change of the surface size writes glyphon's viewport with
+  `write_buffer`, once.
+- Command encoders and command buffers are new in each frame. wgpu owns
+  them.
+
+### When the GPU is late
+
+Buffer reuse removes one source of waiting. `get_current_texture`, submit
+and present can still wait when the GPU is late. Two options could keep
+input responsive then. Neither is built. The costs below come from the
+design; a late GPU was not reproduced or timed.
+
+| Option | What it does | Cost |
+| --- | --- | --- |
+| Render off the input thread | The input thread sends the latest display list to a thread that owns the renderer and the surface | The list is copied for each frame. Layout and painting share one `TextSystem`, so it needs a lock or a second copy of the fonts. Resize and the macOS layer must stay in step across two threads. The web has no thread here, so it keeps a second path. It adds up to one frame of delay. It helps with every kind of GPU wait |
+| Skip a frame while the last one is not done | `Queue::on_submitted_work_done` marks the frame done. A redraw before that is put off | A small change on one thread. The screen is stale for longer. The host must poll the device and wake to draw the put off frame. It does not help when `get_current_texture` or a resource creation waits |
+
 ### Character grid
 
 A terminal draws its screen with one node, not one node per cell.
