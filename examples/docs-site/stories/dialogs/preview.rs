@@ -5,7 +5,7 @@ use surface::{Align, Node, Role, Style};
 use surface_app::View;
 use surface_material::ButtonOptions;
 use surface_material_html::{
-    button, ButtonAction, ButtonOptions as HtmlButtonOptions, Node as HtmlNode, Plain, SubmitAction,
+    button, ButtonAction, ButtonOptions as HtmlButtonOptions, Node as HtmlNode, Plain,
 };
 use surface_material_tokens::components::dialog as tokens;
 
@@ -106,12 +106,8 @@ impl Scene for DialogsScene {
 
 /// The button in front of the HTML dialog, which opens it.
 fn trigger(_: &Selection) -> HtmlNode<Plain> {
-    let options = HtmlButtonOptions::new(
-        TRIGGER,
-        "Delete item",
-        ButtonAction::Submit(SubmitAction::new()),
-    )
-    .data("data-sm-dialog-open", "delete");
+    let options = HtmlButtonOptions::new(TRIGGER, "Delete item", ButtonAction::Script)
+        .data("data-sm-dialog-open", "delete");
     button::<Plain>(options).expect("valid button")
 }
 

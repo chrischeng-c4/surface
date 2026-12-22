@@ -51,7 +51,10 @@ builder. A browser has three kinds of button, so HTML has `action`.
 
 - `accessible_name`: Must contain the visible label.
 - `icon`: Canvas takes a `VectorIcon`. HTML takes SVG path text, which keeps real curves.
-- `action`: `Submit`, `Link` or `Command`.
+- `action`: `Submit` sends a form and `Link` goes to a page; both work without
+  JavaScript. `Command` calls a handler of the host. `Script` writes
+  `type="button"` and no handler, for a `data-sm-*` attribute or a script of the
+  page. `Command` and `Script` do nothing without JavaScript.
 - `density`: On the canvas, set it on the theme with `Theme::with_density`.
 - `direction`: HTML has no such option. Use `dir` on the page.
 - `text_scale`: HTML has no such option. It uses `rem` units.
@@ -80,6 +83,7 @@ A submit button with a leading icon:
 | --- | --- |
 | Link | `<a id href class>` with the same children |
 | Command | `type="button"`, no `name` or `value`, and a click handler in the tree |
+| Script | `type="button"`, no `name` or `value`, and no handler |
 | Trailing icon | The `<svg>` comes after the label |
 | Toggle | `aria-pressed="true"` or `"false"` |
 | Other accessible name | `aria-label` |
@@ -182,7 +186,8 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 - A long label wraps and the button grows. It is never cut.
 - The server receives `name` and `value` only from the button that
   submitted the form. A disabled button sends nothing.
-- A `Command` does nothing without JavaScript. Use it only in an island.
+- A `Command` or a `Script` does nothing without JavaScript. Use `Command` only
+  in an island, and `Script` where a script of the page acts on the button.
 - A toggle that submits works without JavaScript. The server saves the new
   state and returns the page.
 
@@ -192,10 +197,11 @@ Keep the name of a toggle the same when its state changes.
 
 ## Usage
 
-- **One of three actions.** `Submit` is a native submit button. `Link` is a
-  native link. `Command` calls a handler.
-- **A Command needs JavaScript.** It does nothing without it. Use it only in an
-  island.
+- **One of four actions.** `Submit` is a native submit button. `Link` is a
+  native link. `Command` calls a handler. `Script` leaves the button to a script
+  of the page.
+- **Command and Script need JavaScript.** They do nothing without it. Use
+  `Command` only in an island.
 - **Always typed.** A button always has a `type`. Without one, the browser
   submits the form.
 - **Toggle.** `checked` writes `aria-pressed`. A toggle that submits works

@@ -35,6 +35,10 @@ pub enum SegmentAction<H: Host> {
     Submit(SubmitAction),
     /// Command button (`<button type="button">`) with a click handler.
     Command(H::Handler),
+    /// Native `<button type="button">` with no handler: a `data-sm-*`
+    /// attribute or a script of the page gives it an action. It sends no form,
+    /// and without JavaScript it does nothing.
+    Script,
 }
 
 /// A single segment item inside a [`segmented_button`].
@@ -236,6 +240,7 @@ pub fn segmented_button<H: Host>(options: SegmentedButtonOptions<'_, H>) -> Opti
                 btn.push_attr("type", "button");
                 btn.push_event(Event::Click, handler);
             }
+            SegmentAction::Script => btn.push_attr("type", "button"),
         }
 
         match options.selection {

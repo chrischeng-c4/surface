@@ -85,8 +85,8 @@ fn the_page_comes_from_its_story() {
     assert!(try_it.contains("<surface-menu"));
     assert!(try_it.contains(
         "Press Actions. Escape closes the menu and focus goes back to the button. With \
-         JavaScript off the menu shows open below the button: link and submit items work, \
-         command items do nothing."
+         JavaScript off the menu shows open below the button. The items of this menu then \
+         do nothing: they need a script. Link and submit items would work."
     ));
     assert!(try_it.contains("<span class=\"mono\">command_menu</span> has no typeahead."));
     // A menu has no state that options set.

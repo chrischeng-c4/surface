@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { checker, launch, sleep } from "./lib/cdp.mjs";
 import { pageLockChecks } from "./lib/page-lock.mjs";
 import { datePickerChecks } from "./lib/date-picker.mjs";
+import { scriptActionChecks } from "./lib/script-action.mjs";
 import { timePickerChecks } from "./lib/time-picker.mjs";
 import { valueWriteChecks } from "./lib/value-write.mjs";
 import { replacedContainerChecks } from "./lib/replaced-container.mjs";
@@ -728,6 +729,9 @@ await timePickerChecks({ check, js, css, send, evaluate, press, clickOn, mouse }
 // Issue 561: a framework that tracks a value hears what the user picks.
 await valueWriteChecks({ check, js, css, send, evaluate, press, clickOn, clickAt });
 await replacedContainerChecks({ check, js, css, send, evaluate, press, clickOn, clickAt });
+
+// Issue 542: a button of a plain server page that sends no form.
+await scriptActionChecks({ check, js, css, send, evaluate });
 
 console.log(results.join("\n"));
 await close();
