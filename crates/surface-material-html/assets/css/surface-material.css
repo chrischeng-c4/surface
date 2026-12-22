@@ -8421,6 +8421,27 @@
     color: var(--md-sys-color-on-tertiary-container);
   }
 
+  /* The native input is hidden, so the fields show that they are off. `:has`
+     covers an application that disables the native input. */
+  .sm-time-picker:has(> .sm-time-picker__native:disabled)
+    :is(
+      .sm-time-picker__segment,
+      .sm-time-picker__colon,
+      .sm-time-picker__unit,
+      .sm-time-picker__label,
+      .sm-time-picker__period-btn
+    ) {
+    color: color-mix(in srgb, var(--md-sys-color-on-surface) 38%, transparent);
+  }
+
+  .sm-time-picker__period-btn:disabled {
+    cursor: default;
+  }
+
+  .sm-time-picker__period-btn--active:disabled {
+    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 12%, transparent);
+  }
+
   /* Dial mode (CSP-safe data-sm-dial-step hand rotation, zero inline styles) */
   .sm-time-picker__dial {
     --sm-dial-size: max(
@@ -8491,6 +8512,12 @@
     .sm-time-picker__dial-mark--active {
       background-color: Highlight;
       color: HighlightText;
+    }
+
+    .sm-time-picker:has(> .sm-time-picker__native:disabled)
+      :is(.sm-time-picker__segment, .sm-time-picker__period-btn) {
+      background-color: Canvas;
+      color: GrayText;
     }
   }
 }
