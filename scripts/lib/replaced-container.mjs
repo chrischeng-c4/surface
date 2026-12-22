@@ -300,7 +300,9 @@ export const replacedContainerChecks = async ({ check, js, css, send, evaluate, 
     await run(`host.querySelector("${scroller}").style.overflowAnchor = "none"; host.querySelector("${scroller}").scrollTop = 500; ${byId("row-14")}.focus({ preventScroll: true })`);
     const was = await evaluate(`host.querySelector("${scroller}").scrollTop`);
     await run(`${byId("row-14")}.closest("p, li").remove()`);
-    is(`${name}: keeps its scroll position when the focused control is removed`, await evaluate(`host.querySelector("${scroller}").scrollTop`), was);
+    // The bug moves it by hundreds of pixels; a zoomed or rounded box by one.
+    const now = await evaluate(`host.querySelector("${scroller}").scrollTop`);
+    check(`549 ${name}: keeps its scroll position when the focused control is removed`, Math.abs(now - was) <= 2, `was ${was}, now ${now}`);
     check(`549 review ${name}: the focus stays inside`, await evaluate(`host.querySelector("dialog").contains(document.activeElement)`));
   }
 
