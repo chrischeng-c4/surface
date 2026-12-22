@@ -71,6 +71,9 @@ impl Uploads {
     pub(super) fn begin(&mut self, device: &wgpu::Device) {
         self.bytes.clear();
         self.copies.clear();
+        // A frame that failed after `record` was never submitted, so its
+        // staging buffer is free to map now.
+        self.recall();
         device.poll(wgpu::Maintain::Poll);
         let mut returned = self.returned.lock().unwrap_or_else(|e| e.into_inner());
         self.free.append(&mut returned);
