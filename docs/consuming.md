@@ -21,6 +21,25 @@ revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
   Host web frameworks (such as `faberline/weave`) that embed a Surface canvas
   must pin the same exact `wasm-bindgen` version.
 
+## Upgrading to v0.17.0
+
+Rust code needs no change. The public Rust API only grew, and only in
+`surface-material-html`. The canvas crates are the same as in `v0.16.0`. From an
+older version, read [v0.16.0](#upgrading-to-v0160) too. What to do:
+
+- Take `surface-material.css` and `surface-elements.js` from this tag, together.
+  The first line of the style sheet names `v0.17.0`.
+- A pick in search, a date picker or a time picker now reaches a React
+  `onChange`. Remove code that read the value in another way. See
+  [values that an element writes for the user](#values-that-an-element-writes-for-the-user).
+- Date pickers can have OK, Cancel and an input mode. This is off by default.
+  See [date picker: OK, Cancel and input mode](#date-picker-ok-cancel-and-input-mode).
+- Check the look of date pickers, also without the new option: a narrow window
+  has smaller days, and the two inputs of a range on the page are outlined
+  fields in one row. The markup did not change.
+
+The `wasm-bindgen` pin does not change: it stays `=0.2.130`.
+
 ## Upgrading to v0.16.0
 
 The version jumps from `v0.1.139` to `v0.16.0`. There is no `v0.1.140`.
@@ -130,7 +149,7 @@ no Surface crate. The page needs two files:
 
 | Source | Version | Use it for |
 | --- | --- | --- |
-| By tag, for example [`surface-material.css`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.16.0/crates/surface-material-html/assets/css/surface-material.css) and [`surface-elements.js`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.16.0/crates/surface-material-html/assets/js/surface-elements.js) of `v0.16.0` | Fixed | Your application |
+| By tag, for example [`surface-material.css`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.17.0/crates/surface-material-html/assets/css/surface-material.css) and [`surface-elements.js`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.17.0/crates/surface-material-html/assets/js/surface-elements.js) of `v0.17.0` | Fixed | Your application |
 | The files of the docs site: [`surface-material.css`](https://chrischeng-c4.github.io/surface/assets/surface-material.css) and [`surface-elements.js`](https://chrischeng-c4.github.io/surface/assets/surface-elements.js) | They follow `main` and change without notice | A trial, together with markup from the site |
 
 Use a tag: download the two files and serve them from your own host. Do not
@@ -138,7 +157,7 @@ link the raw links in a page. GitHub sends them as `text/plain` with `nosniff`,
 so a browser does not apply them.
 
 The first line of the stylesheet names the version, such as
-`surface-material-html v0.16.0`. The script has no version line. The number
+`surface-material-html v0.17.0`. The script has no version line. The number
 changes only at a release, so a file from `main` can show the number of the
 last tag and still differ from it.
 
