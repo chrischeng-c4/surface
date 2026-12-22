@@ -1,1 +1,118 @@
-{ "commit": "3dba9d2e51fe31cd6e23c5910284f232ad1f40cb", "date": "2026-12-14", "differences": [] }
+{
+  "commit": "3dba9d2e51fe31cd6e23c5910284f232ad1f40cb",
+  "date": "2026-12-14",
+  "differences": [
+    {
+      "constant": "button::BASELINE_ICON_SIZE",
+      "token": "BaselineButton.IconSize",
+      "surface": "18",
+      "google": "20",
+      "reason": "The Baseline size has 18. Compose also draws 18 there and does not use this token (`ButtonDefaults.IconSize`).",
+      "place": "docs/material-web/button.md#baseline-size"
+    },
+    {
+      "constant": "button::BASELINE_DISABLED_FILL_OPACITY",
+      "token": "BaselineButton.DisabledContainerOpacity",
+      "surface": "0.12",
+      "google": "0.1",
+      "reason": "Baseline keeps the 12% that its state table records. The Expressive buttons have 10%.",
+      "place": "docs/material-web/button.md"
+    },
+    {
+      "constant": "button_group::STANDARD_GAP",
+      "token": "StandardButtonGroupSmall.BetweenSpace",
+      "surface": "8",
+      "google": "12",
+      "reason": "A fault of the HTML component. The canvas has 12.",
+      "place": "#510"
+    },
+    {
+      "constant": "split_button::CHEVRON_SIZE",
+      "token": "SplitButtonSmall.TrailingIconSize",
+      "surface": "20",
+      "google": "22",
+      "reason": "A fault of the HTML component. The canvas has 22.",
+      "place": "#510"
+    },
+    {
+      "constant": "split_button::PRESSED_CORNER_RADIUS",
+      "token": "SplitButtonSmall.InnerPressedCornerCornerSize",
+      "surface": "corner 8",
+      "google": "corner 12",
+      "reason": "A fault of the HTML component. The canvas has 12.",
+      "place": "#510"
+    },
+    {
+      "constant": "fab::EXTENDED_GAP",
+      "token": "ExtendedFabSmall.IconLabelSpace",
+      "surface": "12",
+      "google": "8",
+      "reason": "A fault of the HTML component. The canvas has 8.",
+      "place": "#581"
+    },
+    {
+      "constant": "progress::CIRCULAR_SIZE",
+      "token": "CircularProgressIndicator.Size",
+      "surface": "48",
+      "google": "40",
+      "reason": "A fault of the HTML component. The canvas has 40 for the flat form and 48 for the wavy one.",
+      "place": "#510"
+    },
+    {
+      "constant": "list::PADDING_BLOCK",
+      "token": "List.ItemTopSpace",
+      "surface": "8",
+      "google": "10",
+      "reason": "The constant is the Baseline row. Google's file has the Expressive row, which the canvas draws with 10.",
+      "place": "docs/stitch-md3/lists.md"
+    },
+    {
+      "constant": "list::PADDING_BLOCK",
+      "token": "List.ItemBottomSpace",
+      "surface": "8",
+      "google": "10",
+      "reason": "The constant is the Baseline row. Google's file has the Expressive row, which the canvas draws with 10.",
+      "place": "docs/stitch-md3/lists.md"
+    },
+    {
+      "constant": "list::GAP",
+      "token": "List.ItemBetweenSpace",
+      "surface": "16",
+      "google": "12",
+      "reason": "The constant is the Baseline row. Google's file has the Expressive row, which the canvas draws with 12.",
+      "place": "docs/stitch-md3/lists.md"
+    },
+    {
+      "constant": "select::BORDER_WIDTH_FOCUSED",
+      "token": "OutlinedAutocomplete.FocusOutlineWidth",
+      "surface": "3",
+      "google": "2",
+      "reason": "A select looks like the outlined text field, which has 3 at Google too (`OutlinedTextFieldTokens`).",
+      "place": "docs/stitch-md3/text-fields.md"
+    },
+    {
+      "constant": "slider::VALUE_TYPE_ROLE",
+      "token": "Slider.ValueIndicatorLabelLabelTextFont",
+      "surface": "LabelMedium",
+      "google": "LabelLarge",
+      "reason": "A fault of the HTML component. The canvas has Label Large.",
+      "place": "#581"
+    },
+    {
+      "constant": "nav_bar::INDICATOR_WIDTH",
+      "token": "NavigationBarVerticalItem.ActiveIndicatorWidth",
+      "surface": "64",
+      "google": "56",
+      "reason": "The constant is the Baseline bar. Google's file has the flexible bar, which the canvas draws with 56.",
+      "place": "docs/stitch-md3/navigation-bar.md"
+    },
+    {
+      "constant": "date_picker::WEEKDAY_TYPE_ROLE",
+      "token": "DatePickerModal.WeekdaysLabelTextFont",
+      "surface": "BodySmall",
+      "google": "BodyLarge",
+      "reason": "A fault of the HTML component. The canvas has Body Large.",
+      "place": "#581"
+    }
+  ]
+}
