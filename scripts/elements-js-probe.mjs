@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { checker, launch, sleep } from "./lib/cdp.mjs";
 import { pageLockChecks } from "./lib/page-lock.mjs";
 import { datePickerChecks } from "./lib/date-picker.mjs";
+import { timePickerChecks } from "./lib/time-picker.mjs";
 import { valueWriteChecks } from "./lib/value-write.mjs";
 
 const root = new URL("../crates/surface-material-html/assets/", import.meta.url);
@@ -719,6 +720,9 @@ await noErrors("dialog with a long text");
 
 // Issue 509: today, the month and the year selection of the date picker.
 await datePickerChecks({ check, js, css, send, evaluate, press, mouse, center, clickAt, clickOn });
+
+// Issue 547: the fields and the native input of the time picker.
+await timePickerChecks({ check, js, css, send, evaluate, press, clickOn });
 
 // Issue 561: a framework that tracks a value hears what the user picks.
 await valueWriteChecks({ check, js, css, send, evaluate, press, clickOn });
