@@ -265,6 +265,7 @@ pub fn button_group<H: Host>(options: ButtonGroupOptions<'_, H>) -> Option<Node<
                 el.push_attr("type", "button");
                 el.push_event(Event::Click, handler);
             }
+            ButtonAction::Script => el.push_attr("type", "button"),
         }
 
         el.push_attr("class", classes.join(" "));

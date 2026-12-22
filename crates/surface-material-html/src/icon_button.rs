@@ -229,6 +229,7 @@ pub fn icon_button<H: Host>(options: IconButtonOptions<'_, H>) -> Option<Node<H>
             el.push_attr("type", "button");
             el.push_event(Event::Click, handler);
         }
+        ButtonAction::Script => el.push_attr("type", "button"),
     }
 
     el.push_attr("class", classes.join(" "));

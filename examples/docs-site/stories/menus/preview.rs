@@ -135,7 +135,7 @@ fn facts(selection: &Selection) -> Facts {
 }
 
 pub static TEXT: PageText = PageText {
-    html_note: "Press Actions. Escape closes the menu and focus goes back to the button. With JavaScript off the menu shows open below the button: link and submit items work, command items do nothing.",
+    html_note: "Press Actions. Escape closes the menu and focus goes back to the button. With JavaScript off the menu shows open below the button: link and submit items work, the other items do nothing.",
     canvas_note: "Press Actions. The canvas places the menu itself, draws no shortcut text, and its items send a message: no link or form submit. <span class=\"mono\">command_menu</span> has no typeahead.",
     canvas_label: "A button that opens a menu of actions",
     code_intro: "Follows the controls above. The open state of a canvas menu belongs to the application.",

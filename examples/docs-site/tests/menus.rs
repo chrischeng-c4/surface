@@ -86,7 +86,7 @@ fn the_page_comes_from_its_story() {
     assert!(try_it.contains(
         "Press Actions. Escape closes the menu and focus goes back to the button. With \
          JavaScript off the menu shows open below the button: link and submit items work, \
-         command items do nothing."
+         the other items do nothing."
     ));
     assert!(try_it.contains("<span class=\"mono\">command_menu</span> has no typeahead."));
     // A menu has no state that options set.
