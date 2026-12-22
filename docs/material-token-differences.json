@@ -87,7 +87,7 @@
       "token": "OutlinedAutocomplete.FocusOutlineWidth",
       "surface": "3",
       "google": "2",
-      "reason": "A select looks like the outlined text field, which has 3 at Google too (`OutlinedTextFieldTokens`).",
+      "reason": "The canvas draws 3 on focus, like its outlined text field. The HTML select draws 2, as Google's token has it.",
       "place": "docs/stitch-md3/text-fields.md"
     },
     {
@@ -113,6 +113,86 @@
       "google": "BodyLarge",
       "reason": "A fault of the HTML component. The canvas has Body Large.",
       "place": "#581"
+    },
+    {
+      "constant": "button::BASELINE_DISABLED_FILL_ALPHA",
+      "token": "BaselineButton.DisabledContainerOpacity",
+      "surface": "alpha 31",
+      "google": "0.1",
+      "reason": "Baseline keeps the 12% that its state table records. This is the same value as 8 bits.",
+      "place": "docs/material-web/button.md"
+    },
+    {
+      "constant": "text_field::BORDER_WIDTH_FOCUSED",
+      "token": "FilledTextField.FocusActiveIndicatorHeight",
+      "surface": "3",
+      "google": "2",
+      "reason": "Surface uses 3 on focus for the outline and for the Filled indicator.",
+      "place": "docs/stitch-md3/text-fields.md"
+    },
+    {
+      "constant": "chip::PADDING_INLINE",
+      "token": "Chips.PaddingTrailing",
+      "surface": "16",
+      "google": "8",
+      "reason": "The constant is the Baseline padding. Google's `Chips` file is the Expressive form.",
+      "place": "docs/stitch-md3/chips.md"
+    },
+    {
+      "constant": "chip::PADDING_INLINE",
+      "token": "Chips.InputPaddingLeading",
+      "surface": "16",
+      "google": "12",
+      "reason": "The constant is the Baseline padding. Google's `Chips` file is the Expressive form. The canvas starts an Input chip without an icon at 12.",
+      "place": "docs/stitch-md3/chips.md"
+    },
+    {
+      "constant": "chip::PADDING_INLINE",
+      "token": "Chips.InputPaddingTrailing",
+      "surface": "16",
+      "google": "12",
+      "reason": "The constant is the Baseline padding. Google's `Chips` file is the Expressive form.",
+      "place": "docs/stitch-md3/chips.md"
+    },
+    {
+      "constant": "app_bar::ACTION_GAP",
+      "token": "AppBar.IconButtonSpace",
+      "surface": "4",
+      "google": "0",
+      "reason": "Not decided. Compose's `AppBar.kt` does not read this token, so its meaning is to be confirmed. The HTML app bar draws 8.",
+      "place": "#581"
+    },
+    {
+      "constant": "nav_rail::ITEM_GAP",
+      "token": "NavigationRailCollapsed.ItemVerticalSpace",
+      "surface": "12",
+      "google": "4",
+      "reason": "A fault of the HTML component. The canvas has 4.",
+      "place": "#581"
+    },
+    {
+      "constant": "time_picker::FIELD_HEIGHT",
+      "token": "TimePicker.TimeSelectorContainerHeight",
+      "surface": "72",
+      "google": "80",
+      "reason": "The constant is the input field. Google's value is for the dial's selector.",
+      "place": "docs/material-web/pickers.md#time-input-size-parity-with-canvas-issue-446"
+    },
+    {
+      "constant": "time_picker::PERIOD_SELECTOR_HEIGHT",
+      "token": "TimeInput.PeriodSelectorContainerHeight",
+      "surface": "80",
+      "google": "72",
+      "reason": "The constant is the dial's period selector. Google's value is for the input form. No component reads the constant.",
+      "place": "docs/material-web/pickers.md#time-input-size-parity-with-canvas-issue-446"
+    },
+    {
+      "constant": "time_picker::DISPLAY_TYPE_ROLE",
+      "token": "TimePicker.TimeSelectorLabelTextFont",
+      "surface": "DisplayMedium",
+      "google": "DisplayLarge",
+      "reason": "The constant is the input field. Google's value is for the dial's selector.",
+      "place": "docs/material-web/pickers.md#time-input-size-parity-with-canvas-issue-446"
     }
   ]
 }

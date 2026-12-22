@@ -682,7 +682,7 @@ difference that is a fault has the number of its issue as the place.
 
 | Date | Commit | Result |
 | --- | --- | --- |
-| 2026-12-22 | `3dba9d2e51fe31cd6e23c5910284f232ad1f40cb` of 2026-12-14 | Equal 556, different 0, intended 14, missing 597; not compared: 1215 color roles, 146 elevations |
+| 2026-12-22 | `3dba9d2e51fe31cd6e23c5910284f232ad1f40cb` of 2026-12-14 | Equal 568, different 24 (intended 24, not in the list 0), missing 581; not compared: 1215 color roles, 146 elevations |
 
 ## HTML computed style check
 

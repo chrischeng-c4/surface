@@ -17,7 +17,7 @@ pub enum Value {
     Number(f32),
     /// An opacity as our 8-bit alpha. Only ours.
     Alpha(u8),
-    /// The radius of the corners that are round. Only ours.
+    /// One radius for all four corners. Only ours.
     Corner(f32),
     /// Top start, top end, bottom end, bottom start.
     Corners([f32; 4]),
@@ -52,9 +52,7 @@ impl Value {
             (Self::Number(opacity), Self::Alpha(alpha)) => {
                 (opacity * 255.).round() == f32::from(*alpha)
             }
-            (Self::Corners(all), Self::Corner(b)) => {
-                near(all.iter().copied().fold(0., f32::max), *b)
-            }
+            (Self::Corners(all), Self::Corner(b)) => all.iter().all(|a| near(*a, *b)),
             (Self::Corners(a), Self::Corners(b)) | (Self::Easing(a), Self::Easing(b)) => {
                 a.iter().zip(b).all(|(a, b)| near(*a, *b))
             }

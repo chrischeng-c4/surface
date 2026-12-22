@@ -158,6 +158,22 @@ pub fn compare(tokens: &Tokens, rows: &[Row], list: &[Entry]) -> Result<Report> 
     Ok(report)
 }
 
+/// Each pair that differs counts, with or without a reason in the list.
+fn differences<'a>(outcomes: impl Iterator<Item = &'a Outcome>) -> String {
+    let (mut intended, mut other) = (0, 0);
+    for outcome in outcomes {
+        match outcome {
+            Outcome::Intended(_) => intended += 1,
+            Outcome::Different | Outcome::Gone => other += 1,
+            Outcome::Equal => {}
+        }
+    }
+    format!(
+        "different {} (intended {intended}, not in the list {other})",
+        intended + other
+    )
+}
+
 fn object(token: &str) -> &str {
     token.split('.').next().unwrap_or(token)
 }
@@ -190,14 +206,13 @@ impl Report {
         };
         for (family, (rows, missing)) in &families {
             let count = |is: fn(&Outcome) -> bool| rows.iter().filter(|r| is(&r.outcome)).count();
-            let different = count(|o| matches!(o, Outcome::Different | Outcome::Gone));
             if rows.is_empty() {
                 line(format!("{family:<34} missing {}", missing.len()));
             } else {
                 line(format!(
-                    "{family:<34} equal {}  different {different}  intended {}  missing {}",
+                    "{family:<34} equal {}  {}  missing {}",
                     count(|o| *o == Outcome::Equal),
-                    count(|o| matches!(o, Outcome::Intended(_))),
+                    differences(rows.iter().map(|row| &row.outcome)),
                     missing.len(),
                 ));
             }
@@ -227,10 +242,9 @@ impl Report {
             line(format!("no longer applies: {entry}"));
         }
         line(format!(
-            "total: equal {}, different {}, intended {}, missing {}; not compared: {} color roles, {} elevations",
+            "total: equal {}, {}, missing {}; not compared: {} color roles, {} elevations",
             self.count(|o| *o == Outcome::Equal),
-            self.count(|o| matches!(o, Outcome::Different | Outcome::Gone)),
-            self.count(|o| matches!(o, Outcome::Intended(_))),
+            differences(self.rows.iter().map(|row| &row.outcome)),
             self.missing.len(),
             self.colors,
             self.elevations,

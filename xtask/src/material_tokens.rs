@@ -145,6 +145,11 @@ fn fetch_into(checkout: &Path, repository: &str, commit: &str) -> Result<PathBuf
     if done.is_file() {
         return Ok(folder);
     }
+    // A fetch that was killed can leave a lock of git, which stops the next one.
+    if checkout.exists() {
+        std::fs::remove_dir_all(checkout)
+            .with_context(|| format!("removing {}", checkout.display()))?;
+    }
     std::fs::create_dir_all(checkout)
         .with_context(|| format!("creating {}", checkout.display()))?;
     let pattern = format!("/{FOLDER}/");

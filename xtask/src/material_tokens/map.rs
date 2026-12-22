@@ -51,6 +51,16 @@ fn corners(all: CornerRadii) -> Value {
     ])
 }
 
+/// A radius for the top corners; the others are square.
+fn top(radius: f32) -> Value {
+    Value::Corners([radius, radius, 0., 0.])
+}
+
+/// A radius for the corners at the end side.
+fn end(radius: f32) -> Value {
+    Value::Corners([0., radius, radius, 0.])
+}
+
 fn easing(easing: Easing) -> Value {
     Value::Easing(match easing {
         Easing::Linear => [0., 0., 1., 1.],
@@ -60,6 +70,14 @@ fn easing(easing: Easing) -> Value {
 
 pub fn rows() -> Vec<Row> {
     let mut out = Vec::new();
+    components(&mut out);
+    type_scale(&mut out);
+    springs(&mut out);
+    out
+}
+
+/// The constants of the component modules, shapes and motion.
+fn components(out: &mut Vec<Row>) {
     rows! { out, "button":
         Value::number, button::EXTRA_SMALL.min_height => "ButtonXSmall.ContainerHeight";
         Value::number, button::EXTRA_SMALL.side_padding => "ButtonXSmall.LeadingSpace";
@@ -110,22 +128,29 @@ pub fn rows() -> Vec<Row> {
         Value::number, button::BASELINE_ICON_SIZE => "BaselineButton.IconSize";
         Value::number, button::BASELINE_GAP => "BaselineButton.IconLabelSpace";
         Value::number, button::BASELINE_LABEL_PADDING => "BaselineButton.LeadingSpace";
+        Value::number, button::BASELINE_LABEL_PADDING => "BaselineButton.TrailingSpace";
         role, button::BASELINE_TYPE_ROLE => "BaselineButton.LabelText";
         Value::number, button::BASELINE_DISABLED_FILL_OPACITY => "BaselineButton.DisabledContainerOpacity";
+        Value::Alpha, button::BASELINE_DISABLED_FILL_ALPHA => "BaselineButton.DisabledContainerOpacity";
         Value::number, button::DISABLED_INK_OPACITY => "BaselineButton.DisabledLabelTextOpacity";
         Value::number, button::EXPRESSIVE_DISABLED_FILL_OPACITY => "FilledButton.DisabledContainerOpacity";
+        Value::Alpha, button::EXPRESSIVE_DISABLED_FILL_ALPHA => "FilledButton.DisabledContainerOpacity";
         Value::number, button::DISABLED_INK_OPACITY => "FilledButton.DisabledLabelTextOpacity";
         Value::Alpha, button::DISABLED_INK_ALPHA => "FilledButton.DisabledIconOpacity";
         Value::number, button::EXPRESSIVE_DISABLED_FILL_OPACITY => "FilledTonalButton.DisabledContainerOpacity";
+        Value::Alpha, button::EXPRESSIVE_DISABLED_FILL_ALPHA => "FilledTonalButton.DisabledContainerOpacity";
         Value::number, button::DISABLED_INK_OPACITY => "FilledTonalButton.DisabledLabelTextOpacity";
         Value::Alpha, button::DISABLED_INK_ALPHA => "FilledTonalButton.DisabledIconOpacity";
         Value::number, button::EXPRESSIVE_DISABLED_FILL_OPACITY => "ElevatedButton.DisabledContainerOpacity";
+        Value::Alpha, button::EXPRESSIVE_DISABLED_FILL_ALPHA => "ElevatedButton.DisabledContainerOpacity";
         Value::number, button::DISABLED_INK_OPACITY => "ElevatedButton.DisabledLabelTextOpacity";
         Value::Alpha, button::DISABLED_INK_ALPHA => "ElevatedButton.DisabledIconOpacity";
         Value::number, button::EXPRESSIVE_DISABLED_FILL_OPACITY => "OutlinedButton.DisabledContainerOpacity";
+        Value::Alpha, button::EXPRESSIVE_DISABLED_FILL_ALPHA => "OutlinedButton.DisabledContainerOpacity";
         Value::number, button::DISABLED_INK_OPACITY => "OutlinedButton.DisabledLabelTextOpacity";
         Value::Alpha, button::DISABLED_INK_ALPHA => "OutlinedButton.DisabledIconOpacity";
         Value::number, button::EXPRESSIVE_DISABLED_FILL_OPACITY => "TextButton.DisabledContainerOpacity";
+        Value::Alpha, button::EXPRESSIVE_DISABLED_FILL_ALPHA => "TextButton.DisabledContainerOpacity";
         Value::number, button::DISABLED_INK_OPACITY => "TextButton.DisabledLabelTextOpacity";
         Value::Alpha, button::DISABLED_INK_ALPHA => "TextButton.DisabledIconOpacity";
     }
@@ -287,7 +312,7 @@ pub fn rows() -> Vec<Row> {
         role, dialog::BODY_TYPE_ROLE => "Dialog.SupportingTextFont";
     }
     rows! { out, "sheet":
-        Value::corner, sheet::BOTTOM_CORNER_RADIUS => "SheetBottom.DockedContainerShape";
+        top, sheet::BOTTOM_CORNER_RADIUS => "SheetBottom.DockedContainerShape";
         Value::number, sheet::DRAG_HANDLE_WIDTH => "SheetBottom.DockedDragHandleWidth";
         Value::number, sheet::DRAG_HANDLE_HEIGHT => "SheetBottom.DockedDragHandleHeight";
     }
@@ -328,11 +353,12 @@ pub fn rows() -> Vec<Row> {
     }
     rows! { out, "text_field":
         Value::corner, text_field::CORNER_RADIUS => "OutlinedTextField.ContainerShape";
-        Value::corner, text_field::CORNER_RADIUS => "FilledTextField.ContainerShape";
+        top, text_field::CORNER_RADIUS => "FilledTextField.ContainerShape";
         Value::number, text_field::ICON_SIZE => "OutlinedTextField.LeadingIconSize";
         Value::number, text_field::ICON_SIZE => "OutlinedTextField.TrailingIconSize";
         Value::number, text_field::BORDER_WIDTH_REST => "OutlinedTextField.OutlineWidth";
         Value::number, text_field::BORDER_WIDTH_FOCUSED => "OutlinedTextField.FocusOutlineWidth";
+        Value::number, text_field::BORDER_WIDTH_FOCUSED => "FilledTextField.FocusActiveIndicatorHeight";
         role, text_field::VALUE_TYPE_ROLE => "OutlinedTextField.InputFont";
         role, text_field::SUPPORTING_TYPE_ROLE => "OutlinedTextField.SupportingFont";
         Value::number, text_field::FILLED_DISABLED_CONTAINER_OPACITY => "FilledTextField.DisabledContainerOpacity";
@@ -405,6 +431,12 @@ pub fn rows() -> Vec<Row> {
         Value::number, chip::AVATAR_SIZE => "InputChip.AvatarSize";
         Value::number, chip::EXPRESSIVE_GAP => "Chips.GapHorizontal";
         Value::number, chip::HEIGHT => "Chips.Height";
+        Value::number, chip::PADDING_INLINE => "Chips.PaddingTrailing";
+        Value::number, chip::PADDING_INLINE_WITH_ICON => "Chips.PaddingLeadingWithLeadingIcon";
+        Value::number, chip::PADDING_INLINE => "Chips.FilterPaddingLeading";
+        Value::number, chip::PADDING_INLINE => "Chips.FilterPaddingTrailing";
+        Value::number, chip::PADDING_INLINE => "Chips.InputPaddingLeading";
+        Value::number, chip::PADDING_INLINE => "Chips.InputPaddingTrailing";
     }
     rows! { out, "app_bar":
         Value::number, app_bar::SMALL_HEIGHT => "AppBarSmall.ContainerHeight";
@@ -413,6 +445,7 @@ pub fn rows() -> Vec<Row> {
         Value::number, app_bar::PADDING_INLINE => "AppBar.LeadingSpace";
         Value::number, app_bar::PADDING_INLINE => "AppBar.TrailingSpace";
         Value::number, app_bar::ICON_SIZE => "AppBar.IconSize";
+        Value::number, app_bar::ACTION_GAP => "AppBar.IconButtonSpace";
         role, app_bar::SMALL_TITLE_TYPE_ROLE => "AppBarSmall.TitleFont";
         role, app_bar::MEDIUM_TITLE_TYPE_ROLE => "AppBarMedium.TitleFont";
         role, app_bar::LARGE_TITLE_TYPE_ROLE => "AppBarLarge.TitleFont";
@@ -432,6 +465,7 @@ pub fn rows() -> Vec<Row> {
         Value::number, nav_rail::EXPANDED_MIN_WIDTH => "NavigationRailExpanded.ContainerWidthMinimum";
         Value::number, nav_rail::EXPANDED_MAX_WIDTH => "NavigationRailExpanded.ContainerWidthMaximum";
         Value::number, nav_rail::ITEM_HEIGHT => "NavigationRailBaselineItem.ShortContainerHeight";
+        Value::number, nav_rail::ITEM_GAP => "NavigationRailCollapsed.ItemVerticalSpace";
         Value::number, nav_rail::INDICATOR_WIDTH => "NavigationRailVerticalItem.ActiveIndicatorWidth";
         Value::number, nav_rail::INDICATOR_HEIGHT => "NavigationRailVerticalItem.ActiveIndicatorHeight";
         Value::corner, nav_rail::INDICATOR_CORNER_RADIUS => "NavigationRailBaselineItem.ActiveIndicatorShape";
@@ -440,7 +474,7 @@ pub fn rows() -> Vec<Row> {
     }
     rows! { out, "nav_drawer":
         Value::number, nav_drawer::WIDTH => "NavigationDrawer.ContainerWidth";
-        Value::corner, nav_drawer::CORNER_RADIUS => "NavigationDrawer.ContainerShape";
+        end, nav_drawer::CORNER_RADIUS => "NavigationDrawer.ContainerShape";
         Value::number, nav_drawer::ITEM_HEIGHT => "NavigationDrawer.ActiveIndicatorHeight";
         Value::corner, nav_drawer::ITEM_CORNER_RADIUS => "NavigationDrawer.ActiveIndicatorShape";
         Value::number, nav_drawer::ICON_SIZE => "NavigationDrawer.IconSize";
@@ -483,18 +517,24 @@ pub fn rows() -> Vec<Row> {
     }
     rows! { out, "time_picker":
         Value::number, time_picker::FIELD_HEIGHT => "TimeInput.TimeFieldContainerHeight";
+        Value::number, time_picker::FIELD_HEIGHT => "TimePicker.TimeSelectorContainerHeight";
         Value::number, time_picker::INPUT_WIDTH => "TimeInput.TimeFieldContainerWidth";
         Value::number, time_picker::INPUT_WIDTH => "TimePicker.TimeSelectorContainerWidth";
         Value::corner, time_picker::INPUT_CORNER_RADIUS => "TimeInput.TimeFieldContainerShape";
+        Value::corner, time_picker::INPUT_CORNER_RADIUS => "TimePicker.TimeSelectorContainerShape";
         Value::number, time_picker::DIAL_DIAMETER => "TimePicker.ClockDialContainerSize";
         Value::number, time_picker::DIAL_SELECTOR_SIZE => "TimePicker.ClockDialSelectorHandleContainerSize";
         Value::number, time_picker::DIAL_CENTER_DOT_SIZE => "TimePicker.ClockDialSelectorCenterContainerSize";
         Value::number, time_picker::DIAL_HAND_WIDTH => "TimePicker.ClockDialSelectorTrackContainerWidth";
         Value::number, time_picker::PERIOD_SELECTOR_HEIGHT => "TimePicker.PeriodSelectorVerticalContainerHeight";
+        Value::number, time_picker::PERIOD_SELECTOR_HEIGHT => "TimeInput.PeriodSelectorContainerHeight";
         Value::number, time_picker::PERIOD_SELECTOR_WIDTH => "TimePicker.PeriodSelectorVerticalContainerWidth";
+        Value::number, time_picker::PERIOD_SELECTOR_WIDTH => "TimeInput.PeriodSelectorContainerWidth";
         Value::corner, time_picker::PERIOD_CORNER_RADIUS => "TimePicker.PeriodSelectorContainerShape";
+        Value::corner, time_picker::PERIOD_CORNER_RADIUS => "TimeInput.PeriodSelectorContainerShape";
         Value::corner, time_picker::CORNER_RADIUS => "TimePicker.ContainerShape";
         role, time_picker::DISPLAY_TYPE_ROLE => "TimeInput.TimeFieldLabelTextFont";
+        role, time_picker::DISPLAY_TYPE_ROLE => "TimePicker.TimeSelectorLabelTextFont";
         role, time_picker::LABEL_TYPE_ROLE => "TimeInput.TimeFieldSupportingTextFont";
     }
     rows! { out, "state":
@@ -556,9 +596,6 @@ pub fn rows() -> Vec<Row> {
         Value::number, button::CORNER_SPRING_STIFFNESS => "ExpressiveMotion.SpringFastSpatialStiffness";
         Value::number, button::CORNER_SPRING_DAMPING_RATIO => "ExpressiveMotion.SpringFastSpatialDamping";
     }
-    type_scale(&mut out);
-    springs(&mut out);
-    out
 }
 
 /// A name that is put together. The map is made once for each run.
