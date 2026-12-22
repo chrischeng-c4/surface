@@ -5,11 +5,12 @@ on 2026-12-22.
 
 ## Rules
 
-- **One version for each finished component.** Finish and test one component,
-  then tag a version, then start the next. A release is a source release with
-  no installer.
+- **One version for each solved Weave issue.** When a Weave issue is solved and
+  merged, both repositories release. Surface puts in what is merged on its
+  `main` by then. Work that is not finished waits for the next number. A
+  release is a source release with no installer.
 - **The same number for both.** Surface and Weave use the same version number,
-  for example `v0.16.0`. The number counts finished components, so it can jump
+  for example `v0.16.0`. The number counts joint releases, so it can jump
   over the patch numbers of the old series: the step from `v0.1.139` to
   `v0.16.0` has no `v0.1.140`.
 - **A side with no change tags too.** The GitHub release of that side says
@@ -21,7 +22,8 @@ on 2026-12-22.
 
 ## Order
 
-1. Whoever is ready first starts. The other side is told which number it is.
+1. The console of Weave says early which issue gets the next number, before that
+   issue is merged. Surface can then prepare its release pull request in time.
 2. The release pull request of Surface changes the version. It is a normal
    pull request: draft first, review, required checks, then merge by GitHub.
    See [the steps](#the-release-pull-request).

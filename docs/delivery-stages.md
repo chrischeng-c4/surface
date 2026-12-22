@@ -5,10 +5,9 @@
 Land each verified Material component through its own pull request to
 `main`. Include required shared changes and name their purpose in the
 pull request. Verify the native and browser behavior on that exact
-source. Publish a GitHub source release from the merge commit after
-both hosted CI jobs pass on it. Keep the full framework milestone
-separate from the component release series. See
-[releasing](releasing.md) for the version numbers and the order with Weave.
+source. Keep the full framework milestone
+separate from the source releases. Surface and Weave release together:
+see [releasing](releasing.md) for when, the version numbers and the order.
 
 ## First checkpoint and subsequent source releases
 
