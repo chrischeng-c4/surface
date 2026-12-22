@@ -404,6 +404,32 @@ pub fn time_picker<H: Host>(options: TimePickerOptions<'_, H>) -> Option<Node<H>
         ));
     }
 
+    if options.mode == TimePickerMode::Scroll {
+        let mut columns = Element::new("div")
+            .attr("class", "sm-time-picker__columns")
+            .flag("aria-hidden", true)
+            .child(column(
+                "hour",
+                (min_hour..=max_hour).map(|hour| (hour.to_string(), hour_label(hour))),
+                has_value.then(|| display_hour.to_string()),
+            ))
+            .child(column(
+                "minute",
+                (0..=59u8).map(|minute| (minute.to_string(), format!("{minute:02}"))),
+                has_value.then(|| minute.to_string()),
+            ));
+        if options.format == TimeClockFormat::Hour12 {
+            columns.push_child(column(
+                "period",
+                [("am", "AM"), ("pm", "PM")]
+                    .into_iter()
+                    .map(|(value, label)| (value.to_owned(), label.to_owned())),
+                Some(if is_pm { "pm" } else { "am" }.to_owned()),
+            ));
+        }
+        root.push_child(columns.into_node());
+    }
+
     if let (Some(text), Some(sid)) = (support_text, support_id) {
         root.push_child(
             Element::new("p")
@@ -420,6 +446,42 @@ pub fn time_picker<H: Host>(options: TimePickerOptions<'_, H>) -> Option<Node<H>
             .child(root.into_node())
             .into_node(),
     )
+}
+
+/// An hour on the clock face and in a column.
+fn hour_label(hour: u8) -> String {
+    if hour == 0 {
+        "00".to_owned()
+    } else {
+        hour.to_string()
+    }
+}
+
+/// A column of the scroll mode, with the parts of a scroll field.
+fn column<H: Host>(
+    name: &'static str,
+    rows: impl Iterator<Item = (String, String)>,
+    selected: Option<String>,
+) -> Node<H> {
+    let mut list = Element::new("ul")
+        .attr("class", "sm-scroll-field__wheel sm-time-picker__column")
+        .attr("data-sm-time-column", name)
+        .attr("tabindex", "-1");
+    for (value, label) in rows {
+        let class = if selected.as_deref() == Some(value.as_str()) {
+            "sm-scroll-field__option sm-scroll-field__option--active"
+        } else {
+            "sm-scroll-field__option"
+        };
+        list.push_child(
+            Element::new("li")
+                .attr("class", class)
+                .attr("data-sm-scroll-value", value)
+                .text(label)
+                .into_node(),
+        );
+    }
+    list.into_node()
 }
 
 /// The end of the hand for one of `slots` places on a ring, in percent of the
@@ -491,11 +553,7 @@ fn clock_face<H: Host>(
     };
     let hours = (first..=last)
         .map(|value| {
-            let label = if value == 0 {
-                "00".to_owned()
-            } else {
-                value.to_string()
-            };
+            let label = hour_label(value);
             let mut class = "sm-time-picker__dial-mark".to_owned();
             if ring(value) == INNER {
                 class.push_str(" sm-time-picker__dial-mark--inner");

@@ -203,12 +203,13 @@ input title, and the body has the hidden fields (`data-sm-date-field`).
 The Light-DOM fallback is a native `<input type="time" name="{name}" value="HH:MM">`
 paired with structured hour/minute spinbutton fields (`.sm-time-picker__hour`,
 `.sm-time-picker__minute`), optional AM/PM toggle buttons
-(`.sm-time-picker__period`), and an optional `.sm-time-picker__dial` clock face.
+(`.sm-time-picker__period`), and an optional `.sm-time-picker__dial` clock face or
+`.sm-time-picker__columns` with the parts of a scroll field.
 
 | Mode | Behavior |
 | --- | --- |
-| JavaScript off | Native `<input type="time">` handles time entry, validation, and form submission natively. The hour and minute fields, AM and PM and the dial are not shown. |
-| JavaScript on (`<surface-time-picker>`) | The fields are the control, and the native `<input type="time">` is hidden to the eye and keeps the form value. Keys: see [behavior and keyboard](#behavior-and-keyboard-issue-509-1). Two typed digits in the hour field move to the minute. The dial sets the hour and then the minute, by pointer or by keys. |
+| JavaScript off | Native `<input type="time">` handles time entry, validation, and form submission natively. The hour and minute fields, AM and PM, the dial and the columns are not shown. |
+| JavaScript on (`<surface-time-picker>`) | The fields are the control, and the native `<input type="time">` is hidden to the eye and keeps the form value. Keys: see [behavior and keyboard](#behavior-and-keyboard-issue-509-1). Two typed digits in the hour field move to the minute. The dial sets the hour and then the minute, by pointer or by keys. The columns set each part by pointer. |
 
 ### Time input size (parity with Canvas, issue #446)
 
@@ -261,7 +262,7 @@ and one `change` for each commit.
 | Period keys | AM and PM are one Tab stop. ArrowRight in the minute field goes to the chosen one, ArrowLeft goes back | [Shared rule](../md3-ux-contract.md#behavior-and-keyboard-issue-509) | Met |
 | Without the script | The native input only. The style sheet hides it, and shows the fields, only when the script has set `aria-hidden` on it | [Shared rule](../md3-ux-contract.md#parts-that-need-the-script) | Met |
 | Right-to-left | Dial, columns and fields stay left to right, and the dial runs clockwise; AM and PM sit left | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
-| Forced colors | Face edge `CanvasText`; hand and handle `Highlight`; the number under the handle `HighlightText` | Platform | Met |
+| Forced colors | Face edge `CanvasText`; hand and handle `Highlight`; the number under the handle `HighlightText`. The value of a column is `Highlight`; when off, a `GrayText` outline | Platform | Met |
 
 Measured with an empty `required` time input in a form, on a click and on Enter:
 every form of hiding blocks the submit, and with the `invalid` handler the hour
