@@ -148,8 +148,16 @@ The state comes from the new HTML: the open state, the selection and the value.
 - A snackbar starts its time again.
 - A carousel starts at the slide that has `tabindex="0"`.
 - A search whose list is replaced shows the open state of the new list, and no
-  suggestion is active.
-- A tooltip that was open for a trigger that is gone closes.
+  suggestion is active. A list that stayed open keeps its active suggestion.
+- A tooltip that was open for a trigger that is gone closes. A tooltip that
+  waited to open still opens if the pointer is on its trigger.
+- A tooltip and a split button keep the side that the server wrote as their
+  preferred side, also after they flipped.
+- A new tab list decides which panel shows. A new counter of a text field shows
+  the count of the field.
+- New slides in a carousel need no new start: the buttons and keys follow them.
+- A dialog, sheet or drawer that `close()` closed gives the focus back and says
+  it is closed, also when its host is emptied in the same task.
 
 ### Focus after a replacement
 
@@ -159,13 +167,16 @@ element puts it back, if the focus was inside and nothing else has it now:
 | Element | Where the focus goes |
 | --- | --- |
 | Dialog, sheet, drawer that is open | As when it opens: `autofocus`, else the current destination of a drawer, else the first control, else the dialog |
-| Dialog, sheet, drawer that is now closed | The control that opened it, if it is still in the page |
+| Dialog, sheet, drawer that is now closed, or an emptied host | The control that opened it, if it is still in the page |
 | Menu, split button, FAB menu that is open | The item with the Tab stop |
 | Menu, split button, FAB menu that is closed | The trigger |
+| The leading button of a split button | The new leading button |
+| An emptied menu inside an open dialog, sheet or drawer | As for that overlay when it opens |
 
 A control with the same `id` as the one that had the focus goes before all of
 these, if it can take the focus. The rule also holds when only the content or the
-items are replaced. An element inside another one, such as a menu in a dialog,
+items are replaced. A box of an overlay that stayed keeps its scroll position.
+An element inside another one, such as a menu in a dialog,
 takes care of its own focus first.
 
 This happens in a microtask. An application that sets the focus itself in the

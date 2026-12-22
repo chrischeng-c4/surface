@@ -35,7 +35,10 @@ export class SurfaceElement extends HTMLElement {
   /** @param {boolean} again The element stayed and a part of it is new. */
   _start(again) {
     this._teardown();
-    if (again) this.unmount();
+    if (again) {
+      this.unmount();
+      this._replaced();
+    }
     this._abort = new AbortController();
     const { signal } = this._abort;
     this.mount(signal, again);
@@ -70,6 +73,9 @@ export class SurfaceElement extends HTMLElement {
    */
   mount(_signal, _again) {}
 
+  /** Before a new `mount`: finish what the listeners of the old one would have. */
+  _replaced() {}
+
   /** Nodes below the element came or went, and it mounted again if it had to. */
   contentChanged() {}
 
@@ -103,6 +109,11 @@ const INTERACTIVE_SELECTOR =
 
 const FOCUSABLE_SELECTOR =
   "a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex='-1'])";
+
+// The control that a tooltip describes. A disabled one stays the same control,
+// so that a tooltip that waits does not start again.
+const TOOLTIP_CONTROL =
+  "a[href], button, input, select, textarea, [tabindex]:not([tabindex='-1'])";
 
 const OPEN_INNER_OVERLAY_SELECTOR =
   ".sm-menu--open, .sm-split-button--open, .sm-fab-menu--open, .sm-tooltip--open, .sm-search--open, .sm-date-picker--open";
@@ -562,6 +573,21 @@ function applyViewportFlip(
   shift(/** @type {HTMLElement} */ (popupEl).offsetLeft + moved);
 }
 
+/** The placement that the server wrote, before a popup was flipped. */
+const serverPlacement = new WeakMap();
+
+/**
+ * @param {Element} root
+ * @param {string} fallback
+ * @returns {string}
+ */
+function preferredPlacement(root, fallback) {
+  if (!serverPlacement.has(root)) {
+    serverPlacement.set(root, root.getAttribute("data-sm-placement") || fallback);
+  }
+  return serverPlacement.get(root);
+}
+
 /**
  * Shared controller for anchored menus (`<surface-menu>`, `<surface-split-button>`, `<surface-fab-menu>`).
  * @param {{
@@ -574,6 +600,8 @@ function applyViewportFlip(
  *   preferredAlign: "start" | "end",
  *   onOpenChange?: (open: boolean) => void,
  *   signal: AbortSignal,
+ *   again?: boolean,
+ *   standIn?: (lost: Element) => HTMLElement | null,
  * }} cfg
  */
 function attachMenuController(cfg) {
@@ -588,6 +616,7 @@ function attachMenuController(cfg) {
     onOpenChange,
     signal,
     again,
+    standIn,
   } = cfg;
 
   if (list.id) {
@@ -777,9 +806,9 @@ function attachMenuController(cfg) {
   signal.addEventListener("abort", () => typeahead.reset());
   /** The focus went away with a part or an item that was replaced. */
   const restoreFocus = () =>
-    restoreLostFocus(host, () => {
+    restoreLostFocus(host, (lost) => {
       const item = isOpen() ? enabledItems().find((el) => ROVING_STOPS.has(el)) : null;
-      (item || trigger).focus({ preventScroll: true });
+      (standIn?.(lost) || item || trigger).focus({ preventScroll: true });
     });
   return { setOpen, isOpen, restoreFocus };
 }
@@ -849,7 +878,7 @@ export class SurfaceTextFieldElement extends SurfaceElement {
     ".sm-text-field__face",
   ];
 
-  mount(signal) {
+  mount(signal, again) {
     const root = this.querySelector(".sm-text-field");
     const input = this.querySelector(".sm-text-field__input");
     if (!root || !input) return;
@@ -906,6 +935,8 @@ export class SurfaceTextFieldElement extends SurfaceElement {
       );
     }
 
+    // A new counter has the text of the server.
+    if (again) syncCounter();
     syncGrowRows();
   }
 }
@@ -1032,7 +1063,7 @@ function tooltipClipBox(el) {
  * @param {HTMLDialogElement} dialog
  * @param {string | null} [preferred] A selector, for the current destination.
  */
-function focusDialogStart(dialog, preferred = null) {
+function focusDialogStart(dialog, preferred = null, keepScroll = false) {
   const usable = (/** @type {Element} */ el) =>
     el instanceof HTMLElement &&
     !el.matches(":disabled") &&
@@ -1048,6 +1079,7 @@ function focusDialogStart(dialog, preferred = null) {
     );
   if (!(target instanceof HTMLElement)) return;
   target.focus({ preventScroll: true });
+  if (keepScroll) return;
   // A current destination low in a long drawer comes into view.
   if (preferred) target.scrollIntoView({ block: "nearest", inline: "nearest" });
   // The start of the text stays in view.
@@ -1194,9 +1226,9 @@ const OVERLAY_HOSTS =
   "surface-dialog, surface-sheet, surface-drawer, surface-menu, surface-split-button, surface-fab-menu";
 
 /**
- * The control in the overlay that has the focus, and the innermost overlay
- * around it.
- * @type {WeakMap<Element, { control: Element, owner: Element | null }>}
+ * The control in the overlay that has the focus, the innermost overlay around
+ * it and the box that scrolls it.
+ * @type {WeakMap<Element, { control: Element, owner: Element | null, box: Element | null }>}
  */
 const overlayFocus = new WeakMap();
 
@@ -1211,7 +1243,11 @@ function followFocus(host, signal) {
   const remember = () => {
     const control = activeIn(host);
     if (control && host.contains(control)) {
-      overlayFocus.set(host, { control, owner: control.closest(OVERLAY_HOSTS) });
+      overlayFocus.set(host, {
+        control,
+        owner: control.closest(OVERLAY_HOSTS),
+        box: control.closest(".sm-dialog__content, .sm-drawer__panel, .sm-sheet__surface"),
+      });
     }
   };
   remember();
@@ -1233,14 +1269,22 @@ function followFocus(host, signal) {
  * Put the focus back if a replacement took it: on the control with the same
  * `id`, else where `fallback` says. Not if anything else has it now.
  * @param {Element} host
- * @param {() => void} fallback
+ * @param {(lost: Element, box: Element | null) => void} fallback
  */
 function restoreLostFocus(host, fallback) {
   const last = overlayFocus.get(host);
   if (!last || host.contains(last.control)) return;
   overlayFocus.delete(host);
-  // The overlay inside this one does it.
-  if (last.owner && last.owner !== host && host.contains(last.owner)) return;
+  // The overlay inside this one does it, unless it was emptied.
+  const { owner } = last;
+  if (
+    owner &&
+    owner !== host &&
+    host.contains(owner) &&
+    owner.querySelector('[role="menu"], dialog, .sm-sheet, .sm-drawer')
+  ) {
+    return;
+  }
   const lost = () => {
     const now = activeIn(host);
     return !now || now === document.body;
@@ -1251,7 +1295,7 @@ function restoreLostFocus(host, fallback) {
   if (same instanceof HTMLElement && same.getClientRects().length > 0) {
     same.focus({ preventScroll: true });
   }
-  if (lost()) fallback();
+  if (lost()) fallback(last.control, last.box);
 }
 
 /**
@@ -1261,14 +1305,15 @@ function restoreLostFocus(host, fallback) {
  * @param {string | null} [preferred]
  */
 function restoreOverlayFocus(host, selector, preferred = null) {
-  restoreLostFocus(host, () => {
+  restoreLostFocus(host, (_lost, box) => {
     const overlay = host.querySelector(selector);
-    if (!(overlay instanceof HTMLElement)) return;
-    if (!overlay.matches("[open], .sm-sheet--open, .sm-drawer--open")) {
+    // The host was emptied, or the new markup is closed.
+    if (!(overlay instanceof HTMLElement) || !overlay.matches("[open], .sm-sheet--open, .sm-drawer--open")) {
       returnFocusOf(host);
       return;
     }
-    focusDialogStart(/** @type {HTMLDialogElement} */ (overlay), preferred);
+    // A box that stayed keeps its scroll position.
+    focusDialogStart(/** @type {HTMLDialogElement} */ (overlay), preferred, !!box && host.contains(box));
     if (!overlay.contains(activeIn(host))) overlay.focus({ preventScroll: true });
   });
 }
@@ -1541,6 +1586,15 @@ export class SurfaceDialogElement extends SurfaceElement {
     );
 
     dialog.addEventListener("close", () => returnFocusOf(this), { signal });
+    // `close()` sends its event later; the dialog may be gone from the host then.
+    this._settle = () => {
+      if (!dialog.open) returnFocusOf(this);
+    };
+  }
+
+  _replaced() {
+    this._settle?.();
+    this._settle = null;
   }
 
   contentChanged() {
@@ -1608,13 +1662,21 @@ export class SurfaceMenuElement extends SurfaceElement {
 export class SurfaceTabsElement extends SurfaceElement {
   static parts = [".sm-tabs", '[role="tablist"]'];
 
-  mount(signal) {
+  mount(signal, again) {
     const root = this.querySelector(".sm-tabs");
     const tablist = this.querySelector('[role="tablist"]');
     if (!root || !tablist) return;
 
     const allTabs = () => Array.from(tablist.querySelectorAll('[role="tab"]'));
     const enabledTabs = () => allTabs().filter((tab) => !isDisabledEl(tab));
+
+    // The panels may stay when the tab list is new.
+    if (again && allTabs().some((tab) => tab.getAttribute("aria-selected") === "true")) {
+      for (const tab of allTabs()) {
+        const panel = document.getElementById(tab.getAttribute("aria-controls") || "");
+        if (panel) panel.hidden = tab.getAttribute("aria-selected") !== "true";
+      }
+    }
 
     const activateTab = (targetTab, shouldFocus) => {
       if (isDisabledEl(targetTab)) return;
@@ -1874,6 +1936,16 @@ export class SurfaceDrawerElement extends SurfaceElement {
 
     syncToggleAttrs(isOpen());
 
+    this._settle = () => {
+      // An emptied host has no drawer that could be open.
+      if (!this.querySelector(".sm-drawer")) syncToggleAttrs(false);
+      // Closed, and the `close` event is still to come.
+      if (modal && !modal.open) {
+        mark(false);
+        returnFocus();
+      }
+    };
+
     if (drawerId) {
       document.addEventListener(
         "click",
@@ -1980,6 +2052,11 @@ export class SurfaceDrawerElement extends SurfaceElement {
     }
 
     if (isOpen() || modal.open) follow(true);
+  }
+
+  _replaced() {
+    this._settle?.();
+    this._settle = null;
   }
 
   contentChanged() {
@@ -2368,7 +2445,7 @@ export class SurfaceSplitButtonElement extends SurfaceElement {
     );
     if (!root || !trigger || !list) return;
 
-    const placement = root.getAttribute("data-sm-placement") || "bottom-end";
+    const placement = preferredPlacement(root, "bottom-end");
     const preferredVertical = placement.startsWith("top") ? "above" : "below";
     const preferredAlign = placement.endsWith("start") ? "start" : "end";
 
@@ -2378,6 +2455,11 @@ export class SurfaceSplitButtonElement extends SurfaceElement {
       trigger,
       list,
       openClass: "sm-split-button--open",
+      // The leading button is no part of the menu.
+      standIn: (lost) =>
+        lost.matches(".sm-split-button__leading")
+          ? /** @type {HTMLElement | null} */ (this.querySelector(".sm-split-button__leading"))
+          : null,
       preferredVertical,
       preferredAlign,
       signal,
@@ -3158,29 +3240,24 @@ export class SurfaceSearchElement extends SurfaceElement {
         : [];
 
     const setListOpen = (open) => {
-      if (!list) return;
+      // An old listener may still close after a new start: it speaks for the
+      // input that is there now, and not for a list that is gone.
+      if (!list || (signal.aborted && !this.contains(list))) return;
+      const field = this.querySelector(".sm-search__input") || input;
       const opts = visibleOptions();
       const shouldOpen = open && opts.length > 0;
       list.hidden = !shouldOpen;
       root.classList.toggle("sm-search--open", shouldOpen);
-      input.setAttribute("aria-expanded", shouldOpen ? "true" : "false");
+      field.setAttribute("aria-expanded", shouldOpen ? "true" : "false");
       if (!shouldOpen) {
         activeIdx = -1;
-        input.removeAttribute("aria-activedescendant");
+        field.removeAttribute("aria-activedescendant");
         for (const el of list.querySelectorAll(".sm-search__option--active")) {
           el.classList.remove("sm-search__option--active");
           el.setAttribute("aria-selected", "false");
         }
       }
     };
-
-    // Only one part may be new; the others follow the list.
-    if (again && list) {
-      const open = !list.hidden;
-      root.classList.toggle("sm-search--open", open);
-      input.setAttribute("aria-expanded", open ? "true" : "false");
-      input.removeAttribute("aria-activedescendant");
-    }
 
     const setActive = (idx) => {
       const opts = visibleOptions();
@@ -3196,6 +3273,21 @@ export class SurfaceSearchElement extends SurfaceElement {
         input.setAttribute("aria-activedescendant", activeEl.id);
       }
     };
+
+    // Only one part may be new; the others follow the list. A list that
+    // stayed open keeps its active suggestion.
+    if (again && list) {
+      const open = !list.hidden;
+      root.classList.toggle("sm-search--open", open);
+      input.setAttribute("aria-expanded", open ? "true" : "false");
+      const active =
+        open && list === this._list
+          ? visibleOptions().findIndex((el) => el.classList.contains("sm-search__option--active"))
+          : -1;
+      if (active >= 0) setActive(active);
+      else input.removeAttribute("aria-activedescendant");
+    }
+    this._list = list;
 
     const syncClear = () => {
       if (clearBtn) {
@@ -3687,7 +3779,18 @@ export class SurfaceSheetElement extends SurfaceElement {
         },
         { signal }
       );
+      // `close()` sends its event later; the sheet may be gone from the host then.
+      this._settle = () => {
+        if (dlg.open) return;
+        sheet.classList.remove("sm-sheet--open");
+        returnFocusOf(this);
+      };
     }
+  }
+
+  _replaced() {
+    this._settle?.();
+    this._settle = null;
   }
 
   contentChanged() {
@@ -3707,6 +3810,7 @@ export class SurfaceCarouselElement extends SurfaceElement {
   ];
 
   mount(signal) {
+    this._follow = null;
     const root = this.querySelector(".sm-carousel");
     const track = this.querySelector(".sm-carousel__track");
     if (!root || !track) return;
@@ -3822,7 +3926,22 @@ export class SurfaceCarouselElement extends SurfaceElement {
       { signal }
     );
 
+    let known = slides();
+    this._follow = () => {
+      const items = slides();
+      if (items.length === known.length && items.every((el, i) => el === known[i])) return;
+      known = items;
+      const marked = items.findIndex((el) => el.getAttribute("tabindex") === "0");
+      activeIdx = marked >= 0 ? marked : Math.max(0, Math.min(items.length - 1, activeIdx));
+      if (items.length) applyRovingTabindex(items, activeIdx, false);
+      syncButtons();
+    };
+
     syncButtons();
+  }
+
+  contentChanged() {
+    this._follow?.();
   }
 }
 
@@ -3943,7 +4062,7 @@ export class SurfaceTooltipElement extends SurfaceElement {
   static parts = [
     ".sm-tooltip",
     "[data-sm-tooltip-trigger]",
-    `[data-sm-tooltip-trigger] :is(${FOCUSABLE_SELECTOR})`,
+    `[data-sm-tooltip-trigger] :is(${TOOLTIP_CONTROL})`,
     '[role="tooltip"]',
   ];
 
@@ -3965,11 +4084,11 @@ export class SurfaceTooltipElement extends SurfaceElement {
     );
     if (!root || !trigger || !popup) return;
 
-    const preferred = root.getAttribute("data-sm-placement") || "top";
+    const preferred = preferredPlacement(root, "top");
     const isRich = root.classList.contains("sm-tooltip--rich");
 
     // Link aria-describedby directly onto inner focusable control when present.
-    const innerControl = trigger.querySelector(FOCUSABLE_SELECTOR);
+    const innerControl = trigger.querySelector(TOOLTIP_CONTROL);
     if (innerControl && popup.id) {
       const existing = innerControl.getAttribute("aria-describedby") || "";
       if (!existing.split(/\s+/).includes(popup.id)) {
@@ -4137,6 +4256,12 @@ export class SurfaceTooltipElement extends SurfaceElement {
       );
       if (popup === this._shown && !inUse) popup.hidden = true;
       root.classList.toggle("sm-tooltip--open", !popup.hidden);
+      // It waited for a pointer that may still be there.
+      if (this._waited && popup.hidden) {
+        this._showTimer = setTimeout(() => {
+          if (trigger.matches(":hover")) show();
+        }, 500);
+      }
     }
     // A popup that the server rendered open: at the upgrade, and when it gets a
     // box or another size.
@@ -4184,6 +4309,7 @@ export class SurfaceTooltipElement extends SurfaceElement {
   }
 
   unmount() {
+    this._waited = this._showTimer !== null;
     if (this._showTimer !== null) clearTimeout(this._showTimer);
     if (this._hideTimer !== null) clearTimeout(this._hideTimer);
     this._showTimer = null;
