@@ -14,6 +14,7 @@ Source: [`menu.rs`](../../crates/surface-material-html/src/menu.rs).
   - `Link(Href)` — renders `<a role="menuitem">`
   - `Submit(SubmitAction)` — renders `<button type="submit" role="menuitem">`
   - `Command(H::Handler)` — renders `<button type="button" role="menuitem">` with `Event::Click`
+  - `Script` — renders `<button type="button" role="menuitem">` with no handler, for a script of the page. It sends no form, and does nothing without JavaScript
 - `MenuEntry<'a, H>`: `Item(MenuItem<'a, H>)` or `Divider`
 
 ### `MenuItem<'a, H>`
@@ -21,7 +22,7 @@ Source: [`menu.rs`](../../crates/surface-material-html/src/menu.rs).
 | Option | Default | Notes |
 | --- | --- | --- |
 | `label` | Required | Non-blank visible label |
-| `action` | Required | `Link`, `Submit`, or `Command` |
+| `action` | Required | `Link`, `Submit`, `Command` or `Script` |
 | `leading_icon`, `trailing_icon` | `None` | Inline SVG icons |
 | `trailing_text` | `None` | Shortcut hint or metadata text |
 | `disabled` | `false` | `disabled` on `<button>`; omits `href` and sets `aria-disabled="true"` on `<a>` |

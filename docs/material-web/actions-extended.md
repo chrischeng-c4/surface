@@ -36,7 +36,7 @@ state layers, `:focus-visible` 3px rings, and `TargetMode::Auto` hit targets.
 | `id`, `accessible_name`, `icon` | Required | Valid ID; non-blank `aria-label` (icon-only control must be named); `IconSource` |
 | `selected_icon` | `None` | Replaces `icon` when `selected == Some(true)` |
 | `appearance`, `size`, `width`, `shape` | `Standard`, `Small`, `Default`, `Round` | Emits `.sm-icon-button--*` modifiers |
-| `action` | Required | `ButtonAction<H>` (`Submit`, `Link`, or `Command`) |
+| `action` | Required | `ButtonAction<H>` (`Submit`, `Link`, `Command` or `Script`; see [button](button.md#options)) |
 | `selected` | `None` | `Some(bool)` enables toggle semantics (`aria-pressed="true"|"false"`) and Expressive Round↔Square morph; rejected for `Link` |
 | `disabled` | `false` | Native `disabled` on `<button>`, or `role="link" aria-disabled="true"` (no `href`) on `<a>` |
 | `density` | `None` | Optional per-component `data-sm-density="0|-1|-2|-3"` (clamps Small to 28dp) |
@@ -75,7 +75,7 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 - Builder: `segmented_button<H: Host>(options: SegmentedButtonOptions<'_, H>) -> Option<Node<H>>`
 - Host wrapper: `<surface-segmented-button class="sm-segmented-button-host">`
 - `SegmentedSelection`: `Single` (default) or `Multiple`
-- `SegmentAction<H>`: `Submit(SubmitAction)` or `Command(H::Handler)`
+- `SegmentAction<H>`: `Submit(SubmitAction)`, `Command(H::Handler)` or `Script`, a `type="button"` with no handler that sends no form and does nothing without JavaScript
 
 ### `SegmentedButtonOptions<'a, H>` & `SegmentItem<'a, H>`
 

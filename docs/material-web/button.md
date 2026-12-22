@@ -51,7 +51,10 @@ builder. A browser has three kinds of button, so HTML has `action`.
 
 - `accessible_name`: Must contain the visible label.
 - `icon`: Canvas takes a `VectorIcon`. HTML takes SVG path text, which keeps real curves.
-- `action`: `Submit`, `Link` or `Command`.
+- `action`: `Submit` sends a form and `Link` goes to a page; both work without
+  JavaScript. `Command` calls a handler of the host. `Script` writes
+  `type="button"` and no handler, for a `data-sm-*` attribute or a script of the
+  page. `Command` and `Script` do nothing without JavaScript.
 - `density`: On the canvas, set it on the theme with `Theme::with_density`.
 - `direction`: HTML has no such option. Use `dir` on the page.
 - `text_scale`: HTML has no such option. It uses `rem` units.
