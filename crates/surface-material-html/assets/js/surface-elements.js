@@ -4945,7 +4945,9 @@ export class SurfaceDatePickerElement extends SurfaceElement {
           } else if (mode === "range" && startInput && endInput) {
             if (!awaitingEnd || !startInput.value || iso < startInput.value) {
               writeForUser(startInput, iso);
-              writeForUser(endInput, "");
+              // Not a pick of the user: a framework must see this one, or
+              // the same last day again is no change for it.
+              endInput.value = "";
               awaitingEnd = true;
               rebuildMonth(Number.parseInt(iso.slice(8, 10), 10));
             } else {

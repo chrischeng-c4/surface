@@ -481,7 +481,7 @@ field and the date picker with `confirm` did so before. Now these do too:
 
 For an existing application:
 
-- A React `onChange` on such an input now runs, once for each pick. If you read
+- A React `onChange` on such an input now runs, once for each pick that changes the value. If you read
   the value in another way because it did not run, remove that code.
 - The events and their order do not change. A write of your own fires nothing.
 - A setter of your own on the input node (`Object.defineProperty(input, "value",
