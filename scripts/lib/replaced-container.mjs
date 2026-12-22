@@ -71,7 +71,7 @@ for (const Kind of [MutationObserver, ResizeObserver]) {
 }
 window.alive = () => [live.listeners, live.observers.size, document.adoptedStyleSheets.length].join();`;
 
-export const replacedContainerChecks = async ({ check, js, css, send, evaluate, press }) => {
+export const replacedContainerChecks = async ({ check, js, css, send, evaluate, press, mouse, center }) => {
   const is = (name, got, want) =>
     check(`549 ${name}`, got === want, got === want ? "" : `got ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`);
 
@@ -260,4 +260,166 @@ export const replacedContainerChecks = async ({ check, js, css, send, evaluate, 
   await evaluate(`host.querySelector("[role=menu]").innerHTML = fresh("[role=menu]").innerHTML.replaceAll('data-key="mn', 'data-key="new'); true`);
   await sleep(40);
   is("focus menu in a dialog: the menu keeps it", await evaluate("at()"), "new-1");
+
+  // The cases of the review of the pull request.
+  const touch = (type, x, y) =>
+    send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: Math.round(x), y: Math.round(y) }] });
+  const swipeUp = async (selector) => {
+    const [x, y] = await center(selector);
+    await touch("touchStart", x, y);
+    for (let i = 1; i <= 8; i += 1) await touch("touchMove", x, y - i * 15);
+    await touch("touchEnd");
+    await sleep(300);
+  };
+  const tap = async (selector) => {
+    const [x, y] = await center(selector);
+    await touch("touchStart", x, y);
+    await touch("touchEnd");
+    await sleep(100);
+  };
+  const run = async (script, wait = 60) => {
+    await evaluate(`${script}; true`);
+    await sleep(wait);
+  };
+
+  // A focused control is removed from a scrolled overlay: the position stays.
+  const rows = Array.from({ length: 60 }, (_, i) => `<p><button type="button" id="row-${i}">Row ${i}</button></p>`).join("");
+  const longDialog = cases.dialog.replace(/<input id="dg-name"[^>]*>/, rows);
+  const links = Array.from({ length: 40 }, (_, i) => `<li class="sm-drawer__item"><a id="row-${i}" href="#x" class="sm-drawer__link">Row ${i}</a></li>`).join("");
+  const longDrawer = cases.drawer.replace("</ul>", `${links}</ul>`);
+  for (const [name, body, scroller] of [
+    ["dialog", longDialog, ".sm-dialog__content"],
+    ["drawer", longDrawer, ".sm-drawer__panel"],
+  ]) {
+    await load(name, body);
+    await run(openIt, 500);
+    await swipeUp(scroller);
+    check(`549 review ${name}: a swipe scrolls it`, (await evaluate(`host.querySelector("${scroller}").scrollTop`)) > 0);
+    await run(`host.querySelector("${scroller}").scrollTop = 500; ${byId("row-14")}.focus({ preventScroll: true })`);
+    const was = await evaluate(`host.querySelector("${scroller}").scrollTop`);
+    await run(`${byId("row-14")}.closest("p, li").remove()`);
+    is(`${name}: keeps its scroll position when the focused control is removed`, await evaluate(`host.querySelector("${scroller}").scrollTop`), was);
+    check(`549 review ${name}: the focus stays inside`, await evaluate(`host.querySelector("dialog").contains(document.activeElement)`));
+  }
+
+  // A tooltip that waits, and its button changes.
+  const hover = async (selector) => {
+    const [x, y] = await center(selector);
+    await mouse("mouseMoved", x, y);
+  };
+  const tipHidden = () => evaluate(`${byId("tt-tip")}.hidden`);
+  for (const [way, change] of [
+    ["nothing changes", "0"],
+    ["becomes disabled", `${byId("tt-b")}.disabled = true; ${byId("tt-b")}.innerHTML = "<span>Wait</span>"`],
+    ["is replaced", `${byId("tt-b")}.replaceWith(fresh("#tt-b"))`],
+    ["has its wrapper replaced", `swap("[data-sm-tooltip-trigger]")`],
+  ]) {
+    await load("tooltip");
+    await mouse("mouseMoved", 600, 500);
+    await hover("#tt-b");
+    await sleep(150);
+    await run(change, 900);
+    is(`tooltip: opens when the button ${way} while it waits`, await tipHidden(), false);
+  }
+  await load("tooltip");
+  await mouse("mouseMoved", 600, 500);
+  await hover("#tt-b");
+  await sleep(150);
+  await run(`${byId("tt-b")}.replaceWith(fresh("#tt-b"))`, 50);
+  await mouse("mouseMoved", 600, 500);
+  await sleep(700);
+  is("tooltip: stays closed when the pointer left after the replacement", await tipHidden(), true);
+
+  // A flipped popup: the next start prefers the side of the server again.
+  const side = () => evaluate(`host.querySelector("[data-sm-placement]").getAttribute("data-sm-placement")`);
+  await load("tooltip");
+  await run(`${byId("open")}.focus()`);
+  await press("Tab");
+  is("tooltip: flips below at the top of the page", await side(), "bottom");
+  await run(`${byId("tt-b")}.replaceWith(fresh("#tt-b"))`);
+  await press("Escape");
+  await run(`host.style.display = "block"; host.style.marginTop = "300px"; ${byId("open")}.focus()`);
+  await press("Tab");
+  is("tooltip: prefers above after a new start", await side(), "top");
+
+  await load("split-button-closed");
+  await run(`host.style.display = "block"; host.style.marginTop = (innerHeight - 90) + "px"; ${focus("sp-trailing")}`);
+  await press("ArrowDown");
+  is("split-button: flips above at the bottom of the page", await side(), "top-end");
+  await press("Escape");
+  await run(`swap("[data-sm-split-trigger]"); host.style.marginTop = "270px"; host.style.marginLeft = "300px"; ${focus("sp-trailing")}`);
+  await press("ArrowDown");
+  is("split-button: prefers below after a new start", await side(), "bottom-end");
+
+  // close() and an emptied host in one task.
+  for (const name of ["dialog", "sheet", "drawer"]) {
+    await load(name);
+    await run(`${focus("before")}; ${byId("open")}.click()`, 100);
+    await run(`host.querySelector("dialog").close(); host.innerHTML = ""`);
+    is(`${name}: close() and emptying give the focus back`, await evaluate("at()"), "open");
+    if (name === "drawer") is("drawer: close() and emptying say it is closed", await evaluate(`${byId("open")}.getAttribute("aria-expanded")`), "false");
+
+    // An emptied host that was open: the focus goes to the opener.
+    await load(name);
+    await run(openIt, 100);
+    await run(`host.innerHTML = ""`);
+    is(`${name}: an emptied host gives the focus to the opener`, await evaluate("at()"), "open");
+    if (name === "drawer") is("drawer: an emptied host says it is closed", await evaluate(`${byId("open")}.getAttribute("aria-expanded")`), "false");
+  }
+  await load("dialog", nested);
+  await run(`${openIt}; ${byId("mn-trigger")}.click(); host.querySelector('[data-key="mn-3"]').focus()`);
+  await run(`host.querySelector("surface-menu").innerHTML = ""`);
+  check("549 review menu in a dialog: emptied, the focus stays in the dialog", await evaluate(`host.querySelector("dialog").contains(document.activeElement)`), await evaluate("at()"));
+
+  // Search.
+  const combo = () => evaluate(`(() => { const i = host.querySelector(".sm-search__input"); const l = host.querySelector("[role=listbox]"); return [i.getAttribute("aria-expanded") === String(!l.hidden), i.getAttribute("aria-activedescendant"), l.hidden, host.querySelector(".sm-search").classList.contains("sm-search--open") === !l.hidden].join(); })()`);
+  await load("search");
+  await run(focus("se-input"));
+  await press("ArrowDown");
+  await run(`swap("[data-sm-search-clear]")`);
+  is("search: a new clear button keeps the active suggestion", await combo(), "true,se-1,false,true");
+  await press("Enter");
+  is("search: and Enter picks it", await evaluate(`host.querySelector("[role=listbox]").hidden`), true);
+  for (const [way, open] of [["focused", () => run(focus("se-input"))], ["tapped", () => tap(".sm-search__input")]]) {
+    await load("search");
+    await open();
+    await run(`swap(".sm-search__input")`, 100);
+    is(`search: a new input of a ${way} one tells the truth about the list`, await combo(), "true,,true,true");
+  }
+
+  // Split button: the lost focus of the leading button goes to the new one.
+  for (const [way, change] of [
+    ["host content", "swapHost()"],
+    ["leading button", `swap(".sm-split-button__leading")`],
+  ]) {
+    is(`split-button: focus of the leading button after a new ${way}`, await focusAfter("split-button-closed", focus("sp-leading"), change), "new-sp-leading");
+  }
+
+  // Carousel: the buttons and keys follow new slides.
+  const slides = () => evaluate(`[host.querySelector('.sm-carousel__item[tabindex="0"]')?.id, host.querySelector("[data-sm-carousel-prev]").disabled, host.querySelector("[data-sm-carousel-next]").disabled].join()`);
+  await load("carousel");
+  await run(focus("cr-1"));
+  await press("ArrowRight");
+  await press("ArrowRight");
+  is("carousel: at the last slide", await slides(), "cr-3,false,true");
+  await run(`host.querySelector(".sm-carousel__track").innerHTML = fresh(".sm-carousel__track").innerHTML.replaceAll('id="cr', 'id="new')`);
+  is("carousel: the buttons follow new slides", await slides(), "new-1,true,false");
+  await run(focus("new-1"));
+  await press("ArrowRight");
+  is("carousel: the keys follow new slides", await slides(), "new-2,false,false");
+
+  // Tabs: the panels follow a new tab list.
+  await load("tabs");
+  await run(focus("tb-tab-tb-1"));
+  await press("ArrowRight");
+  await run(`swap("[role=tablist]")`);
+  is("tabs: the panels follow a new tab list", await evaluate(`[...host.querySelectorAll("[role=tabpanel]")].map((e) => Number(!e.hidden)).join("")`), "1000");
+
+  // Text field: a new counter shows the count.
+  await load("text-field");
+  await run(focus("tf"));
+  await press("d");
+  await press("e");
+  await run(`swap("[data-sm-counter]")`);
+  is("text-field: a new counter shows the count", await evaluate(`host.querySelector("[data-sm-counter]").textContent`), "2/20");
 };
