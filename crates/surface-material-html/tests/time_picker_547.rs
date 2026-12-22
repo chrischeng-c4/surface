@@ -3,7 +3,7 @@
 //! with `UPDATE_FIXTURES=1` only when the markup changes on purpose.
 
 use surface_material_html::{
-    render_node, time_picker, Plain, TimeClockFormat, TimePickerMode, TimePickerOptions,
+    render_node, time_picker, Density, Plain, TimeClockFormat, TimePickerMode, TimePickerOptions,
 };
 
 fn html(options: TimePickerOptions<'_, Plain>) -> String {
@@ -45,6 +45,29 @@ fn fixture() -> String {
         (
             "dial",
             options("dial").mode(TimePickerMode::Dial).time(9, 30),
+        ),
+        (
+            "face",
+            options("face")
+                .mode(TimePickerMode::Dial)
+                .format(TimeClockFormat::Hour12)
+                .time(19, 24),
+        ),
+        (
+            "dense",
+            options("dense")
+                .mode(TimePickerMode::Dial)
+                .format(TimeClockFormat::Hour12)
+                .density(Density::Dense)
+                .time(19, 24),
+        ),
+        ("bare", options("bare").mode(TimePickerMode::Dial)),
+        (
+            "still",
+            options("still")
+                .mode(TimePickerMode::Dial)
+                .time(9, 30)
+                .disabled(true),
         ),
     ]
     .into_iter()
@@ -92,4 +115,77 @@ fn the_fields_carry_the_state_of_the_hidden_input() {
     assert!(tag(&html, "t-hour").contains("aria-required=\"true\""));
     assert!(tag(&html, "t-hour").contains("value=\"09\""));
     assert!(tag(&html, "t-minute").contains("value=\"05\""));
+}
+
+fn dial(id: &'static str) -> TimePickerOptions<'static, Plain> {
+    options(id).mode(TimePickerMode::Dial)
+}
+
+fn dial_tag(html: &str) -> &str {
+    let at = html.find("class=\"sm-time-picker__dial\"").expect("a dial");
+    let start = html[..at].rfind('<').expect("a tag");
+    &html[start..start + html[start..].find('>').expect("its end")]
+}
+
+#[test]
+fn the_face_is_one_slider_that_reads_its_value() {
+    for (options, wanted) in [
+        (
+            dial("a").format(TimeClockFormat::Hour12).time(19, 24),
+            ["1", "12", "7", "Hour 7 of 12"],
+        ),
+        (dial("a").time(23, 0), ["0", "23", "23", "Hour 23"]),
+        (dial("a"), ["0", "23", "0", "No time"]),
+    ] {
+        let html = html(options);
+        let tag = dial_tag(&html);
+        assert!(tag.contains("role=\"slider\""), "{tag}");
+        assert!(tag.contains("aria-label=\"Hour\""), "{tag}");
+        assert!(tag.contains("tabindex=\"0\""), "{tag}");
+        let names = ["valuemin", "valuemax", "valuenow", "valuetext"];
+        for (name, value) in names.into_iter().zip(wanted) {
+            assert!(tag.contains(&format!("aria-{name}=\"{value}\"")), "{tag}");
+        }
+        assert!(!html.contains("role=\"option\""), "{html}");
+    }
+}
+
+#[test]
+fn the_numbers_of_the_face_are_hidden_from_a_screen_reader() {
+    let html = html(dial("a").time(9, 30));
+    let svg = &html[html.find("<svg").expect("a drawing")..html.find("</svg>").expect("its end")];
+    assert!(svg.starts_with("<svg class=\"sm-time-picker__dial-face\" aria-hidden=\"true\""));
+    let values = |group: &str| -> Vec<String> {
+        let from = svg
+            .find(&format!("id=\"a-dial-{group}\""))
+            .expect("a group");
+        let text = &svg[from..from + svg[from..].find("</g>").expect("its end")];
+        text.split("data-sm-dial-value=\"")
+            .skip(1)
+            .map(|rest| {
+                rest[rest.find('>').expect("a text") + 1..rest.find('<').expect("an end")]
+                    .to_owned()
+            })
+            .collect()
+    };
+    let hours: Vec<String> = (0..24)
+        .map(|h| {
+            if h == 0 {
+                "00".to_owned()
+            } else {
+                h.to_string()
+            }
+        })
+        .collect();
+    assert_eq!(values("hours"), hours);
+    let minutes: Vec<String> = (0..12).map(|m| format!("{:02}", m * 5)).collect();
+    assert_eq!(values("minutes"), minutes);
+}
+
+#[test]
+fn a_disabled_face_has_no_tab_stop() {
+    let html = html(dial("a").time(9, 30).disabled(true));
+    let tag = dial_tag(&html);
+    assert!(tag.contains("aria-disabled=\"true\""), "{tag}");
+    assert!(!tag.contains("tabindex"), "{tag}");
 }
