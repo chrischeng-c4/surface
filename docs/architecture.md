@@ -330,15 +330,49 @@ A frame can still create other things:
 
 ### When the GPU is late
 
-Buffer reuse removes one source of waiting. `get_current_texture`, submit
-and present can still wait when the GPU is late. Two options could keep
-input responsive then. Neither is built. The costs below come from the
-design; a late GPU was not reproduced or timed.
+On native, the window thread does not send a new frame while 2 frames are not
+done. It skips the GPU work and handles the next event.
 
-| Option | What it does | Cost |
-| --- | --- | --- |
-| Render off the input thread | The input thread sends the latest display list to a thread that owns the renderer and the surface | The list is copied for each frame. Layout and painting share one `TextSystem`, so it needs a lock or a second copy of the fonts. Resize and the macOS layer must stay in step across two threads. The web has no thread here, so it keeps a second path. It adds up to one frame of delay. It helps with every kind of GPU wait |
-| Skip a frame while the last one is not done | `Queue::on_submitted_work_done` marks the frame done. A redraw before that is put off | A small change on one thread. The screen is stale for longer. The host must poll the device and wake to draw the put off frame. It does not help when `get_current_texture` or a resource creation waits |
+- A frame is in flight from its `present` until the callback of
+  `Queue::on_submitted_work_done` runs.
+- The limit is 2. A surface keeps 3 drawables at most (wgpu's default frame
+  latency is 2), so one can be on screen while 2 are in flight. With a limit
+  of 1 the CPU and the GPU could not work at the same time.
+- A redraw still runs layout, the title, the IME caret, the cursor and the
+  accessibility tree. So input meets the geometry of the current state. Only
+  `get_current_texture`, render and present are skipped.
+- A skipped frame stays needed. The next draw uses the newest state, so states
+  in between are never drawn. Animations take their time from the clock.
+- A change of the surface size waits for no frame in flight, because
+  `Surface::configure` in wgpu 24 waits until the device is idle.
+- In wgpu 24 the callback runs only inside `Device::poll` or `Queue::submit`.
+  While a frame is skipped, the event loop wakes every 4 ms and calls
+  `poll(Maintain::Poll)`. The callback then asks for one redraw. The window
+  thread never calls `Maintain::Wait` for a frame.
+- The web build does not count frames. The browser paces them.
+
+What can still wait:
+
+- `get_current_texture` can block while under the limit. A finished frame can
+  still hold its drawable: the compositor releases it. This can happen for a
+  hidden, covered or minimized window, or a sleeping display. The Metal
+  backend of wgpu 24 turns off the drawable timeout
+  (`allowsNextDrawableTimeout`), so this wait has no limit there.
+- `Surface::configure` after a `Lost` or `Outdated` surface.
+- Submit, present and resource creation inside a driver call.
+- DevTools screenshots render offscreen and wait for the GPU.
+
+So this does not show that every input stall is gone. A late GPU was not
+reproduced on a real device. The tests use a stand-in for the GPU.
+
+A GPU that never finishes a frame leaves the old picture on screen. Input is
+still handled. There is no time limit.
+
+Another option is to render on a thread that owns the renderer and the
+surface. It helps with every kind of GPU wait. It is not built: the display
+list would be copied for each frame, `TextSystem` would need a lock or a
+second copy of the fonts, resize and the macOS layer would have to stay in
+step across two threads, and the web would keep a second path.
 
 ### Character grid
 

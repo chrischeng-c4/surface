@@ -15,6 +15,17 @@ not open for readers without access to the archive.
 A status in these documents can be checked again by running the tests of this
 repository. See [Re-run the browser tests](#re-run-the-browser-tests).
 
+## Deliberate GPU breaks
+
+Some checks break the code on purpose to show that a test catches it. A break
+that can make the GPU read wrong data (offsets, sizes, bindings, indices) runs
+only on a software or fake adapter. Never run it on a real GPU: one such break
+hung the GPU of a development machine and forced a restart. The same holds for
+stress runs of this kind.
+
+Run `sh scripts/check-gpu.sh` only on code you believe is correct, and only one
+GPU run at a time on a machine.
+
 ## Native coverage scope
 
 CI runs the tests of the selected packages. It has no line coverage
