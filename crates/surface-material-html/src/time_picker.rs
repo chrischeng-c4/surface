@@ -395,37 +395,13 @@ pub fn time_picker<H: Host>(options: TimePickerOptions<'_, H>) -> Option<Node<H>
     root.push_child(segments.into_node());
 
     if options.mode == TimePickerMode::Dial {
-        let mut dial = Element::new("div")
-            .attr("class", "sm-time-picker__dial")
-            .attr("role", "listbox")
-            .attr("aria-label", "Clock face")
-            .attr("data-sm-dial-step", (display_hour % 12).to_string());
-        dial.push_child(
-            Element::new("span")
-                .attr("class", "sm-time-picker__dial-hand")
-                .flag("aria-hidden", true)
-                .into_node(),
-        );
-        for tick in 1..=12u8 {
-            let active = (display_hour % 12) == (tick % 12);
-            let tick_class = if active {
-                "sm-time-picker__dial-mark sm-time-picker__dial-mark--active"
-            } else {
-                "sm-time-picker__dial-mark"
-            };
-            let mut mark = Element::new("button")
-                .attr("type", "button")
-                .attr("class", tick_class)
-                .attr("role", "option")
-                .flag("aria-selected", active)
-                .attr("data-sm-dial-value", tick.to_string())
-                .text(tick.to_string());
-            if options.disabled {
-                mark.push_flag("disabled", true);
-            }
-            dial.push_child(mark.into_node());
-        }
-        root.push_child(dial.into_node());
+        let shown = has_value.then_some(display_hour);
+        root.push_child(clock_face(
+            options.id,
+            options.format,
+            shown,
+            options.disabled,
+        ));
     }
 
     if let (Some(text), Some(sid)) = (support_text, support_id) {
@@ -444,4 +420,147 @@ pub fn time_picker<H: Host>(options: TimePickerOptions<'_, H>) -> Option<Node<H>
             .child(root.into_node())
             .into_node(),
     )
+}
+
+/// The end of the hand for one of `slots` places on a ring, in percent of the
+/// drawing. The drawing is the square around the outer ring.
+fn dial_point(slot: u8, slots: u8, radius: f64) -> (String, String) {
+    let (sin, cos) = (std::f64::consts::TAU * f64::from(slot) / f64::from(slots)).sin_cos();
+    let percent = |value: f64| format!("{value:.2}%");
+    (percent(50.0 + radius * sin), percent(50.0 - radius * cos))
+}
+
+/// The clock face: one slider, with the numbers and the hand as a drawing that
+/// a screen reader does not see. The script moves the hand and changes the unit.
+fn clock_face<H: Host>(
+    id: &str,
+    format: TimeClockFormat,
+    hour: Option<u8>,
+    disabled: bool,
+) -> Node<H> {
+    const OUTER: f64 = 50.0;
+    const INNER: f64 = 32.0;
+    let ring = |hour: u8| {
+        if format == TimeClockFormat::Hour24 && hour >= 12 {
+            INNER
+        } else {
+            OUTER
+        }
+    };
+    let (first, last, text) = match (format, hour) {
+        (TimeClockFormat::Hour24, Some(hour)) => (0, 23, format!("Hour {hour}")),
+        (TimeClockFormat::Hour24, None) => (0, 23, "No time".to_owned()),
+        (TimeClockFormat::Hour12, Some(hour)) => (1, 12, format!("Hour {hour} of 12")),
+        (TimeClockFormat::Hour12, None) => (1, 12, "No time".to_owned()),
+    };
+
+    let mut dial = Element::new("div")
+        .attr("class", "sm-time-picker__dial")
+        .attr("role", "slider")
+        .attr("aria-label", "Hour")
+        .attr("aria-valuemin", first.to_string())
+        .attr("aria-valuemax", last.to_string())
+        .attr("aria-valuenow", hour.unwrap_or(first).to_string())
+        .attr("aria-valuetext", text)
+        .attr("data-sm-dial-unit", "hour");
+    if hour.is_none() {
+        dial.push_flag("data-sm-dial-empty", true);
+    }
+    if disabled {
+        dial.push_flag("aria-disabled", true);
+    } else {
+        dial.push_attr("tabindex", "0");
+    }
+
+    let numbers = |unit: &'static str, marks: Vec<(String, u8, String, String, String)>| {
+        let mut group = Element::new("g")
+            .attr("id", format!("{id}-dial-{unit}s"))
+            .attr("data-sm-dial-numbers", unit);
+        for (class, value, label, x, y) in marks {
+            group.push_child(
+                Element::new("text")
+                    .attr("class", class)
+                    .attr("x", x)
+                    .attr("y", y)
+                    .attr("data-sm-dial-value", value.to_string())
+                    .text(label)
+                    .into_node(),
+            );
+        }
+        group.into_node()
+    };
+    let hours = (first..=last)
+        .map(|value| {
+            let label = if value == 0 {
+                "00".to_owned()
+            } else {
+                value.to_string()
+            };
+            let mut class = "sm-time-picker__dial-mark".to_owned();
+            if ring(value) == INNER {
+                class.push_str(" sm-time-picker__dial-mark--inner");
+            }
+            if hour == Some(value) {
+                class.push_str(" sm-time-picker__dial-mark--active");
+            }
+            let (x, y) = dial_point(value % 12, 12, ring(value));
+            (class, value, label, x, y)
+        })
+        .collect();
+    let minutes = (0..12u8)
+        .map(|slot| {
+            let (x, y) = dial_point(slot, 12, OUTER);
+            let class = "sm-time-picker__dial-mark".to_owned();
+            (class, slot * 5, format!("{:02}", slot * 5), x, y)
+        })
+        .collect();
+
+    let at = hour.unwrap_or(0);
+    let (x, y) = dial_point(at % 12, 12, ring(at));
+    let circle = |class: &'static str, x: &str, y: &str, radius: &'static str| {
+        Element::new("circle")
+            .attr("class", class)
+            .attr("cx", x.to_owned())
+            .attr("cy", y.to_owned())
+            .attr("r", radius)
+            .into_node()
+    };
+    // The part of a number under the handle, in the color for that.
+    let covered = |unit: &'static str| {
+        Element::new("use")
+            .attr("class", "sm-time-picker__dial-covered")
+            .attr("href", format!("#{id}-dial-{unit}s"))
+            .attr("clip-path", format!("url(#{id}-dial-clip)"))
+            .attr("data-sm-dial-numbers", unit)
+            .into_node()
+    };
+    let drawing = Element::new("svg")
+        .attr("class", "sm-time-picker__dial-face")
+        .flag("aria-hidden", true)
+        .attr("focusable", "false")
+        .child(
+            Element::new("line")
+                .attr("class", "sm-time-picker__dial-hand")
+                .attr("x1", "50%")
+                .attr("y1", "50%")
+                .attr("x2", x.clone())
+                .attr("y2", y.clone())
+                .into_node(),
+        )
+        .child(circle("sm-time-picker__dial-center", "50%", "50%", "4"))
+        // A handle that lets the hand through would strike out its number.
+        .child(circle("sm-time-picker__dial-base", &x, &y, "24"))
+        .child(numbers("hour", hours))
+        .child(numbers("minute", minutes))
+        .child(circle("sm-time-picker__dial-handle", &x, &y, "24"))
+        .child(
+            Element::new("clipPath")
+                .attr("id", format!("{id}-dial-clip"))
+                .child(circle("sm-time-picker__dial-clip", &x, &y, "24"))
+                .into_node(),
+        )
+        .child(covered("hour"))
+        .child(covered("minute"));
+    dial.push_child(drawing.into_node());
+    dial.into_node()
 }

@@ -418,8 +418,8 @@ fn time(f: &mut Family) {
         ),
         (
             "time-dial-row",
-            "[data-sm-dial-value=\"5\"]",
             "[data-sm-dial-value=\"6\"]",
+            "[data-sm-dial-value=\"5\"]",
         ),
     ] {
         check(f, TIME, id, "rtl-time", selector, RTL, left_of(other));

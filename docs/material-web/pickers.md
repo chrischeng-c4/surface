@@ -208,7 +208,7 @@ paired with structured hour/minute spinbutton fields (`.sm-time-picker__hour`,
 | Mode | Behavior |
 | --- | --- |
 | JavaScript off | Native `<input type="time">` handles time entry, validation, and form submission natively. The hour and minute fields, AM and PM and the dial are not shown. |
-| JavaScript on (`<surface-time-picker>`) | The fields are the control, and the native `<input type="time">` is hidden to the eye and keeps the form value. Keys: see [behavior and keyboard](#behavior-and-keyboard-issue-509-1). Two typed digits in the hour field move to the minute. A click on a dial button sets the hour. There is no minute dial and there are no keys on the dial yet. |
+| JavaScript on (`<surface-time-picker>`) | The fields are the control, and the native `<input type="time">` is hidden to the eye and keeps the form value. Keys: see [behavior and keyboard](#behavior-and-keyboard-issue-509-1). Two typed digits in the hour field move to the minute. The dial sets the hour and then the minute, by pointer or by keys. |
 
 ### Time input size (parity with Canvas, issue #446)
 
@@ -224,9 +224,9 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
-| Right-to-left, time | Hour, colon, minute and the number grid stay left-to-right | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
+| Right-to-left, time | Hour, colon, minute and the dial stay left-to-right | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Right-to-left, period | AM and PM sit to the left of the time | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
-| Selected period and number, forced colors | Selected AM or PM and selected dial number: computed `forced-color-adjust: none`, `color: HighlightText`, `background-color: Highlight`; pixels: the glyph pixels differ from the fill | Platform | Met |
+| Selected period and number, forced colors | Selected AM or PM: computed `forced-color-adjust: none`, `color: HighlightText`, `background-color: Highlight`. The dial is a drawing: handle and hand `fill` or `stroke` `Highlight`, the number under the handle `HighlightText`. Pixels: the glyph pixels differ from the fill | Platform | Met |
 | Disabled, forced colors | `GrayText` values | Platform | Met |
 | Error, forced colors | The error text carries the state | Platform | Stays: the system palette has no error color |
 
@@ -243,13 +243,13 @@ and one `change` for each commit.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
-| Dial face | A 256 px circle, 224 when dense, with a hand, a 48 px handle and a center dot. It shows hours or minutes: the field that last had focus says which. The numbers and the hand are one SVG with positions in percent, so a dense face is smaller while the handle stays 48 px. A part of a number under the handle has the `on-primary` color | `TimePickerTokens`; canvas `time_dial` | Planned |
-| Dial role | The face is one `slider` for the unit shown, named "Hour" or "Minute", with `aria-valuemin`, `aria-valuemax`, `aria-valuenow` and `aria-valuetext` "Hour 7 of 12", "Hour 23" or "Minute 24 of 60". The numbers on the face are `aria-hidden`. Today the face is a `listbox` of `option` buttons. With no value `aria-valuetext` is "No time" and there is no hand. A disabled face has `aria-disabled` and no Tab stop. The hour and minute fields stay the other way to set the value | [APG slider](https://www.w3.org/WAI/ARIA/apg/patterns/slider/), [`aria-valuetext`](https://www.w3.org/TR/wai-aria-1.2/#aria-valuetext); texts from [Material 3](https://m3.material.io/components/time-pickers/accessibility) | Planned |
-| 12 hour values | 12, 1 to 11 on one ring; AM and PM as today | Compose `TimePicker`; canvas | Planned |
-| 24 hour values | Outer ring 00, 1 to 11; inner ring 12 to 23; no AM and PM | [Material 3 time picker guidelines](https://m3.material.io/components/time-pickers/guidelines); canvas | Planned |
-| Minutes | Labels each 5; a pointer picks any minute | Canvas `time_dial` | Planned |
-| Pointer | Press, drag and release pick: `input` for each new value, one `change` at the release. A press within 24 px of the center or outside the circle does nothing; a drag may leave the circle. A gesture that the browser cancels puts the old value back. Releasing an hour shows minutes. Keys do not switch | Compose `autoSwitchToMinute`, off for keyboard and assistive use | Planned |
-| Dial keys | One Tab stop. Right and Down add one (clockwise), Left and Up subtract, and they wrap. Home gives 12 in the 12 hour form and 0 in the 24 hour form; End gives 11 and 23; for minutes 0 and 59. PageUp adds and PageDown subtracts 5 minutes; for hours they do nothing. With no value, Right and Down give the first value and Left and Up the last | [Material 3](https://m3.material.io/components/time-pickers/accessibility) and canvas for the clockwise arrows, which APG slider allows to reverse; APG slider for the rest | Planned |
+| Dial face | A 256 px circle, 224 when dense, with a hand, a 48 px handle and a center dot. It shows hours or minutes: the field that last had focus says which. The numbers and the hand are one SVG with positions in percent, so a dense face is smaller while the handle stays 48 px. A part of a number under the handle has the `on-primary` color | `TimePickerTokens`; canvas `time_dial` | Met |
+| Dial role | The face is one `slider` for the unit shown, named "Hour" or "Minute", with `aria-valuemin`, `aria-valuemax`, `aria-valuenow` and `aria-valuetext` "Hour 7 of 12", "Hour 23" or "Minute 24 of 60". The numbers on the face are `aria-hidden`. With no value `aria-valuetext` is "No time" and there is no hand. A disabled face has `aria-disabled` and no Tab stop, also in a disabled `fieldset`; its numbers have `on-surface` 38 %, its hand and handle 12 %. The hour and minute fields stay the other way to set the value | [APG slider](https://www.w3.org/WAI/ARIA/apg/patterns/slider/), [`aria-valuetext`](https://www.w3.org/TR/wai-aria-1.2/#aria-valuetext); texts from [Material 3](https://m3.material.io/components/time-pickers/accessibility) | Met |
+| 12 hour values | 12, 1 to 11 on one ring; AM and PM as today | Compose `TimePicker`; canvas | Met |
+| 24 hour values | Outer ring 00, 1 to 11; inner ring 12 to 23; no AM and PM | [Material 3 time picker guidelines](https://m3.material.io/components/time-pickers/guidelines); canvas | Met |
+| Minutes | Labels each 5; a pointer picks any minute | Canvas `time_dial` | Met |
+| Pointer | Press, drag and release pick: `input` for each new value, one `change` at the release. A press within 24 px of the center or outside the circle does nothing; a drag may leave the circle. A gesture that the browser cancels puts the old value back, with an `input` event. A write of the application during a press does not count: the release writes what the user picked. Releasing an hour shows minutes. Keys do not switch | Compose `autoSwitchToMinute`, off for keyboard and assistive use | Met |
+| Dial keys | One Tab stop. Right and Down add one (clockwise), Left and Up subtract, and they wrap. Home gives 12 in the 12 hour form and 0 in the 24 hour form; End gives 11 and 23; for minutes 0 and 59. PageUp adds and PageDown subtracts 5 minutes; for hours they do nothing. With no value, Right and Down give the first value and Left and Up the last | [Material 3](https://m3.material.io/components/time-pickers/accessibility) and canvas for the clockwise arrows, which APG slider allows to reverse; APG slider for the rest | Met |
 | Field keys | Home and End set the lowest and highest. ArrowLeft and ArrowRight go hour, minute, AM and PM. ArrowUp in the hour or minute field adds one, while on the dial it subtracts one: on purpose, the field is a number and the dial runs clockwise. Up and Down change AM and PM there | Contract, pillar 4 | Met |
 | Scroll mode | An hour and a minute column, and a period column in 12 hour form, with the column rules of the [scroll field](inputs-extended.md#scroll-field-surface-scroll-field). The fields above stay for typing | Canvas `time_scroll`; [Material 3](https://m3.material.io/components/time-pickers/accessibility): text input beside the scroll selector | Planned |
 | Native input | With the script it stays in the form and is hidden to the eye only: not `display: none`, not `hidden`. It has `tabindex="-1"` and `aria-hidden="true"`, so there is no second Tab stop or screen reader field. On `invalid` the script calls `preventDefault()`, focuses the hour field if this is the first invalid control of the form, sets `aria-invalid` there and shows `validationMessage` in the picker's error text, until the value is valid or the form is reset. A `checkValidity()` call of the form or the input moves no focus and shows nothing, as in the browser | Owner, 2026-12-20; measured below | Met |
@@ -259,8 +259,8 @@ and one `change` for each commit.
 | Disabled look | With the script: fields, colon, labels, AM and PM `on-surface` 38 %, the chosen period filled with `on-surface` 12 %; `GrayText` in forced colors. Also when the application disables the native input | Contract, pillar 3 | Met |
 | Period keys | AM and PM are one Tab stop. ArrowRight in the minute field goes to the chosen one, ArrowLeft goes back | [Shared rule](../md3-ux-contract.md#behavior-and-keyboard-issue-509) | Met |
 | Without the script | The native input only. The style sheet hides it, and shows the fields, only when the script has set `aria-hidden` on it | [Shared rule](../md3-ux-contract.md#parts-that-need-the-script) | Met |
-| Right-to-left | Dial, columns and fields stay left to right, and the dial runs clockwise; AM and PM sit left | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Planned for the new parts |
-| Forced colors | Face edge `CanvasText`; hand and handle `Highlight`; the number under the handle `HighlightText` | Platform | Planned |
+| Right-to-left | Dial, columns and fields stay left to right, and the dial runs clockwise; AM and PM sit left | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met for the dial and the fields; the columns are planned |
+| Forced colors | Face edge `CanvasText`; hand and handle `Highlight`; the number under the handle `HighlightText` | Platform | Met |
 
 Measured with an empty `required` time input in a form, on a click and on Enter:
 every form of hiding blocks the submit, and with the `invalid` handler the hour
@@ -269,11 +269,11 @@ The clipped form is still the choice: if the handler does not run, Chrome can
 focus the input, while with `display: none` a click leaves the focus on the
 button and nothing shows.
 
-The dial changes role, from `listbox` with `option` buttons to `slider`. Class
+The dial has changed role, from `listbox` with `option` buttons to `slider`. Class
 names and `data-sm-dial-value` stay. There is no modal time picker, so the
 contract's Enter to confirm and Escape to cancel do not apply here.
 
 ## CSS & CSP
 
 - CSS files: `date-picker.css`, `time-picker.css` (included in `surface-material.css` inside `@layer surface-material`).
-- Zero inline styles (the dial hand is in the markup and hidden by CSS), zero Shadow DOM, zero HTML string injection.
+- Zero inline styles (the ends of the dial hand are attributes of the drawing), zero Shadow DOM, zero HTML string injection.

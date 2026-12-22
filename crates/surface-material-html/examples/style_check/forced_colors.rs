@@ -768,12 +768,45 @@ fn pickers(f: &mut Family) {
         ".sm-time-picker__period-btn--active",
         true,
     );
-    selected(
+    // The face is a drawing: `fill` and `stroke` are its colors.
+    for (part, selector, prop, color) in [
+        (
+            "handle",
+            ".sm-time-picker__dial-handle",
+            "fill",
+            "Highlight",
+        ),
+        ("hand", ".sm-time-picker__dial-hand", "stroke", "Highlight"),
+        (
+            "covered",
+            ".sm-time-picker__dial-covered",
+            "fill",
+            "HighlightText",
+        ),
+        ("number", ".sm-time-picker__dial-mark", "fill", "CanvasText"),
+        (
+            "edge",
+            ".sm-time-picker__dial",
+            "border-top-color",
+            "CanvasText",
+        ),
+    ] {
+        check(
+            f,
+            SELECTED,
+            format!("dial-{part}"),
+            "fc-time",
+            selector,
+            Expect::color(prop, color),
+        );
+    }
+    check(
         f,
-        "dial",
+        SELECTED,
+        "dial-pixels",
         "fc-time",
         ".sm-time-picker__dial-mark--active",
-        true,
+        glyphs("Highlight", "HighlightText"),
     );
 }
 
@@ -1518,13 +1551,33 @@ fn selected_and_disabled(f: &mut Family) {
         .disabled(true)
         .open(true);
     f.page("fc-both-time", &nodes(time_picker(dial)));
-    for (id, selector) in [
-        ("both-period", ".sm-time-picker__period-btn--active"),
-        ("both-dial", ".sm-time-picker__dial-mark--active"),
+    let selector = ".sm-time-picker__period-btn--active";
+    gray_part(f, "both-period", "fc-both-time", selector, Some(selector));
+    inner_edge(f, "both-period", "fc-both-time", selector);
+    // The handle is an outline around the number.
+    for (part, selector, prop) in [
+        ("mark", ".sm-time-picker__dial-handle", "stroke"),
+        ("hand", ".sm-time-picker__dial-hand", "stroke"),
+        ("color", ".sm-time-picker__dial-mark--active", "fill"),
+        ("edge", ".sm-time-picker__dial", "border-top-color"),
     ] {
-        gray_part(f, id, "fc-both-time", selector, Some(selector));
-        inner_edge(f, id, "fc-both-time", selector);
+        check(
+            f,
+            BOTH,
+            format!("both-dial-{part}"),
+            "fc-both-time",
+            selector,
+            Expect::color(prop, "GrayText"),
+        );
     }
+    check(
+        f,
+        BOTH,
+        "both-dial-pixels",
+        "fc-both-time",
+        ".sm-time-picker__dial-mark--active",
+        glyphs("Canvas", "GrayText"),
+    );
 
     let row = ListItem::new("x-row", "Reports")
         .selected(true)
