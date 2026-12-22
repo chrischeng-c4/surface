@@ -500,6 +500,35 @@ same:
   field; nothing leaves the window. This is style only: the markup has no new
   class.
 
+## Time picker: the fields are the control
+
+With the script, the hour and minute fields of the HTML time picker are the
+control ([issue 547](https://github.com/chrischeng-c4/surface/issues/547)).
+Update the markup, the script and the style sheet together. See the
+[time picker rules](material-web/pickers.md#time-picker-surface-time-picker).
+For an existing application:
+
+- The native `<input type="time">` is hidden to the eye. It stays in the form,
+  with its `name`, value and events. It has `tabindex="-1"` and
+  `aria-hidden="true"`. Focus on it, or a press on the label, goes to the hour.
+- Without the script only the native input shows.
+- A picker with no value shows `--`. It showed 09:00 before and sent nothing.
+  Its fields have no `value` and no `aria-valuenow`.
+- An hour that the user empties clears the time.
+- `change` fires only when the time is new. A step or a second digit that gives
+  the same time fired it before.
+- A missing or wrong time shows the message of the browser under the fields and
+  puts the focus on the hour, if it is the first invalid control of the form.
+  `checkValidity()` of the form or the input only asks: the script wraps it on
+  both nodes to know such a call. A call through the prototype acts as a submit.
+- Home and End set the lowest and highest value. AM and PM are one Tab stop with
+  the arrow keys.
+- `.sm-time-picker` has `position: relative`. A picker with an error or a
+  supporting text names it in `aria-describedby` of its fields.
+- The script wraps `value`, `valueAsNumber`, `valueAsDate`, `stepUp`, `stepDown`
+  and `setCustomValidity` on the native input itself, to see your writes. They
+  do what they did.
+
 ## Values that an element writes for the user
 
 A framework such as React defines `value` on the input node, and reports a

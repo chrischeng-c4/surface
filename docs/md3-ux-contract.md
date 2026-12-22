@@ -397,9 +397,6 @@ enhancement and Content Security Policy rules:
    - Every control emits standard semantic Light-DOM elements (`<button>`, `<a>`,
      `<input>`, `<select>`, `<dialog>`, `<details>`, `<nav>`, `<table>`,
      `<progress>`, `<hr>`).
-   - Not met today: the time picker's fields and dial are
-     drawn but do nothing. See
-     [behavior and keyboard](#behavior-and-keyboard-issue-509).
    - Without JavaScript, links navigate, submit buttons and forms validate and
      submit, radios/checkboxes/switches/selects/ranges work natively, and
      server-rendered `open(true)` dialogs, standard drawers, sheets, menus, and

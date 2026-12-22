@@ -248,6 +248,8 @@ pub fn time_picker<H: Host>(options: TimePickerOptions<'_, H>) -> Option<Node<H>
         native_input.push_event(Event::Change, handler);
     }
 
+    // With no value the fields say so: the script hides the native input.
+    let has_value = options.hour.is_some() || options.minute.is_some();
     let mut hour_input = Element::new("input")
         .attr("id", hour_id.clone())
         .attr("class", "sm-time-picker__segment sm-time-picker__hour")
@@ -257,8 +259,7 @@ pub fn time_picker<H: Host>(options: TimePickerOptions<'_, H>) -> Option<Node<H>
         .attr("aria-label", format!("{} hour", options.label))
         .attr("aria-valuemin", min_hour.to_string())
         .attr("aria-valuemax", max_hour.to_string())
-        .attr("aria-valuenow", display_hour.to_string())
-        .attr("value", format!("{display_hour:02}"))
+        .attr("placeholder", "--")
         .attr("maxlength", "2")
         .flag("data-sm-time-hour", true);
     let mut minute_input = Element::new("input")
@@ -270,14 +271,27 @@ pub fn time_picker<H: Host>(options: TimePickerOptions<'_, H>) -> Option<Node<H>
         .attr("aria-label", format!("{} minute", options.label))
         .attr("aria-valuemin", "0")
         .attr("aria-valuemax", "59")
-        .attr("aria-valuenow", minute.to_string())
-        .attr("value", format!("{minute:02}"))
+        .attr("placeholder", "--")
         .attr("maxlength", "2")
         .flag("data-sm-time-minute", true);
 
-    if options.disabled {
-        hour_input.push_flag("disabled", true);
-        minute_input.push_flag("disabled", true);
+    for (field, value) in [(&mut hour_input, display_hour), (&mut minute_input, minute)] {
+        if has_value {
+            field.push_attr("aria-valuenow", value.to_string());
+            field.push_attr("value", format!("{value:02}"));
+        }
+        if has_error {
+            field.push_flag("aria-invalid", true);
+        }
+        if let Some(ref sid) = support_id {
+            field.push_attr("aria-describedby", sid.clone());
+        }
+        if options.disabled {
+            field.push_flag("disabled", true);
+        }
+    }
+    if options.required {
+        hour_input.push_flag("aria-required", true);
     }
 
     let mut segments = Element::new("div")
