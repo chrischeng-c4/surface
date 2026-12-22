@@ -392,7 +392,13 @@ same:
 - A modal picker keeps 16 px to each side of a narrow window.
 - On a narrow screen the days get smaller and the header may wrap, so the dialog
   does not scroll sideways.
-- The two inputs of a range on the page stand in one row, under their labels.
+- The two inputs of a range on the page are outlined fields like the single
+  picker (a 1 px `outline` edge, `error` in the error state, a `CanvasText` edge
+  in forced colors, the same height and density), in one row under their
+  labels, with the toggle in that row. In a window narrower than 360 px they
+  stack, each under its label, and the toggle stays at the end of the first
+  field; nothing leaves the window. This is style only: the markup has no new
+  class.
 
 ## Modals cover the page layers
 

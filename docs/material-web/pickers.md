@@ -154,6 +154,13 @@ does.
 | Right-to-left | Year grid and its arrows mirror; the header, the fields, their labels and the buttons follow the page. The digits of a date field stay as the browser writes them | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Forced colors | Today has a 1 px `ButtonText` edge; the selected year is `Highlight` with `HighlightText`; a disabled OK is `GrayText`; a field has a `CanvasText` edge, and the error text carries the error | Platform | Met |
 
+A range on the page draws each of its two inputs as the outlined field of the
+single picker: the same edge, radius, fill and height (so density follows), the
+`error` edge with `error`, and a `CanvasText` edge in forced colors. The label
+stays above and the toggle sits in the row of the inputs. In a window narrower
+than 360 px the two fields stack, label over field, with the toggle at the end
+of the first field. The markup is the same; the rules are style only.
+
 On a narrow screen (under about 372 px) the seven columns do not fit at 40 px:
 the day stays a circle and gets smaller (about 33 px at 320 px), while its row
 and touch target stay 40 px high. When the month title and the header buttons

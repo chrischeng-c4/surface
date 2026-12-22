@@ -7715,14 +7715,51 @@
     gap: 4px 8px;
   }
 
+  /* Each input is an outlined field, as the control of the single picker. */
   .sm-date-picker__field--range .sm-date-picker__input {
+    box-sizing: border-box;
     inline-size: 100%;
     align-self: center;
+    padding-inline: 12px;
+    min-block-size: max(
+      calc(var(--sm-text-field-min-height, 56px) + var(--sm-density-step, 0px)),
+      var(--sm-text-field-min-visual-height, 40px)
+    );
+    border: 1px solid var(--md-sys-color-outline);
+    border-radius: var(--md-sys-shape-corner-extra-small, 4px);
+    background-color: var(--md-sys-color-surface);
+  }
+
+  .sm-date-picker--error .sm-date-picker__field--range .sm-date-picker__input {
+    border-color: var(--md-sys-color-error);
   }
 
   .sm-date-picker__field--range .sm-date-picker__toggle {
     grid-row: 2;
     align-self: center;
+  }
+
+  /* Under 360 px two fields do not fit in a row. Each label and field takes a
+     row, the toggle stays at the end of the first field, and nothing leaves
+     the window. */
+  @media (max-width: 360px) {
+    .sm-date-picker__field--range {
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-rows: none;
+      grid-auto-flow: row;
+    }
+
+    .sm-date-picker__field--range .sm-date-picker__label {
+      grid-column: 1 / -1;
+    }
+
+    .sm-date-picker__field--range .sm-date-picker__input {
+      grid-column: 1;
+    }
+
+    .sm-date-picker__field--range .sm-date-picker__toggle {
+      grid-column: 2;
+    }
   }
 
   .sm-date-picker__label {
@@ -8197,7 +8234,8 @@
     }
 
     .sm-date-picker__surface,
-    .sm-date-picker__control {
+    .sm-date-picker__control,
+    .sm-date-picker__field--range .sm-date-picker__input {
       border: 1px solid CanvasText;
       box-shadow: none;
     }

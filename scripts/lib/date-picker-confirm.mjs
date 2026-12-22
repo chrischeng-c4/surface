@@ -385,16 +385,20 @@ export const confirmChecks = async (tools) => {
     await toggle("sept");
     is("320 px with a coarse pointer: no sideways scroll", (await sizes("sept")).over, 0);
     await send("Emulation.setTouchEmulationEnabled", { enabled: false });
-    /** The two labels, the two inputs and the toggle of a range on the page. */
-    const rows = () =>
+    /** The labels, the inputs and the toggle of a range on the page. */
+    const rows = (stacked) =>
       evaluate(`(() => { const box = (e) => e.getBoundingClientRect(); const [a, b] = ${all("plainpair", "input[name]")}.map(box);
         const [c, d] = ${all("plainpair", ".sm-date-picker__label")}.map(box); const t = box(${q("plainpair", "[data-sm-date-toggle]")});
-        return [Math.abs(a.top - b.top) < 1, Math.abs(c.top - d.top) < 1, c.bottom <= a.top, Math.abs(c.left - a.left) < 1,
-          Math.abs(t.top + t.height / 2 - (a.top + a.height / 2)) < 1, document.documentElement.scrollWidth <= innerWidth]; })()`);
+        const inside = [a, b, c, d, t].every((r) => r.left >= 0 && r.right <= innerWidth);
+        const centred = Math.abs(t.top + t.height / 2 - (a.top + a.height / 2)) < 1;
+        const edge = ${all("plainpair", "input[name]")}.every((e) => getComputedStyle(e).borderTopWidth === "1px" && getComputedStyle(e).borderTopLeftRadius === "4px");
+        const labels = c.bottom <= a.top && Math.abs(c.left - a.left) < 1 && d.bottom <= b.top && Math.abs(d.left - b.left) < 1;
+        const row = ${stacked} ? b.top >= a.bottom && Math.abs(a.left - b.left) < 1 && a.width > 200 : Math.abs(a.top - b.top) < 1 && b.left >= a.right;
+        return [inside, centred, edge, labels, row, document.documentElement.scrollWidth <= innerWidth]; })()`);
     for (const width of [320, 1280]) {
       await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false });
       await start(form("plainpair"));
-      is(`${width} px: the range inputs are one row under their labels, the toggle centred on them`, await rows(), [true, true, true, true, true, true]);
+      is(`${width} px: outlined inputs under their labels, the toggle on the first row of inputs, ${width === 320 ? "stacked" : "side by side"}, all inside the window`, await rows(width === 320), [true, true, true, true, true, true]);
     }
     await send("Emulation.clearDeviceMetricsOverride");
   });
