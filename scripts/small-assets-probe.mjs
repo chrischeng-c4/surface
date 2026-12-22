@@ -18,7 +18,7 @@ const rules = (css) =>
     sheet.replaceSync(${JSON.stringify(css)});
     const flat = (text) => text.replace(/\\s+/g, " ");
     const all = (list) => [...list].flatMap((rule) =>
-      rule.cssRules?.length ? [flat(rule.cssText.split("{")[0]), ...all(rule.cssRules)] : [flat(rule.cssText)]);
+      rule.cssRules?.length && !rule.selectorText ? [flat(rule.cssText.split("{")[0]), ...all(rule.cssRules)] : [flat(rule.cssText)]);
     return all(sheet.cssRules);
   })()`);
 const [full, small] = [await rules(read("css/surface-material.css")), await rules(read("css/surface-material.min.css"))];
