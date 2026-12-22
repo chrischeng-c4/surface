@@ -122,6 +122,10 @@ pub enum ButtonAction<H: Host> {
     Link(Href),
     /// Native `<button type="button">` bound to a host click handler.
     Command(H::Handler),
+    /// Native `<button type="button">` with no handler: a `data-sm-*`
+    /// attribute or a script of the page gives it an action. It sends no form,
+    /// and without JavaScript it does nothing.
+    Script,
 }
 
 /// Options for an Expressive Material 3 button.
@@ -407,6 +411,7 @@ fn build_button<H: Host>(
             el.push_attr("type", "button");
             el.push_event(Event::Click, handler);
         }
+        ButtonAction::Script => el.push_attr("type", "button"),
     }
 
     el.push_attr("class", class);

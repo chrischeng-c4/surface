@@ -170,6 +170,7 @@ pub fn fab<H: Host>(options: FabOptions<'_, H>) -> Option<Node<H>> {
             el.push_attr("type", "button");
             el.push_event(Event::Click, handler);
         }
+        ButtonAction::Script => el.push_attr("type", "button"),
     }
 
     el.push_attr("class", classes.join(" "));
@@ -310,6 +311,7 @@ pub fn extended_fab<H: Host>(options: ExtendedFabOptions<'_, H>) -> Option<Node<
             el.push_attr("type", "button");
             el.push_event(Event::Click, handler);
         }
+        ButtonAction::Script => el.push_attr("type", "button"),
     }
 
     el.push_attr("class", classes.join(" "));
@@ -501,6 +503,7 @@ pub fn fab_menu<H: Host>(options: FabMenuOptions<'_, H>) -> Option<Node<H>> {
                 action_el.push_attr("type", "button");
                 action_el.push_event(Event::Click, handler);
             }
+            ButtonAction::Script => action_el.push_attr("type", "button"),
         }
         if entry.disabled {
             if is_link {

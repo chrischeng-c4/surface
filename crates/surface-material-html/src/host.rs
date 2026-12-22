@@ -18,8 +18,9 @@ pub trait Host {
 
 /// Standalone host for pure HTML rendering with no runtime event handlers.
 ///
-/// Because `Handler` is [`Infallible`], callers cannot construct a
-/// JavaScript-only command button under `Plain`.
+/// Because `Handler` is [`Infallible`], callers cannot construct a `Command`
+/// action under `Plain`. The action `Script` writes a `type="button"` with no
+/// handler.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Plain;
 

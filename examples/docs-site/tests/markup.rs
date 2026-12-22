@@ -544,7 +544,7 @@ fn the_note_says_what_else_a_page_needs() {
         .filter(|v| v.texts.values().any(|t| t.contains("type=\"submit\"")))
         .map(|v| v.family)
         .collect();
-    assert_eq!(submits, BTreeSet::from(["buttons", "dialogs", "menus"]));
+    assert_eq!(submits, BTreeSet::from(["buttons"]));
 }
 
 #[test]

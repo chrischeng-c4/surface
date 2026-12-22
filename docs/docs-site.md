@@ -245,7 +245,7 @@ that the browser drops.
 <surface-button class="sm-button-host">
   <button
       id="delete-trigger"
-      type="submit"
+      type="button"
       class="sm-button sm-button--filled sm-button--small sm-button--round"
       data-sm-dialog-open="delete"><span class="sm-button__label">Delete item</span></button>
 </surface-button>
@@ -309,8 +309,9 @@ the copied dialog cannot be opened.
 
 The sentences about `type="submit"` are only on a page whose markup has such a
 button. The template decides that from the markup of the page's combinations.
-On 2026-12-20 these are Button, Dialogs and Menus. The template takes the
-trigger sentence from the overlay declaration and names no component.
+On 2026-12-22 this is Button only: the stories of dialogs and menus use the
+action `Script`. The template takes the trigger sentence from the overlay
+declaration and names no component.
 
 The link is absolute, as the other links to the repository are. The link tests
 skip `https://` links. A test of its own covers this one: the path below

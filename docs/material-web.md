@@ -222,6 +222,11 @@ A button gets one action:
 | `Submit { name, value }` | `<button type="submit">` | Yes |
 | `Link(Href)` | `<a href>` | Yes |
 | `Command(handler)` | `<button type="button">` | No |
+| `Script` | `<button type="button">` | No |
+
+Use `Script` when the page itself gives the button its action: a `data-sm-*`
+attribute that opens or closes a part, or a script of your own. It needs no
+handler, so the `Plain` host can write it. It sends no form.
 
 A toggle can also be a submit button. The server changes the state and
 sends the page again.

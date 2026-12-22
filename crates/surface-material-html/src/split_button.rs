@@ -185,6 +185,7 @@ pub fn split_button<H: Host>(options: SplitButtonOptions<'_, H>) -> Option<Node<
             leading.push_attr("type", "button");
             leading.push_event(Event::Click, handler);
         }
+        ButtonAction::Script => leading.push_attr("type", "button"),
     }
     leading.push_attr("class", "sm-split-button__leading");
     if is_link && options.disabled {
