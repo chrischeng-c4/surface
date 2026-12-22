@@ -561,7 +561,7 @@ function applyViewportFlip(
     ? clip.right
     : document.documentElement.clientWidth - VIEWPORT_SAFE_INSET;
   const place = (/** @type {"start" | "end"} */ align) => {
-    rootEl.setAttribute("data-sm-placement", `${vertical === "above" ? "top" : "bottom"}-${align}`);
+    writePlacement(rootEl, `${vertical === "above" ? "top" : "bottom"}-${align}`);
     rootEl.setAttribute("data-sm-align", align);
     const rect = popupEl.getBoundingClientRect();
     return { rect, fits: rect.left >= left - 0.5 && rect.right <= right + 0.5 };
@@ -573,19 +573,35 @@ function applyViewportFlip(
   shift(/** @type {HTMLElement} */ (popupEl).offsetLeft + moved);
 }
 
-/** The placement that the server wrote, before a popup was flipped. */
-const serverPlacement = new WeakMap();
+/**
+ * For each popup root: the side that the server or the application wants, and
+ * what the script last wrote over it.
+ * @type {WeakMap<Element, { wanted: string, written: string }>}
+ */
+const placements = new WeakMap();
 
 /**
+ * The side to try first. A value that the script did not write is a new wish.
  * @param {Element} root
  * @param {string} fallback
  * @returns {string}
  */
 function preferredPlacement(root, fallback) {
-  if (!serverPlacement.has(root)) {
-    serverPlacement.set(root, root.getAttribute("data-sm-placement") || fallback);
-  }
-  return serverPlacement.get(root);
+  const now = root.getAttribute("data-sm-placement") || fallback;
+  const known = placements.get(root);
+  if (known?.written === now) return known.wanted;
+  placements.set(root, { wanted: now, written: now });
+  return now;
+}
+
+/**
+ * @param {Element} root
+ * @param {string} placement
+ */
+function writePlacement(root, placement) {
+  root.setAttribute("data-sm-placement", placement);
+  const known = placements.get(root);
+  if (known) known.written = placement;
 }
 
 /**
@@ -602,6 +618,7 @@ function preferredPlacement(root, fallback) {
  *   signal: AbortSignal,
  *   again?: boolean,
  *   standIn?: (lost: Element) => HTMLElement | null,
+ *   prefer?: () => ["below" | "above", "start" | "end"],
  * }} cfg
  */
 function attachMenuController(cfg) {
@@ -617,6 +634,7 @@ function attachMenuController(cfg) {
     signal,
     again,
     standIn,
+    prefer,
   } = cfg;
 
   if (list.id) {
@@ -644,7 +662,8 @@ function attachMenuController(cfg) {
   const shift = createPopupShift(list, root, signal);
   const place = () => {
     if (isOpen()) {
-      applyViewportFlip(trigger, list, root, preferredVertical, preferredAlign, shift);
+      const [vertical, align] = prefer?.() ?? [preferredVertical, preferredAlign];
+      applyViewportFlip(trigger, list, root, vertical, align, shift);
     }
   };
   /** After the layout settled: a dialog around the menu measures itself first. */
@@ -1227,7 +1246,7 @@ const OVERLAY_HOSTS =
 
 /**
  * The control in the overlay that has the focus, the innermost overlay around
- * it and the box that scrolls it.
+ * it and the box of the overlay that scrolls.
  * @type {WeakMap<Element, { control: Element, owner: Element | null, box: Element | null }>}
  */
 const overlayFocus = new WeakMap();
@@ -1243,10 +1262,12 @@ function followFocus(host, signal) {
   const remember = () => {
     const control = activeIn(host);
     if (control && host.contains(control)) {
+      const boxes = ".sm-dialog__content, .sm-drawer__panel, .sm-sheet__surface";
       overlayFocus.set(host, {
         control,
         owner: control.closest(OVERLAY_HOSTS),
-        box: control.closest(".sm-dialog__content, .sm-drawer__panel, .sm-sheet__surface"),
+        // A control beside the box, such as an action of a dialog, too.
+        box: control.closest(boxes) || host.querySelector(boxes),
       });
     }
   };
@@ -2445,9 +2466,12 @@ export class SurfaceSplitButtonElement extends SurfaceElement {
     );
     if (!root || !trigger || !list) return;
 
-    const placement = preferredPlacement(root, "bottom-end");
-    const preferredVertical = placement.startsWith("top") ? "above" : "below";
-    const preferredAlign = placement.endsWith("start") ? "start" : "end";
+    /** @returns {["below" | "above", "start" | "end"]} */
+    const prefer = () => {
+      const placement = preferredPlacement(root, "bottom-end");
+      return [placement.startsWith("top") ? "above" : "below", placement.endsWith("start") ? "start" : "end"];
+    };
+    const [preferredVertical, preferredAlign] = prefer();
 
     this._menu = attachMenuController({
       host: this,
@@ -2455,6 +2479,7 @@ export class SurfaceSplitButtonElement extends SurfaceElement {
       trigger,
       list,
       openClass: "sm-split-button--open",
+      prefer,
       // The leading button is no part of the menu.
       standIn: (lost) =>
         lost.matches(".sm-split-button__leading")
@@ -3930,11 +3955,29 @@ export class SurfaceCarouselElement extends SurfaceElement {
     this._follow = () => {
       const items = slides();
       if (items.length === known.length && items.every((el, i) => el === known[i])) return;
+      const fresh = !items.some((el) => known.includes(el));
       known = items;
       const marked = items.findIndex((el) => el.getAttribute("tabindex") === "0");
       activeIdx = marked >= 0 ? marked : Math.max(0, Math.min(items.length - 1, activeIdx));
       if (items.length) applyRovingTabindex(items, activeIdx, false);
       syncButtons();
+      // All slides are new and the track still stands where the old ones were.
+      // Slides that were added leave the position of the user.
+      if (!fresh || !items.length) return;
+      const current = items[activeIdx];
+      // The track only: `scrollIntoView` would move the page too.
+      const toMarked = () => {
+        if (signal.aborted || !current.isConnected) return;
+        if (scrollTimer !== null) clearTimeout(scrollTimer);
+        scrollTimer = null;
+        const to = current.getBoundingClientRect();
+        const from = track.getBoundingClientRect();
+        const by = isRtl(track) ? to.right - from.right : to.left - from.left;
+        track.scrollTo({ left: track.scrollLeft + by, behavior: "instant" });
+      };
+      toMarked();
+      // A smooth scroll that still ran can move the track once more.
+      requestAnimationFrame(() => requestAnimationFrame(toMarked));
     };
 
     syncButtons();
@@ -4084,7 +4127,6 @@ export class SurfaceTooltipElement extends SurfaceElement {
     );
     if (!root || !trigger || !popup) return;
 
-    const preferred = preferredPlacement(root, "top");
     const isRich = root.classList.contains("sm-tooltip--rich");
 
     // Link aria-describedby directly onto inner focusable control when present.
@@ -4159,7 +4201,8 @@ export class SurfaceTooltipElement extends SurfaceElement {
     const flipPlacement = () => {
       if (typeof window === "undefined") return;
       shift?.(null);
-      root.setAttribute("data-sm-placement", preferred);
+      const preferred = preferredPlacement(root, "top");
+      writePlacement(root, preferred);
       const trigRect = trigger.getBoundingClientRect();
       const vw = window.innerWidth || 0;
       const vh = window.innerHeight || 0;
@@ -4187,7 +4230,7 @@ export class SurfaceTooltipElement extends SurfaceElement {
           if (space[other] >= need) next = other;
           else next = trigRect.top - popup.offsetHeight < minTop ? "bottom" : "top";
         }
-        root.setAttribute("data-sm-placement", next);
+        writePlacement(root, next);
         if (next === "start" || next === "end") return;
       }
       keepInside();
@@ -4199,7 +4242,7 @@ export class SurfaceTooltipElement extends SurfaceElement {
       } else if (next === "bottom" && trigRect.bottom + height > maxBottom) {
         next = "top";
       }
-      root.setAttribute("data-sm-placement", next);
+      writePlacement(root, next);
       if (next !== side) {
         // A popup on the other side can have given its box a scroll bar, which
         // moved the trigger.

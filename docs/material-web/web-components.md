@@ -60,7 +60,9 @@ exported via `ELEMENTS_JS` and `ELEMENTS_JS_HASH` in
 ## Module exports (`surface-elements.js`)
 
 - `SURFACE_ELEMENT_REGISTRY`: `Map<string, CustomElementConstructor>` of all registered tags.
-- `SurfaceElement`: base `HTMLElement` subclass with `mount(signal, again)` and `unmount()` hooks. `static parts` lists the selectors of the nodes that `mount` holds; see [content that the application replaces](#content-that-the-application-replaces-issue-549).
+- `SurfaceElement`: base `HTMLElement` subclass with `mount(signal, again)` and `unmount()` hooks. `static parts` lists the selectors of the nodes that `mount` holds; see [content that the application replaces](#content-that-the-application-replaces-issue-549). Two more hooks belong to it, and both do nothing in the base class:
+  - `contentChanged()` runs when nodes below the host came or went, after a new `mount` if one was due.
+  - `_replaced()` runs after `unmount()` and before a new `mount` for a new part, not when the element leaves the page. It finishes what an old listener would have done later, such as the `close` event of a dialog.
 - `registerSurfaceElement(tagName, ElementClass)`: registers a tag in `SURFACE_ELEMENT_REGISTRY` and `customElements` if not yet defined.
 - `defineSurfaceElements()`: registers all built-in custom elements (called automatically on import).
 
@@ -152,10 +154,13 @@ The state comes from the new HTML: the open state, the selection and the value.
 - A tooltip that was open for a trigger that is gone closes. A tooltip that
   waited to open still opens if the pointer is on its trigger.
 - A tooltip and a split button keep the side that the server wrote as their
-  preferred side, also after they flipped.
+  preferred side, also after they flipped. A `data-sm-placement` that differs
+  from what the script wrote last, for example from the application or a morph,
+  is the new preferred side.
 - A new tab list decides which panel shows. A new counter of a text field shows
   the count of the field.
 - New slides in a carousel need no new start: the buttons and keys follow them.
+  If all slides are new, the track scrolls to the one with `tabindex="0"`.
 - A dialog, sheet or drawer that `close()` closed gives the focus back and says
   it is closed, also when its host is emptied in the same task.
 
