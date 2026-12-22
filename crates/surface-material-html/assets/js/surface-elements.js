@@ -5157,7 +5157,7 @@ export class SurfaceTimePickerElement extends SurfaceElement {
   mount(signal) {
     const root = this.querySelector(".sm-time-picker");
     const dial = /** @type {HTMLElement | null} */ (
-      this.querySelector(".sm-time-picker > .sm-time-picker__dial")
+      this.querySelector(".sm-time-picker .sm-time-picker__dial")
     );
     const nativeInput = /** @type {HTMLInputElement | null} */ (
       this.querySelector("[data-sm-time-native]")
@@ -5176,7 +5176,11 @@ export class SurfaceTimePickerElement extends SurfaceElement {
         ["[data-sm-time-native]", nativeInput],
         ["[data-sm-time-hour]", hourInput],
         ["[data-sm-time-minute]", minuteInput],
-        [".sm-time-picker > .sm-time-picker__dial", dial],
+        [".sm-time-picker .sm-time-picker__dial", dial],
+        ...["hour", "minute", "period"].map((name) => {
+          const selector = `[data-sm-time-column="${name}"]`;
+          return [selector, this.querySelector(selector)];
+        }),
       ];
       const replaced = new MutationObserver(() => {
         if (parts.some(([selector, el]) => this.querySelector(selector) !== el)) {
@@ -5263,8 +5267,26 @@ export class SurfaceTimePickerElement extends SurfaceElement {
         set(dial.querySelector(`.sm-time-picker__dial-${part}`), { cx: x, cy: y });
       }
     };
+
+    /** The columns of the scroll mode: name, rows, and how to move them. */
+    const columns = [];
+    /** Mark the rows of the time, and move the columns whose row is new. */
+    const drawColumns = (shownHour, behavior) => {
+      const values = { hour: shownHour, minute, period: pm ? "pm" : "am" };
+      for (const column of columns) {
+        const value = String(values[column.name]);
+        const index = column.rows.findIndex((row) => row.getAttribute("data-sm-scroll-value") === value);
+        column.rows.forEach((row, i) => {
+          row.classList.toggle("sm-scroll-field__option--active", i === index);
+        });
+        // The user may be scrolling another column than the one that changed.
+        if (index === column.index) continue;
+        column.index = index;
+        column.show(behavior);
+      }
+    };
     /** Draw the state. It writes nothing to the form. */
-    const show = () => {
+    const show = (behavior) => {
       if (hour24 !== null) pm = hour24 >= 12;
       const shownHour = hour24 === null ? null : is12h ? hour24 % 12 || 12 : hour24;
       setField(hourInput, shownHour);
@@ -5280,6 +5302,7 @@ export class SurfaceTimePickerElement extends SurfaceElement {
       }
       if (chosen) applyRovingTabindex(periods(), periods().indexOf(chosen), false);
       drawDial(shownHour);
+      drawColumns(shownHour, behavior);
     };
 
     // The message of the browser, in the text under the fields.
@@ -5349,7 +5372,7 @@ export class SurfaceTimePickerElement extends SurfaceElement {
       editing = null;
       if (hour24 !== null) minute ??= 0;
       syncNative();
-      show();
+      show("smooth");
       if (nativeInput.value === committed) return;
       committed = nativeInput.value;
       nativeInput.dispatchEvent(new Event("change", { bubbles: true }));
@@ -5393,6 +5416,40 @@ export class SurfaceTimePickerElement extends SurfaceElement {
       hour24 = (hour24 % 12) + (pm ? 12 : 0);
       commit();
     };
+
+    for (const el of root.querySelectorAll("[data-sm-time-column]")) {
+      const name = el.getAttribute("data-sm-time-column");
+      const rows = Array.from(el.children);
+      const pick = (index) => {
+        const value = rows[index]?.getAttribute("data-sm-scroll-value");
+        if (!value) return;
+        if (name === "period") {
+          setPeriod(value === "pm");
+          return;
+        }
+        if (name === "hour") setHour(Number(value));
+        else minute = Number(value);
+        commit();
+      };
+      const isLocked = () => nativeInput.matches(":disabled");
+      const column = { name, rows, index: -1, show: () => {} };
+      columns.push(column);
+      const { show: scroll } = attachScrollColumn(/** @type {HTMLElement} */ (el), {
+        signal,
+        selected: () => column.index,
+        isLocked,
+        pick,
+      });
+      column.show = scroll;
+      el.addEventListener(
+        "click",
+        (event) => {
+          const row = event.target instanceof Element ? event.target.closest("li") : null;
+          if (row && !isLocked()) pick(rows.indexOf(row));
+        },
+        { signal }
+      );
+    }
 
     const move = (to) => {
       to.focus();
@@ -5507,11 +5564,11 @@ export class SurfaceTimePickerElement extends SurfaceElement {
       "pointerdown",
       (event) => {
         if (drag || event.button !== 0 || !event.isPrimary || isDisabledEl(dial)) return;
+        dial.classList.remove("sm-time-picker__dial--keys");
         const value = valueAt(event);
         if (value === null) return;
         // The field that had the focus is done before the press counts.
         dial.focus({ preventScroll: true, focusVisible: false });
-        dial.classList.remove("sm-time-picker__dial--keys");
         drag = { id: event.pointerId, hour24, minute, text: nativeInput.value, value: null };
         // An event that a script made has no pointer to capture.
         try {
