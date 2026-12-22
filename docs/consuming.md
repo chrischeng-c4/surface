@@ -229,9 +229,9 @@ last tag and still differ from it.
 - Set the direction with the `dir` attribute. The CSS property `direction` does
   not mirror symbols, sliders, switches or the other parts that follow `:dir()`.
 - The stylesheet does not set the font of the page body. Set your own.
-- Buttons and menu entries with the action `Submit` have `type="submit"`. In a
-  form they send it. The action `Script` writes `type="button"`: it sends no
-  form, and does nothing without a script.
+- A button or menu entry with `type="submit"` sends the form that it is in. Use
+  `type="button"` where you do not want that. It does nothing without a script.
+  The builders call these two actions `Submit` and `Script`.
 - `data-sm-density="-1"` to `"-3"` on an element makes it and its content
   denser.
 - Without the script, native inputs and labels still work. A closed menu or

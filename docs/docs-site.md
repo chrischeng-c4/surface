@@ -309,9 +309,9 @@ the copied dialog cannot be opened.
 
 The sentences about `type="submit"` are only on a page whose markup has such a
 button. The template decides that from the markup of the page's combinations.
-On 2026-12-22 this is Button only: the
-stories of dialogs and menus use the action `Script`. The template takes the
-trigger sentence from the overlay declaration and names no component.
+On 2026-12-22 this is Button only: the stories of dialogs and menus use the
+action `Script`. The template takes the trigger sentence from the overlay
+declaration and names no component.
 
 The link is absolute, as the other links to the repository are. The link tests
 skip `https://` links. A test of its own covers this one: the path below

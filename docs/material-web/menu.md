@@ -85,11 +85,11 @@ invalid `SubmitAction::form` ID, or invalid `data-*` attributes.
 ## Usage
 
 A menu shows a temporary list of actions next to a trigger control. An item is
-a link, a form submit button or a command.
+a link, a form submit button, a command, or a button for a script of the page.
 
 | Mode | Behavior |
 | --- | --- |
-| JavaScript off | A server-rendered `open(true)` menu displays its links and submit buttons directly; all `Link` and `Submit` items work natively. A `Command` item does nothing. |
+| JavaScript off | A server-rendered `open(true)` menu displays its links and submit buttons directly; all `Link` and `Submit` items work natively. A `Command` or `Script` item does nothing. |
 | JavaScript on (`<surface-menu>`) | Trigger click toggles open/close and focuses the first enabled item. Clicking an enabled item or outside closes the menu. |
 
 ## Accessibility
