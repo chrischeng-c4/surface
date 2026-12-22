@@ -1,6 +1,6 @@
 # Delivery stages
 
-## Component releases
+## Landing components
 
 Land each verified Material component through its own pull request to
 `main`. Include required shared changes and name their purpose in the
