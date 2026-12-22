@@ -5,6 +5,25 @@
     flex-direction: column;
     gap: 10px;
     max-inline-size: 328px;
+    position: relative;
+  }
+
+  /* Without the script the native input is the control. With it the fields are,
+     and the input stays in the form: hidden to the eye only. */
+  surface-time-picker:not(:defined) :is(.sm-time-picker__segments, .sm-time-picker__dial) {
+    display: none;
+  }
+
+  surface-time-picker:defined
+    .sm-time-picker__native[data-sm-time-native]:has(~ .sm-time-picker__segments) {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    min-block-size: 0;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 
   .sm-time-picker__label {
@@ -72,6 +91,11 @@
     font-size: var(--md-sys-typescale-display-medium-size);
     line-height: var(--md-sys-typescale-display-medium-line-height);
     text-align: center;
+  }
+
+  .sm-time-picker__segment::placeholder {
+    color: inherit;
+    opacity: 1;
   }
 
   .sm-time-picker__segment:focus-visible,

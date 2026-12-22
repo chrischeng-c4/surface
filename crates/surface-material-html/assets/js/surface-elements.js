@@ -5117,8 +5117,9 @@ export class SurfaceDatePickerElement extends SurfaceElement {
 }
 
 /**
- * `<surface-time-picker>`: Spinbutton stepping, unit switching, auto-advance,
- * dial selection, and bidirectional sync with native `<input type="time">`.
+ * `<surface-time-picker>`: the hour and minute fields, AM and PM and the dial.
+ * The native `<input type="time">` stays the form value and is hidden to the
+ * eye; the fields follow it.
  */
 export class SurfaceTimePickerElement extends SurfaceElement {
   mount(signal) {
@@ -5136,67 +5137,167 @@ export class SurfaceTimePickerElement extends SurfaceElement {
 
     const is12h = root.getAttribute("data-sm-time-format") === "12h";
     const dial = root.querySelector(".sm-time-picker__dial");
+    const periods = () =>
+      /** @type {HTMLElement[]} */ (Array.from(root.querySelectorAll("[data-sm-time-period]")));
+    const chosenPeriod = () =>
+      periods().find((el) => el.getAttribute("data-sm-time-period") === (pm ? "pm" : "am"));
 
-    let hour24 = Number.parseInt(root.getAttribute("data-sm-hour") || "9", 10) || 0;
-    let minute = Number.parseInt(root.getAttribute("data-sm-minute") || "0", 10) || 0;
+    // What the fields show. `null` is a field with no value; the form has a
+    // value only with an hour.
+    /** @type {number | null} */
+    let hour24 = null;
+    /** @type {number | null} */
+    let minute = null;
+    let pm = false;
 
     const pad2 = (n) => String(n).padStart(2, "0");
+    const formValue = () => (hour24 === null ? "" : `${pad2(hour24)}:${pad2(minute ?? 0)}`);
 
-    const syncAll = (emitChange) => {
-      const isPm = hour24 >= 12;
-      const dispHour = is12h ? (hour24 % 12 === 0 ? 12 : hour24 % 12) : hour24;
-      hourInput.value = pad2(dispHour);
-      hourInput.setAttribute("aria-valuenow", String(dispHour));
-      minuteInput.value = pad2(minute);
-      minuteInput.setAttribute("aria-valuenow", String(minute));
-      writeForUser(nativeInput, `${pad2(hour24)}:${pad2(minute)}`);
-      root.setAttribute("data-sm-hour", String(hour24));
-      root.setAttribute("data-sm-minute", String(minute));
-
-      for (const btn of root.querySelectorAll("[data-sm-time-period]")) {
-        const period = btn.getAttribute("data-sm-time-period");
-        const active = (period === "pm") === isPm;
-        btn.classList.toggle("sm-time-picker__period-btn--active", active);
-        btn.setAttribute("aria-pressed", active ? "true" : "false");
+    const setField = (field, value) => {
+      const text = value === null ? "" : pad2(value);
+      if (field.value !== text) field.value = text;
+      if (value === null) field.removeAttribute("aria-valuenow");
+      else field.setAttribute("aria-valuenow", String(value));
+    };
+    /** Draw the state. It writes nothing to the form. */
+    const show = () => {
+      if (hour24 !== null) pm = hour24 >= 12;
+      const shownHour = hour24 === null ? null : is12h ? hour24 % 12 || 12 : hour24;
+      setField(hourInput, shownHour);
+      setField(minuteInput, minute);
+      if (hour24 !== null) {
+        root.setAttribute("data-sm-hour", String(hour24));
+        root.setAttribute("data-sm-minute", String(minute ?? 0));
       }
-
+      const chosen = chosenPeriod();
+      for (const btn of periods()) {
+        btn.classList.toggle("sm-time-picker__period-btn--active", btn === chosen);
+        btn.setAttribute("aria-pressed", btn === chosen ? "true" : "false");
+      }
+      if (chosen) applyRovingTabindex(periods(), periods().indexOf(chosen), false);
       if (dial) {
-        const step = dispHour % 12;
-        dial.setAttribute("data-sm-dial-step", String(step));
+        const step = shownHour === null ? null : shownHour % 12;
+        if (step === null) dial.removeAttribute("data-sm-dial-step");
+        else dial.setAttribute("data-sm-dial-step", String(step));
         for (const mark of dial.querySelectorAll("[data-sm-dial-value]")) {
           const val = Number.parseInt(mark.getAttribute("data-sm-dial-value") || "0", 10);
-          const active = val % 12 === step;
+          const active = step !== null && val % 12 === step;
           mark.classList.toggle("sm-time-picker__dial-mark--active", active);
           mark.setAttribute("aria-selected", active ? "true" : "false");
         }
       }
-
-      if (emitChange) {
-        committed = nativeInput.value;
-        nativeInput.dispatchEvent(new Event("change", { bubbles: true }));
-      }
     };
 
-    // The value the form would submit, kept current on every keystroke.
+    // The message of the browser, in the text under the fields.
+    let support = /** @type {HTMLElement | null} */ (
+      root.querySelector(".sm-time-picker__support")
+    );
+    /** What to put back when the time is valid again. */
+    let undoMessage = null;
+    const showMessage = () => {
+      if (!undoMessage) {
+        const made = !support;
+        if (!support) {
+          support = document.createElement("p");
+          support.className = "sm-time-picker__support";
+          support.id = `${root.id || nativeInput.id || "sm-time"}-support`;
+          root.append(support);
+        }
+        const box = support;
+        const text = box.textContent;
+        const hadError = root.classList.contains("sm-time-picker--error");
+        for (const field of [hourInput, minuteInput]) {
+          field.setAttribute("aria-invalid", "true");
+          field.setAttribute("aria-describedby", box.id);
+        }
+        root.classList.add("sm-time-picker--error");
+        undoMessage = () => {
+          for (const field of [hourInput, minuteInput]) {
+            if (!hadError) field.removeAttribute("aria-invalid");
+            if (made) field.removeAttribute("aria-describedby");
+          }
+          if (!hadError) root.classList.remove("sm-time-picker--error");
+          if (made) {
+            box.remove();
+            support = null;
+          } else {
+            box.textContent = text;
+          }
+        };
+      }
+      if (support) support.textContent = nativeInput.validationMessage;
+    };
+    const checkMessage = () => {
+      if (!undoMessage || !nativeInput.validity.valid) return;
+      undoMessage();
+      undoMessage = null;
+    };
+
+    // The value of the last commit. The form value itself is kept current on
+    // every keystroke.
     let committed = nativeInput.value;
     const syncNative = () => {
-      writeForUser(nativeInput, `${pad2(hour24)}:${pad2(minute)}`);
+      const value = formValue();
+      if (nativeInput.value !== value) writeForUser(nativeInput, value);
+      checkMessage();
+    };
+    /** The user is done with a value: draw it, and one `change` if it is new. */
+    const commit = () => {
+      if (hour24 !== null) minute ??= 0;
+      syncNative();
+      show();
+      if (nativeInput.value === committed) return;
+      committed = nativeInput.value;
+      nativeInput.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    /** Take what the native input holds. */
+    const follow = () => {
+      const [h, m] = nativeInput.value.split(":").map((part) => Number.parseInt(part, 10));
+      const some = Number.isFinite(h) && Number.isFinite(m);
+      hour24 = some ? h : null;
+      minute = some ? m : null;
+      committed = nativeInput.value;
+      show();
+      checkMessage();
     };
 
+    const setHour = (shown) => {
+      hour24 = is12h ? (shown % 12) + (pm ? 12 : 0) : shown;
+    };
+    const lowest = is12h ? 1 : 0;
+    const highest = is12h ? 12 : 23;
+    const setPeriod = (next) => {
+      if (next === pm) return;
+      pm = next;
+      if (hour24 === null) {
+        show();
+        return;
+      }
+      hour24 = (hour24 % 12) + (pm ? 12 : 0);
+      commit();
+    };
+
+    const move = (to) => {
+      to.focus();
+      if (to instanceof HTMLInputElement) to.select();
+    };
+    const plain = (event) => !(event.shiftKey || event.ctrlKey || event.metaKey || event.altKey);
     hourInput.addEventListener(
       "keydown",
       (event) => {
-        if (event.key === "ArrowUp") {
+        if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+          const up = event.key === "ArrowUp";
+          if (hour24 === null) setHour(up ? lowest : highest);
+          else hour24 = (hour24 + (up ? 1 : 23)) % 24;
           event.preventDefault();
-          hour24 = (hour24 + 1) % 24;
-          syncAll(true);
-        } else if (event.key === "ArrowDown") {
+          commit();
+        } else if ((event.key === "Home" || event.key === "End") && plain(event)) {
           event.preventDefault();
-          hour24 = (hour24 + 23) % 24;
-          syncAll(true);
+          setHour(event.key === "Home" ? lowest : highest);
+          commit();
         } else if (event.key === "ArrowRight") {
           event.preventDefault();
-          minuteInput.focus();
+          move(minuteInput);
         }
       },
       { signal }
@@ -5205,17 +5306,41 @@ export class SurfaceTimePickerElement extends SurfaceElement {
     minuteInput.addEventListener(
       "keydown",
       (event) => {
-        if (event.key === "ArrowUp") {
+        if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+          const up = event.key === "ArrowUp";
           event.preventDefault();
-          minute = (minute + 1) % 60;
-          syncAll(true);
-        } else if (event.key === "ArrowDown") {
+          minute = minute === null ? (up ? 0 : 59) : (minute + (up ? 1 : 59)) % 60;
+          commit();
+        } else if ((event.key === "Home" || event.key === "End") && plain(event)) {
           event.preventDefault();
-          minute = (minute + 59) % 60;
-          syncAll(true);
+          minute = event.key === "Home" ? 0 : 59;
+          commit();
         } else if (event.key === "ArrowLeft") {
           event.preventDefault();
-          hourInput.focus();
+          move(hourInput);
+        } else if (event.key === "ArrowRight") {
+          const period = chosenPeriod();
+          if (!period) return;
+          event.preventDefault();
+          move(period);
+        }
+      },
+      { signal }
+    );
+
+    root.addEventListener(
+      "keydown",
+      (event) => {
+        const target = event.target instanceof Element ? event.target : null;
+        const period = target?.closest("[data-sm-time-period]");
+        if (!period || isDisabledEl(period)) return;
+        if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+          event.preventDefault();
+          setPeriod(period.getAttribute("data-sm-time-period") !== "pm");
+          chosenPeriod()?.focus();
+        } else if (event.key === "ArrowLeft") {
+          event.preventDefault();
+          move(minuteInput);
         }
       },
       { signal }
@@ -5225,20 +5350,12 @@ export class SurfaceTimePickerElement extends SurfaceElement {
       "input",
       () => {
         const digits = hourInput.value.replace(/\D/g, "");
-        const parsed = Number.parseInt(digits, 10);
-        if (Number.isFinite(parsed)) {
-          if (is12h) {
-            const clamped = Math.max(1, Math.min(12, parsed));
-            const isPm = hour24 >= 12;
-            hour24 = (clamped % 12) + (isPm ? 12 : 0);
-          } else {
-            hour24 = Math.max(0, Math.min(23, parsed));
-          }
-          syncNative();
-          if (digits.length >= 2) {
-            syncAll(true);
-            minuteInput.focus();
-          }
+        if (!digits) return;
+        setHour(Math.max(lowest, Math.min(highest, Number.parseInt(digits, 10))));
+        syncNative();
+        if (digits.length >= 2) {
+          commit();
+          move(minuteInput);
         }
       },
       { signal }
@@ -5248,47 +5365,112 @@ export class SurfaceTimePickerElement extends SurfaceElement {
       "input",
       () => {
         const digits = minuteInput.value.replace(/\D/g, "");
-        const parsed = Number.parseInt(digits, 10);
-        if (Number.isFinite(parsed)) {
-          minute = Math.max(0, Math.min(59, parsed));
-          syncNative();
-          if (digits.length >= 2) {
-            syncAll(true);
-          }
-        }
+        if (!digits) return;
+        minute = Math.min(59, Number.parseInt(digits, 10));
+        syncNative();
+        if (digits.length >= 2) commit();
       },
       { signal }
     );
 
-    // A single typed digit is a complete edit too. Commit it when the field
-    // changes or loses focus, so the named `<input type="time">` submits it.
+    // A single typed digit is a complete edit too. An emptied hour takes the
+    // time back; an emptied minute gets its value again.
     for (const field of [hourInput, minuteInput]) {
-      const commit = () => {
-        const before = committed;
-        syncAll(false);
-        if (nativeInput.value !== before) {
-          committed = nativeInput.value;
-          nativeInput.dispatchEvent(new Event("change", { bubbles: true }));
+      const done = () => {
+        if (field === hourInput && hour24 !== null && !/\d/.test(hourInput.value)) {
+          hour24 = null;
+          minute = null;
         }
+        commit();
       };
-      field.addEventListener("change", commit, { signal });
-      field.addEventListener("blur", commit, { signal });
+      field.addEventListener("change", done, { signal });
+      field.addEventListener("blur", done, { signal });
     }
+    // A minute without an hour is no time: it does not stay behind.
+    this.addEventListener(
+      "focusout",
+      (event) => {
+        const to = event.relatedTarget;
+        if (hour24 !== null || minute === null || (to instanceof Node && this.contains(to))) return;
+        minute = null;
+        show();
+      },
+      { signal }
+    );
 
-    nativeInput.addEventListener(
-      "change",
-      () => {
-        const parts = nativeInput.value.split(":");
-        if (parts.length >= 2) {
-          const h = Number.parseInt(parts[0], 10);
-          const m = Number.parseInt(parts[1], 10);
-          if (Number.isFinite(h) && h >= 0 && h <= 23 && Number.isFinite(m) && m >= 0 && m <= 59) {
-            hour24 = h;
-            minute = m;
-            committed = nativeInput.value;
-            syncAll(false);
+    for (const type of ["input", "change"]) nativeInput.addEventListener(type, follow, { signal });
+    for (const name of ["value", "valueAsNumber", "valueAsDate", "stepUp", "stepDown"]) {
+      watchWrites(nativeInput, name, signal, follow);
+    }
+    watchWrites(nativeInput, "setCustomValidity", signal, checkMessage);
+    // The value changes after the event, and only if nobody stops it.
+    nativeInput.getRootNode().addEventListener(
+      "reset",
+      (event) => {
+        if (event.target !== nativeInput.form) return;
+        setTimeout(() => {
+          if (!event.defaultPrevented && !signal.aborted) follow();
+        });
+      },
+      { capture: true, signal }
+    );
+
+    // Hidden to the eye by the style sheet: no Tab stop, nothing for a screen
+    // reader. A server may write the input again.
+    const hide = () => {
+      if (nativeInput.getAttribute("tabindex") !== "-1") nativeInput.setAttribute("tabindex", "-1");
+      if (nativeInput.getAttribute("aria-hidden") !== "true") {
+        nativeInput.setAttribute("aria-hidden", "true");
+      }
+    };
+    hide();
+    if (typeof MutationObserver === "function") {
+      const observer = new MutationObserver((records) => {
+        hide();
+        if (records.some((record) => record.attributeName === "disabled")) {
+          for (const el of root.querySelectorAll(
+            "[data-sm-time-hour], [data-sm-time-minute], [data-sm-time-period], [data-sm-dial-value]"
+          )) {
+            el.toggleAttribute("disabled", nativeInput.disabled);
           }
         }
+        if (nativeInput.value !== formValue()) follow();
+      });
+      observer.observe(nativeInput, {
+        attributes: true,
+        attributeFilter: ["value", "disabled", "tabindex", "aria-hidden"],
+      });
+      signal.addEventListener("abort", () => observer.disconnect(), { once: true });
+    }
+    // The label, the application or the browser gives it the focus.
+    nativeInput.addEventListener("focus", () => move(hourInput), { signal });
+    root.addEventListener(
+      "click",
+      (event) => {
+        const target = event.target instanceof Element ? event.target : null;
+        const label = target?.closest("label");
+        if (!label || label.control !== nativeInput) return;
+        // On a phone the click of the label opens the browser's own picker.
+        event.preventDefault();
+        move(hourInput);
+      },
+      { signal }
+    );
+    nativeInput.addEventListener(
+      "invalid",
+      (event) => {
+        // Its bubble would point at nothing.
+        event.preventDefault();
+        showMessage();
+        const first = Array.from(nativeInput.form?.elements ?? [nativeInput]).find(
+          (el) => "validity" in el && el.willValidate && !el.validity.valid
+        );
+        if (first !== nativeInput) return;
+        hourInput.focus();
+        // The browser focuses a later control whose event was not stopped.
+        setTimeout(() => {
+          if (!signal.aborted && undoMessage) hourInput.focus();
+        });
       },
       { signal }
     );
@@ -5300,22 +5482,20 @@ export class SurfaceTimePickerElement extends SurfaceElement {
         if (!(target instanceof Element)) return;
         const periodBtn = target.closest("[data-sm-time-period]");
         if (periodBtn && !isDisabledEl(periodBtn)) {
-          const wantPm = periodBtn.getAttribute("data-sm-time-period") === "pm";
-          if (wantPm && hour24 < 12) hour24 += 12;
-          else if (!wantPm && hour24 >= 12) hour24 -= 12;
-          syncAll(true);
+          setPeriod(periodBtn.getAttribute("data-sm-time-period") === "pm");
           return;
         }
         const dialMark = target.closest("[data-sm-dial-value]");
         if (dialMark && !isDisabledEl(dialMark)) {
           const v = Number.parseInt(dialMark.getAttribute("data-sm-dial-value") || "12", 10);
-          const isPm = hour24 >= 12;
-          hour24 = (v % 12) + (isPm ? 12 : 0);
-          syncAll(true);
+          hour24 = (v % 12) + (pm ? 12 : 0);
+          commit();
         }
       },
       { signal }
     );
+
+    follow();
   }
 }
 
