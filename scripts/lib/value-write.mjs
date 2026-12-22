@@ -70,6 +70,10 @@ export const valueWriteChecks = async ({ check, js, css, send, evaluate, press, 
     is("a suggestion by keys is heard once", await heard(), ["q=Apricot"]);
     await clickOn("[data-sm-search-clear]");
     is("the clear button is heard once", await heard(), ["q="]);
+    // The focus went back to the field, so the list is open over the time picker.
+    await evaluate(`document.activeElement.blur(); document.getElementById("lb").hidden = true; true`);
+    const top = await evaluate(`(() => { const b = document.querySelector('[data-sm-time-period="pm"]'); const r = b.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === b; })()`);
+    check(`561 tracker ${when} the element: PM is not covered (control)`, top);
 
     await clickOn('[data-sm-time-period="pm"]');
     is("PM is heard once", await heard(), ["t=21:30"]);
