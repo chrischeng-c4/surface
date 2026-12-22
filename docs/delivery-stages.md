@@ -7,7 +7,8 @@ Land each verified Material component through its own pull request to
 pull request. Verify the native and browser behavior on that exact
 source. Publish a GitHub source release from the merge commit after
 both hosted CI jobs pass on it. Keep the full framework milestone
-separate from the component release series.
+separate from the component release series. See
+[releasing](releasing.md) for the version numbers and the order with Weave.
 
 ## First checkpoint and subsequent source releases
 
