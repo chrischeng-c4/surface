@@ -45,8 +45,9 @@ The model is the pull request of `v0.1.139`. Its title is
 - `version` in `[workspace.package]` of `Cargo.toml`, and the version lines of
   `Cargo.lock`. Run `cargo update --workspace` and read the diff: only our own
   crates change.
-- The first line of `surface-material.css`, with `cargo xtask material-css`.
-  `cargo test -p surface-material-html` checks the file.
+- The first line of `surface-material.css` and `surface-material.min.css`, with
+  `cargo xtask material-css`. `cargo test -p surface-material-html` checks the
+  files.
 - The section "Upgrading to v0.N.0" of [consuming](consuming.md), and the tag
   examples there.
 - This page, if the rules change.
