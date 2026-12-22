@@ -183,6 +183,94 @@ fn gpu_offscreen_failed_frames_do_not_accumulate_buffers() {
     });
 }
 
+/// A host with a swapchain does not wait for the frame it just submitted, but
+/// it does not run more than two frames ahead of the GPU.
+#[test]
+#[ignore = "requires a native GPU; run explicitly, never skip a missing adapter"]
+fn gpu_offscreen_frames_in_flight_stop_creating_buffers() {
+    pollster::block_on(async {
+        let mut renderer = renderer().await;
+        let list = scene(&image(), 30, 20);
+        let view = target(&renderer);
+        let mut submitted = Vec::new();
+        let mut created = Vec::new();
+        for frame in 0..60 {
+            if frame >= 2 {
+                let index = wgpu::SubmissionIndex::clone(&submitted[frame - 2]);
+                renderer
+                    .device
+                    .poll(wgpu::Maintain::WaitForSubmissionIndex(index));
+            }
+            renderer
+                .render_extended(&list, &view, WIDTH, HEIGHT, 1.)
+                .unwrap();
+            submitted.push(renderer.queue.submit([]));
+            created.push(renderer.gpu_buffers_created());
+        }
+        eprintln!("buffers created after each of 60 frames: {created:?}");
+        // At most one more staging buffer, for the frame still in flight.
+        assert!(created[59] - created[0] <= 1);
+        assert_eq!(created[59], created[4]);
+    });
+}
+
+/// More paths than one point batch holds, each a square at a known place.
+/// Paths that share a buffer would draw with the points of another batch.
+#[test]
+#[ignore = "requires a native GPU; run explicitly, never skip a missing adapter"]
+fn gpu_offscreen_paths_of_two_batches_keep_their_own_points() {
+    const RED: [u8; 4] = [255, 0, 0, 255];
+    const GREEN: [u8; 4] = [0, 255, 0, 255];
+    const BLUE: [u8; 4] = [0, 0, 255, 255];
+    const GREY: [u8; 4] = [90, 90, 90, 255];
+    let corner = |index: u32| ((index % 40) * 4, (index / 40) * 4);
+    let color = |index| match index {
+        0 => RED,
+        100 => GREEN,
+        256 => BLUE,
+        _ => GREY,
+    };
+    let ops = (0..300)
+        .map(|index| {
+            let (x, y) = corner(index);
+            let (x, y) = (x as f32, y as f32);
+            let [r, g, b, _] = color(index);
+            let square = [[x, y], [x + 4., y], [x + 4., y + 4.], [x, y + 4.]];
+            ExtendedPaintOp::FillPath(PathFill::new(square, Color::rgb(r, g, b), VIEWPORT).unwrap())
+        })
+        .collect::<Vec<_>>();
+    let list = ExtendedDisplayList::new(VIEWPORT, ops);
+    pollster::block_on(async {
+        let mut renderer = renderer().await;
+        for _ in 0..2 {
+            let pixels = draw(&mut renderer, &list).0;
+            for index in [0, 100, 255, 256, 299] {
+                let (x, y) = corner(index);
+                let at = (((y + 2) * WIDTH + x + 2) * 4) as usize;
+                assert_eq!(pixels[at..at + 4], color(index), "path {index}");
+            }
+        }
+    });
+}
+
+fn target(renderer: &Renderer) -> wgpu::TextureView {
+    let texture = renderer.device.create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size: wgpu::Extent3d {
+            width: WIDTH,
+            height: HEIGHT,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    texture.create_view(&Default::default())
+}
+
 /// Not a check. It prints the CPU time of `render` for the pull request.
 #[test]
 #[ignore = "requires a native GPU; run explicitly, never skip a missing adapter"]
@@ -190,21 +278,7 @@ fn gpu_offscreen_report_frame_time() {
     pollster::block_on(async {
         let mut renderer = renderer().await;
         let list = scene(&image(), 200, 100);
-        let texture = renderer.device.create_texture(&wgpu::TextureDescriptor {
-            label: None,
-            size: wgpu::Extent3d {
-                width: WIDTH,
-                height: HEIGHT,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
-        });
-        let view = texture.create_view(&Default::default());
+        let view = target(&renderer);
         let mut times = Vec::new();
         for _ in 0..300 {
             let start = std::time::Instant::now();

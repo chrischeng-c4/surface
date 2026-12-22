@@ -153,7 +153,45 @@ impl Uploads {
 
 #[cfg(test)]
 mod tests {
-    use super::capacity;
+    use super::{capacity, Target, Uploads};
+
+    #[test]
+    #[ignore = "requires a native GPU; run explicitly, never skip a missing adapter"]
+    fn gpu_offscreen_a_burst_of_frames_keeps_few_free_staging_buffers() {
+        pollster::block_on(async {
+            let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+                backends: wgpu::Backends::PRIMARY,
+                ..Default::default()
+            });
+            let adapter = crate::Renderer::request(&instance, None)
+                .await
+                .expect("native GPU adapter is required");
+            let (device, queue) = adapter
+                .request_device(&Default::default(), None)
+                .await
+                .unwrap();
+            let (mut uploads, mut target) = (Uploads::default(), Target::default());
+            // No `begin`, so no staging buffer comes back during the burst.
+            for _ in 0..200 {
+                target.upload(
+                    &device,
+                    &mut uploads,
+                    "test",
+                    wgpu::BufferUsages::VERTEX,
+                    &[0; 16],
+                );
+                let mut encoder = device.create_command_encoder(&Default::default());
+                uploads.record(&device, &mut encoder);
+                queue.submit(Some(encoder.finish()));
+                uploads.recall();
+            }
+            // One target and a staging buffer for each frame.
+            assert_eq!(uploads.created, 201);
+            device.poll(wgpu::Maintain::Wait);
+            uploads.begin(&device);
+            assert!(uploads.free.len() <= 3, "{} free", uploads.free.len());
+        });
+    }
 
     #[test]
     fn capacity_has_headroom_and_stays_within_the_device_limit() {
