@@ -27,11 +27,21 @@ export const confirmChecks = async (tools) => {
   const log = () => evaluate("window.__log.splice(0)");
   const data = () => evaluate(`[...new FormData(document.getElementById("form"))].map(([k, v]) => k + "=" + v)`);
   const toggle = (id) => clickOn(`#${id} [data-sm-date-toggle]`);
-  const day = (id, iso) => clickOn(`#${id} [data-sm-date="${iso}"]`);
-  const ok = (id) => clickOn(`#${id} [data-sm-date-confirm]`);
-  const cancel = (id) => clickOn(`#${id} [data-sm-date-close]`);
-  const mode = (id) => clickOn(`#${id} [data-sm-date-mode]`);
-  const next = (id) => clickOn(`#${id} [data-sm-date-next]`);
+  /** A real click. The window of a runner can be low: the control is scrolled into view first,
+   * and a control that another element covers is an error with the element that is on top. */
+  const click = async (selector) => {
+    await evaluate(`document.querySelector(${JSON.stringify(selector)})?.scrollIntoView({ block: "nearest", inline: "nearest" }); true`);
+    const hit = await evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return "nothing matches"; const r = e.getBoundingClientRect();
+      const x = r.x + r.width / 2; const y = r.y + r.height / 2; const top = document.elementFromPoint(x, y);
+      return e === top || e.contains(top) ? "" : "covered at " + Math.round(x) + "," + Math.round(y) + " by " + (top ? top.tagName + "." + top.className : "nothing") + "; window " + innerWidth + "x" + innerHeight + "; rect " + [r.x, r.y, r.width, r.height].map(Math.round); })()`);
+    if (hit) throw new Error(`${selector}: ${hit}`);
+    await clickOn(selector);
+  };
+  const day = (id, iso) => click(`#${id} [data-sm-date="${iso}"]`);
+  const ok = (id) => click(`#${id} [data-sm-date-confirm]`);
+  const cancel = (id) => click(`#${id} [data-sm-date-close]`);
+  const mode = (id) => click(`#${id} [data-sm-date-mode]`);
+  const next = (id) => click(`#${id} [data-sm-date-next]`);
   const okOff = (id) => evaluate(`${q(id, "[data-sm-date-confirm]")}.disabled`);
   const chosen = (id) => evaluate(`${all(id, ".sm-date-picker__day--selected")}.map((e) => e.dataset.smDate)`);
   const between = (id) => evaluate(`${all(id, ".sm-date-picker__day--in-range")}.length`);
@@ -156,7 +166,9 @@ export const confirmChecks = async (tools) => {
     await next("blank");
     await day("blank", "2027-01-05");
     is("a draft over two months: OK is on", [await chosen("blank"), await between("blank"), await okOff("blank")], [["2027-01-05"], 4, false]);
+    await evaluate(`window.__errs = []; addEventListener("error", (e) => window.__errs.push(String(e.message))); true`);
     await ok("blank");
+    if ((await log()).length === 0) console.log("DIAG OK of a range did nothing:", await evaluate(`JSON.stringify({ errors: window.__errs, window: [innerWidth, innerHeight], open: document.querySelector("#blank dialog").open, ok: (() => { const b = document.querySelector("#blank [data-sm-date-confirm]"); const r = b.getBoundingClientRect(); return [r.x, r.y, r.width, r.height, b.disabled]; })(), dialog: (() => { const r = document.querySelector("#blank dialog").getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })(), days: document.querySelectorAll("#blank .sm-date-picker__day--selected").length, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, now: String(new Date()) })`));
     is("OK writes both ends: one input and one change for each", [await log(), await values("blank")], [["input:a", "change:a", "input:b", "change:b"], ["2026-12-29", "2027-01-05"]]);
     await toggle("pair");
     await day("pair", "2027-03-02");

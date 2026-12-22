@@ -7861,9 +7861,16 @@
     background: transparent;
   }
 
-  /* The browser's own limit is narrower than the surface on a small screen. */
+  /* The dialog sets the width, and the surface fills it. A scrollbar that
+     takes room inside the dialog (15 px on Linux) then makes the days smaller,
+     and the dialog does not scroll sideways. */
   .sm-date-picker__dialog:modal {
+    inline-size: min(360px, calc(100% - 32px));
     max-inline-size: calc(100% - 32px);
+  }
+
+  .sm-date-picker__dialog:modal .sm-date-picker__surface {
+    inline-size: 100%;
   }
 
   .sm-date-picker__dialog::backdrop {
