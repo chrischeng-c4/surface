@@ -620,4 +620,176 @@ export const timePickerChecks = async ({ check, js, css, send, evaluate, press, 
     await after(["Tab", "Tab", "Tab"]);
     is("Tab through the fields comes to the minutes of the face", [await onDial(), (await face("dial"))[0]], [true, "Minute"]);
   });
+
+  // The columns of the scroll mode. How a column scrolls is tested with the
+  // scroll field; here is what the time picker does with it.
+  const col = (id, name) => `#${id} [data-sm-time-column="${name}"]`;
+  /** For each column: the row in the middle, and the selected rows. */
+  const middles = (id) => evaluate(`[...document.querySelectorAll("#${id} [data-sm-time-column]")].map((c) => {
+    const box = c.getBoundingClientRect(), y = box.y + box.height / 2;
+    const row = [...c.children].find((r) => { const b = r.getBoundingClientRect(); return b.y <= y && b.bottom > y; });
+    return [row?.textContent, [...c.querySelectorAll(".sm-scroll-field__option--active")].map((r) => r.textContent).join()].join("/"); })`);
+  const settled = () => evaluate(`new Promise((resolve) => { let timer; const done = () => { document.removeEventListener("scroll", wait, true); resolve(true); };
+    const wait = () => { clearTimeout(timer); timer = setTimeout(done, 260); }; document.addEventListener("scroll", wait, true); wait(); })`);
+  const inView = (selector) => evaluate(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({ block: "center" }); true`);
+  const middleOf = async (id, name) => {
+    await inView(`#${id} .sm-time-picker__columns`);
+    return evaluate(`(() => { const r = document.querySelector(${JSON.stringify(col(id, name))}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+  };
+  const wheel = async (id, name, deltaY) => mouse("mouseWheel", ...(await middleOf(id, name)), { deltaX: 0, deltaY });
+
+  await section("columns: shown value and picks", async () => {
+    await load(["cols", "colday", "colnone"]);
+    await settled();
+    is("the middle rows are the time", [await middles("cols"), await middles("colday")], [["7/7", "24/24", "PM/PM"], ["9/9", "05/05"]]);
+    is("no value: no row is selected", (await middles("colnone")).map((m) => m.split("/")[1]), ["", ""]);
+    await focus("cols-minute");
+    await log();
+    await wheel("cols", "minute", 56);
+    await settled();
+    is("a scroll by one row picks the minute, with one change", [await time("cols"), await middles("cols"), await log()], [["07", "25", "19:25"], ["7/7", "25/25", "PM/PM"], ["change:cols"]]);
+    const [x, y] = await middleOf("cols", "hour");
+    await down([x, y + 56]);
+    await up([x, y + 56]);
+    await settled();
+    is("a press on the next hour picks it, the focus stays", [(await time("cols"))[2], await middles("cols"), await log(), await focused()], ["20:25", ["8/8", "25/25", "PM/PM"], ["change:cols"], "cols-minute"]);
+    await down([x, y]);
+    for (const dy of [20, 60, 112]) await drag([x, y + dy]);
+    await up([x, y + 112]);
+    await settled();
+    is("a mouse drag picks", [(await time("cols"))[2], await log()], ["18:25", ["change:cols"]]);
+    const [px, py] = await middleOf("cols", "period");
+    await down([px, py - 56]);
+    await up([px, py - 56]);
+    await settled();
+    is("the period column goes with AM and PM", [(await time("cols"))[2], await period("cols"), await middles("cols"), await log()], ["06:25", "am", ["6/6", "25/25", "AM/AM"], ["change:cols"]]);
+  });
+
+  await section("columns: they follow", async () => {
+    await load(["cols", "colday", "colnone"]);
+    await settled();
+    await focus("cols-hour");
+    await press("ArrowUp");
+    await clickOn('#cols [data-sm-time-period="am"]');
+    await settled();
+    is("keys and buttons move the columns", await middles("cols"), ["8/8", "24/24", "AM/AM"]);
+    await log();
+    await evaluate(`${by("cols-native")}.value = "13:59"; true`);
+    await settled();
+    is("a write of the application moves them, with no event", [await middles("cols"), await log()], [["1/1", "59/59", "PM/PM"], []]);
+    await evaluate(`${by("form")}.reset(); true`);
+    await settled();
+    is("a reset too", await middles("cols"), ["7/7", "24/24", "PM/PM"]);
+    await focus("colday-minute");
+    await wheel("colday", "hour", 112);
+    await press("ArrowUp");
+    await settled();
+    is("a key in the minutes does not stop a scroll of the hours", [(await time("colday"))[2], await middles("colday")], ["11:06", ["11/11", "06/06"]]);
+    await log();
+    await wheel("colnone", "minute", 56);
+    await settled();
+    is("no value: a minute waits for its hour", [await time("colnone"), await log()], [["", "01", ""], []]);
+    await wheel("colnone", "hour", 56);
+    await settled();
+    is("and the hour makes a time", [await time("colnone"), await log()], [["01", "01", "01:01"], ["change:colnone"]]);
+    await evaluate(`(() => { const c = document.querySelector('${col("colday", "hour")}'); c.replaceWith(c.cloneNode(true)); return true; })()`);
+    await settled();
+    const from = await middles("colday");
+    await wheel("colday", "hour", 56);
+    await settled();
+    is("a replaced column works", [from, (await time("colday"))[2]], [["11/11", "06/06"], "12:06"]);
+  });
+
+  await section("columns: disabled, Tab, right-to-left and no script", async () => {
+    await load(["coloff", "colday"]);
+    await settled();
+    is("a disabled picker shows its time", await middles("coloff"), ["9/9", "30/30"]);
+    await wheel("coloff", "hour", 56);
+    const [x, y] = await middleOf("coloff", "minute");
+    await down([x, y + 56]);
+    await up([x, y + 56]);
+    await settled();
+    is("and takes no scroll and no press", [(await time("coloff"))[2], await middles("coloff")], ["09:30", ["9/9", "30/30"]]);
+    await focus("colday-minute");
+    await press("Tab");
+    is("the columns are no Tab stop", await focused(), "send");
+    const order = (id) => evaluate(`[...document.querySelectorAll("#${id} [data-sm-time-column]")].map((c) => [c.dataset.smTimeColumn, c.getBoundingClientRect().x]).sort((a, b) => a[1] - b[1]).map((c) => c[0])`);
+    await load(["cols"]);
+    is("left-to-right: hour, minute, period", await order("cols"), ["hour", "minute", "period"]);
+    is("a column is 88 px wide with three rows of 56", await evaluate(`(() => { const c = document.querySelector('${col("cols", "hour")}'); return [c.offsetWidth, c.clientHeight]; })()`), [88, 168]);
+    await load(["cols"], { attrs: 'dir="rtl"' });
+    is("right-to-left: the period sits left", await order("cols"), ["period", "hour", "minute"]);
+    await load(["cols"], { script: false });
+    is("without the script no column shows", await evaluate(`document.querySelector("#cols .sm-time-picker__columns").getClientRects().length`), 0);
+  });
+
+  await section("dial: leftovers of its review", async () => {
+    await load(["dial"]);
+    const dial = `document.querySelector("#dial .sm-time-picker__dial")`;
+    await focusDial("dial");
+    await press("ArrowRight");
+    await focus("dial-hour");
+    await tap("dial", 0, 0);
+    is("a press on the center shows no ring", await evaluate(`getComputedStyle(${dial}).outlineStyle`), "none");
+    await evaluate(`(() => { const box = document.createElement("div"), d = ${dial}; d.replaceWith(box); box.append(d); return true; })()`);
+    await sleep(20);
+    await focus("dial-hour");
+    await tap("dial", 3 / 12, 100);
+    is("a dial in a box of the application works", (await time("dial"))[2], "03:30");
+  });
+
+  await section("columns: findings of the review", async () => {
+    await load(["colnone", "colday"]);
+    await settled();
+    await wheel("colnone", "hour", 112);
+    await sleep(60);
+    await wheel("colnone", "minute", 168);
+    await settled();
+    is("no value: the hour and then quickly the minute", [await time("colnone"), await middles("colnone")], [["02", "03", "02:03"], ["2/2", "03/03"]]);
+    await load(["colnone"]);
+    await settled();
+    await focus("colnone-hour");
+    await wheel("colnone", "minute", 168);
+    await sleep(60);
+    await press("ArrowUp");
+    await settled();
+    is("no value: a key in the hour while the minutes scroll", await time("colnone"), ["00", "03", "00:03"]);
+
+    await load(["colnone"]);
+    await settled();
+    await wheel("colnone", "minute", 56);
+    await settled();
+    await evaluate(`${by("form")}.requestSubmit(); true`);
+    is("a minute without an hour goes when the form is sent", [await time("colnone"), await middles("colnone")].map((v) => v.slice(0, 2)), [["", ""], ["00/", "01/"]]);
+
+    await load(["colday"]);
+    await settled();
+    await evaluate(`(() => { const c = document.querySelector('${col("colday", "hour")}'); c.replaceChildren(...[...c.children].map((r) => r.cloneNode(true))); return true; })()`);
+    await wheel("colday", "hour", 56);
+    await settled();
+    is("new rows in the same column are marked", await middles("colday"), ["10/10", "05/05"]);
+    await focus("colday-hour");
+    await press("1");
+    await wheel("colday", "minute", 56);
+    await settled();
+    is("a digit that is not committed goes in with a pick", (await time("colday"))[2], "01:06");
+    await press("5");
+    await evaluate(`document.activeElement.blur(); true`);
+    is("and the next digit starts again", (await time("colday"))[2], "05:06");
+
+    const [x, y] = await middleOf("colday", "minute");
+    const touch = (type, dy) => send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y: y + dy }] });
+    await log();
+    await touch("touchStart", 40);
+    for (const dy of [20, -20, -60]) await touch("touchMove", dy);
+    await touch("touchEnd");
+    await settled();
+    const [, minute] = await time("colday");
+    is("a finger picks, with one change", [Number(minute) > 6, (await middles("colday"))[1], await log()], [true, `${minute}/${minute}`, ["change:colday"]]);
+
+    await load(["colday"], { before: "<div id='box' hidden>", after: "</div>" });
+    await evaluate(`${by("colday-native")}.value = "17:45"; ${by("box")}.hidden = false; true`);
+    await settled();
+    is("a picker that shows later has its time in the middle", await middles("colday"), ["17/17", "45/45"]);
+  });
 };

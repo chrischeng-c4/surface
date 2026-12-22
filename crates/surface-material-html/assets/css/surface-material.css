@@ -8284,7 +8284,7 @@
   /* The script sets `aria-hidden` on the native input when the fields work.
      Until then, and without the script, the native input is the control. */
   .sm-time-picker:has(> .sm-time-picker__native[data-sm-time-native]:not([aria-hidden="true"]))
-    > :is(.sm-time-picker__segments, .sm-time-picker__dial) {
+    > :is(.sm-time-picker__segments, .sm-time-picker__dial, .sm-time-picker__columns) {
     display: none;
   }
 
@@ -8544,6 +8544,53 @@
     display: none;
   }
 
+  /* The columns have the parts and the look of a scroll field. */
+  .sm-time-picker__columns {
+    --sm-sf-row-h: max(
+      calc(var(--sm-scroll-field-row-height, 56px) + var(--sm-density-step, 0px)),
+      var(--sm-scroll-field-min-height, 40px)
+    );
+
+    display: flex;
+    gap: 8px;
+  }
+
+  .sm-time-picker__columns:dir(rtl) {
+    direction: ltr;
+    justify-content: flex-end;
+  }
+
+  .sm-time-picker__column {
+    flex: none;
+    box-sizing: border-box;
+    inline-size: 88px;
+    /* Three rows and the edge. */
+    max-block-size: calc(var(--sm-sf-row-h) * 3 + 2px);
+  }
+
+  .sm-time-picker__column[data-sm-time-column="period"] {
+    inline-size: 72px;
+  }
+
+  .sm-time-picker__columns:dir(rtl) > [data-sm-time-column="period"] {
+    order: -1;
+  }
+
+  .sm-time-picker:has(> .sm-time-picker__native:disabled) .sm-time-picker__column {
+    overflow-y: hidden;
+    border-color: color-mix(in srgb, var(--md-sys-color-on-surface) 38%, transparent);
+    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 12%, transparent);
+  }
+
+  .sm-time-picker:has(> .sm-time-picker__native:disabled) .sm-scroll-field__option {
+    color: color-mix(in srgb, var(--md-sys-color-on-surface) 38%, transparent);
+    cursor: default;
+  }
+
+  .sm-time-picker:has(> .sm-time-picker__native:disabled) .sm-scroll-field__option--active {
+    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 12%, transparent);
+  }
+
   .sm-time-picker__support {
     margin: 0;
     color: var(--md-sys-color-on-surface-variant);
@@ -8565,6 +8612,19 @@
     .sm-time-picker__period-btn--active {
       background-color: Highlight;
       color: HighlightText;
+    }
+
+    .sm-time-picker:has(> .sm-time-picker__native:disabled) .sm-time-picker__column {
+      border-color: GrayText;
+    }
+
+    .sm-time-picker:has(> .sm-time-picker__native:disabled) .sm-scroll-field__option {
+      color: GrayText;
+    }
+
+    .sm-time-picker:has(> .sm-time-picker__native:disabled) .sm-scroll-field__option--active {
+      border: 1px solid GrayText;
+      background-color: Canvas;
     }
 
     .sm-time-picker__dial-face {

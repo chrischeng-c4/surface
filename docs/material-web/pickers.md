@@ -180,7 +180,7 @@ input title, and the body has the hidden fields (`data-sm-date-field`).
 
 - Builder: `time_picker<H: Host>(options: TimePickerOptions<'_, H>) -> Option<Node<H>>`
 - Host wrapper: `<surface-time-picker class="sm-time-picker-host">`
-- `TimePickerMode`: `Input` (two spinbutton fields, default), `Dial`, `Scroll`. `Dial` adds a clock face; today `Scroll` looks and works like `Input`
+- `TimePickerMode`: `Input` (two spinbutton fields, default), `Dial`, `Scroll`. `Dial` adds a clock face, `Scroll` adds columns
 - `TimeClockFormat`: `Hour24` (default) or `Hour12` (adds AM/PM segmented period selector)
 
 ### `TimePickerOptions<'a, H>`
@@ -203,12 +203,13 @@ input title, and the body has the hidden fields (`data-sm-date-field`).
 The Light-DOM fallback is a native `<input type="time" name="{name}" value="HH:MM">`
 paired with structured hour/minute spinbutton fields (`.sm-time-picker__hour`,
 `.sm-time-picker__minute`), optional AM/PM toggle buttons
-(`.sm-time-picker__period`), and an optional `.sm-time-picker__dial` clock face.
+(`.sm-time-picker__period`), and an optional `.sm-time-picker__dial` clock face or
+`.sm-time-picker__columns` with the parts of a scroll field.
 
 | Mode | Behavior |
 | --- | --- |
-| JavaScript off | Native `<input type="time">` handles time entry, validation, and form submission natively. The hour and minute fields, AM and PM and the dial are not shown. |
-| JavaScript on (`<surface-time-picker>`) | The fields are the control, and the native `<input type="time">` is hidden to the eye and keeps the form value. Keys: see [behavior and keyboard](#behavior-and-keyboard-issue-509-1). Two typed digits in the hour field move to the minute. The dial sets the hour and then the minute, by pointer or by keys. |
+| JavaScript off | Native `<input type="time">` handles time entry, validation, and form submission natively. The hour and minute fields, AM and PM, the dial and the columns are not shown. |
+| JavaScript on (`<surface-time-picker>`) | The fields are the control, and the native `<input type="time">` is hidden to the eye and keeps the form value. Keys: see [behavior and keyboard](#behavior-and-keyboard-issue-509-1). Two typed digits in the hour field move to the minute. The dial sets the hour and then the minute, by pointer or by keys. The columns set each part by pointer. |
 
 ### Time input size (parity with Canvas, issue #446)
 
@@ -248,10 +249,11 @@ and one `change` for each commit.
 | 12 hour values | 12, 1 to 11 on one ring; AM and PM as today | Compose `TimePicker`; canvas | Met |
 | 24 hour values | Outer ring 00, 1 to 11; inner ring 12 to 23; no AM and PM | [Material 3 time picker guidelines](https://m3.material.io/components/time-pickers/guidelines); canvas | Met |
 | Minutes | Labels each 5; a pointer picks any minute | Canvas `time_dial` | Met |
-| Pointer | Press, drag and release pick: `input` for each new value, one `change` at the release. A press within 24 px of the center or outside the circle does nothing; a drag may leave the circle. A gesture that the browser cancels puts the old value back, or what the application wrote since, with an `input` event. A release writes what the user picked, also over a write of the application during the press. Releasing an hour shows minutes. Keys do not switch | Compose `autoSwitchToMinute`, off for keyboard and assistive use | Met |
+| Pointer | Press, drag and release pick: `input` for each new value, one `change` at the release. A press within 24 px of the center or outside the circle does nothing; a drag may leave the circle. A gesture that the browser cancels puts the old value back, or what the application wrote since, with an `input` event if the form value changes. A release writes what the user picked, also over a write of the application during the press. Releasing an hour shows minutes. Keys do not switch | Compose `autoSwitchToMinute`, off for keyboard and assistive use | Met |
 | Dial keys | One Tab stop. Right and Down add one (clockwise), Left and Up subtract, and they wrap. Home gives 12 in the 12 hour form and 0 in the 24 hour form; End gives 11 and 23; for minutes 0 and 59. PageUp adds and PageDown subtracts 5 minutes; for hours they do nothing. A key shows the focus ring, also after a press. Tab comes from the minute field, so by keyboard the face shows minutes; the hour field is the way to the hour. With no value, Right and Down give the first value and Left and Up the last | [Material 3](https://m3.material.io/components/time-pickers/accessibility) and canvas for the clockwise arrows, which APG slider allows to reverse; APG slider for the rest | Met |
 | Field keys | Home and End set the lowest and highest. ArrowLeft and ArrowRight go hour, minute, AM and PM. ArrowUp in the hour or minute field adds one, while on the dial it subtracts one: on purpose, the field is a number and the dial runs clockwise. Up and Down change AM and PM there | Contract, pillar 4 | Met |
-| Scroll mode | An hour and a minute column, and a period column in 12 hour form, with the column rules of the [scroll field](inputs-extended.md#scroll-field-surface-scroll-field). The fields above stay for typing | Canvas `time_scroll`; [Material 3](https://m3.material.io/components/time-pickers/accessibility): text input beside the scroll selector | Planned |
+| Scroll mode | An hour and a minute column, and a period column in 12 hour form, with the column rules of the [scroll field](inputs-extended.md#scroll-field-surface-scroll-field): the value in the middle row, wheel, touch, mouse drag or a press on a row, and one `change`. The columns are a pointer aid, hidden from assistive technology, and no Tab stop. The fields above stay for typing and keys | Canvas `time_scroll`; [Material 3](https://m3.material.io/components/time-pickers/accessibility): text input beside the scroll selector | Met |
+| Column rows | Three rows of 56 px, 40 at least when dense. Hours are 1 to 12, or 00, 1 to 23; minutes 00 to 59. The columns do not loop. With no value no hour and no minute is selected; the period column shows AM, as the buttons do. A minute that is picked first waits for the hour, and goes when the focus leaves the picker or the form is sent. A new value of one column, or the 00 that the first hour gives, does not stop a scroll of another one | Board; what stands after the loop is a Surface rule | Met |
 | Native input | With the script it stays in the form and is hidden to the eye only: not `display: none`, not `hidden`. It has `tabindex="-1"` and `aria-hidden="true"`, so there is no second Tab stop or screen reader field. On `invalid` the script calls `preventDefault()`, focuses the hour field if this is the first invalid control of the form, sets `aria-invalid` there and shows `validationMessage` in the picker's error text, until the value is valid or the form is reset. A `checkValidity()` call of the form or the input moves no focus and shows nothing, as in the browser | Owner, 2026-12-20; measured below | Met |
 | No value | The fields show `--` and have no `aria-valuenow`; the form value is empty. The first hour sets the minute to 00. A minute typed first waits for the hour, and goes when the focus leaves the picker. ArrowUp gives the lowest value of an empty field, ArrowDown the highest. An hour that the user empties and leaves clears the time, so an optional time can be taken back. An emptied minute gets its value back, and so does a field with a text that has no digit. Enter in a picker with a minute only takes the minute away, as the form sends no time | Board, "Required time without a value"; the rest is a Surface rule | Met |
 | Commit | One `change`, only when the form value differs from the last commit. Digits reach the form value at once, also full-width ones. A click selects the field, so the next digits replace it. Passing through a time with seconds keeps them | Surface rule | Met |
@@ -259,8 +261,8 @@ and one `change` for each commit.
 | Disabled look | With the script: fields, colon, labels, AM and PM `on-surface` 38 %, the chosen period filled with `on-surface` 12 %; `GrayText` in forced colors. Also when the application disables the native input | Contract, pillar 3 | Met |
 | Period keys | AM and PM are one Tab stop. ArrowRight in the minute field goes to the chosen one, ArrowLeft goes back | [Shared rule](../md3-ux-contract.md#behavior-and-keyboard-issue-509) | Met |
 | Without the script | The native input only. The style sheet hides it, and shows the fields, only when the script has set `aria-hidden` on it | [Shared rule](../md3-ux-contract.md#parts-that-need-the-script) | Met |
-| Right-to-left | Dial, columns and fields stay left to right, and the dial runs clockwise; AM and PM sit left | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met for the dial and the fields; the columns are planned |
-| Forced colors | Face edge `CanvasText`; hand and handle `Highlight`; the number under the handle `HighlightText` | Platform | Met |
+| Right-to-left | Dial, columns and fields stay left to right, and the dial runs clockwise; AM and PM sit left | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
+| Forced colors | Face edge `CanvasText`; hand and handle `Highlight`; the number under the handle `HighlightText`. The value of a column is `Highlight`; when off, a `GrayText` outline | Platform | Met |
 
 Measured with an empty `required` time input in a form, on a click and on Enter:
 every form of hiding blocks the submit, and with the `invalid` handler the hour
