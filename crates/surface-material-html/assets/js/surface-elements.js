@@ -5321,8 +5321,10 @@ export class SurfaceTimePickerElement extends SurfaceElement {
       const [h, m] = nativeInput.value.split(":").map((part) => Number.parseInt(part, 10));
       const some = Number.isFinite(h) && Number.isFinite(m);
       const typed = editing && /\d/.test(digitsOf(editing)) ? editing : null;
+      // Still no time: a minute that waits for its hour stays.
+      const waits = !some && hour24 === null;
       if (typed !== hourInput) hour24 = some ? h : null;
-      if (typed !== minuteInput && (some || typed !== hourInput)) minute = some ? m : null;
+      if (typed !== minuteInput && (some || (typed !== hourInput && !waits))) minute = some ? m : null;
       committed = nativeInput.value;
       show();
       checkMessage();
@@ -5444,6 +5446,7 @@ export class SurfaceTimePickerElement extends SurfaceElement {
         },
         { signal }
       );
+      field.addEventListener("compositionstart", () => (editing = field), { signal });
       field.addEventListener("compositionend", type, { signal });
       // The field takes two digits, so a click must not leave the caret in a
       // full one.
@@ -5462,14 +5465,14 @@ export class SurfaceTimePickerElement extends SurfaceElement {
 
     // A single typed digit is a complete edit too. An emptied hour takes the
     // time back; an emptied minute gets its value again.
+    const done = () => {
+      if (hour24 !== null && isBlank(hourInput)) {
+        hour24 = null;
+        minute = null;
+      }
+      commit();
+    };
     for (const field of [hourInput, minuteInput]) {
-      const done = () => {
-        if (field === hourInput && hour24 !== null && isBlank(hourInput)) {
-          hour24 = null;
-          minute = null;
-        }
-        commit();
-      };
       field.addEventListener("change", done, { signal });
       field.addEventListener("blur", done, { signal });
     }
@@ -5484,7 +5487,7 @@ export class SurfaceTimePickerElement extends SurfaceElement {
       (event) => {
         // Enter sends the form.
         if (event.key === "Enter" && !event.isComposing) {
-          commit();
+          done();
           dropMinute();
         }
       },
@@ -5513,6 +5516,7 @@ export class SurfaceTimePickerElement extends SurfaceElement {
           if (event.defaultPrevented || signal.aborted) return;
           editing = null;
           follow();
+          dropMinute();
           dropMessage();
         });
       },
