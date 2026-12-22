@@ -5156,6 +5156,9 @@ function markQuietChecks(el) {
 export class SurfaceTimePickerElement extends SurfaceElement {
   mount(signal) {
     const root = this.querySelector(".sm-time-picker");
+    const dial = /** @type {HTMLElement | null} */ (
+      this.querySelector(".sm-time-picker > .sm-time-picker__dial")
+    );
     const nativeInput = /** @type {HTMLInputElement | null} */ (
       this.querySelector("[data-sm-time-native]")
     );
@@ -5173,6 +5176,7 @@ export class SurfaceTimePickerElement extends SurfaceElement {
         ["[data-sm-time-native]", nativeInput],
         ["[data-sm-time-hour]", hourInput],
         ["[data-sm-time-minute]", minuteInput],
+        [".sm-time-picker > .sm-time-picker__dial", dial],
       ];
       const replaced = new MutationObserver(() => {
         if (parts.some(([selector, el]) => this.querySelector(selector) !== el)) {
@@ -5187,7 +5191,6 @@ export class SurfaceTimePickerElement extends SurfaceElement {
     const is12h = root.getAttribute("data-sm-time-format") === "12h";
     const lowest = is12h ? 1 : 0;
     const highest = is12h ? 12 : 23;
-    const dial = /** @type {HTMLElement | null} */ (root.querySelector(".sm-time-picker__dial"));
     const periods = () =>
       /** @type {HTMLElement[]} */ (Array.from(root.querySelectorAll("[data-sm-time-period]")));
     const chosenPeriod = () =>
@@ -5230,7 +5233,11 @@ export class SurfaceTimePickerElement extends SurfaceElement {
       const name = hours ? "Hour" : "Minute";
       const count = hours ? (is12h ? " of 12" : "") : " of 60";
       const set = (el, attrs) => {
-        for (const attr in attrs) el?.setAttribute(attr, String(attrs[attr]));
+        // Only what differs: the element watches these attributes.
+        for (const attr in attrs) {
+          const text = String(attrs[attr]);
+          if (el && el.getAttribute(attr) !== text) el.setAttribute(attr, text);
+        }
       };
       set(dial, {
         "data-sm-dial-unit": unit,
@@ -5353,8 +5360,12 @@ export class SurfaceTimePickerElement extends SurfaceElement {
      * back at each render.
      */
     const follow = () => {
-      // The release writes what the user picked on the clock face.
-      if (drag) return;
+      // The release writes what the user picked on the clock face. A cancel
+      // goes back to what the application wrote.
+      if (drag) {
+        if (!inStep()) drag.text = nativeInput.value;
+        return;
+      }
       const [h, m] = nativeInput.value.split(":").map((part) => Number.parseInt(part, 10));
       const some = Number.isFinite(h) && Number.isFinite(m);
       // Nothing was typed in an hour that had no time: it takes the new one.
@@ -5484,12 +5495,13 @@ export class SurfaceTimePickerElement extends SurfaceElement {
     };
     const cancelDrag = () => {
       if (!drag) return;
-      const before = formValue();
+      const { text } = drag;
       ({ hour24, minute } = drag);
-      syncNative();
-      show();
-      tellInput(before);
       drag = null;
+      const changed = nativeInput.value !== text;
+      if (changed) writeForUser(nativeInput, text);
+      follow();
+      if (changed) nativeInput.dispatchEvent(new Event("input", { bubbles: true }));
     };
     dial?.addEventListener(
       "pointerdown",
@@ -5499,7 +5511,8 @@ export class SurfaceTimePickerElement extends SurfaceElement {
         if (value === null) return;
         // The field that had the focus is done before the press counts.
         dial.focus({ preventScroll: true, focusVisible: false });
-        drag = { id: event.pointerId, hour24, minute, value: null };
+        dial.classList.remove("sm-time-picker__dial--keys");
+        drag = { id: event.pointerId, hour24, minute, text: nativeInput.value, value: null };
         // An event that a script made has no pointer to capture.
         try {
           dial.setPointerCapture(event.pointerId);
@@ -5545,6 +5558,8 @@ export class SurfaceTimePickerElement extends SurfaceElement {
         const edge = event.key === "Home" || event.key === "End";
         if (!(step || edge) || !plain(event) || isDisabledEl(dial)) return;
         event.preventDefault();
+        // The browser does not show the ring for a focus that a press gave.
+        dial.classList.add("sm-time-picker__dial--keys");
         const hours = unit === "hour";
         if (drag || (hours && Math.abs(step) === 5)) return;
         // From 0, also with 12 hours: 12 comes before 1, and AM or PM stays.
@@ -5568,6 +5583,8 @@ export class SurfaceTimePickerElement extends SurfaceElement {
       field.addEventListener(
         "focus",
         () => {
+          // A press keeps the unit that it started with.
+          if (drag) return;
           unit = name;
           show();
         },
@@ -5695,13 +5712,12 @@ export class SurfaceTimePickerElement extends SurfaceElement {
       if (dial) {
         // A disabled `fieldset` counts too: the face is no form control.
         const off = nativeInput.matches(":disabled");
-        if (off) {
-          cancelDrag();
-          dial.setAttribute("aria-disabled", "true");
-          dial.removeAttribute("tabindex");
-        } else {
-          dial.removeAttribute("aria-disabled");
-          dial.setAttribute("tabindex", "0");
+        if (off) cancelDrag();
+        if (off && !isDisabledEl(dial)) dial.setAttribute("aria-disabled", "true");
+        if (!off && isDisabledEl(dial)) dial.removeAttribute("aria-disabled");
+        if (dial.hasAttribute("tabindex") === off) {
+          if (off) dial.removeAttribute("tabindex");
+          else dial.setAttribute("tabindex", "0");
         }
       }
       if (nativeInput.required) hourInput.setAttribute("aria-required", "true");
@@ -5725,8 +5741,15 @@ export class SurfaceTimePickerElement extends SurfaceElement {
         hide();
         copyState();
         if (!inStep()) follow();
+        else if (dial) show();
         checkMessage();
       });
+      // A server may write its attributes again, and it knows only hours.
+      if (dial) {
+        observer.observe(dial, {
+          attributeFilter: ["data-sm-dial-unit", "aria-valuenow", "aria-disabled", "tabindex"],
+        });
+      }
       observer.observe(nativeInput, {
         attributes: true,
         attributeFilter: [
