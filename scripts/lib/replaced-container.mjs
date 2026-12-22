@@ -268,6 +268,8 @@ export const replacedContainerChecks = async ({ check, js, css, send, evaluate, 
     const [x, y] = await center(selector);
     await touch("touchStart", x, y);
     for (let i = 1; i <= 8; i += 1) await touch("touchMove", x, y - i * 15);
+    // A rest before the finger lifts: no fling moves the box later.
+    await sleep(200);
     await touch("touchEnd");
     await sleep(300);
   };
@@ -295,7 +297,7 @@ export const replacedContainerChecks = async ({ check, js, css, send, evaluate, 
     await run(openIt, 500);
     await swipeUp(scroller);
     check(`549 review ${name}: a swipe scrolls it`, (await evaluate(`host.querySelector("${scroller}").scrollTop`)) > 0);
-    await run(`host.querySelector("${scroller}").scrollTop = 500; ${byId("row-14")}.focus({ preventScroll: true })`);
+    await run(`host.querySelector("${scroller}").style.overflowAnchor = "none"; host.querySelector("${scroller}").scrollTop = 500; ${byId("row-14")}.focus({ preventScroll: true })`);
     const was = await evaluate(`host.querySelector("${scroller}").scrollTop`);
     await run(`${byId("row-14")}.closest("p, li").remove()`);
     is(`${name}: keeps its scroll position when the focused control is removed`, await evaluate(`host.querySelector("${scroller}").scrollTop`), was);
@@ -342,14 +344,17 @@ export const replacedContainerChecks = async ({ check, js, css, send, evaluate, 
   await press("Tab");
   is("tooltip: prefers above after a new start", await side(), "top");
 
+  // A window with room for the menu above and below the button.
+  await send("Emulation.setDeviceMetricsOverride", { width: 800, height: 900, deviceScaleFactor: 1, mobile: false });
   await load("split-button-closed");
   await run(`host.style.display = "block"; host.style.marginTop = (innerHeight - 90) + "px"; ${focus("sp-trailing")}`);
   await press("ArrowDown");
   is("split-button: flips above at the bottom of the page", await side(), "top-end");
   await press("Escape");
-  await run(`swap("[data-sm-split-trigger]"); host.style.marginTop = "270px"; host.style.marginLeft = "300px"; ${focus("sp-trailing")}`);
+  await run(`swap("[data-sm-split-trigger]"); host.style.marginTop = "350px"; host.style.marginLeft = "300px"; ${focus("sp-trailing")}`);
   await press("ArrowDown");
   is("split-button: prefers below after a new start", await side(), "bottom-end");
+  await send("Emulation.clearDeviceMetricsOverride");
 
   // close() and an emptied host in one task.
   for (const name of ["dialog", "sheet", "drawer"]) {
