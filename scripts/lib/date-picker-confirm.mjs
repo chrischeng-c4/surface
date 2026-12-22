@@ -409,6 +409,56 @@ export const confirmChecks = async (tools) => {
     await send("Emulation.clearDeviceMetricsOverride");
   });
 
+  await section("confirm: opened by the application, years and a narrow error", async () => {
+    for (const [how, act] of [["showModal()", "d.showModal()"], ["the open attribute", `d.setAttribute("open", "")`]]) {
+      await start(form("ok", "blank"));
+      const byApp = (id) => evaluate(`(() => { const d = ${q(id, "dialog")}; ${act}; return true; })()`);
+      await byApp("ok");
+      is(`${how}: OK is on for the value, and its month shows`, [await okOff("ok"), await title("ok")], [false, "March 2027"]);
+      await day("ok", "2027-03-22");
+      is(`${how}: a day press marks the draft and writes nothing`, [await chosen("ok"), await values("ok"), await log()], [["2027-03-22"], ["2027-03-20"], []]);
+      await mode("ok");
+      is(`${how}: the input mode shows the draft`, await fieldValues("ok"), ["2027-03-22"]);
+      await ok("ok");
+      is(`${how}: OK writes and closes`, [await values("ok"), await log(), await evaluate(`${q("ok", "dialog")}.open`)], [["2027-03-22"], ["input:ok", "change:ok"], false]);
+      // After an earlier opening that was canceled, and with no value.
+      await toggle("blank");
+      await cancel("blank");
+      await byApp("blank");
+      is(`${how}: an empty range, OK is off`, await okOff("blank"), true);
+      await day("blank", "2026-12-29");
+      await day("blank", "2026-12-30");
+      is(`${how}: an empty range, two days turn OK on`, await okOff("blank"), false);
+      await cancel("blank");
+    }
+
+    await start(form("ok"));
+    await toggle("ok");
+    await clickOn("#ok .sm-date-picker__title");
+    const months = () => evaluate(`${q("ok", "[data-sm-date-next]")}.checkVisibility({ visibilityProperty: true })`);
+    is("the years hide the month buttons (control)", await months(), false);
+    await evaluate(`(() => { const i = ${q("ok", "input[name]")}; i.value = i.value; return true; })()`);
+    is("a write of the same value keeps them hidden", await months(), false);
+    await evaluate(`${q("ok", "input[name]")}.min = "2027-01-01"; new Promise((r) => setTimeout(() => r(true), 30))`);
+    is("a new min keeps them hidden", await months(), false);
+    await press("Escape");
+    is("they come back with the days", await months(), true);
+
+    for (const width of [320, 360]) {
+      await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false });
+      await start(form("pair"));
+      await toggle("pair");
+      await mode("pair");
+      await fill("pair", "start", "2027-04-10");
+      await evaluate(`${field("pair", "start")}.focus(); true`);
+      const top = () => evaluate(`${q("pair", "[data-sm-date-close]")}.getBoundingClientRect().top`);
+      const before = await top();
+      await leave("pair");
+      is(`${width} px: the longest error does not move Cancel`, [(await error("pair"))[0], (await top()) - before], ["Choose an end date on or after the start date.", 0]);
+    }
+    await send("Emulation.clearDeviceMetricsOverride");
+  });
+
   await section("confirm: phone, low window, touch and right-to-left", async () => {
     await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 420, deviceScaleFactor: 1, mobile: false });
     // A scrollbar that takes width, as on Windows and Linux, on every machine.
