@@ -25,6 +25,11 @@ cap cargo check --locked --target wasm32-unknown-unknown -p surface-element --li
 chrome="${CHROME:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
 if [ -x "$chrome" ]; then
   CHROME="$chrome" node scripts/elements-js-probe.mjs
+  # The small copies (issue #569).
+  CHROME="$chrome" node scripts/small-assets-probe.mjs
+  CHROME="$chrome" node scripts/elements-js-probe.mjs \
+    crates/surface-material-html/assets/js/surface-elements.min.js \
+    crates/surface-material-html/assets/css/surface-material.min.css
   CHROME="$chrome" node --test scripts/material-style-probe.test.mjs
   cap cargo run --locked -p surface-material-html --example style_check -- artifacts/material-style
   # Two steps, each inside the time limit of one run of the runner.

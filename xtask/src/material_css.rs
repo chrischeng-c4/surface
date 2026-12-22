@@ -1,4 +1,5 @@
-//! Generate or verify `crates/surface-material-html/assets/css/{tokens,surface-material}.css`.
+//! Generate or verify `crates/surface-material-html/assets/css/{tokens,surface-material}.css`
+//! and the small copies of the style sheet and the script.
 
 use anyhow::{bail, Context, Result};
 use std::fs;
@@ -6,6 +7,7 @@ use std::fs;
 use surface_material_html::css::{
     generate_combined_css_from_parts, generate_tokens_css, CSS_FILES,
 };
+use surface_material_html::small::{small_css, small_js};
 
 use crate::workspace::Workspace;
 
@@ -18,12 +20,13 @@ pub fn run(ws: &Workspace, args: Vec<String>) -> Result<()> {
         }
     }
 
-    let css_dir = ws
+    let assets = ws
         .root
         .join("crates")
         .join("surface-material-html")
-        .join("assets")
-        .join("css");
+        .join("assets");
+    let css_dir = assets.join("css");
+    let js_dir = assets.join("js");
 
     let tokens_path = css_dir.join("tokens.css");
     let combined_path = css_dir.join("surface-material.css");
@@ -37,10 +40,20 @@ pub fn run(ws: &Workspace, args: Vec<String>) -> Result<()> {
     let part_refs: Vec<&str> = disk_parts.iter().map(String::as_str).collect();
     let expected_combined = generate_combined_css_from_parts(&part_refs);
 
+    let expected_small_css = small_css(&expected_combined);
+    let expected_small_js = small_js(&read_part(&js_dir.join("surface-elements.js"))?);
+    let files = [
+        (tokens_path, expected_tokens),
+        (combined_path, expected_combined),
+        (css_dir.join("surface-material.min.css"), expected_small_css),
+        (js_dir.join("surface-elements.min.js"), expected_small_js),
+    ];
+
     if check {
         let mut stale = Vec::new();
-        check_file(&tokens_path, &expected_tokens, &mut stale)?;
-        check_file(&combined_path, &expected_combined, &mut stale)?;
+        for (path, expected) in &files {
+            check_file(path, expected, &mut stale)?;
+        }
         if !stale.is_empty() {
             bail!(
                 "Material CSS is out of date ({}). Run `cargo xtask material-css` to regenerate.",
@@ -53,16 +66,10 @@ pub fn run(ws: &Workspace, args: Vec<String>) -> Result<()> {
 
     fs::create_dir_all(&css_dir)
         .with_context(|| format!("failed to create {}", css_dir.display()))?;
-    fs::write(&tokens_path, expected_tokens)
-        .with_context(|| format!("failed to write {}", tokens_path.display()))?;
-    fs::write(&combined_path, expected_combined)
-        .with_context(|| format!("failed to write {}", combined_path.display()))?;
-
-    println!(
-        "wrote {} and {}",
-        tokens_path.display(),
-        combined_path.display()
-    );
+    for (path, expected) in &files {
+        fs::write(path, expected).with_context(|| format!("failed to write {}", path.display()))?;
+        println!("wrote {}", path.display());
+    }
     Ok(())
 }
 

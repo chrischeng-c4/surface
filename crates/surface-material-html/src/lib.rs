@@ -31,6 +31,8 @@ pub mod segmented_button;
 pub mod selection;
 pub mod sheet;
 pub mod slider;
+#[doc(hidden)]
+pub mod small;
 pub mod split_button;
 pub mod table;
 pub mod tabs;
@@ -59,11 +61,11 @@ pub use checkbox::{checkbox, CheckboxOptions, CheckboxState};
 pub use css::{
     generate_combined_css, generate_combined_css_from_parts, generate_tokens_css,
     theme_css_from_seed, CssFile, BASE_CSS, BUTTON_CSS, BUTTON_GROUP_CSS, CARD_CSS, CAROUSEL_CSS,
-    CHECKBOX_CSS, COMBINED_CSS, COMBINED_CSS_HASH, CSS_FILES, DATE_PICKER_CSS, DIALOG_CSS,
-    DIVIDER_CSS, FAB_CSS, FEEDBACK_CSS, ICON_BUTTON_CSS, LIST_CSS, MENU_CSS, NAVIGATION_CSS,
-    NAV_BAR_CSS, PROGRESS_CSS, SCROLL_FIELD_CSS, SEARCH_CSS, SEGMENTED_BUTTON_CSS, SELECTION_CSS,
-    SHEET_CSS, SLIDER_CSS, SPLIT_BUTTON_CSS, TABLE_CSS, TABS_CSS, TEXT_FIELD_CSS, TIME_PICKER_CSS,
-    TOKENS_CSS, TOOLBAR_CSS, TOOLTIP_CSS, VERSION,
+    CHECKBOX_CSS, COMBINED_CSS, COMBINED_CSS_HASH, COMBINED_MIN_CSS, COMBINED_MIN_CSS_HASH,
+    CSS_FILES, DATE_PICKER_CSS, DIALOG_CSS, DIVIDER_CSS, FAB_CSS, FEEDBACK_CSS, ICON_BUTTON_CSS,
+    LIST_CSS, MENU_CSS, NAVIGATION_CSS, NAV_BAR_CSS, PROGRESS_CSS, SCROLL_FIELD_CSS, SEARCH_CSS,
+    SEGMENTED_BUTTON_CSS, SELECTION_CSS, SHEET_CSS, SLIDER_CSS, SPLIT_BUTTON_CSS, TABLE_CSS,
+    TABS_CSS, TEXT_FIELD_CSS, TIME_PICKER_CSS, TOKENS_CSS, TOOLBAR_CSS, TOOLTIP_CSS, VERSION,
 };
 pub use date_picker::{
     date_picker, date_range_picker, days_in_month, docked_date_picker, CalendarDate,
@@ -71,7 +73,7 @@ pub use date_picker::{
 };
 pub use dialog::{dialog, DialogOptions};
 pub use divider::{divider, DividerInset, DividerOptions, DividerOrientation, DividerWeight};
-pub use elements::{ELEMENTS_JS, ELEMENTS_JS_HASH};
+pub use elements::{ELEMENTS_JS, ELEMENTS_JS_HASH, ELEMENTS_MIN_JS, ELEMENTS_MIN_JS_HASH};
 pub use fab::{
     extended_fab, fab, fab_menu, ExtendedFabOptions, FabMenuItem, FabMenuOptions, FabOptions,
     FabPalette, FabSize,

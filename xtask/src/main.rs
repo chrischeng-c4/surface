@@ -65,7 +65,9 @@ provenance
         the pinned fonts, after a self-test on a temporary tree.
 material-css
         Generates `tokens.css` and `surface-material.css` in
-        `crates/surface-material-html/assets/css/` from `surface-material-tokens`.
+        `crates/surface-material-html/assets/css/` from `surface-material-tokens`,
+        and the small copies `surface-material.min.css` and
+        `js/surface-elements.min.js` without comments and indentation.
         Pass `--check` to verify files are up to date without writing.
 ";
 
