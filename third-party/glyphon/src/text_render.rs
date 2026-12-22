@@ -17,6 +17,7 @@ pub struct TextRenderer {
     vertex_buffer_size: u64,
     pipeline: Arc<RenderPipeline>,
     glyph_vertices: Vec<GlyphToRender>,
+    buffers_created: u64,
 }
 
 impl TextRenderer {
@@ -42,6 +43,7 @@ impl TextRenderer {
             vertex_buffer_size,
             pipeline,
             glyph_vertices: Vec::new(),
+            buffers_created: 1,
         }
     }
 
@@ -129,10 +131,70 @@ impl TextRenderer {
         viewport: &Viewport,
         text_areas: impl IntoIterator<Item = TextArea<'a>>,
         cache: &mut SwashCache,
+        metadata_to_depth: impl FnMut(usize) -> f32,
+        rasterize_custom_glyph: impl FnMut(RasterizeCustomGlyphRequest) -> Option<RasterizedCustomGlyph>,
+    ) -> Result<(), PrepareError> {
+        self.prepare_and_upload(
+            device,
+            queue,
+            font_system,
+            atlas,
+            viewport,
+            text_areas,
+            cache,
+            metadata_to_depth,
+            rasterize_custom_glyph,
+            |buffer, data| queue.write_buffer(buffer, 0, data),
+        )
+    }
+
+    /// Like `prepare`, but the caller writes the vertex data to the start of
+    /// the given buffer. `Queue::write_buffer` creates a staging buffer on
+    /// every call, so a caller with its own staging buffers avoids that.
+    pub fn prepare_with_upload<'a>(
+        &mut self,
+        device: &Device,
+        queue: &Queue,
+        font_system: &mut FontSystem,
+        atlas: &mut TextAtlas,
+        viewport: &Viewport,
+        text_areas: impl IntoIterator<Item = TextArea<'a>>,
+        cache: &mut SwashCache,
+        upload: impl FnOnce(&Buffer, &[u8]),
+    ) -> Result<(), PrepareError> {
+        self.prepare_and_upload(
+            device,
+            queue,
+            font_system,
+            atlas,
+            viewport,
+            text_areas,
+            cache,
+            zero_depth,
+            |_| None,
+            upload,
+        )
+    }
+
+    /// The number of vertex buffers this renderer has created.
+    pub fn buffers_created(&self) -> u64 {
+        self.buffers_created
+    }
+
+    fn prepare_and_upload<'a>(
+        &mut self,
+        device: &Device,
+        queue: &Queue,
+        font_system: &mut FontSystem,
+        atlas: &mut TextAtlas,
+        viewport: &Viewport,
+        text_areas: impl IntoIterator<Item = TextArea<'a>>,
+        cache: &mut SwashCache,
         mut metadata_to_depth: impl FnMut(usize) -> f32,
         mut rasterize_custom_glyph: impl FnMut(
             RasterizeCustomGlyphRequest,
         ) -> Option<RasterizedCustomGlyph>,
+        upload: impl FnOnce(&Buffer, &[u8]),
     ) -> Result<(), PrepareError> {
         self.glyph_vertices.clear();
 
@@ -311,21 +373,19 @@ impl TextRenderer {
             )
         };
 
-        if self.vertex_buffer_size >= vertices_raw.len() as u64 {
-            queue.write_buffer(&self.vertex_buffer, 0, vertices_raw);
-        } else {
+        if self.vertex_buffer_size < vertices_raw.len() as u64 {
             self.vertex_buffer.destroy();
 
-            let (buffer, buffer_size) = create_oversized_buffer(
-                device,
-                Some("glyphon vertices"),
-                vertices_raw,
-                BufferUsages::VERTEX | BufferUsages::COPY_DST,
-            );
-
-            self.vertex_buffer = buffer;
-            self.vertex_buffer_size = buffer_size;
+            self.vertex_buffer_size = next_copy_buffer_size(vertices_raw.len() as u64);
+            self.vertex_buffer = device.create_buffer(&BufferDescriptor {
+                label: Some("glyphon vertices"),
+                size: self.vertex_buffer_size,
+                usage: BufferUsages::VERTEX | BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            self.buffers_created += 1;
         }
+        upload(&self.vertex_buffer, vertices_raw);
 
         Ok(())
     }
@@ -367,24 +427,6 @@ pub(crate) enum GlyphonCacheKey {
 fn next_copy_buffer_size(size: u64) -> u64 {
     let align_mask = COPY_BUFFER_ALIGNMENT - 1;
     ((size.next_power_of_two() + align_mask) & !align_mask).max(COPY_BUFFER_ALIGNMENT)
-}
-
-fn create_oversized_buffer(
-    device: &Device,
-    label: Option<&str>,
-    contents: &[u8],
-    usage: BufferUsages,
-) -> (Buffer, u64) {
-    let size = next_copy_buffer_size(contents.len() as u64);
-    let buffer = device.create_buffer(&BufferDescriptor {
-        label,
-        size,
-        usage,
-        mapped_at_creation: true,
-    });
-    buffer.slice(..).get_mapped_range_mut()[..contents.len()].copy_from_slice(contents);
-    buffer.unmap();
-    (buffer, size)
 }
 
 fn zero_depth(_: usize) -> f32 {

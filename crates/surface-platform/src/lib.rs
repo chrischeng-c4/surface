@@ -1468,10 +1468,14 @@ impl<A: Application> Host<A> {
                 window.set_ime_allowed(allowed);
             }
             if let Some(caret) = input.and_then(|i| i.caret).filter(|_| allowed) {
-                window.set_ime_cursor_area(
-                    winit::dpi::LogicalPosition::new(caret.x, caret.y),
-                    winit::dpi::LogicalSize::new(caret.width.max(1.), caret.height.max(1.)),
-                );
+                let area = [caret.x, caret.y, caret.width.max(1.), caret.height.max(1.)];
+                self.ime
+                    .cursor_area(area, window.scale_factor(), |[x, y, width, height]| {
+                        window.set_ime_cursor_area(
+                            winit::dpi::LogicalPosition::new(x, y),
+                            winit::dpi::LogicalSize::new(width, height),
+                        );
+                    });
             }
         }
     }

@@ -1,8 +1,8 @@
 use std::ops::Range;
 
 use surface::{EdgeFade, ExtendedPaintOp, PaintTransform, Rect};
-use wgpu::util::DeviceExt;
 
+use crate::buffers::{Target, Uploads};
 use crate::{ExtendedRenderError, RasterSpace};
 
 // The intermediate is in the same space and format as the target. It needs
@@ -464,6 +464,7 @@ pub(super) struct Compositor {
     opacity_pipeline: wgpu::RenderPipeline,
     transform_pipeline: Option<wgpu::RenderPipeline>,
     surfaces: Vec<Surface>,
+    instances: Target,
     rounded_pipeline: Option<wgpu::RenderPipeline>,
     edge_fade_pipeline: Option<wgpu::RenderPipeline>,
 }
@@ -501,6 +502,7 @@ impl Compositor {
             opacity_pipeline,
             transform_pipeline: None,
             surfaces: Vec::new(),
+            instances: Target::default(),
             rounded_pipeline: None,
             edge_fade_pipeline: None,
         }
@@ -509,6 +511,7 @@ impl Compositor {
     pub(super) fn prepare(
         &mut self,
         device: &wgpu::Device,
+        uploads: &mut Uploads,
         format: wgpu::TextureFormat,
         width: u32,
         height: u32,
@@ -555,11 +558,13 @@ impl Compositor {
             });
         }
         let values: Vec<_> = groups.iter().map(|group| group.effect.instance()).collect();
-        let instances = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Surface isolated paint instances"),
-            contents: bytemuck::cast_slice(&values),
-            usage: wgpu::BufferUsages::VERTEX,
-        });
+        let (instances, _) = self.instances.upload(
+            device,
+            uploads,
+            "Surface isolated paint instances",
+            wgpu::BufferUsages::VERTEX,
+            bytemuck::cast_slice(&values),
+        );
         if groups
             .iter()
             .any(|group| matches!(group.effect, Effect::Transform(_)))
