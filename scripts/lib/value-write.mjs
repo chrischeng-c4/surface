@@ -18,7 +18,7 @@ const PAGE = `<surface-search id="search"><div class="sm-search"><input class="s
 <surface-time-picker id="time"><div class="sm-time-picker" data-sm-time-format="12h" data-sm-hour="9" data-sm-minute="30">
 <input type="time" data-sm-time-native name="t" value="09:30"><input data-sm-time-hour id="hh" value="09"><input data-sm-time-minute id="mm" value="30">
 <button type="button" data-sm-time-period="am">AM</button><button type="button" data-sm-time-period="pm">PM</button>
-<div class="sm-time-picker__dial"><button type="button" data-sm-dial-value="4">4</button></div></div></surface-time-picker>
+<div class="sm-time-picker__dial" role="slider" tabindex="0" id="face"></div></div></surface-time-picker>
 ${dates.value}${dates.range}`;
 
 // As React does: `value` on the node remembers what was written through it, and
@@ -37,7 +37,7 @@ const TRACK = `(() => { window.heard = [];
   }, true);
 })(); true`;
 
-export const valueWriteChecks = async ({ check, js, css, send, evaluate, press, clickOn }) => {
+export const valueWriteChecks = async ({ check, js, css, send, evaluate, press, clickOn, clickAt }) => {
   for (const when of ["before", "after"]) {
     const is = (name, got, want) =>
       check(`561 tracker ${when} the element: ${name}`, JSON.stringify(got) === JSON.stringify(want), `got ${JSON.stringify(got)}`);
@@ -77,7 +77,8 @@ export const valueWriteChecks = async ({ check, js, css, send, evaluate, press, 
 
     await clickOn('[data-sm-time-period="pm"]');
     is("PM is heard once", await heard(), ["t=21:30"]);
-    await clickOn('[data-sm-dial-value="4"]');
+    const four = await evaluate(`(() => { const r = document.getElementById("face").getBoundingClientRect(); return [r.x + r.width / 2 + 86.6, r.y + r.height / 2 + 50]; })()`);
+    await clickAt(...four);
     is("the dial is heard once", await heard(), ["t=16:30"]);
     await evaluate(`document.getElementById("hh").focus(); true`);
     await press("ArrowUp");

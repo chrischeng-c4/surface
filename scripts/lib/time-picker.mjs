@@ -11,7 +11,7 @@ const cases = Object.fromEntries(
   [...fixture.matchAll(/<section data-case="([^"]+)">(.*?)<\/section>/g)].map((m) => [m[1], m[2]])
 );
 
-export const timePickerChecks = async ({ check, js, css, send, evaluate, press, clickOn }) => {
+export const timePickerChecks = async ({ check, js, css, send, evaluate, press, clickOn, mouse }) => {
   const is = (name, got, want) =>
     check(`547 time ${name}`, JSON.stringify(got) === JSON.stringify(want), `got ${JSON.stringify(got)}`);
   const by = (id) => `document.getElementById(${JSON.stringify(id)})`;
@@ -378,5 +378,174 @@ export const timePickerChecks = async ({ check, js, css, send, evaluate, press, 
       [...document.querySelectorAll("#" + id + " :is(.sm-time-picker__segments, .sm-time-picker__dial)")].some((e) => e.checkVisibility())])`), [[true, false], [true, false]]);
     await load(["dial"]);
     is("with the script the fields and the dial show (control)", await evaluate(`[...document.querySelectorAll("#dial :is(.sm-time-picker__segments, .sm-time-picker__dial)")].map((e) => e.checkVisibility())`), [true, true]);
+  });
+
+  // The clock face.
+  /** Role values of the face, its unit and the center of the handle, in px. */
+  const face = (id) => evaluate(`(() => {
+    const d = document.querySelector("#${id} .sm-time-picker__dial");
+    const k = d.querySelector(".sm-time-picker__dial-handle");
+    const shown = getComputedStyle(k).display !== "none";
+    const o = d.getBoundingClientRect(), r = k.getBoundingClientRect();
+    return [d.getAttribute("aria-label"), d.getAttribute("aria-valuemin"), d.getAttribute("aria-valuemax"), d.getAttribute("aria-valuenow"), d.getAttribute("aria-valuetext"),
+      shown ? [Math.round(r.x + r.width / 2 - o.x), Math.round(r.y + r.height / 2 - o.y)] : null];
+  })()`);
+  /** The point of a value: `turn` is a part of the circle, `radius` of 128. */
+  const point = (id, turn, radius) => evaluate(`(() => {
+    const d = document.querySelector("#${id} .sm-time-picker__dial");
+    d.scrollIntoView({ block: "center" });
+    const r = d.getBoundingClientRect(), a = ${turn} * 2 * Math.PI, s = r.width / 256;
+    return [r.x + r.width / 2 + Math.sin(a) * ${radius} * s, r.y + r.height / 2 - Math.cos(a) * ${radius} * s];
+  })()`);
+  const down = (at) => mouse("mousePressed", ...at, { button: "left", buttons: 1, clickCount: 1 });
+  const drag = (at) => mouse("mouseMoved", ...at, { button: "left", buttons: 1 });
+  const up = (at) => mouse("mouseReleased", ...at, { button: "left", clickCount: 1 });
+  const tap = async (id, turn, radius) => {
+    const at = await point(id, turn, radius);
+    await down(at);
+    await up(at);
+    await sleep(20);
+  };
+  const focusDial = (id) => evaluate(`document.querySelector("#${id} .sm-time-picker__dial").focus(); true`);
+  const onDial = () => evaluate(`document.activeElement.classList.contains("sm-time-picker__dial")`);
+
+  await section("dial: values", async () => {
+    await load(["face", "dial", "bare"]);
+    is("12 hours: the face reads and points at 7", await face("face"), ["Hour", "1", "12", "7", "Hour 7 of 12", [78, 215]]);
+    await focus("face-minute");
+    is("the minute field shows the minutes", await face("face"), ["Minute", "0", "59", "24", "Minute 24 of 60", [187, 209]]);
+    await focus("face-hour");
+    is("the hour field shows the hours again", (await face("face"))[4], "Hour 7 of 12");
+    is("24 hours: 9 is on the outer ring", await face("dial"), ["Hour", "0", "23", "9", "Hour 9", [28, 128]]);
+    await evaluate(`${by("dial-native")}.value = "21:05"; true`);
+    is("24 hours: 21 is on the inner ring", (await face("dial")).slice(3), ["21", "Hour 21", [64, 128]]);
+    is("no value: no hand", await face("bare"), ["Hour", "0", "23", "0", "No time", null]);
+    is("only one group of numbers shows", await evaluate(`[...document.querySelectorAll("#face svg g")].map((g) => getComputedStyle(g).display !== "none")`), [true, false]);
+  });
+
+  await section("dial: each value by pointer", async () => {
+    await load(["face", "dial"]);
+    const wrong = [];
+    for (let h = 1; h <= 12; h += 1) {
+      await focus("face-hour");
+      await tap("face", h / 12, 100);
+      const got = await time("face");
+      if (got[0] !== String(h).padStart(2, "0")) wrong.push([h, got]);
+    }
+    is("each of 12 hours, still PM", [wrong, await period("face")], [[], "pm"]);
+    for (let h = 0; h < 24; h += 1) {
+      await focus("dial-hour");
+      await tap("dial", (h % 12) / 12, h < 12 ? 100 : 64);
+      const got = await time("dial");
+      if (got[2] !== `${String(h).padStart(2, "0")}:30`) wrong.push([h, got]);
+    }
+    is("each of 24 hours, on two rings", wrong, []);
+    for (let m = 0; m < 60; m += 1) {
+      await focus("dial-minute");
+      await tap("dial", m / 60, 100);
+      const got = await time("dial");
+      if (got[1] !== String(m).padStart(2, "0")) wrong.push([m, got]);
+    }
+    is("each minute", wrong, []);
+  });
+
+  await section("dial: press, drag and release", async () => {
+    await load(["dial"]);
+    await focus("dial-hour");
+    await log();
+    await down(await point("dial", 3 / 12, 100));
+    is("a press sets the hour, with input only", [(await time("dial"))[2], await log()], ["03:30", ["input:dial"]]);
+    await drag(await point("dial", 3.1 / 12, 100));
+    is("a move within one hour fires nothing", await log(), []);
+    await drag(await point("dial", 5 / 12, 100));
+    await drag(await point("dial", 6 / 12, 150));
+    is("a drag follows, also outside the circle", [(await time("dial"))[2], await log(), (await face("dial"))[0]], ["06:30", ["input:dial", "input:dial"], "Hour"]);
+    await up(await point("dial", 6 / 12, 150));
+    await sleep(20);
+    is("the release: one change, then the minutes", [await log(), (await face("dial"))[0], await onDial()], [["change:dial"], "Minute", true]);
+    await tap("dial", 6 / 12, 100);
+    is("the same minute again fires nothing", await log(), []);
+    await tap("dial", 0.2, 10);
+    await tap("dial", 1 / 8, 160);
+    is("the center and the corner do nothing", [(await time("dial"))[2], await log()], ["06:30", []]);
+    await down(await point("dial", 10 / 60, 100));
+    await evaluate(`document.querySelector("#dial .sm-time-picker__dial").dispatchEvent(new PointerEvent("pointercancel", { bubbles: true, pointerId: 1, isPrimary: true })); true`);
+    is("a canceled gesture puts the value back", [(await time("dial"))[2], await log()], ["06:30", ["input:dial", "input:dial"]]);
+    await up(await point("dial", 10 / 60, 100));
+    is("the late release changes nothing", [(await time("dial"))[2], await log()], ["06:30", []]);
+    const at = await point("dial", 20 / 60, 100);
+    await mouse("mousePressed", ...at, { button: "right", buttons: 2, clickCount: 1 });
+    await mouse("mouseReleased", ...at, { button: "right", clickCount: 1 });
+    is("the second button does nothing", [(await time("dial"))[2], await log()], ["06:30", []]);
+  });
+
+  await section("dial: keys", async () => {
+    await load(["face", "dial", "bare"]);
+    await focusDial("dial");
+    const hour = async (key) => (await press(key), (await time("dial"))[2]);
+    is("24 hours: arrows, Home and End", [await hour("ArrowRight"), await hour("ArrowDown"), await hour("ArrowLeft"), await hour("ArrowUp"), await hour("End"), await hour("ArrowRight"), await hour("ArrowLeft"), await hour("Home")], ["10:30", "11:30", "10:30", "09:30", "23:30", "00:30", "23:30", "00:30"]);
+    is("PageUp does nothing for hours", [await hour("PageUp"), (await face("dial"))[0], await onDial()], ["00:30", "Hour", true]);
+    is("one change for each key that changes", (await log()).length, 8);
+    await focus("dial-minute");
+    await focusDial("dial");
+    is("minutes: arrows, Home, End and the pages", [await hour("ArrowRight"), await hour("PageUp"), await hour("PageDown"), await hour("ArrowUp"), await hour("End"), await hour("ArrowDown"), await hour("PageDown"), await hour("Home")], ["00:31", "00:36", "00:31", "00:30", "00:59", "00:00", "00:55", "00:00"]);
+    await focusDial("face");
+    const half = async (key) => (await press(key), [(await time("face"))[0], await period("face")].join(" "));
+    is("12 hours: 12 comes first and 11 last, and PM stays", [await half("End"), await half("ArrowRight"), await half("ArrowLeft"), await half("Home"), await half("ArrowRight")], ["11 pm", "12 pm", "11 pm", "12 pm", "01 pm"]);
+    await focusDial("bare");
+    await press("ArrowRight");
+    is("no value: Right gives the first hour", (await time("bare"))[2], "00:00");
+    await evaluate(`${by("bare-native")}.value = ""; true`);
+    await press("ArrowLeft");
+    is("no value: Left gives the last hour", (await time("bare"))[2], "23:00");
+  });
+
+  await section("dial: Tab, disabled, right-to-left and size", async () => {
+    await load(["dial", "still"]);
+    await focus("dial-minute");
+    await press("Tab");
+    const stop = await onDial();
+    await press("Tab");
+    is("the face is one Tab stop, a disabled picker none", [stop, await focused()], [true, "send"]);
+    await tap("still", 3 / 12, 100);
+    is("a disabled face keeps its value", (await time("still"))[2], "09:30");
+    const dial = `document.querySelector("#dial .sm-time-picker__dial")`;
+    await evaluate(`${by("dial-native")}.disabled = true; true`);
+    await sleep(20);
+    is("disabled later", await evaluate(`[${dial}.getAttribute("aria-disabled"), ${dial}.hasAttribute("tabindex")]`), ["true", false]);
+    await evaluate(`${by("dial-native")}.disabled = false; true`);
+    await sleep(20);
+    is("and enabled again", await evaluate(`[${dial}.hasAttribute("aria-disabled"), ${dial}.getAttribute("tabindex")]`), [false, "0"]);
+    is("a round face of 256 px with a 48 px handle", await evaluate(`(() => { const r = ${dial}.getBoundingClientRect(), k = ${dial}.querySelector(".sm-time-picker__dial-handle").getBoundingClientRect(); return [r.width, r.height, Math.round(k.width), getComputedStyle(${dial}).borderRadius]; })()`), [256, 256, 48, "50%"]);
+    await load(["dense"]);
+    is("dense: 224 px, and 7 keeps its 28 px to the edge", [await evaluate(`document.querySelector("#dense .sm-time-picker__dial").offsetWidth`), (await face("dense"))[5]], [224, [70, 185]]);
+    await tap("dense", 2 / 12, 100);
+    is("dense: a press picks", (await time("dense"))[2], "14:24");
+    await load(["face"], { before: "<fieldset disabled id='set'>", after: "</fieldset>" });
+    const offs = () => evaluate(`document.querySelector("#face .sm-time-picker__dial").getAttribute("aria-disabled")`);
+    const inSet = await offs();
+    await evaluate(`${by("set")}.disabled = false; true`);
+    await sleep(20);
+    is("a disabled fieldset counts too", [inSet, await offs()], ["true", null]);
+    await load(["face"], { attrs: 'dir="rtl"' });
+    await tap("face", 3 / 12, 100);
+    is("right-to-left: 3 stays on the right", (await time("face"))[0], "03");
+    await focus("face-hour");
+    is("and the hand points there", (await face("face"))[5], [228, 128]);
+  });
+
+  await section("dial: the application and an input method", async () => {
+    await load(["dial", "empty"]);
+    await focus("dial-minute");
+    await log();
+    await down(await point("dial", 10 / 60, 100));
+    await evaluate(`${by("dial-native")}.value = "09:30"; true`);
+    await up(await point("dial", 10 / 60, 100));
+    is("an old value written during a press does not win", [(await time("dial"))[2], await log()], ["09:10", ["input:dial", "change:dial"]]);
+    await focus("empty-hour");
+    await evaluate(`for (const type of ["compositionstart", "compositionend"]) ${by("empty-hour")}.dispatchEvent(new CompositionEvent(type, { bubbles: true })); ${by("empty-native")}.value = "08:15"; true`);
+    is("a write after a canceled composition shows the hour too", await time("empty"), ["08", "15", "08:15"]);
+    await evaluate(`${by("empty-hour")}.blur(); true`);
+    is("and leaving keeps it", await time("empty"), ["08", "15", "08:15"]);
   });
 };
