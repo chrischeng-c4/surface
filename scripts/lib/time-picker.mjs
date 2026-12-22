@@ -200,6 +200,27 @@ export const timePickerChecks = async ({ check, js, css, send, evaluate, press, 
     is("a late script keeps the time in the native input", await time("day"), ["13", "14", "13:14"]);
   });
 
+  await section("disabled look", async () => {
+    await load(["off", "half"]);
+    // on-surface at 38 %, as the other disabled fields; the chosen period has no fill of its own.
+    const look = (id) => evaluate(`(() => { const probe = document.createElement("i"); document.body.append(probe);
+      const of = (color) => { probe.style.color = color; return getComputedStyle(probe).color; };
+      const faded = of("color-mix(in srgb, var(--md-sys-color-on-surface) 38%, transparent)");
+      const all = [...document.querySelectorAll("#${id} :is(.sm-time-picker__segment, .sm-time-picker__colon, .sm-time-picker__unit, .sm-time-picker__label, .sm-time-picker__period-btn)")];
+      const got = all.map((e) => getComputedStyle(e).color === faded);
+      const chosen = getComputedStyle(document.querySelector("#${id} [aria-pressed=true]"));
+      const fill = chosen.backgroundColor === of("var(--md-sys-color-tertiary-container)"); probe.remove();
+      return [got.length, got.every(Boolean), got.some(Boolean), fill, chosen.cursor]; })()`);
+    is("disabled: each text is faded", await look("off"), [8, true, true, false, "default"]);
+    is("enabled: none is (control)", await look("half"), [8, false, false, true, "pointer"]);
+    await evaluate(`${by("half-native")}.disabled = true; true`);
+    is("disabled by the application: the same look", await look("half"), [8, true, true, false, "default"]);
+    await send("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }] });
+    is("disabled, forced colors: GrayText", await evaluate(`(() => { const probe = document.createElement("i"); document.body.append(probe); probe.style.color = "GrayText"; const gray = getComputedStyle(probe).color; probe.remove();
+      return [...document.querySelectorAll("#off :is(.sm-time-picker__segment, .sm-time-picker__period-btn)")].map((e) => getComputedStyle(e).color === gray); })()`), [true, true, true, true]);
+    await send("Emulation.setEmulatedMedia", { features: [] });
+  });
+
   await section("without the script", async () => {
     await load(["dial", "half"], { script: false });
     is("only the native input shows", await evaluate(`["dial", "half"].map((id) => [${`document.getElementById(id + "-native")`}.getBoundingClientRect().height > 30,
