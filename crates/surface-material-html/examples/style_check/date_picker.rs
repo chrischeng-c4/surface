@@ -9,7 +9,7 @@ use surface_material_html::{
 use surface_material_tokens::typography::TypeRole;
 
 use crate::case::{
-    role, role_at, Action, Check, Expect, Family, Relation, Rule, State, FORCED, SCHEMES,
+    role, role_at, Action, Check, Expect, Family, Relation, Rule, State, DENSE, FORCED, SCHEMES,
 };
 
 const TODAY: Rule = Rule::met("Today: a 1 px primary outline and primary number");
@@ -26,6 +26,19 @@ const FORCED_INPUT: Rule = Rule::met("Forced colors: OK off is GrayText, the fie
 const INPUT_NO_SCRIPT: Rule = Rule::met("Without the script: no OK, Cancel or mode toggle");
 const NO_SCRIPT: Rule =
     Rule::met("Without the script: no calendar toggle and no arrow on the title");
+
+const RANGE_FIELD: Rule =
+    Rule::met("Range on the page: each input is an outlined field like the single picker");
+const RANGE_ERROR: Rule = Rule::met("Range on the page, error: both fields have the error edge");
+const RANGE_NARROW: Rule =
+    Rule::met("Range on the page, 320 px: the fields stack and nothing leaves the window");
+const FORCED_RANGE: Rule = Rule::met("Forced colors: the range fields have a CanvasText edge");
+
+/// The inputs of a range on the page. A label and a button are not inputs.
+const START_INPUT: &str = ".sm-date-picker__field--range input:first-of-type";
+const END_INPUT: &str = ".sm-date-picker__field--range input:last-of-type";
+const RANGE_TOGGLE: &str = ".sm-date-picker__field--range .sm-date-picker__toggle";
+const SINGLE_CONTROL: &str = ".sm-date-picker__control";
 
 const DAY: &str = "[data-sm-date=\"2026-12-10\"]";
 const TITLE_BUTTON: &str = ".sm-date-picker__title";
@@ -64,6 +77,181 @@ fn confirm(id: &'static str, value: u8) -> Vec<Node<Plain>> {
         options = options.value(day(value));
     }
     date_picker(options).into_iter().collect()
+}
+
+/// A range on the page, not open.
+fn range(
+    id: &'static str,
+    build: impl FnOnce(DateRangePickerOptions<'static, Plain>) -> DateRangePickerOptions<'static, Plain>,
+) -> Vec<Node<Plain>> {
+    let options = DateRangePickerOptions::<Plain>::new(id, "a", "b", "Stay")
+        .range(Some(day(9)), Some(day(16)))
+        .today(day(10));
+    date_range_picker(build(options)).into_iter().collect()
+}
+
+fn range_field_cases(f: &mut Family) {
+    f.page("date-field-single", &node("single", 16, false));
+    f.page("date-field-range", &range("rf", |o| o));
+    f.page(
+        "date-field-range-error",
+        &range("re", |o| o.error("Choose two dates")),
+    );
+    f.page("date-field-range-off", &range("ro", |o| o.disabled(true)));
+    for (end, selector) in [("start", START_INPUT), ("end", END_INPUT)] {
+        for (name, expect) in [
+            ("edge", Expect::color("border-top-color", role("outline"))),
+            ("edge-width", Expect::px("border-top-width", 1.0)),
+            ("radius", Expect::px("border-top-left-radius", 4.0)),
+            ("fill", Expect::color("background-color", role("surface"))),
+            ("height", Expect::at_least("rect.height", 56.0)),
+            ("size", Expect::px("font-size", 16.0)),
+        ] {
+            f.check(
+                Check::new(
+                    RANGE_FIELD,
+                    format!("{end}-{name}"),
+                    "date-field-range",
+                    selector,
+                    expect,
+                )
+                .modes(SCHEMES),
+            );
+        }
+        f.check(
+            Check::new(
+                RANGE_FIELD,
+                format!("{end}-ring"),
+                "date-field-range",
+                selector,
+                Expect::color("outline-color", role("secondary")),
+            )
+            .state(State::Focus)
+            .modes(SCHEMES),
+        );
+        f.check(
+            Check::new(
+                RANGE_FIELD,
+                format!("{end}-edge-off"),
+                "date-field-range-off",
+                selector,
+                Expect::color("border-top-color", role("outline")),
+            )
+            .modes(SCHEMES),
+        );
+        f.check(
+            Check::new(
+                RANGE_ERROR,
+                format!("{end}-error-edge"),
+                "date-field-range-error",
+                selector,
+                Expect::color("border-top-color", role("error")),
+            )
+            .modes(SCHEMES),
+        );
+        f.check(
+            Check::new(
+                FORCED_RANGE,
+                format!("{end}-forced-edge"),
+                "date-field-range",
+                selector,
+                Expect::color("border-top-color", "CanvasText"),
+            )
+            .modes(FORCED),
+        );
+        f.check(
+            Check::new(
+                RANGE_FIELD,
+                format!("{end}-dense"),
+                "date-field-range",
+                selector,
+                Expect::Length {
+                    prop: "rect.height",
+                    px: 52.0,
+                    op: "max",
+                },
+            )
+            .modes(&[DENSE]),
+        );
+        f.check(
+            Check::new(
+                RANGE_FIELD,
+                format!("{end}-dense-min"),
+                "date-field-range",
+                selector,
+                Expect::at_least("rect.height", 40.0),
+            )
+            .modes(&[DENSE]),
+        );
+        f.check(
+            Check::new(
+                RANGE_NARROW,
+                format!("{end}-320-inside"),
+                "date-field-range",
+                selector,
+                Expect::Unclipped { margin: 0.0 },
+            )
+            .before(Action::Resize(320)),
+        );
+    }
+    // The single picker is the model: the same edge, radius and height.
+    for (name, expect) in [
+        ("edge", Expect::color("border-top-color", role("outline"))),
+        ("radius", Expect::px("border-top-left-radius", 4.0)),
+        ("height", Expect::at_least("rect.height", 56.0)),
+    ] {
+        f.check(
+            Check::new(
+                RANGE_FIELD,
+                format!("single-{name}"),
+                "date-field-single",
+                SINGLE_CONTROL,
+                expect,
+            )
+            .modes(SCHEMES),
+        );
+    }
+    f.check(
+        Check::new(
+            RANGE_NARROW,
+            "toggle-320-inside",
+            "date-field-range",
+            RANGE_TOGGLE,
+            Expect::Unclipped { margin: 0.0 },
+        )
+        .before(Action::Resize(320)),
+    );
+    f.check(
+        Check::new(
+            RANGE_NARROW,
+            "page-320-no-scroll",
+            "date-field-range",
+            "html",
+            Expect::NoSidewaysScroll,
+        )
+        .before(Action::Resize(320)),
+    );
+    f.check(
+        Check::new(
+            RANGE_NARROW,
+            "stacked-320",
+            "date-field-range",
+            END_INPUT,
+            Expect::at_least("rect.width", 200.0),
+        )
+        .before(Action::Resize(320)),
+    );
+    f.check(Check::new(
+        RANGE_FIELD,
+        "side-by-side-800",
+        "date-field-range",
+        END_INPUT,
+        Expect::Length {
+            prop: "rect.width",
+            px: 200.0,
+            op: "max",
+        },
+    ));
 }
 
 fn confirm_cases(f: &mut Family) {
@@ -386,5 +574,6 @@ pub fn family() -> Family {
         },
     ));
     confirm_cases(&mut f);
+    range_field_cases(&mut f);
     f
 }
