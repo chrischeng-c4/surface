@@ -21,6 +21,67 @@ revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
   Host web frameworks (such as `faberline/weave`) that embed a Surface canvas
   must pin the same exact `wasm-bindgen` version.
 
+## Upgrading to v0.16.0
+
+The version jumps from `v0.1.139` to `v0.16.0`. There is no `v0.1.140`.
+Weave and Surface now release together with the same number, and the number
+counts finished components. A release of one side with no change still gets a
+tag. See [releasing](releasing.md). Cargo reads `0.16.0` as newer than
+`0.1.139`, so a pin by tag or by `rev` needs no other change.
+
+Rust code needs no change. The public Rust API only grew. The HTML track has
+markup, style sheet and script changes. What to do:
+
+- Take `surface-material.css` and `surface-elements.js` from this tag, together.
+  The first line of the style sheet names `v0.16.0`. Update markup that you
+  write yourself too.
+- Look for CSS, tests and snapshots that select the parts that changed:
+  - A dialog has a new `div.sm-dialog__content` around its supporting text and
+    body. A tab has a new `span.sm-tabs__content` around its icon, label,
+    badge and indicator. A selector with `>` on those parts, and a test that
+    compares node trees, can notice. See the
+    [dialog](material-web/dialog.md#markup-change) and
+    [tabs](material-web/tabs.md#markup-change) pages.
+  - A symbol with a direction has the class `sm-icon--mirror` and mirrors in
+    right-to-left. A custom path gets no class. See
+    [use the HTML without Rust](#use-the-html-without-rust) and the
+    [mirrored symbols](md3-ux-contract.md#right-to-left-and-forced-colors-issue-508).
+  - The server writes no `tabindex` on list actions, menu items, segments,
+    button group items, FAB menu entries and search suggestions. The script
+    sets the one Tab stop. See
+    [how the one stop works](md3-ux-contract.md#how-the-one-stop-works).
+  - The sheet handle, the modal drawer and the date picker header have new
+    markup. See the sections below.
+- Check the look of disabled parts. A disabled FAB menu entry, search and
+  scroll field now look disabled, and forced colors have more rules. See
+  [right-to-left and forced colors](md3-ux-contract.md#right-to-left-and-forced-colors-issue-508).
+- A sheet, drawer or date picker that the server renders with `open` becomes
+  modal when its element upgrades, as a dialog does. Check the first focus. See
+  [page scroll behind a modal](#page-scroll-behind-a-modal).
+- The page behind an open modal does not scroll. Check a page with its own
+  scroll container. See [page scroll behind a modal](#page-scroll-behind-a-modal)
+  and [modals cover the page layers](#modals-cover-the-page-layers).
+- A modal drawer is a `<dialog>`. See [modal drawer](#modal-drawer).
+- A link with a close attribute in a dialog, sheet or drawer now navigates. See
+  [links in a dialog, sheet or drawer](#links-in-a-dialog-sheet-or-drawer).
+- The bottom sheet handle is a button. See
+  [bottom sheet handle](#bottom-sheet-handle).
+- A tooltip stays inside the window. See
+  [tooltip at the window edge](#tooltip-at-the-window-edge).
+- The slider shows its value bubble over the handle. See
+  [slider value bubble](#slider-value-bubble).
+- The scroll field column selects the value. See
+  [scroll field column](#scroll-field-column).
+- A date picker marks today and has a year selection. Snapshot tests can change
+  with the day. See [date picker: today and years](#date-picker-today-and-years).
+  The `confirm` button and the input mode of the date picker are not in this
+  release.
+- A canvas that you embed keeps the wheel and touch while a dialog, sheet or
+  drawer is open. A touch swipe no longer dismisses a modal or a menu. See
+  [web-embed](web-embed.md).
+
+The `wasm-bindgen` pin does not change: it stays `=0.2.130`.
+
 ## Upgrading to v0.1.139
 
 No code change is required.
@@ -69,7 +130,7 @@ no Surface crate. The page needs two files:
 
 | Source | Version | Use it for |
 | --- | --- | --- |
-| By tag, for example [`surface-material.css`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.1.139/crates/surface-material-html/assets/css/surface-material.css) and [`surface-elements.js`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.1.139/crates/surface-material-html/assets/js/surface-elements.js) of `v0.1.139` | Fixed | Your application |
+| By tag, for example [`surface-material.css`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.16.0/crates/surface-material-html/assets/css/surface-material.css) and [`surface-elements.js`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.16.0/crates/surface-material-html/assets/js/surface-elements.js) of `v0.16.0` | Fixed | Your application |
 | The files of the docs site: [`surface-material.css`](https://chrischeng-c4.github.io/surface/assets/surface-material.css) and [`surface-elements.js`](https://chrischeng-c4.github.io/surface/assets/surface-elements.js) | They follow `main` and change without notice | A trial, together with markup from the site |
 
 Use a tag: download the two files and serve them from your own host. Do not
@@ -77,7 +138,7 @@ link the raw links in a page. GitHub sends them as `text/plain` with `nosniff`,
 so a browser does not apply them.
 
 The first line of the stylesheet names the version, such as
-`surface-material-html v0.1.139`. The script has no version line. The number
+`surface-material-html v0.16.0`. The script has no version line. The number
 changes only at a release, so a file from `main` can show the number of the
 last tag and still differ from it.
 
