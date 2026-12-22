@@ -11,8 +11,17 @@ export const SURFACE_ELEMENT_REGISTRY = new Map();
 
 /**
  * Base Light-DOM custom element with automatic AbortController teardown.
+ *
+ * An application may put new server HTML inside the element (issue 549). When
+ * one of the `parts` is another node than before, the element mounts again.
  */
 export class SurfaceElement extends HTMLElement {
+  /**
+   * Selectors of the nodes that `mount` holds. Empty: nothing is watched.
+   * @type {string[]}
+   */
+  static parts = [];
+
   constructor() {
     super();
     /** @type {AbortController | null} */
@@ -20,9 +29,33 @@ export class SurfaceElement extends HTMLElement {
   }
 
   connectedCallback() {
+    this._start(false);
+  }
+
+  /** @param {boolean} again The element stayed and a part of it is new. */
+  _start(again) {
     this._teardown();
+    if (again) this.unmount();
     this._abort = new AbortController();
-    this.mount(this._abort.signal);
+    const { signal } = this._abort;
+    this.mount(signal, again);
+    this._watchParts(signal);
+  }
+
+  /**
+   * It looks after `mount`, so what `mount` changes does not start it again.
+   * @param {AbortSignal} signal
+   */
+  _watchParts(signal) {
+    const { parts } = /** @type {typeof SurfaceElement} */ (this.constructor);
+    if (!parts.length || typeof MutationObserver !== "function") return;
+    const held = parts.map((selector) => this.querySelector(selector));
+    const observer = new MutationObserver(() => {
+      if (parts.some((selector, i) => this.querySelector(selector) !== held[i])) this._start(true);
+      this.contentChanged();
+    });
+    observer.observe(this, { childList: true, subtree: true });
+    signal.addEventListener("abort", () => observer.disconnect(), { once: true });
   }
 
   disconnectedCallback() {
@@ -33,8 +66,12 @@ export class SurfaceElement extends HTMLElement {
   /**
    * Override in subclasses to bind Light-DOM listeners with `signal`.
    * @param {AbortSignal} _signal
+   * @param {boolean} [_again] A part was replaced, see `parts`.
    */
-  mount(_signal) {}
+  mount(_signal, _again) {}
+
+  /** Nodes below the element came or went, and it mounted again if it had to. */
+  contentChanged() {}
 
   /** Override in subclasses for optional cleanup beyond AbortSignal listeners. */
   unmount() {}
@@ -550,6 +587,7 @@ function attachMenuController(cfg) {
     preferredAlign,
     onOpenChange,
     signal,
+    again,
   } = cfg;
 
   if (list.id) {
@@ -608,6 +646,12 @@ function attachMenuController(cfg) {
   };
 
   trigger.setAttribute("aria-expanded", isOpen() ? "true" : "false");
+  if (again) {
+    // Only one part may be new; the others follow the list.
+    root.classList.toggle(openClass, isOpen());
+    onOpenChange?.(isOpen());
+  }
+  followFocus(host, signal);
   // A menu that the server rendered open is placed too.
   place();
   placeLater();
@@ -731,7 +775,13 @@ function attachMenuController(cfg) {
   );
 
   signal.addEventListener("abort", () => typeahead.reset());
-  return { setOpen, isOpen };
+  /** The focus went away with a part or an item that was replaced. */
+  const restoreFocus = () =>
+    restoreLostFocus(host, () => {
+      const item = isOpen() ? enabledItems().find((el) => ROVING_STOPS.has(el)) : null;
+      (item || trigger).focus({ preventScroll: true });
+    });
+  return { setOpen, isOpen, restoreFocus };
 }
 
 // ---------------------------------------------------------------------------
@@ -743,6 +793,8 @@ function attachMenuController(cfg) {
  * Adds pointer/keyboard press feedback class toggles for Expressive corner morph.
  */
 export class SurfaceButtonElement extends SurfaceElement {
+  static parts = [".sm-button"];
+
   mount(signal) {
     const control = this.querySelector(".sm-button");
     if (!control) return;
@@ -790,6 +842,13 @@ export class SurfaceButtonElement extends SurfaceElement {
  * `<surface-text-field>`: Light-DOM enhancement for `.sm-text-field`.
  */
 export class SurfaceTextFieldElement extends SurfaceElement {
+  static parts = [
+    ".sm-text-field",
+    ".sm-text-field__input",
+    "[data-sm-counter]",
+    ".sm-text-field__face",
+  ];
+
   mount(signal) {
     const root = this.querySelector(".sm-text-field");
     const input = this.querySelector(".sm-text-field__input");
@@ -855,6 +914,8 @@ export class SurfaceTextFieldElement extends SurfaceElement {
  * `<surface-card>`: Light-DOM enhancement for `.sm-card`.
  */
 export class SurfaceCardElement extends SurfaceElement {
+  static parts = [".sm-card", ".sm-card--link .sm-card__target"];
+
   mount(signal) {
     const card = this.querySelector(".sm-card");
     if (!card) return;
@@ -915,6 +976,8 @@ export class SurfaceCardElement extends SurfaceElement {
  * `<surface-checkbox>`: Light-DOM enhancement for `.sm-checkbox`.
  */
 export class SurfaceCheckboxElement extends SurfaceElement {
+  static parts = [".sm-checkbox", "input.sm-checkbox__input"];
+
   mount(signal) {
     const root = this.querySelector(".sm-checkbox");
     const input = this.querySelector("input.sm-checkbox__input");
@@ -1124,6 +1187,92 @@ function showServerOpen(dialog, signal, show, focusStart) {
   });
 }
 
+// The focus of an overlay whose content is replaced (issue 549). The browser
+// drops the focus of a node that leaves the page.
+
+const OVERLAY_HOSTS =
+  "surface-dialog, surface-sheet, surface-drawer, surface-menu, surface-split-button, surface-fab-menu";
+
+/**
+ * The control in the overlay that has the focus, and the innermost overlay
+ * around it.
+ * @type {WeakMap<Element, { control: Element, owner: Element | null }>}
+ */
+const overlayFocus = new WeakMap();
+
+/** @param {Element} host */
+const activeIn = (host) => /** @type {Document} */ (host.getRootNode()).activeElement;
+
+/**
+ * @param {Element} host
+ * @param {AbortSignal} signal
+ */
+function followFocus(host, signal) {
+  const remember = () => {
+    const control = activeIn(host);
+    if (control && host.contains(control)) {
+      overlayFocus.set(host, { control, owner: control.closest(OVERLAY_HOSTS) });
+    }
+  };
+  remember();
+  host.addEventListener("focusin", remember, { signal });
+  host.addEventListener(
+    "focusout",
+    () => {
+      // After the task: a control that left the page is still remembered.
+      queueMicrotask(() => {
+        const last = overlayFocus.get(host)?.control;
+        if (last && host.contains(last) && activeIn(host) !== last) overlayFocus.delete(host);
+      });
+    },
+    { signal }
+  );
+}
+
+/**
+ * Put the focus back if a replacement took it: on the control with the same
+ * `id`, else where `fallback` says. Not if anything else has it now.
+ * @param {Element} host
+ * @param {() => void} fallback
+ */
+function restoreLostFocus(host, fallback) {
+  const last = overlayFocus.get(host);
+  if (!last || host.contains(last.control)) return;
+  overlayFocus.delete(host);
+  // The overlay inside this one does it.
+  if (last.owner && last.owner !== host && host.contains(last.owner)) return;
+  const lost = () => {
+    const now = activeIn(host);
+    return !now || now === document.body;
+  };
+  if (!lost()) return;
+  const id = last.control.id;
+  const same = id ? host.querySelector(`[id="${escapeAttrValue(id)}"]`) : null;
+  if (same instanceof HTMLElement && same.getClientRects().length > 0) {
+    same.focus({ preventScroll: true });
+  }
+  if (lost()) fallback();
+}
+
+/**
+ * The same for a dialog, sheet or drawer.
+ * @param {Element & { _returnFocus: HTMLElement | null, _followed: FollowedLink | null }} host
+ * @param {string} selector
+ * @param {string | null} [preferred]
+ */
+function restoreOverlayFocus(host, selector, preferred = null) {
+  restoreLostFocus(host, () => {
+    const overlay = host.querySelector(selector);
+    if (!(overlay instanceof HTMLElement)) return;
+    if (!overlay.matches("[open], .sm-sheet--open, .sm-drawer--open")) {
+      returnFocusOf(host);
+      return;
+    }
+    focusDialogStart(/** @type {HTMLDialogElement} */ (overlay), preferred);
+    if (!overlay.contains(activeIn(host))) overlay.focus({ preventScroll: true });
+  });
+}
+
 // Links in a dialog, sheet or modal drawer (issue 553). An overlay keeps the
 // trigger in `_returnFocus` and the link that closed it in `_followed`.
 
@@ -1249,6 +1398,8 @@ function returnFocusOf(overlay) {
  * Includes Escape layer isolation so inner open menus/tooltips/popups close first.
  */
 export class SurfaceDialogElement extends SurfaceElement {
+  static parts = ["dialog.sm-dialog", ".sm-dialog__surface", ".sm-dialog__content"];
+
   constructor() {
     super();
     /** @type {HTMLElement | null} */
@@ -1261,6 +1412,7 @@ export class SurfaceDialogElement extends SurfaceElement {
     const dialog = this.querySelector("dialog.sm-dialog");
     if (!dialog) return;
 
+    followFocus(this, signal);
     const dialogId = this.getAttribute("data-sm-dialog-id") || dialog.id;
     const surface = dialog.querySelector(".sm-dialog__surface");
 
@@ -1390,6 +1542,10 @@ export class SurfaceDialogElement extends SurfaceElement {
 
     dialog.addEventListener("close", () => returnFocusOf(this), { signal });
   }
+
+  contentChanged() {
+    restoreOverlayFocus(this, "dialog.sm-dialog");
+  }
 }
 
 /**
@@ -1398,7 +1554,15 @@ export class SurfaceDialogElement extends SurfaceElement {
  * outside-click dismiss, and mandatory focus restoration to trigger.
  */
 export class SurfaceMenuElement extends SurfaceElement {
-  mount(signal) {
+  static parts = [
+    ".sm-menu",
+    "[data-sm-menu-trigger]",
+    "[data-sm-menu-trigger] :is(button, a[href], [tabindex])",
+    '[role="menu"]',
+  ];
+
+  mount(signal, again) {
+    this._menu = null;
     const root = this.querySelector(".sm-menu");
     const triggerWrap = this.querySelector("[data-sm-menu-trigger]");
     const list = /** @type {HTMLElement | null} */ (
@@ -1420,7 +1584,7 @@ export class SurfaceMenuElement extends SurfaceElement {
         ? "end"
         : "start";
 
-    attachMenuController({
+    this._menu = attachMenuController({
       host: this,
       root,
       trigger: triggerControl,
@@ -1429,7 +1593,12 @@ export class SurfaceMenuElement extends SurfaceElement {
       preferredVertical,
       preferredAlign,
       signal,
+      again,
     });
+  }
+
+  contentChanged() {
+    this._menu?.restoreFocus();
   }
 }
 
@@ -1437,6 +1606,8 @@ export class SurfaceMenuElement extends SurfaceElement {
  * `<surface-tabs>`: Light-DOM enhancement for `.sm-tabs`.
  */
 export class SurfaceTabsElement extends SurfaceElement {
+  static parts = [".sm-tabs", '[role="tablist"]'];
+
   mount(signal) {
     const root = this.querySelector(".sm-tabs");
     const tablist = this.querySelector('[role="tablist"]');
@@ -1522,6 +1693,11 @@ export class SurfaceTabsElement extends SurfaceElement {
  * `<surface-table>`: Light-DOM enhancement for `.sm-table`.
  */
 export class SurfaceTableElement extends SurfaceElement {
+  static parts = [
+    "[data-sm-select-all]",
+    'input[type="checkbox"][data-sm-select-all], [data-sm-select-all] input[type="checkbox"]',
+  ];
+
   mount(signal) {
     const selectAllMarker = this.querySelector("[data-sm-select-all]");
     if (!selectAllMarker) return;
@@ -1604,6 +1780,8 @@ export class SurfaceTableElement extends SurfaceElement {
  * Includes modal focus trap, Escape layer isolation, and focus restoration.
  */
 export class SurfaceDrawerElement extends SurfaceElement {
+  static parts = [".sm-drawer"];
+
   constructor() {
     super();
     /** @type {HTMLElement | null} */
@@ -1616,6 +1794,7 @@ export class SurfaceDrawerElement extends SurfaceElement {
     const drawer = this.querySelector(".sm-drawer");
     if (!drawer) return;
 
+    followFocus(this, signal);
     const drawerId = this.getAttribute("data-sm-drawer-id") || drawer.id;
     const modal =
       drawer.tagName === "DIALOG" && drawer.classList.contains("sm-drawer--modal")
@@ -1802,12 +1981,18 @@ export class SurfaceDrawerElement extends SurfaceElement {
 
     if (isOpen() || modal.open) follow(true);
   }
+
+  contentChanged() {
+    restoreOverlayFocus(this, ".sm-drawer", '[aria-current="page"][href]');
+  }
 }
 
 /**
  * `<surface-snackbar>`: Light-DOM enhancement for `.sm-snackbar`.
  */
 export class SurfaceSnackbarElement extends SurfaceElement {
+  static parts = [".sm-snackbar"];
+
   constructor() {
     super();
     /** @type {ReturnType<typeof setTimeout> | null} */
@@ -1880,6 +2065,8 @@ export class SurfaceSnackbarElement extends SurfaceElement {
  * `<surface-icon-button>`: Press corner morph and client-managed toggle sync.
  */
 export class SurfaceIconButtonElement extends SurfaceElement {
+  static parts = [".sm-icon-button"];
+
   mount(signal) {
     const control = this.querySelector(".sm-icon-button");
     if (!control) return;
@@ -1946,6 +2133,8 @@ export class SurfaceIconButtonElement extends SurfaceElement {
  * `<surface-segmented-button>`: Roving tabindex, RTL arrows, single/multi selection.
  */
 export class SurfaceSegmentedButtonElement extends SurfaceElement {
+  static parts = [".sm-segmented"];
+
   mount(signal) {
     const root = this.querySelector(".sm-segmented");
     if (!root) return;
@@ -2056,6 +2245,8 @@ export class SurfaceSegmentedButtonElement extends SurfaceElement {
  * `<surface-button-group>`: Roving tabindex, connected press morph, optional selection.
  */
 export class SurfaceButtonGroupElement extends SurfaceElement {
+  static parts = [".sm-button-group"];
+
   mount(signal) {
     const root = this.querySelector(".sm-button-group");
     if (!root) return;
@@ -2164,7 +2355,10 @@ export class SurfaceButtonGroupElement extends SurfaceElement {
  * `<surface-split-button>`: Trailing disclosure menu with full MD3 Menu UX.
  */
 export class SurfaceSplitButtonElement extends SurfaceElement {
-  mount(signal) {
+  static parts = [".sm-split-button", "[data-sm-split-trigger]", '[role="menu"]'];
+
+  mount(signal, again) {
+    this._menu = null;
     const root = this.querySelector(".sm-split-button");
     const trigger = /** @type {HTMLElement | null} */ (
       this.querySelector("[data-sm-split-trigger]")
@@ -2178,7 +2372,7 @@ export class SurfaceSplitButtonElement extends SurfaceElement {
     const preferredVertical = placement.startsWith("top") ? "above" : "below";
     const preferredAlign = placement.endsWith("start") ? "start" : "end";
 
-    attachMenuController({
+    this._menu = attachMenuController({
       host: this,
       root,
       trigger,
@@ -2187,7 +2381,12 @@ export class SurfaceSplitButtonElement extends SurfaceElement {
       preferredVertical,
       preferredAlign,
       signal,
+      again,
     });
+  }
+
+  contentChanged() {
+    this._menu?.restoreFocus();
   }
 }
 
@@ -2196,7 +2395,10 @@ export class SurfaceSplitButtonElement extends SurfaceElement {
  * roving tabindex, 500ms typeahead, viewport flip, and Escape focus restoration.
  */
 export class SurfaceFabMenuElement extends SurfaceElement {
-  mount(signal) {
+  static parts = [".sm-fab-menu", "[data-sm-fab-toggle]", '[role="menu"]'];
+
+  mount(signal, again) {
+    this._menu = null;
     const root = this.querySelector(".sm-fab-menu");
     const trigger = /** @type {HTMLElement | null} */ (
       this.querySelector("[data-sm-fab-toggle]")
@@ -2211,7 +2413,7 @@ export class SurfaceFabMenuElement extends SurfaceElement {
     const openLabel = trigger.getAttribute("data-sm-open-label") || "Open menu";
     const closeLabel = trigger.getAttribute("data-sm-close-label") || "Close menu";
 
-    attachMenuController({
+    this._menu = attachMenuController({
       host: this,
       root,
       trigger,
@@ -2225,7 +2427,12 @@ export class SurfaceFabMenuElement extends SurfaceElement {
         trigger.setAttribute("aria-label", open ? closeLabel : openLabel);
       },
       signal,
+      again,
     });
+  }
+
+  contentChanged() {
+    this._menu?.restoreFocus();
   }
 }
 
@@ -2243,6 +2450,13 @@ const sliderServerText = new WeakMap();
  * and their text is kept.
  */
 export class SurfaceSliderElement extends SurfaceElement {
+  static parts = [
+    ".sm-slider",
+    "input.sm-slider__input",
+    ".sm-slider__bubble",
+    "[data-sm-stop-value]",
+  ];
+
   mount(signal) {
     const root = this.querySelector(".sm-slider");
     const input = /** @type {HTMLInputElement | null} */ (
@@ -2902,7 +3116,9 @@ export class SurfaceScrollFieldElement extends SurfaceElement {
  * clear button, and two-stage Escape layer isolation.
  */
 export class SurfaceSearchElement extends SurfaceElement {
-  mount(signal) {
+  static parts = [".sm-search", ".sm-search__input", "[data-sm-search-clear]", '[role="listbox"]'];
+
+  mount(signal, again) {
     const root = this.querySelector(".sm-search");
     const input = /** @type {HTMLInputElement | null} */ (
       this.querySelector(".sm-search__input")
@@ -2957,6 +3173,14 @@ export class SurfaceSearchElement extends SurfaceElement {
         }
       }
     };
+
+    // Only one part may be new; the others follow the list.
+    if (again && list) {
+      const open = !list.hidden;
+      root.classList.toggle("sm-search--open", open);
+      input.setAttribute("aria-expanded", open ? "true" : "false");
+      input.removeAttribute("aria-activedescendant");
+    }
 
     const setActive = (idx) => {
       const opts = visibleOptions();
@@ -3304,6 +3528,8 @@ function attachSheetDrag(host, dialog, signal, close) {
  * button of a bottom sheet closes it on a press and on a drag down.
  */
 export class SurfaceSheetElement extends SurfaceElement {
+  static parts = [".sm-sheet", ".sm-sheet__surface"];
+
   constructor() {
     super();
     /** @type {HTMLElement | null} */
@@ -3316,6 +3542,7 @@ export class SurfaceSheetElement extends SurfaceElement {
     const sheet = this.querySelector(".sm-sheet");
     if (!sheet) return;
 
+    followFocus(this, signal);
     const sheetId = this.getAttribute("data-sm-sheet-id") || sheet.id;
     const isModal = sheet.tagName === "DIALOG";
     const surface = sheet.querySelector(".sm-sheet__surface");
@@ -3462,12 +3689,23 @@ export class SurfaceSheetElement extends SurfaceElement {
       );
     }
   }
+
+  contentChanged() {
+    restoreOverlayFocus(this, ".sm-sheet");
+  }
 }
 
 /**
  * `<surface-carousel>`: Roving tabindex across slides, RTL arrows, scroll-snap nav.
  */
 export class SurfaceCarouselElement extends SurfaceElement {
+  static parts = [
+    ".sm-carousel",
+    ".sm-carousel__track",
+    "[data-sm-carousel-prev]",
+    "[data-sm-carousel-next]",
+  ];
+
   mount(signal) {
     const root = this.querySelector(".sm-carousel");
     const track = this.querySelector(".sm-carousel__track");
@@ -3483,7 +3721,8 @@ export class SurfaceCarouselElement extends SurfaceElement {
       /** @type {HTMLElement[]} */ (
         Array.from(track.querySelectorAll(".sm-carousel__item"))
       );
-    let activeIdx = 0;
+    // The track may stay when a button is replaced.
+    let activeIdx = Math.max(0, slides().findIndex((el) => el.getAttribute("tabindex") === "0"));
 
     const syncButtons = () => {
       const items = slides();
@@ -3591,6 +3830,8 @@ export class SurfaceCarouselElement extends SurfaceElement {
  * `<surface-list>`: Roving tabindex, selection toggle, and disclosure expansion.
  */
 export class SurfaceListElement extends SurfaceElement {
+  static parts = [".sm-list"];
+
   mount(signal) {
     const ul = this.querySelector(".sm-list");
     if (!ul) return;
@@ -3699,15 +3940,24 @@ export class SurfaceListElement extends SurfaceElement {
  * hoverable Rich tooltip, viewport flip, and isolated Escape dismissal.
  */
 export class SurfaceTooltipElement extends SurfaceElement {
+  static parts = [
+    ".sm-tooltip",
+    "[data-sm-tooltip-trigger]",
+    `[data-sm-tooltip-trigger] :is(${FOCUSABLE_SELECTOR})`,
+    '[role="tooltip"]',
+  ];
+
   constructor() {
     super();
     /** @type {ReturnType<typeof setTimeout> | null} */
     this._showTimer = null;
     /** @type {ReturnType<typeof setTimeout> | null} */
     this._hideTimer = null;
+    /** The popup that this element opened. @type {HTMLElement | null} */
+    this._shown = null;
   }
 
-  mount(signal) {
+  mount(signal, again) {
     const root = this.querySelector(".sm-tooltip");
     const trigger = this.querySelector("[data-sm-tooltip-trigger]");
     const popup = /** @type {HTMLElement | null} */ (
@@ -3842,6 +4092,7 @@ export class SurfaceTooltipElement extends SurfaceElement {
     const show = () => {
       clearTimers();
       popup.hidden = false;
+      this._shown = popup;
       root.classList.add("sm-tooltip--open");
       flipPlacement();
     };
@@ -3879,6 +4130,14 @@ export class SurfaceTooltipElement extends SurfaceElement {
       },
       { signal }
     );
+    if (again) {
+      // It was open for a trigger that is gone, or the new popup is closed.
+      const inUse = [trigger, popup].some(
+        (el) => el.matches(":hover") || el.contains(activeIn(this))
+      );
+      if (popup === this._shown && !inUse) popup.hidden = true;
+      root.classList.toggle("sm-tooltip--open", !popup.hidden);
+    }
     // A popup that the server rendered open: at the upgrade, and when it gets a
     // box or another size.
     place();
@@ -3936,6 +4195,8 @@ export class SurfaceTooltipElement extends SurfaceElement {
  * `<surface-toolbar>`: WAI-ARIA Toolbar roving tabindex navigation.
  */
 export class SurfaceToolbarElement extends SurfaceElement {
+  static parts = ['[role="toolbar"]'];
+
   mount(signal) {
     const bar = this.querySelector('[role="toolbar"]');
     if (!bar) return;

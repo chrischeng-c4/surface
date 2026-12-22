@@ -254,7 +254,9 @@ export const replacedContainerChecks = async ({ check, js, css, send, evaluate, 
   // A menu in a dialog: the menu decides, not the dialog.
   const nested = cases.dialog.replace(/<input id="dg-name"[^>]*>/, `<input id="dg-name">${families.menu}`);
   await load("dialog", nested);
-  await evaluate(`${openIt}; host.querySelector('[data-key="mn-3"]').focus(); true`);
+  // The click on the opener is outside the menu and closes it.
+  await evaluate(`${openIt}; ${byId("mn-trigger")}.click(); host.querySelector('[data-key="mn-3"]').focus(); true`);
+  is("focus menu in a dialog: before the replacement", await evaluate("at()"), "mn-3");
   await evaluate(`host.querySelector("[role=menu]").innerHTML = fresh("[role=menu]").innerHTML.replaceAll('data-key="mn', 'data-key="new'); true`);
   await sleep(40);
   is("focus menu in a dialog: the menu keeps it", await evaluate("at()"), "new-1");
