@@ -302,8 +302,42 @@ export const replacedContainerChecks = async ({ check, js, css, send, evaluate, 
     await run(`${byId("row-14")}.closest("p, li").remove()`);
     // The bug moves it by hundreds of pixels; a zoomed or rounded box by one.
     const now = await evaluate(`host.querySelector("${scroller}").scrollTop`);
-    check(`549 ${name}: keeps its scroll position when the focused control is removed`, Math.abs(now - was) <= 2, `was ${was}, now ${now}`);
+    check(`549 ${name}: keeps its scroll position when the focused control is removed`, Math.abs(now - was) <= 1, `was ${was}, now ${now}`);
     check(`549 review ${name}: the focus stays inside`, await evaluate(`host.querySelector("dialog").contains(document.activeElement)`));
+  }
+
+  // The same for a control beside the rows: the actions of a dialog and of a
+  // sheet, the footer of a drawer. An emptied menu in the actions too.
+  const button = `<button type="button" id="beside">Beside</button>`;
+  const long = {
+    dialog: longDialog,
+    drawer: longDrawer.replace("</nav>", `<div class="sm-drawer__footer">${button}</div></nav>`),
+    sheet: cases.sheet.replace(/<input id="sh-name"[^>]*>/, rows),
+  };
+  for (const [what, name, scroller, change, body] of [
+    ["dialog actions", "dialog", ".sm-dialog__content", `host.querySelector(".sm-dialog__actions").innerHTML = fresh(".sm-dialog__actions").innerHTML.replaceAll("dg-ok", "new-ok")`, long.dialog],
+    ["dialog menu in the actions", "dialog", ".sm-dialog__content", `host.querySelector("surface-menu").innerHTML = ""`, long.dialog.replace('<div class="sm-dialog__actions">', `<div class="sm-dialog__actions">${families.menu}`)],
+    ["drawer footer", "drawer", ".sm-drawer__panel", `host.querySelector(".sm-drawer__footer").innerHTML = ""`, long.drawer],
+    ["sheet actions", "sheet", ".sm-sheet__surface", `host.querySelector(".sm-sheet__actions").innerHTML = ""`, long.sheet],
+  ]) {
+    await load(name, body);
+    await run(openIt, 500);
+    const box = `host.querySelector("${scroller}")`;
+    await run(`${box}.style.overflowAnchor = "none"; ${box}.scrollTop = 500`);
+    if (what === "dialog menu in the actions") {
+      await run(`${byId("mn-trigger")}.click(); host.querySelector('[data-key="mn-3"]').focus({ preventScroll: true })`);
+    } else {
+      const last = { dialog: "dg-ok", drawer: "beside", sheet: "sh-ok" }[name];
+      await run(`${byId(last)}.focus({ preventScroll: true })`);
+    }
+    const was = await evaluate(`${box}.scrollTop`);
+    check(`549 ${what}: scrolled before`, was > 100, `${was}`);
+    await run(change);
+    const now = await evaluate(`${box}.scrollTop`);
+    // Content that shrinks can only lower the last position.
+    const most = await evaluate(`${box}.scrollHeight - ${box}.clientHeight`);
+    check(`549 ${what}: keeps the scroll position`, Math.abs(now - Math.min(was, most)) <= 1, `was ${was}, now ${now}`);
+    check(`549 ${what}: the focus stays inside`, await evaluate(`host.querySelector("dialog").contains(document.activeElement)`), await evaluate("at()"));
   }
 
   // A tooltip that waits, and its button changes.
@@ -356,6 +390,34 @@ export const replacedContainerChecks = async ({ check, js, css, send, evaluate, 
   await run(`swap("[data-sm-split-trigger]"); host.style.marginTop = "350px"; host.style.marginLeft = "300px"; ${focus("sp-trailing")}`);
   await press("ArrowDown");
   is("split-button: prefers below after a new start", await side(), "bottom-end");
+
+  // The application changes the side on the same node: that is the new wish.
+  const place = `host.querySelector("[data-sm-placement]")`;
+  const tipAgain = async () => {
+    await press("Escape");
+    await run(focus("open"));
+    await press("Tab");
+    return side();
+  };
+  await load("tooltip");
+  await run(`host.style.display = "block"; host.style.margin = "300px"; ${focus("open")}`);
+  await press("Tab");
+  is("tooltip: above, as the server says", await side(), "top");
+  await run(`${place}.setAttribute("data-sm-placement", "bottom")`);
+  is("tooltip: takes the side that the application writes", await tipAgain(), "bottom");
+  await run(`host.style.margin = "0"; ${place}.setAttribute("data-sm-placement", "top")`);
+  is("tooltip: flips that one when there is no room", await tipAgain(), "bottom");
+  await run(`host.style.margin = "300px"`);
+  is("tooltip: and takes it again with room", await tipAgain(), "top");
+
+  await load("split-button-closed");
+  await run(`host.style.display = "block"; host.style.margin = "350px 300px"; ${focus("sp-trailing")}`);
+  await press("ArrowDown");
+  is("split-button: below, as the server says", await side(), "bottom-end");
+  await press("Escape");
+  await run(`${place}.setAttribute("data-sm-placement", "top-end")`);
+  await press("ArrowDown");
+  is("split-button: takes the side that the application writes", await side(), "top-end");
   await send("Emulation.clearDeviceMetricsOverride");
 
   // close() and an emptied host in one task.
@@ -414,6 +476,18 @@ export const replacedContainerChecks = async ({ check, js, css, send, evaluate, 
   await run(focus("new-1"));
   await press("ArrowRight");
   is("carousel: the keys follow new slides", await slides(), "new-2,false,false");
+
+  // Also when the track is still scrolled, or scrolls, at the replacement.
+  for (const pause of [160, 300, 600]) {
+    await load("carousel");
+    await run(`host.style.display = "block"; host.style.width = "240px"; ${focus("cr-1")}`);
+    await press("ArrowRight");
+    await press("ArrowRight");
+    await sleep(pause);
+    await run(`host.querySelector(".sm-carousel__track").innerHTML = fresh(".sm-carousel__track").innerHTML.replaceAll('id="cr', 'id="new')`, 500);
+    is(`carousel: new slides start at the marked one after ${pause} ms`, await slides(), "new-1,true,false");
+    is(`carousel: and the track is there after ${pause} ms`, await evaluate(`Math.abs(Math.round(host.querySelector(".sm-carousel__track").scrollLeft)) <= 1`), true);
+  }
 
   // Tabs: the panels follow a new tab list.
   await load("tabs");
