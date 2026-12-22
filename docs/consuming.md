@@ -21,6 +21,30 @@ revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
   Host web frameworks (such as `faberline/weave`) that embed a Surface canvas
   must pin the same exact `wasm-bindgen` version.
 
+## Upgrading to v0.18.0
+
+Rust code needs no change. The public Rust API only grew, and only in
+`surface-material-html`. The canvas crates are the same as in `v0.17.0`. From an
+older version, read [v0.17.0](#upgrading-to-v0170) too. What to do:
+
+- Take the style sheet and the script from this tag, together. Both have a small
+  copy now, `surface-material.min.css` and `surface-elements.min.js`: serve
+  those to users. See [use the HTML without Rust](#use-the-html-without-rust).
+- With the script, the hour and minute fields of the time picker are the
+  control, and the native time input is hidden to the eye. Check your CSS, tests
+  and snapshots of it, and update markup that you write yourself. See
+  [time picker: the fields are the control](#time-picker-the-fields-are-the-control).
+  - A picker with no value shows `--`, not 09:00.
+  - An hour that the user empties clears the time.
+  - `change` fires only when the time is new.
+  - A missing or wrong time shows its message under the fields.
+  - A disabled picker has pale fields, also when your code disables the native
+    input.
+- Without the script, the time picker shows only the native time input. The
+  fields, AM and PM and the dial were visible before, and are hidden now.
+
+The `wasm-bindgen` pin does not change: it stays `=0.2.130`.
+
 ## Upgrading to v0.17.0
 
 Rust code needs no change. The public Rust API only grew, and only in
@@ -154,7 +178,7 @@ no Surface crate. The page needs two files:
 
 | Source | Version | Use it for |
 | --- | --- | --- |
-| By tag, for example [`surface-material.css`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.17.0/crates/surface-material-html/assets/css/surface-material.css) and [`surface-elements.js`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.17.0/crates/surface-material-html/assets/js/surface-elements.js) of `v0.17.0` | Fixed | Your application |
+| By tag, for example [`surface-material.css`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.18.0/crates/surface-material-html/assets/css/surface-material.css) and [`surface-elements.js`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.18.0/crates/surface-material-html/assets/js/surface-elements.js) of `v0.18.0` | Fixed | Your application |
 | The files of the docs site: [`surface-material.css`](https://chrischeng-c4.github.io/surface/assets/surface-material.css) and [`surface-elements.js`](https://chrischeng-c4.github.io/surface/assets/surface-elements.js) | They follow `main` and change without notice | A trial, together with markup from the site |
 
 From `v0.18.0` on, each file also has a small copy in the same folder of the
@@ -177,7 +201,7 @@ link the raw links in a page. GitHub sends them as `text/plain` with `nosniff`,
 so a browser does not apply them.
 
 The first line of the stylesheet names the version, such as
-`surface-material-html v0.17.0`. The script has no version line. The number
+`surface-material-html v0.18.0`. The script has no version line. The number
 changes only at a release, so a file from `main` can show the number of the
 last tag and still differ from it.
 
