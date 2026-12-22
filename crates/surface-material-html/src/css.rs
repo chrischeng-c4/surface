@@ -86,6 +86,9 @@ pub const DATE_PICKER_CSS: &str = include_str!("../assets/css/date-picker.css");
 pub const TIME_PICKER_CSS: &str = include_str!("../assets/css/time-picker.css");
 /// Combined stylesheet containing all bundled CSS files in cascade order.
 pub const COMBINED_CSS: &str = include_str!("../assets/css/surface-material.css");
+/// [`COMBINED_CSS`] without comments and indentation (`surface-material.min.css`).
+/// The rules are the same.
+pub const COMBINED_MIN_CSS: &str = include_str!("../assets/css/surface-material.min.css");
 
 /// Individual CSS files in required load order.
 pub const CSS_FILES: &[CssFile] = &[
@@ -219,6 +222,14 @@ const COMBINED_CSS_HASH_BYTES: [u8; 16] = fnv1a_64_hex(COMBINED_CSS.as_bytes());
 
 /// Deterministic 16-character lowercase hex content hash of [`COMBINED_CSS`].
 pub const COMBINED_CSS_HASH: &str = match std::str::from_utf8(&COMBINED_CSS_HASH_BYTES) {
+    Ok(s) => s,
+    Err(_) => unreachable!(),
+};
+
+const COMBINED_MIN_CSS_HASH_BYTES: [u8; 16] = fnv1a_64_hex(COMBINED_MIN_CSS.as_bytes());
+
+/// Deterministic 16-character lowercase hex content hash of [`COMBINED_MIN_CSS`].
+pub const COMBINED_MIN_CSS_HASH: &str = match std::str::from_utf8(&COMBINED_MIN_CSS_HASH_BYTES) {
     Ok(s) => s,
     Err(_) => unreachable!(),
 };

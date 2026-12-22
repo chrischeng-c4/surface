@@ -15,3 +15,15 @@ pub const ELEMENTS_JS_HASH: &str = match std::str::from_utf8(&ELEMENTS_JS_HASH_B
     Ok(s) => s,
     Err(_) => unreachable!(),
 };
+
+/// [`ELEMENTS_JS`] without comments and indentation (`surface-elements.min.js`).
+/// The code and the exports are the same.
+pub const ELEMENTS_MIN_JS: &str = include_str!("../assets/js/surface-elements.min.js");
+
+const ELEMENTS_MIN_JS_HASH_BYTES: [u8; 16] = fnv1a_64_hex(ELEMENTS_MIN_JS.as_bytes());
+
+/// Deterministic 16-character lowercase hex content hash of [`ELEMENTS_MIN_JS`].
+pub const ELEMENTS_MIN_JS_HASH: &str = match std::str::from_utf8(&ELEMENTS_MIN_JS_HASH_BYTES) {
+    Ok(s) => s,
+    Err(_) => unreachable!(),
+};
