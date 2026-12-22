@@ -97,6 +97,11 @@ export const valueWriteChecks = async ({ check, js, css, send, evaluate, press, 
     is("the first day of a range is not heard", await heard(), []);
     await clickOn(`#${host} [data-sm-date="${days[3]}"]`);
     is("the last day of a range is heard once", await heard(), [`${end}=${days[3]}`]);
+    await clickOn(`#${host} [data-sm-date-toggle]`);
+    await clickOn(`#${host} [data-sm-date="${days[1]}"]`);
+    is("a new first day is not heard", await heard(), []);
+    await clickOn(`#${host} [data-sm-date="${days[3]}"]`);
+    is("a new range with the same last day is heard once", await heard(), [`${end}=${days[3]}`]);
 
     await evaluate(`for (const [name, value] of ${JSON.stringify([["q", "x"], ["t", "08:15"], [single, "2027-03-02"], [end, "2027-05-05"]])}) document.querySelector('[name="' + name + '"]').value = value;
       new Promise((r) => setTimeout(() => r(true), 150))`);
