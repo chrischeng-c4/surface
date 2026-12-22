@@ -50,6 +50,11 @@ crates are the same as in `v0.18.0`. From an older version, read
   page gives an action. `Submit`, `Link` and `Command` do not change.
 - Dialogs and menus of the stories use `Script`, so their HTML output now has
   `type="button"` on those buttons. Check snapshot tests of them.
+- The native host of `surface-wgpu` reuses its GPU buffers between frames, so a
+  normal frame creates none. The native host sends the IME candidate area only
+  when it changes. Rust code needs no change for this. The new public method
+  `Renderer::gpu_buffers_created` counts the buffers made so far, for a test
+  or a diagnosis.
 
 The `wasm-bindgen` pin does not change: it stays `=0.2.130`.
 
