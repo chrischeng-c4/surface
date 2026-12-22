@@ -605,6 +605,93 @@ CI runners differ in speed. In the first sharded run, the same entries took 1.0
 to 1.4 times their earlier time on different runners. That is why there are 6
 shards and not 4.
 
+## Comparison with Google's component tokens
+
+`cargo xtask material-tokens` compares `surface-material-tokens` with the
+component token files that Google generates for Compose
+([issue 512](https://github.com/chrischeng-c4/surface/issues/512)). Run it by
+hand, for example before a batch of Material work. It is no required check: a
+change at Google must not stop our merges.
+
+```sh
+cargo xtask material-tokens                  # the pinned commit, fetched once
+cargo xtask material-tokens --all            # also each equal and missing value
+cargo xtask material-tokens --commit <sha>   # another commit of androidx
+cargo xtask material-tokens --dir <folder>   # files that are already on disk
+```
+
+It needs `git` and the network once for each commit. The files go to
+`target/material-tokens/<sha>/` in the checkout, about 14 MB for each commit.
+They are not part of this repository. A fetch that did not finish is removed and
+started again by the next run. The command ignores `GIT_DIR` and the other
+variables that point git at another repository.
+
+### What it compares
+
+`xtask/src/material_tokens/map.rs` says which constant of ours has the same
+meaning as which token of Google. The command reads the Kotlin files, follows
+their references (`MeasurementTokens.Space100` is 8) and prints a line for each
+family.
+
+The command compares constants. It does not compare what a component draws. A
+component can write its own number, or not read the constant at all: the HTML
+select draws 2 on focus where the constant is 3. An equal line is therefore no
+proof that the screen is right. The computed style check and the canvas tests
+cover what is drawn.
+
+A line has these counts. "Different" counts each pair whose values differ, and
+says how many of them the list explains:
+
+| Result | Meaning |
+| --- | --- |
+| equal | Both have the same value |
+| different | The values differ. If the list does not say so, the command fails |
+| intended | The part of "different" that the list explains |
+| missing | Google has a size, a shape, an opacity or a type role that no constant of ours stands for. It does not fail |
+
+Google often has a Baseline token and an Expressive token. If the Expressive
+token names the same part and property in the same layout as a constant, the map
+has the row, also when the constant has the Baseline value; the list then says
+why they differ. A token of another layout or size that has no constant of its
+own, for example the horizontal navigation item, counts as missing.
+
+A component corner is compared corner by corner. Where Google rounds only some
+corners, the map says which corners our radius is for.
+
+It also fails when a token of the map is gone at Google, when a file cannot be
+read, and when an entry of the list no longer applies.
+
+Not compared:
+
+- **Color roles.** The token crate has no color role for a component; the canvas
+  and the HTML components choose them. They are counted apart.
+- **The default color scheme.** It is generated from the seed color, and
+  Google's files have a palette that was made by hand.
+- **Elevation in dp.** Our levels are shadows. Google has one number for each.
+- **Our own constants**, for example the smallest height at the highest density.
+
+### The list of differences
+
+`docs/material-token-differences.json` has the pinned commit and one entry for
+each difference: the constant, the token, both values, the reason, and where it
+is recorded. An entry applies only while both values are the ones it names. A
+difference that is a fault has the number of its issue as the place.
+
+### Move the pin
+
+1. Find the last commit that changed the folder:
+   `gh api "repos/androidx/androidx/commits?path=compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens&per_page=1" --jq '.[0].sha'`
+2. Run `cargo xtask material-tokens --commit <sha>`.
+3. For each line that is different, decide with the Material specification: an
+   issue for a fault, or an entry with a reason.
+4. Write the new commit and its date in the list, and a line below.
+
+### Runs
+
+| Date | Commit | Result |
+| --- | --- | --- |
+| 2026-12-22 | `3dba9d2e51fe31cd6e23c5910284f232ad1f40cb` of 2026-12-14 | Equal 568, different 37 (intended 37, not in the list 0), missing 568; not compared: 1215 color roles, 146 elevations |
+
 ## HTML computed style check
 
 Status: in place, issues 505 and 508. All families of issue 505 have cases: text field,

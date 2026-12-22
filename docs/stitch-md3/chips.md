@@ -7,6 +7,11 @@ between chips. The four Baseline styles use 8 dp corners.
 [Configurations](https://m3.material.io/components/chips/specs) ·
 [Placement](https://m3.material.io/components/chips/guidelines#6e1b1bbd-240a-4891-8939-4ac9bea53949)
 
+The Baseline padding is 16 dp at a side without an icon and 8 dp at a
+side with one; the canvas starts an Input chip without an icon at
+12 dp. `chip::PADDING_INLINE` and `PADDING_INLINE_WITH_ICON` are the
+Baseline values. Google's `Chips` tokens are the Expressive form.
+
 The published Expressive tokens apply to Filter and Input. The
 default unselected radius is 12 dp. A selected chip or an Input
 with an avatar has full corners. A held press changes the radius

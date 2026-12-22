@@ -219,6 +219,13 @@ The token is `components::time_picker::FIELD_HEIGHT` and the CSS custom
 property is `--sm-time-field-height`. The native fallback input is also 72 dp
 high. The older 56 dp `INPUT_HEIGHT` token stays for existing callers.
 
+Google has separate tokens for the input field and for the dial's time
+selector. The token crate keeps one value of each. `FIELD_HEIGHT` (72) and
+`DISPLAY_TYPE_ROLE` (Display Medium) are the input field's; Google's selector
+has 80 and Display Large. `PERIOD_SELECTOR_HEIGHT` (80) is the dial's; Google's
+input form has 72, and no component reads this constant. The widths are the
+same in both forms.
+
 ### Material rules
 
 See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.

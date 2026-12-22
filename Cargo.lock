@@ -5750,6 +5750,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "surface-material-html",
+ "surface-material-tokens",
 ]
 
 [[package]]
