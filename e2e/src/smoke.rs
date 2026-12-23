@@ -11,7 +11,7 @@ use crate::{check, check_eq, Env};
 pub const STEPS: &[&str] = &[
     "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10", "S11", "S12", "S13", "S14", "S15",
     "S16", "S17", "S18", "S19", "S20", "S21", "S22", "S23", "S24", "S25", "S26", "S27", "S28",
-    "S29", "S30", "S31", "S32", "S33", "S34",
+    "S29", "S30", "S31", "S32", "S33", "S34", "S35", "S36",
 ];
 
 /// Click the center of a semantic control, as the old `click(id)`.
@@ -220,5 +220,107 @@ pub async fn run(env: &Env, chrome: &Chrome) -> Result<()> {
     );
     let errors = tab.errors();
     check!(errors.is_empty(), "page errors:\n{}", errors.join("\n"));
+    configures_inside_a_frame(chrome, &url).await?;
     crate::embed::run(env, chrome, &url).await
+}
+
+/// Notes each change of the canvas size, each `configure` with its size and each
+/// new texture. `turn` marks the end of a task that did one of the first two: the
+/// browser can show a cleared canvas then.
+const SURFACE_LOG: &str = "window.surfaceLog = [];
+  let open = false;
+  const note = entry => {
+    surfaceLog.push(entry);
+    if (!open) {
+      open = true;
+      queueMicrotask(() => { open = false; surfaceLog.push('turn'); });
+    }
+  };
+  for (const side of ['width', 'height']) {
+    const old = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, side);
+    Object.defineProperty(HTMLCanvasElement.prototype, side, {
+      ...old, set(value) { note(side); old.set.call(this, value); },
+    });
+  }
+  const proto = GPUCanvasContext.prototype;
+  const { configure, getCurrentTexture } = proto;
+  proto.configure = function (options) {
+    note(`configure ${this.canvas.width}x${this.canvas.height}`);
+    return configure.call(this, options);
+  };
+  proto.getCurrentTexture = function () {
+    surfaceLog.push('texture');
+    return getCurrentTexture.call(this);
+  };";
+
+/// A new canvas size and `configure` can clear the canvas, so a frame must
+/// follow in the same task (issue 587). With a focused text field the host also
+/// looks at the window for the caret, outside a redraw.
+async fn configures_inside_a_frame(chrome: &Chrome, url: &str) -> Result<()> {
+    step(
+        "S35",
+        "a new size configures the canvas once, inside the frame that draws it",
+    );
+    let tab = chrome.page(1000, 900, 2.0).await?;
+    tab.cdp(
+        "Page.addScriptToEvaluateOnNewDocument",
+        json!({ "source": SURFACE_LOG }),
+    )
+    .await?;
+    tab.goto(url).await?;
+    ready(&tab, "showcase").await?;
+    click(&tab, "showcase", "name").await?;
+    tab.wait_for("window.showcase.inspect().endsWith('focused=name')")
+        .await?;
+    for (width, height) in [(480, 600), (700, 650)] {
+        tab.settle().await?;
+        tab.eval("surfaceLog.length = 0; true").await?;
+        tab.viewport(width, height).await?;
+        tab.wait_for(&format!(
+            "window.showcase.control_bounds('surface-page')[2] === {width}
+              && surfaceLog.includes('texture')"
+        ))
+        .await?;
+        tab.settle().await?;
+        let log = tab.eval_str("surfaceLog.join(', ')").await?;
+        let size = tab
+            .eval_str("(() => { const c = document.querySelector('canvas'); return `${c.width}x${c.height}`; })()")
+            .await?;
+        println!("  {width}x{height}: {log}");
+        check!(
+            log.contains(&format!("width, height, configure {size}, texture, turn"))
+                && ["width", "height", "configure"].map(|entry| log.matches(entry).count())
+                    == [1; 3],
+            "expected one configure of {size} and its frame in one task: {log}"
+        );
+    }
+
+    step(
+        "S36",
+        "the canvas gets its size back after the page changed its attributes",
+    );
+    let canvas = "(() => { const c = document.querySelector('canvas'); return `${c.width}x${c.height}`; })()";
+    let size = tab.eval_str(canvas).await?;
+    // In one task, so no redraw for the caret comes between. The microtask runs
+    // after the one that notes the page's own change.
+    tab.eval(
+        "(() => { const c = document.querySelector('canvas'); c.width = 300; c.height = 150;
+           queueMicrotask(() => { surfaceLog.length = 0; }); return true; })()",
+    )
+    .await?;
+    click(&tab, "showcase", "increment").await?;
+    tab.wait_for("window.showcase.inspect().startsWith('count=1;')")
+        .await?;
+    tab.wait_for("surfaceLog.includes('texture')").await?;
+    tab.settle().await?;
+    let log = tab.eval_str("surfaceLog.join(', ')").await?;
+    println!("  300x150 set by the page: {log}");
+    check_eq!(tab.eval_str(canvas).await?, size, "the size of the canvas");
+    check!(
+        log.starts_with(&format!("width, height, configure {size}, texture, turn")),
+        "expected a configure before the first frame: {log}"
+    );
+    let errors = tab.errors();
+    check!(errors.is_empty(), "page errors:\n{}", errors.join("\n"));
+    Ok(())
 }

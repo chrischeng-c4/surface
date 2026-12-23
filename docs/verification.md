@@ -45,8 +45,12 @@ wgpu and a layer without a window.
 
 The tests in `pacing.rs` show the steps of a redraw with a stand-in for both:
 no configure while a request is open, no request while the GPU is late, and the
-pace while no frame can be shown. They also show that a tap, a wheel and the
-focus work while a redraw is put off.
+pace while no frame can be shown. They show that a redraw configures the surface
+at most once, for the newest size or after `Lost` or `Outdated`. They also show
+that a tap, a wheel and the focus work while a redraw is put off.
+
+Step S35 of `cargo xtask web e2e smoke` shows for the browser that a new size
+configures the canvas once, in the same task that draws the frame.
 
 Did not run: a late GPU, a hidden or minimized window, a sleeping display, and
 live resize. The calls from the window events into these parts have no

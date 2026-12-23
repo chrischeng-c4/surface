@@ -11,8 +11,9 @@ use surface_app::{AppError, Application, Event, Runtime};
 /// The GPU and the surface of the window. Only `configure` may block.
 pub(crate) trait Screen {
     type Frame;
-    /// The configured size.
-    fn size(&self) -> (u32, u32);
+    /// The configured size. `None` after the display said that the surface must
+    /// be configured again.
+    fn size(&self) -> Option<(u32, u32)>;
     /// False while the GPU is late. `configure`: the size must change first.
     fn admit(&mut self, configure: bool) -> bool;
     /// Drop a drawable of the old size. False while a request is open: the
@@ -27,9 +28,20 @@ pub(crate) trait Screen {
 }
 
 /// The frame to draw now, or `None` when only the GPU work is skipped. A
-/// redraw follows then.
+/// redraw follows then. The surface is configured at most once, for a new size
+/// or because the display asked for it.
 pub(crate) fn next_frame<S: Screen>(screen: &mut S, size: (u32, u32)) -> Option<S::Frame> {
-    let configure = screen.size() != size;
+    let configured = screen.size() == Some(size);
+    let frame = frame_of(screen, size)?;
+    if configured && screen.size().is_none() {
+        // The answer was an error, so no drawable is in use.
+        return frame_of(screen, size);
+    }
+    Some(frame)
+}
+
+fn frame_of<S: Screen>(screen: &mut S, size: (u32, u32)) -> Option<S::Frame> {
+    let configure = screen.size() != Some(size);
     if !screen.admit(configure) || (configure && !screen.release()) {
         return None;
     }
@@ -54,7 +66,7 @@ pub(crate) enum Wait {
 /// What a redraw that starts now can expect.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn next_wait<S: Screen>(screen: &mut S, size: (u32, u32)) -> Wait {
-    let configure = screen.size() != size;
+    let configure = screen.size() != Some(size);
     if !screen.admit(configure) {
         Wait::Late
     } else if configure && screen.release() {
@@ -157,39 +169,52 @@ mod tests {
 
     const OLD: (u32, u32) = (64, 64);
     const NEW: (u32, u32) = (96, 64);
+    /// The answer of an outdated surface.
+    const BROKEN: (u32, u32) = (0, 0);
 
     /// Notes each call. `late`: the GPU has frames to finish. `open`: the
     /// display owes a drawable.
     struct Stand {
         size: (u32, u32),
+        /// How many drawables come with the answer "configure again".
+        outdated: u32,
+        broken: bool,
         late: bool,
+        /// A frame is in flight: enough for one more, not for a configure.
+        in_flight: bool,
         open: bool,
         calls: Vec<&'static str>,
     }
     fn stand(late: bool, open: bool) -> Stand {
         Stand {
             size: OLD,
+            outdated: 0,
+            broken: false,
             late,
+            in_flight: false,
             open,
             calls: Vec::new(),
         }
     }
     impl Screen for Stand {
         type Frame = (u32, u32);
-        fn size(&self) -> (u32, u32) {
-            self.size
+        fn size(&self) -> Option<(u32, u32)> {
+            (!self.broken).then_some(self.size)
         }
-        fn admit(&mut self, _: bool) -> bool {
-            !self.late
+        fn admit(&mut self, configure: bool) -> bool {
+            let busy = self.late || (configure && self.in_flight);
+            !busy
         }
         fn release(&mut self) -> bool {
             self.calls.push("release");
             !self.open
         }
         fn configure(&mut self, size: (u32, u32)) {
-            assert!(!self.open && !self.late, "configure would block");
+            let idle = !self.open && !self.late && !self.in_flight;
+            assert!(idle, "configure would block");
             self.calls.push("configure");
             self.size = size;
+            self.broken = false;
         }
         fn display(&mut self) -> Wait {
             self.calls.push("display");
@@ -201,6 +226,11 @@ mod tests {
         }
         fn frame(&mut self) -> Option<(u32, u32)> {
             self.calls.push("frame");
+            if self.outdated > 0 {
+                self.outdated -= 1;
+                self.broken = true;
+                return Some(BROKEN);
+            }
             (!self.open).then_some(self.size)
         }
     }
@@ -213,6 +243,68 @@ mod tests {
         screen.calls.clear();
         assert_eq!(next_frame(&mut screen, NEW), Some(NEW));
         assert_eq!(screen.calls, ["frame"]);
+    }
+
+    #[test]
+    fn many_sizes_before_a_frame_configure_once_with_the_last_one() {
+        let mut screen = stand(true, false);
+        let sizes: Vec<_> = (1..=20).map(|step| (64 + step, 64)).collect();
+        for &size in &sizes {
+            assert_eq!(next_wait(&mut screen, size), Wait::Late);
+            assert_eq!(next_frame(&mut screen, size), None);
+        }
+        screen.late = false;
+        let last = sizes[19];
+        for _ in 0..2 {
+            assert_eq!(next_wait(&mut screen, last), Wait::Ready);
+            assert_eq!(next_frame(&mut screen, last), Some(last));
+        }
+        let configures = screen.calls.iter().filter(|call| **call == "configure");
+        assert_eq!(configures.count(), 1);
+    }
+
+    #[test]
+    fn an_outdated_surface_is_configured_once_and_the_frame_is_drawn() {
+        let mut screen = stand(false, false);
+        screen.outdated = 1;
+        assert_eq!(next_frame(&mut screen, OLD), Some(OLD));
+        assert_eq!(screen.calls, ["frame", "release", "configure", "frame"]);
+        screen.calls.clear();
+        assert_eq!(next_frame(&mut screen, OLD), Some(OLD));
+        assert_eq!(screen.calls, ["frame"]);
+    }
+
+    #[test]
+    fn a_redraw_configures_an_outdated_surface_at_most_once() {
+        for (size, first) in [(OLD, "frame"), (NEW, "release")] {
+            let mut screen = stand(false, false);
+            screen.outdated = 2;
+            assert_eq!(next_frame(&mut screen, size), Some(BROKEN));
+            let configures = |screen: &Stand| {
+                let calls = screen.calls.iter();
+                calls.filter(|call| **call == "configure").count()
+            };
+            assert_eq!(configures(&screen), 1);
+            assert_eq!(screen.calls[0], first);
+            // The next redraw goes on from there.
+            screen.outdated = 0;
+            assert_eq!(next_frame(&mut screen, size), Some(size));
+            assert_eq!(configures(&screen), 2);
+        }
+    }
+
+    /// The stand panics when it is configured while a frame is in flight.
+    #[test]
+    fn an_outdated_surface_waits_for_the_frames_in_flight() {
+        let mut screen = stand(false, false);
+        screen.outdated = 1;
+        screen.in_flight = true;
+        assert_eq!(next_frame(&mut screen, OLD), None);
+        assert_eq!(next_wait(&mut screen, OLD), Wait::Late);
+        assert_eq!(screen.calls, ["frame"]);
+        screen.in_flight = false;
+        assert_eq!(next_wait(&mut screen, OLD), Wait::Ready);
+        assert_eq!(next_frame(&mut screen, OLD), Some(OLD));
     }
 
     #[test]
