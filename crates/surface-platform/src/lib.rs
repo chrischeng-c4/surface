@@ -1,8 +1,11 @@
 //! Thin desktop/browser window host. The application never sees platform events.
+#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(target_os = "macos", all(test, not(target_arch = "wasm32"))))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod acquire;
 mod appearance;
 mod clipboard;
 mod close;
-#[cfg(not(target_arch = "wasm32"))]
 mod cursor;
 #[cfg(feature = "devtools")]
 mod devtools;
