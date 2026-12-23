@@ -60,7 +60,9 @@ exported via `ELEMENTS_JS` and `ELEMENTS_JS_HASH` in
 ## Module exports (`surface-elements.js`)
 
 - `SURFACE_ELEMENT_REGISTRY`: `Map<string, CustomElementConstructor>` of all registered tags.
-- `SurfaceElement`: base `HTMLElement` subclass with `mount(signal)` and `unmount()` hooks.
+- `SurfaceElement`: base `HTMLElement` subclass with `mount(signal, again)` and `unmount()` hooks. `static parts` lists the selectors of the nodes that `mount` holds; see [content that the application replaces](#content-that-the-application-replaces-issue-549). Two more hooks belong to it, and both do nothing in the base class:
+  - `contentChanged()` runs when nodes below the host came or went, after a new `mount` if one was due.
+  - `_replaced()` runs after `unmount()` and before a new `mount` for a new part, not when the element leaves the page. It finishes what an old listener would have done later, such as the `close` event of a dialog.
 - `registerSurfaceElement(tagName, ElementClass)`: registers a tag in `SURFACE_ELEMENT_REGISTRY` and `customElements` if not yet defined.
 - `defineSurfaceElements()`: registers all built-in custom elements (called automatically on import).
 
@@ -109,6 +111,84 @@ Pure structural or passive components (`divider`, `badge`, `banner`, `fab`,
 `extended_fab`, `top_app_bar`, `nav_bar`, `nav_rail`, `app_scaffold`,
 `progress_indicator`, `loading_indicator`) likewise require no custom element
 controller.
+
+## Content that the application replaces (issue 549)
+
+An application may put new server HTML into a page, as htmx does. It may replace
+the host element, the `innerHTML` of the host, or the part inside that has the
+`id`. The host finds the new part and starts again on it.
+
+Each host element has a list of its parts, `static parts`. These are the nodes
+that hold its listeners. The base class watches the nodes below the host. When a
+part of the list is another node than before, it calls `unmount()` and then
+`mount(signal, true)`. A change of anything else, for example a new menu item,
+does not start the element again. The old listeners and observers end with their
+signal.
+
+Without this rule these elements lost their behavior when the part was replaced:
+
+| Element | Parts that hold listeners or state |
+| --- | --- |
+| Button, icon button, card, checkbox | The control, and the link of a card |
+| Text field | The field, the input, the counter, the visible face |
+| Slider | The slider, the input, the bubble, the stops |
+| Search | The search, the input, the clear button, the list of suggestions |
+| Menu, split button, FAB menu | The container, the trigger, the menu |
+| Tabs | The container, the tab list |
+| Segmented button, button group, toolbar, list | The container |
+| Carousel | The container, the track, the two buttons |
+| Table | The checkbox that selects all rows |
+| Tooltip | The container, the trigger and its control, the popup |
+| Dialog, sheet, drawer | The overlay; also the surface of a dialog and a sheet, and the content of a dialog |
+| Snackbar | The snackbar |
+
+The scroll field, the date picker and the time picker had this rule already, with
+a check of their own.
+
+The state comes from the new HTML: the open state, the selection and the value.
+
+- A snackbar starts its time again.
+- A carousel starts at the slide that has `tabindex="0"`.
+- A search whose list is replaced shows the open state of the new list, and no
+  suggestion is active. A list that stayed open keeps its active suggestion.
+- A tooltip that was open for a trigger that is gone closes. A tooltip that
+  waited to open still opens if the pointer is on its trigger.
+- A tooltip and a split button keep the side that the server wrote as their
+  preferred side, also after they flipped. A `data-sm-placement` that differs
+  from what the script wrote last, for example from the application or a morph,
+  is the new preferred side.
+- A new tab list decides which panel shows. A new counter of a text field shows
+  the count of the field.
+- New slides in a carousel need no new start: the buttons and keys follow them.
+  If all slides are new, the track scrolls to the one with `tabindex="0"`.
+- A dialog, sheet or drawer that `close()` closed gives the focus back and says
+  it is closed, also when its host is emptied in the same task.
+
+### Focus after a replacement
+
+The browser drops the focus of a node that leaves the page. In an overlay the
+element puts it back, if the focus was inside and nothing else has it now:
+
+| Element | Where the focus goes |
+| --- | --- |
+| Dialog, sheet, drawer that is open | As when it opens: `autofocus`, else the current destination of a drawer, else the first control, else the dialog |
+| Dialog, sheet, drawer that is now closed, or an emptied host | The control that opened it, if it is still in the page |
+| Menu, split button, FAB menu that is open | The item with the Tab stop |
+| Menu, split button, FAB menu that is closed | The trigger |
+| The leading button of a split button | The new leading button |
+| An emptied menu inside an open dialog, sheet or drawer | As for that overlay when it opens |
+
+A control with the same `id` as the one that had the focus goes before all of
+these, if it can take the focus. The rule also holds when only the content or the
+items are replaced. A box of an overlay that stayed keeps its scroll position.
+An element inside another one, such as a menu in a dialog,
+takes care of its own focus first.
+
+This happens in a microtask. An application that sets the focus itself in the
+same task keeps it.
+
+Outside of an overlay the focus is lost, as with any change of the page. The
+group still has one Tab stop.
 
 ## Browser tests for `surface-elements.js` in CI (issue #446)
 

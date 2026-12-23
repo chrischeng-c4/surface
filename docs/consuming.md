@@ -677,6 +677,36 @@ For an existing application:
   which fires for each input. A controlled React start input gets its old value
   back at the next render, so use `confirm` there.
 
+## Replacing a part of the page
+
+An application may put new server HTML into the page, as htmx does
+([issue 549](https://github.com/chrischeng-c4/surface/issues/549)). Each of these
+keeps the keys and the one Tab stop:
+
+- the host element, for example `<surface-menu>`,
+- the `innerHTML` of the host,
+- the part inside with the `id`, for example the `<ul>` of a list,
+- the items or the content of that part.
+
+Before, only the first and the last one worked.
+
+- Send the whole markup of the part, as the builders write it. Keep the host
+  element of the same component around it.
+- The new HTML decides the state. A menu that was open closes, if the new markup
+  has it closed.
+- A replaced open dialog, sheet or drawer sends no `close` event: the old node
+  only left the page. If you keep a state for the open overlay, reset it where
+  you replace it.
+- In an open menu, dialog, sheet or drawer the focus stays in it. If the host is
+  emptied, a dialog, sheet or drawer gives the focus to the control that opened
+  it. Elsewhere set the focus yourself, or give the control the same `id`: htmx then keeps it. See
+  [focus after a replacement](material-web/web-components.md#focus-after-a-replacement).
+- Do not keep a reference to a part that you replace.
+- Listeners of your own on a replaced part are gone. Put them on the host or
+  above it.
+- A part of the page outside the host is not watched. When you replace a button
+  that opens a drawer, write its `aria-expanded` yourself.
+
 ## Modals cover the page layers
 
 An open modal dialog, side sheet, bottom sheet, date picker or navigation drawer
