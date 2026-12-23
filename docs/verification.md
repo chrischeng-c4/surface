@@ -45,7 +45,8 @@ wgpu and a layer without a window.
 
 The tests in `pacing.rs` show the steps of a redraw with a stand-in for both:
 no configure while a request is open, no request while the GPU is late, and the
-pace while no frame can be shown.
+pace while no frame can be shown. They also show that a tap, a wheel and the
+focus work while a redraw is put off.
 
 Did not run: a late GPU, a hidden or minimized window, a sleeping display, and
 live resize. The calls from the window events into these parts have no
