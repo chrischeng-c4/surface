@@ -40,7 +40,8 @@ pub(crate) fn next_frame<S: Screen>(screen: &mut S, size: (u32, u32)) -> Option<
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Wait {
     Ready,
-    /// A drawable should come within this time.
+    /// A drawable should come within this time. Only macOS waits for one.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     For(Duration),
     /// Nobody knows when.
     Late,

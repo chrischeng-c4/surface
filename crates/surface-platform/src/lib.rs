@@ -197,8 +197,11 @@ impl Gpu {
         let native_layer = false;
         #[cfg(target_os = "macos")]
         let window_surface = || {
-            // SAFETY: the view is valid now. The Metal backend takes its layer
-            // here, retains it and does not use the view again.
+            // SAFETY: wgpu asks that the window outlives the surface. Here it
+            // may not: a surface that keeps the window would keep it on screen.
+            // This relies on the Metal backend of wgpu 24, which reads the view
+            // only in this call and retains its layer. Check it again when wgpu
+            // changes.
             unsafe {
                 let target = wgpu::SurfaceTargetUnsafe::from_window(window)
                     .map_err(|e| HostError(e.to_string()))?;
@@ -1993,10 +1996,7 @@ impl<A: Application> ApplicationHandler<UserEvent> for Host<A> {
             &window,
             #[cfg(not(target_os = "macos"))]
             window.clone(),
-            move || {
-                // After the end of the app there is nothing to draw.
-                let _ = proxy.send_event(UserEvent::Redraw);
-            },
+            redraw_request(proxy),
             self.config.raster_cache,
             self.config.fonts.clone(),
             #[cfg(target_os = "macos")]
@@ -2597,6 +2597,16 @@ fn take_changed_title(last_title: &mut String, current: &str) -> Option<String> 
 /// `Poll`, and no timer while no wake is held.
 fn wake_control_flow(sleep: Option<std::time::Duration>) -> ControlFlow {
     sleep.map_or(ControlFlow::Wait, ControlFlow::wait_duration)
+}
+
+/// Asks for a redraw from any thread. It gets no window: a request without an
+/// answer would keep a closed window on screen.
+#[cfg(not(target_arch = "wasm32"))]
+fn redraw_request(proxy: HostProxy) -> impl Fn() + Clone + Send + Sync + 'static {
+    move || {
+        // After the end of the app there is nothing to draw.
+        let _ = proxy.send_event(UserEvent::Redraw);
+    }
 }
 
 fn wake_handle(proxy: HostProxy) -> WakeHandle {

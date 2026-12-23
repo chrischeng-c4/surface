@@ -425,6 +425,10 @@ mod tests {
         median: Duration,
         layouts: u32,
         frames: u32,
+        /// Redraws that ran without a frame: the display was late by more than
+        /// `PATIENCE`, as on a machine that stalls.
+        late: u32,
+        time: Duration,
     }
 
     /// An event loop without a window, on a display with 30 frames a second.
@@ -460,18 +464,22 @@ mod tests {
         });
         let acquirer = Acquirer::new(vsync, request_redraw.clone()).unwrap();
         let mut put_off = crate::pacing::PutOff::default();
-        let (mut late, mut layouts, mut frames) = (Vec::new(), 0, 0);
+        let (mut waited, mut layouts, mut frames, mut late) = (Vec::new(), 0, 0, 0);
         request_redraw();
-        while late.len() < 140 {
+        while waited.len() < 140 {
             let sleep = put_off
                 .poll(Instant::now(), &request_redraw)
                 .unwrap_or(LONG);
             match inbox.recv_timeout(sleep) {
-                Ok(Event::Input(sent)) => late.push(sent.elapsed()),
+                Ok(Event::Input(sent)) => waited.push(sent.elapsed()),
                 Ok(Event::Redraw) => {
                     asked.store(false, SeqCst);
-                    if !waits && put_off.begin(acquirer.expect(), Instant::now()) {
-                        continue;
+                    if !waits {
+                        let expected = acquirer.expect();
+                        if put_off.begin(expected, Instant::now()) {
+                            continue;
+                        }
+                        late += u32::from(expected == Wait::Late);
                     }
                     layouts += 1;
                     if waits {
@@ -479,6 +487,8 @@ mod tests {
                         frames += 1;
                     } else if acquirer.take().is_some() {
                         frames += 1;
+                    } else {
+                        put_off.skipped(Instant::now());
                     }
                     request_redraw();
                 }
@@ -486,11 +496,13 @@ mod tests {
             }
         }
         input.join().unwrap();
-        late.sort();
+        waited.sort();
         Run {
-            median: late[late.len() / 2],
+            median: waited[waited.len() / 2],
             layouts,
             frames,
+            late,
+            time: start.elapsed(),
         }
     }
 
@@ -504,7 +516,9 @@ mod tests {
         assert!(before.median > Duration::from_millis(8), "{before:?}");
         assert!(now.median * 3 < before.median, "{now:?} {before:?}");
         // One layout for each shown frame, and frames go on.
-        assert!(now.layouts <= now.frames + 1, "{now:?}");
+        assert!(now.layouts <= now.frames + now.late + 1, "{now:?}");
+        // A late display makes no redraws without a pace.
+        assert!(now.late <= now.time.as_millis() as u32 / 16 + 1, "{now:?}");
         assert!(now.frames >= 10, "{now:?}");
     }
 
