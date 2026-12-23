@@ -351,19 +351,45 @@ done. It skips the GPU work and handles the next event.
   thread never calls `Maintain::Wait` for a frame.
 - The web build does not count frames. The browser paces them.
 
+### Waiting for a drawable
+
+A frame that the GPU has finished can still hold its drawable: the display
+shows it first. So the limit above does not stop `get_current_texture` from
+blocking. On a 4K display at 30 Hz, an app that drew without a pause spent
+about 71 % of its main thread there, with a GPU that was almost idle (issue
+585). For a hidden or covered window or a sleeping display the wait can have no
+end, because the Metal backend of wgpu 24 turns off the drawable timeout.
+
+On macOS a small thread, `surface-acquire`, calls `get_current_texture`.
+
+- A redraw asks it for a drawable after layout and waits at most 2 ms. An idle
+  window gets its drawable in that time, so typing needs no second layout.
+- With no drawable by then, the redraw skips the GPU work, as for a late GPU.
+  The thread asks for one redraw when the drawable is there. That redraw draws
+  the newest state.
+- There is one request at a time, and none without a redraw that needs it.
+- While the thread waits, wgpu 24 holds the fence lock of the device and the
+  lock of the layer. So the window thread submits nothing and does not
+  configure the surface until the request is answered. A redraw needs the
+  drawable first, so it follows this by itself. A change of the surface size
+  waits for the answer, drops that drawable and then configures.
+- A panic in the thread is raised again on the window thread.
+
+Other native systems still call `get_current_texture` on the window thread. The
+wait was not measured there.
+
 What can still wait:
 
-- `get_current_texture` can block while under the limit. A finished frame can
-  still hold its drawable: the compositor releases it. This can happen for a
-  hidden, covered or minimized window, or a sleeping display. The Metal
-  backend of wgpu 24 turns off the drawable timeout
-  (`allowsNextDrawableTimeout`), so this wait has no limit there.
+- At most 2 ms for a drawable, once for each redraw on macOS.
+- `get_current_texture` on Windows and Linux.
 - `Surface::configure` after a `Lost` or `Outdated` surface.
+- A DevTools screenshot while the thread waits for a drawable.
 - Submit, present and resource creation inside a driver call.
 - DevTools screenshots render offscreen and wait for the GPU.
 
 So this does not show that every input stall is gone. A late GPU was not
-reproduced on a real device. The tests use a stand-in for the GPU.
+reproduced on a real device. The tests use a stand-in for the GPU, and a layer
+without a window whose drawables are all taken.
 
 A GPU that never finishes a frame leaves the old picture on screen. Input is
 still handled. There is no time limit.
