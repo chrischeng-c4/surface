@@ -11,7 +11,7 @@ use crate::{check, check_eq, Env};
 pub const STEPS: &[&str] = &[
     "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10", "S11", "S12", "S13", "S14", "S15",
     "S16", "S17", "S18", "S19", "S20", "S21", "S22", "S23", "S24", "S25", "S26", "S27", "S28",
-    "S29", "S30", "S31", "S32", "S33", "S34", "S35",
+    "S29", "S30", "S31", "S32", "S33", "S34", "S35", "S36",
 ];
 
 /// Click the center of a semantic control, as the old `click(id)`.
@@ -294,6 +294,27 @@ async fn configures_inside_a_frame(chrome: &Chrome, url: &str) -> Result<()> {
             "expected one configure of {size} and its frame in one task: {log}"
         );
     }
+
+    step(
+        "S36",
+        "the canvas gets its size back after the page changed its attributes",
+    );
+    let canvas = "(() => { const c = document.querySelector('canvas'); return `${c.width}x${c.height}`; })()";
+    let size = tab.eval_str(canvas).await?;
+    tab.eval("(() => { const c = document.querySelector('canvas'); c.width = 300; c.height = 150; })(); surfaceLog.length = 0; true")
+        .await?;
+    click(&tab, "showcase", "increment").await?;
+    tab.wait_for("window.showcase.inspect().startsWith('count=1;')")
+        .await?;
+    tab.wait_for("surfaceLog.includes('texture')").await?;
+    tab.settle().await?;
+    let log = tab.eval_str("surfaceLog.join(', ')").await?;
+    println!("  300x150 set by the page: {log}");
+    check_eq!(tab.eval_str(canvas).await?, size, "the size of the canvas");
+    check!(
+        log.starts_with(&format!("width, height, configure {size}, texture, turn")),
+        "expected a configure before the first frame: {log}"
+    );
     let errors = tab.errors();
     check!(errors.is_empty(), "page errors:\n{}", errors.join("\n"));
     Ok(())
