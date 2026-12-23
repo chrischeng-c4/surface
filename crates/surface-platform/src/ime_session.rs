@@ -7,6 +7,7 @@ pub(crate) struct ImeSession {
     target: Option<String>,
     owner: Option<String>,
     awaiting_switch_enable: bool,
+    area: CursorArea,
 }
 
 impl ImeSession {
@@ -28,6 +29,8 @@ impl ImeSession {
             allowed.push(true);
         }
         self.target = target;
+        // Input is switched off or on, and a platform can drop the area then.
+        self.area.forget();
         if switching {
             self.owner = None;
             self.awaiting_switch_enable = true;
@@ -38,11 +41,18 @@ impl ImeSession {
         allowed
     }
 
+    /// Call `send` when the window needs this cursor area.
+    pub(crate) fn cursor_area(&mut self, area: [f32; 4], scale: f64, send: impl FnOnce([f32; 4])) {
+        self.area.update(area, scale, send);
+    }
+
     pub(crate) fn event(&mut self, event: Ime) -> Option<Event> {
         let event = match event {
             Ime::Enabled => {
                 self.awaiting_switch_enable = false;
                 self.owner.clone_from(&self.target);
+                // A new input context on the platform has no area yet.
+                self.area.forget();
                 return None;
             }
             Ime::Disabled => {
@@ -61,6 +71,26 @@ impl ImeSession {
             id: id.clone(),
             event,
         })
+    }
+}
+
+/// The IME cursor area the window has. Sending it is a call into the OS, so
+/// an unchanged area is not sent again.
+#[derive(Default)]
+pub(crate) struct CursorArea(Option<([f32; 4], f64)>);
+
+impl CursorArea {
+    /// Call `send` when the area or the window scale changed.
+    pub(crate) fn update(&mut self, area: [f32; 4], scale: f64, send: impl FnOnce([f32; 4])) {
+        if self.0 != Some((area, scale)) {
+            self.0 = Some((area, scale));
+            send(area);
+        }
+    }
+
+    /// The next area is sent even when it is the same.
+    pub(crate) fn forget(&mut self) {
+        self.0 = None;
     }
 }
 
@@ -124,5 +154,49 @@ mod tests {
                 event: ImeEvent::Commit(text),
             }) if id == "term" && text == "中"
         ));
+    }
+
+    #[test]
+    fn an_unchanged_cursor_area_is_sent_once_and_a_moved_caret_again() {
+        let mut area = CursorArea::default();
+        let mut sent = Vec::new();
+        let mut update = |area: &mut CursorArea, caret, scale| {
+            area.update(caret, scale, |caret| sent.push((caret, scale)));
+        };
+        let first = [10., 20., 1., 16.];
+        let moved = [18., 20., 1., 16.];
+        update(&mut area, first, 2.);
+        update(&mut area, first, 2.);
+        update(&mut area, moved, 2.);
+        update(&mut area, moved, 2.);
+        // A new window scale moves the area in physical pixels.
+        update(&mut area, moved, 1.);
+        area.forget();
+        update(&mut area, moved, 1.);
+        assert_eq!(sent, [(first, 2.), (moved, 2.), (moved, 1.), (moved, 1.)]);
+    }
+
+    #[test]
+    fn a_focus_change_a_new_context_or_a_new_window_sends_the_area_again() {
+        let area = [10., 20., 1., 16.];
+        let sends = |session: &mut ImeSession| {
+            let mut sent = false;
+            session.cursor_area(area, 2., |_| sent = true);
+            sent
+        };
+        let mut session = ImeSession::default();
+        session.focus(Some("first".into()));
+        assert!(sends(&mut session));
+        session.focus(Some("first".into()));
+        assert!(!sends(&mut session), "the same field keeps the area");
+        session.focus(Some("second".into()));
+        assert!(sends(&mut session), "another field");
+        session.focus(None);
+        session.focus(Some("second".into()));
+        assert!(sends(&mut session), "after a blur");
+        session.event(Ime::Enabled);
+        assert!(sends(&mut session), "a new input context");
+        // Each window has its own session.
+        assert!(sends(&mut ImeSession::default()), "a new window");
     }
 }

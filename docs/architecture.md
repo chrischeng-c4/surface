@@ -269,6 +269,233 @@ that no registered face carries shapes like the default family.
 The editor and renderer share shaped caret and selection geometry.
 See [text input](text-input.md) for the tested input paths and remaining gates.
 
+### GPU buffers between frames
+
+A normal frame creates no GPU buffer. Creating a buffer is a call into the
+driver. When the GPU is busy that call can wait, and it runs on the thread
+that also takes the keys.
+
+The renderer keeps one target buffer for each use: quad vertices, path
+instances, one point buffer for each batch of 256 paths, raster instances,
+and the instances of isolated groups. Text renderers keep one vertex buffer
+each. No two uses in a frame share a buffer, so a later upload cannot change
+what an earlier pass reads.
+
+`Queue::write_buffer` is not used for these uploads. In wgpu 24 it creates a
+staging buffer on every call. The renderer instead collects the bytes of the
+frame, writes them into one staging buffer, and records
+`copy_buffer_to_buffer` for each target before the first pass:
+
+- A staging buffer is used again only after the GPU is done with the frame
+  that used it. So a frame in flight is never overwritten.
+- The renderer never waits for a staging buffer. When all of them are busy it
+  creates one, and that call can itself wait in the driver.
+- So the second of two identical frames creates a staging buffer when the
+  first is still in flight. Once the ring holds as many buffers as there are
+  frames in flight, a frame of the same size creates none. A host with a
+  swapchain has a small, limited number of frames in flight.
+- The vendored glyphon has `TextRenderer::prepare_with_upload`, so text
+  vertices and new glyphs go the same way.
+- A frame that fails before its submit leaves no buffer data behind. Its new
+  glyphs are kept, see below.
+
+A buffer grows when a frame needs more. The new size is the next power of
+two, limited by the device's largest buffer. Target and text vertex buffers
+never shrink. Staging buffers are released in two cases:
+
+- A frame needs a larger one than any free one. The free ones are released.
+- More than three are free, after a burst of frames. The three largest stay.
+
+All are freed with the renderer. Sizes and offsets are multiples of 4
+(`COPY_BUFFER_ALIGNMENT`).
+
+The vertex and instance data and the new glyphs of one frame share one staging
+buffer. Glyphs kept from a frame that failed count too. So their
+total must not be larger than the device's largest buffer (`max_buffer_size`,
+256 MiB with the default limits). A larger total is a wgpu validation error.
+The copy is not split, because no frame comes near this size.
+
+`Renderer::gpu_buffers_created` counts the buffers that frames made: target,
+staging and text vertex buffers. It does not see allocations inside wgpu, such
+as the staging buffer of each `write_texture` call for a new image. It does not
+count the texture and readback buffer of `capture`. The tests also read the
+buffer counter of wgpu (`counters`, a test-only feature). It sees every buffer.
+
+A frame can still create other things:
+
+- A raster image over the cache limit is uploaded again in each frame.
+- A new image, a larger glyph atlas and a new surface size for isolated groups
+  create textures.
+- A change of the surface size writes glyphon's viewport with
+  `write_buffer`, once.
+- Command encoders and command buffers are new in each frame. wgpu owns
+  them.
+
+### New glyphs and the glyph atlas
+
+`Queue::write_texture` creates a staging buffer on every call, like
+`write_buffer`. Text with many new characters, such as Chinese, would make one
+driver call for each of them (issue 586). So new glyphs use the staging buffer
+of the frame, with one `copy_buffer_to_texture` for each glyph. A frame with 50
+new glyphs fills one staging buffer, the same one that carries the vertices.
+
+- Each row of a glyph takes a multiple of 256 bytes in the staging buffer
+  (`COPY_BYTES_PER_ROW_ALIGNMENT`). Each glyph starts at a multiple of 512
+  bytes. Direct3D 12 needs that start, and wgpu 24 does not check it. A glyph of
+  28 by 28 pixels takes 7 KiB, and 50 of them about 350 KiB.
+- The atlas remembers a glyph as soon as it is prepared. So a frame that fails
+  before its submit keeps its glyph copies, and the next frame records them.
+  Without this the glyph would stay empty.
+- Copies are recorded in the order in which they were made, before the first
+  pass. So a glyph that takes the place of an older one is written last.
+
+There is one atlas for masks (1 byte for each pixel) and one for color glyphs
+(4 bytes). Each starts at 256 by 256 pixels. An atlas first takes the place of
+glyphs that the frame does not use. It grows only when the glyphs of one frame
+do not fit. Then both sides double, so it has room for four times as many
+glyphs. It never shrinks. The limit is the largest texture of the adapter
+(`max_texture_dimension_2d`). With a limit of 8192 it can grow 5 times in the
+life of a renderer, and with 16384 it can grow 6 times. It can grow more than
+once in one frame.
+
+Growth creates a texture, a view and a bind group. The GPU copies the old atlas
+to the same place in the new one (`copy_texture_to_texture`). No glyph is
+rasterized or uploaded again.
+
+A frame with very many new glyphs leaves a large staging buffer, and the
+renderer keeps it with the memory that collects the bytes. For example, 1000
+glyphs of 56 by 56 pixels take about 14 MB, so the buffer has 16 MiB. Later
+small frames use it again.
+
+### When the surface is configured
+
+`Surface::configure` sets the size of the drawables. In wgpu 24 it waits on
+native until the device is idle. In a browser it sets the size of the canvas and
+clears it at once. So the host configures only inside a redraw, right
+before it gets the drawable (issue 587):
+
+- An event for a new window size only asks for a redraw. The redraw reads the
+  newest size. Many size events before one frame give one configure, with the
+  last size.
+- A size that equals the configured one gives no configure.
+- `Lost` or `Outdated` means that the surface must be configured again. The same
+  redraw does that, asks for a drawable once more and draws when it gets one. If
+  not, a later redraw draws. While a frame is
+  still in flight, the redraw is skipped and a later one configures, as for a
+  new size. Windows does not skip it and waits for the GPU.
+- In a browser the host changes the size of the canvas nowhere else. When the
+  page sets its `width` or `height`, the next redraw configures again. A frame
+  for another size would stay black.
+- One redraw configures at most once. When the new drawable is outdated too,
+  the host asks for the next redraw.
+- Between the size event and the redraw the old picture stays, scaled by the
+  system or the browser.
+
+### When the GPU is late
+
+On native, the window thread does not send a new frame while 2 frames are not
+done. It skips the GPU work and handles the next event.
+
+- A frame is in flight from its `present` until the callback of
+  `Queue::on_submitted_work_done` runs.
+- The limit is 2. A surface keeps 3 drawables at most (wgpu's default frame
+  latency is 2), so one can be on screen while 2 are in flight. With a limit
+  of 1 the CPU and the GPU could not work at the same time.
+- A redraw still runs layout, the title, the IME caret, the cursor and the
+  accessibility tree. So input meets the geometry of the current state. Only
+  `get_current_texture`, render and present are skipped.
+- A skipped frame stays needed. The next draw uses the newest state, so states
+  in between are never drawn. Animations take their time from the clock.
+- A change of the surface size waits for no frame in flight, because
+  `Surface::configure` in wgpu 24 waits until the device is idle.
+- In wgpu 24 the callback runs only inside `Device::poll` or `Queue::submit`.
+  While a frame is skipped, the event loop wakes every 4 ms and calls
+  `poll(Maintain::Poll)`. The callback then asks for one redraw. The window
+  thread never calls `Maintain::Wait` for a frame.
+- While no frame can be shown, at most about 60 redraws a second run without
+  the GPU work, as for a hidden window. So an app with much output does not lay
+  out each change. A frame that becomes possible is drawn at once.
+- On Windows a change of the surface size waits for the GPU, as before. While
+  the user drags an edge, Windows runs its own loop, and winit gives the host no
+  turn to look again. An animation can stand still there while the GPU is late
+  and the edge does not move.
+- The web build does not count frames. The browser paces them.
+
+### Waiting for a drawable
+
+A frame that the GPU has finished can still hold its drawable: the display
+shows it first. So the limit above does not stop `get_current_texture` from
+blocking. On a 4K display at 30 Hz, an app that drew without a pause spent
+about 71 % of its main thread there, with a GPU that was almost idle (issue
+585). For a hidden or covered window or a sleeping display the wait can have no
+end, because the Metal backend of wgpu 24 turns off the drawable timeout.
+
+On macOS a small thread, `surface-acquire`, calls `get_current_texture`.
+
+- A redraw asks it for a drawable first and waits at most 2 ms, once for each
+  request. An idle window gets its drawable in that time.
+- With no drawable by then, the whole redraw is put off: no held wake, no
+  layout, no GPU work. The thread asks for one redraw when the drawable is
+  there. That redraw draws the newest state. So an app that asks for more
+  frames than the display shows does one layout for each shown frame, as
+  before, and not one for each request.
+- A change of the state drops the layout, and a redraw that is put off makes no
+  new one. So input that arrives meanwhile first lays out the current state,
+  also after a change of the window size. A quick tap whose press changes the
+  state still finds its button, and an arrow key finds the next chip of a grid.
+  This costs one layout for a change that is followed by input, and none
+  without it.
+- Typed text and the events of an input method make no layout. They need none,
+  and a layout between the two events of one IME commit would end the
+  composition early and lose the text.
+- The action of a screen reader names a node of the last published tree. While a
+  redraw is put off after a change, such an action is still rejected.
+- After 100 ms without an answer, redraws run again without the GPU work, as
+  for a late GPU and at the same pace. So the title, the held wakes and the
+  accessibility tree go on while a display sleeps.
+- There is one request at a time, and none without a redraw that needs it.
+- While the thread waits, wgpu 24 holds the fence lock of the device and the
+  lock of the layer. So the window thread submits nothing and does not
+  configure the surface until the request is answered. A redraw needs the
+  drawable first, so it follows this by itself. A change of the surface size
+  waits for the answer, drops that drawable and then configures.
+- The thread does not own the window. It asks for a redraw through the event
+  loop, and its surface does not keep the window. So a request without an answer
+  does not keep a closed window on screen while the app cleans up. The host
+  drops its own reference to the surface after the window.
+- A panic in the thread is raised again on the window thread.
+- A drawable that nobody used is dropped before its surface. wgpu 24 panics
+  otherwise.
+
+Other native systems still call `get_current_texture` on the window thread. The
+wait was not measured there.
+
+What can still wait:
+
+- At most 2 ms for a drawable, once for each redraw on macOS.
+- `get_current_texture` on Windows and Linux.
+- `Surface::configure` on Windows, for a new size and after a `Lost` or
+  `Outdated` surface.
+- A DevTools screenshot while the thread waits for a drawable.
+- Submit, present and resource creation inside a driver call.
+- DevTools screenshots render offscreen and wait for the GPU.
+
+So this does not show that every input stall is gone. A late GPU was not
+reproduced on a real device. The tests use a stand-in for the GPU and
+for the display. One runs an event loop without a window on a stand-in display
+with 30 frames a second, and compares the time that input waits with a loop
+that waits for each drawable. A layer without a window always gives a drawable,
+so a test without a window cannot show the wait for the display.
+
+A GPU that never finishes a frame leaves the old picture on screen. Input is
+still handled. There is no time limit.
+
+Another option is to render on a thread that owns the renderer and the
+surface. It helps with every kind of GPU wait. It is not built: the display
+list would be copied for each frame, `TextSystem` would need a lock or a
+second copy of the fonts, resize and the macOS layer would have to stay in
+step across two threads, and the web would keep a second path.
+
 ### Character grid
 
 A terminal draws its screen with one node, not one node per cell.

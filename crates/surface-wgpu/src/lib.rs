@@ -1,4 +1,5 @@
 //! One ordered wgpu renderer for native GPU surfaces and browser WebGPU.
+mod buffers;
 mod cell_grid;
 mod cell_shapes;
 mod opacity;
@@ -19,7 +20,6 @@ use surface::{
     PaintOp, PathFill, RasterPaint, Rect, TextAlignment, TextSelectionPaint, TextStyle,
 };
 pub use text::TextSystem;
-use wgpu::util::DeviceExt;
 
 #[derive(Debug, thiserror::Error)]
 pub enum RenderError {
@@ -353,6 +353,8 @@ pub struct Renderer {
     grid_rows: cell_grid::Rows,
     srgb: bool,
     format: wgpu::TextureFormat,
+    uploads: buffers::Uploads,
+    vertices: buffers::Target,
 }
 impl Renderer {
     pub async fn request(
@@ -461,7 +463,24 @@ impl Renderer {
             grid_rows: cell_grid::Rows::default(),
             srgb: format.is_srgb(),
             format,
+            uploads: Default::default(),
+            vertices: Default::default(),
         })
+    }
+    /// The number of GPU buffers that frames made since this renderer was
+    /// created: target, staging and text vertex buffers. A frame of the same
+    /// size as an earlier one adds no target or text buffer. It adds a staging
+    /// buffer only when all of them are still in use by the GPU.
+    ///
+    /// The count does not see allocations inside wgpu, such as the staging
+    /// buffer of each `write_texture` call for a new image. The texture and
+    /// readback buffer of `capture` are not counted either.
+    pub fn gpu_buffers_created(&self) -> u64 {
+        let text = self
+            .text_renderers
+            .iter()
+            .map(TextRenderer::buffers_created);
+        self.uploads.created + text.sum::<u64>()
     }
     /// Render offscreen in the renderer's own format and read back RGBA8.
     pub fn capture(
@@ -716,6 +735,7 @@ impl Renderer {
         }
         self.viewport
             .update(&self.queue, Resolution { width, height });
+        self.uploads.begin(&self.device);
         let mut vertices = Vec::new();
         let mut draws = Vec::new();
         let space = RasterSpace {
@@ -832,9 +852,8 @@ impl Renderer {
                     }
                     let c = paint.default_color;
                     self.text_renderers[index]
-                        .prepare(
+                        .prepare_with_upload(
                             &self.device,
-                            &self.queue,
                             &mut self.text.fonts,
                             &mut self.atlas,
                             &self.viewport,
@@ -848,6 +867,7 @@ impl Renderer {
                                 custom_glyphs: &[],
                             }],
                             &mut self.cache,
+                            &mut self.uploads,
                         )
                         .map_err(RenderError::from)?;
                     draws.push(Draw::Text { index, scissor });
@@ -935,26 +955,30 @@ impl Renderer {
             }
         }
         self.grid_rows.end_frame();
-        // wgpu disallows an empty buffer, but a list containing only text is valid.
         let path_buffers = (!paths.is_empty()).then(|| {
             let pipeline = self
                 .path_pipeline
                 .get_or_insert_with(|| path::Pipeline::new(&self.device, self.format));
-            (paths.upload(&self.device, pipeline), pipeline)
+            (
+                paths.upload(&self.device, &mut self.uploads, pipeline),
+                pipeline,
+            )
         });
-        let raster_buffers = rasters.upload(&self.device);
-        let empty_vertex = Vertex::zeroed();
-        let vertex_buffer = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("Surface frame vertices"),
-                contents: if vertices.is_empty() {
-                    bytemuck::bytes_of(&empty_vertex)
-                } else {
-                    bytemuck::cast_slice(&vertices)
-                },
-                usage: wgpu::BufferUsages::VERTEX,
-            });
+        let raster_buffers = self
+            .raster_pipeline
+            .as_mut()
+            .and_then(|pipeline| rasters.upload(&self.device, &mut self.uploads, pipeline));
+        // A list with only text has no vertices, and draws no quad.
+        let vertex_buffer = (!vertices.is_empty()).then(|| {
+            let (buffer, _) = self.vertices.upload(
+                &self.device,
+                &mut self.uploads,
+                "Surface frame vertices",
+                wgpu::BufferUsages::VERTEX,
+                bytemuck::cast_slice(&vertices),
+            );
+            buffer
+        });
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -972,9 +996,17 @@ impl Renderer {
             Some(
                 self.opacity_compositor
                     .get_or_insert_with(|| opacity::Compositor::new(&self.device, self.format))
-                    .prepare(&self.device, self.format, width, height, groups),
+                    .prepare(
+                        &self.device,
+                        &mut self.uploads,
+                        self.format,
+                        width,
+                        height,
+                        groups,
+                    ),
             )
         };
+        self.uploads.record(&self.device, &mut encoder);
         for stage in schedule.passes {
             let view = if stage.depth == 0 {
                 target
@@ -1023,6 +1055,7 @@ impl Renderer {
                     } => {
                         pass.set_scissor_rect(left, top, width, height);
                         pass.set_pipeline(&self.pipeline);
+                        let vertex_buffer = vertex_buffer.as_ref().expect("quad vertices");
                         pass.set_vertex_buffer(0, vertex_buffer.slice(..));
                         pass.draw(start..start + 6, 0..1);
                     }
@@ -1033,6 +1066,7 @@ impl Renderer {
                     } => {
                         pass.set_scissor_rect(left, top, width, height);
                         pass.set_pipeline(&self.pipeline);
+                        let vertex_buffer = vertex_buffer.as_ref().expect("quad vertices");
                         pass.set_vertex_buffer(0, vertex_buffer.slice(..));
                         pass.draw(start..start + count, 0..1);
                     }
@@ -1071,6 +1105,7 @@ impl Renderer {
             }
         }
         self.queue.submit(Some(encoder.finish()));
+        self.uploads.recall();
         self.atlas.trim();
         Ok(())
     }
@@ -1159,14 +1194,14 @@ impl Renderer {
                     custom_glyphs: &[],
                 })
             });
-            self.text_renderers[index].prepare(
+            self.text_renderers[index].prepare_with_upload(
                 &self.device,
-                &self.queue,
                 &mut self.text.fonts,
                 &mut self.atlas,
                 &self.viewport,
                 areas,
                 &mut self.cache,
+                &mut self.uploads,
             )?;
             draws.push(Draw::Text { index, scissor });
         }
@@ -1204,9 +1239,8 @@ impl Renderer {
                     None,
                 ));
             }
-            self.text_renderers[index].prepare(
+            self.text_renderers[index].prepare_with_upload(
                 &self.device,
-                &self.queue,
                 &mut self.text.fonts,
                 &mut self.atlas,
                 &self.viewport,
@@ -1220,10 +1254,10 @@ impl Renderer {
                     custom_glyphs: &[],
                 }],
                 &mut self.cache,
+                &mut self.uploads,
             )?;
             draws.push(Draw::Text { index, scissor });
         }
         Ok(())
     }
 }
-use bytemuck::Zeroable;

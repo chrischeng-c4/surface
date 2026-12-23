@@ -6,6 +6,9 @@ sit alongside the page or open in a modal with a scrim.
 [Google overview](https://m3.material.io/components/navigation-rail/overview) ·
 [Google specifications](https://m3.material.io/components/navigation-rail/specs)
 
+`nav_rail::COLLAPSED_WIDTH` (80) is the narrow collapsed rail. Google also
+has a collapsed width of 96.
+
 ## Stitch screens
 
 | Screen | What the audit checks |

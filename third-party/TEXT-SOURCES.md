@@ -15,7 +15,17 @@ Glyphon manifest points its cosmic-text dependency to the adjacent copy.
 Both manifests omit targets for excluded upstream samples and benchmarks.
 The local Glyphon source has formatting changes. It re-exports the two
 registry Glyphon 0.8.0 error types so public Surface error payloads keep their
-original Rust type identities. The local cosmic-text
+original Rust type identities.
+
+The local Glyphon also adds `TextRenderer::prepare_with_upload`,
+`TextRenderer::buffers_created` and the trait `Upload`. The caller writes the
+vertex data and the new glyphs, because `Queue::write_buffer` and
+`Queue::write_texture` create a staging buffer on every call. `prepare` still
+writes with the queue. A vertex buffer that grows is now created empty and then
+written. An atlas that grows is copied to the larger texture on the GPU. The
+upstream code rasterizes and uploads each glyph again.
+
+The local cosmic-text
 patch adds paragraph-wide tracking in logical pixels. It measures spacing
 while choosing line breaks and uses the same glyph placement for paint, caret,
 selection and hit testing. It keeps grapheme groups together, preserves

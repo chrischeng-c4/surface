@@ -34,6 +34,9 @@ Like the canvas, there are two builders.
 
 Min height 40, icon 18, gap 8, Label Large, border 1.
 
+Google's token for the Baseline icon (`BaselineButtonTokens.IconSize`) is 20.
+Surface keeps 18, which Compose also draws (`ButtonDefaults.IconSize`).
+
 | Content | Icon side padding | Label side padding |
 | --- | ---: | ---: |
 | Text button, with icon | 12 | 16 |

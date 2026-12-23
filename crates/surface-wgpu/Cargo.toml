@@ -26,5 +26,7 @@ glyphon-registry = { package = "glyphon", version = "=0.8.0" }
 pollster.workspace = true
 rustybuzz = { path = "../../third-party/rustybuzz" }
 png = "0.17"
+# The tests count the buffers that wgpu makes inside its calls.
+wgpu = { workspace = true, features = ["counters"] }
 surface-app.workspace = true
 surface-material.workspace = true

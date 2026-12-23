@@ -243,7 +243,8 @@ connection without polling:
 
 ## Native screenshots
 
-`Page.screenshot` returns a PNG of the last frame the native host presented.
+`Page.screenshot` draws the current state and returns a PNG of it. While the
+GPU or the display is late, that state may not be on screen yet.
 It uses the logical layout of the window or headless viewport and includes
 live raster images. DOM and `surface.paint.v1` exports omit raster pixels.
 Check `Devtools.capabilities` for screenshot support.

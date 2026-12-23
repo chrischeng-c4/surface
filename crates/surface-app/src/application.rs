@@ -43,11 +43,13 @@ pub trait Application: 'static {
     /// nothing. Many wakes can coalesce into one call, so drain everything
     /// that is ready. The runtime rebuilds the view after this returns.
     fn wake(&mut self) {}
-    /// Return true to let the window host hold a wake until the next frame
-    /// and run it just before that frame is drawn. Wakes that arrive in
+    /// Return true to let the window host hold a wake until the next redraw
+    /// and run it just before the layout of that redraw. Wakes that arrive in
     /// between share that one run. Use this for frequent updates, such as
-    /// streamed text: input that arrives before the frame still uses the
-    /// layout that is on screen. While the window cannot draw, for example
+    /// streamed text: input that arrives before that redraw meets the state
+    /// from before the wake. A redraw can run without a drawn frame, for
+    /// example while the GPU is late, so the state that input meets can be
+    /// newer than the picture on screen. While the window cannot draw, for example
     /// when it is hidden or minimized, the host limits the runs to about 60
     /// per second: the first wake after a quiet time runs at once, and later
     /// ones share the next run, so the last wake always runs. A browser may

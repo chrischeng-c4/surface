@@ -1,4 +1,7 @@
 //! Thin desktop/browser window host. The application never sees platform events.
+#[cfg(any(target_os = "macos", all(test, not(target_arch = "wasm32"))))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod acquire;
 mod appearance;
 mod clipboard;
 mod close;
@@ -8,6 +11,8 @@ mod cursor;
 mod devtools;
 #[cfg(any(target_arch = "wasm32", test))]
 mod embed_rules;
+#[cfg(not(target_arch = "wasm32"))]
+mod frame_gate;
 #[cfg(all(feature = "devtools", not(target_arch = "wasm32")))]
 mod headless;
 mod host_config;
@@ -30,6 +35,7 @@ mod macos_layer;
 #[cfg(target_os = "macos")]
 mod macos_menu;
 mod motion;
+mod pacing;
 // The web host uses only its click count.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 mod pointer_route;
@@ -97,12 +103,7 @@ fn drawable_size(window: &Window) -> (winit::dpi::PhysicalSize<u32>, f32) {
             (canvas.client_width() as f32 * scale).round() as u32,
             (canvas.client_height() as f32 * scale).round() as u32,
         );
-        if canvas.width() != size.width {
-            canvas.set_width(size.width);
-        }
-        if canvas.height() != size.height {
-            canvas.set_height(size.height);
-        }
+        // Only `Surface::configure` sets the size of the canvas: that can clear it.
         (size, scale)
     }
 }
@@ -144,10 +145,22 @@ type HostProxy = winit::event_loop::EventLoopProxy<UserEvent>;
 type HostProxy = web_host::AppProxy;
 
 struct Gpu {
+    /// Gets the drawables of `surface`. It is dropped first, with an unused
+    /// drawable.
+    #[cfg(target_os = "macos")]
+    drawables: acquire::Acquirer<Result<wgpu::SurfaceTexture, wgpu::SurfaceError>>,
+    #[cfg(not(target_os = "macos"))]
     surface: wgpu::Surface<'static>,
+    #[cfg(target_os = "macos")]
+    surface: Arc<wgpu::Surface<'static>>,
     renderer: Renderer,
     config: wgpu::SurfaceConfiguration,
+    /// The display said that the surface must be configured again.
+    outdated: bool,
     clear: wgpu::Color,
+    /// Frames in flight. The browser paces frames itself.
+    #[cfg(not(target_arch = "wasm32"))]
+    gate: frame_gate::FrameGate,
     #[cfg(target_os = "macos")]
     composition: Option<macos_layer::Composition>,
 }
@@ -159,8 +172,13 @@ struct PresentedFrame {
     scale: f32,
 }
 impl Gpu {
+    /// The window is only borrowed: nothing here, and no thread or callback
+    /// that outlives this, may keep it open after the host drops it. `redraw`
+    /// asks for a redraw from any thread.
     async fn new(
-        window: Arc<Window>,
+        window: &Window,
+        #[cfg(not(target_os = "macos"))] target: Arc<Window>,
+        #[cfg(not(target_arch = "wasm32"))] redraw: impl Fn() + Clone + Send + Sync + 'static,
         cache: RasterCacheLimits,
         fonts: host_config::AppFonts,
         #[cfg(target_os = "macos")] slot: Option<NativeLayerSlot>,
@@ -168,16 +186,25 @@ impl Gpu {
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
         #[cfg(target_os = "macos")]
         let composition = slot
-            .map(|slot| macos_layer::Composition::new(&window, slot))
+            .map(|slot| macos_layer::Composition::new(window, slot))
             .transpose()?;
         #[cfg(target_os = "macos")]
         let native_layer = composition.is_some();
         #[cfg(not(target_os = "macos"))]
         let native_layer = false;
+        #[cfg(target_os = "macos")]
         let window_surface = || {
-            instance
-                .create_surface(window.clone())
-                .map_err(|e| HostError(e.to_string()))
+            // SAFETY: wgpu asks that the window outlives the surface. Here it
+            // may not: a surface that keeps the window would keep it on screen.
+            // This relies on the Metal backend of wgpu 24, which reads the view
+            // only in this call and retains its layer. Check it again when wgpu
+            // changes.
+            unsafe {
+                let target = wgpu::SurfaceTargetUnsafe::from_window(window)
+                    .map_err(|e| HostError(e.to_string()))?;
+                instance.create_surface_unsafe(target)
+            }
+            .map_err(|e| HostError(e.to_string()))
         };
         #[cfg(target_os = "macos")]
         let surface = match &composition {
@@ -185,11 +212,13 @@ impl Gpu {
             None => window_surface()?,
         };
         #[cfg(not(target_os = "macos"))]
-        let surface = window_surface()?;
+        let surface = instance
+            .create_surface(target)
+            .map_err(|e| HostError(e.to_string()))?;
         let adapter = Renderer::request(&instance, Some(&surface))
             .await
             .map_err(|e| HostError(e.to_string()))?;
-        let (size, _) = drawable_size(&window);
+        let (size, _) = drawable_size(window);
         let mut config = surface
             .get_default_config(&adapter, size.width.max(1), size.height.max(1))
             .ok_or_else(|| HostError("no surface configuration".to_owned()))?;
@@ -217,22 +246,84 @@ impl Gpu {
             .map_err(|e| HostError(e.to_string()))?;
         fonts.install(&mut renderer.text);
         surface.configure(&renderer.device, &config);
+        #[cfg(not(target_arch = "wasm32"))]
+        let gate = frame_gate::FrameGate::new(redraw.clone());
+        #[cfg(target_os = "macos")]
+        let surface = Arc::new(surface);
+        #[cfg(target_os = "macos")]
+        let drawables = {
+            let surface = surface.clone();
+            acquire::Acquirer::new(move || surface.get_current_texture(), redraw)
+                .map_err(|e| HostError(e.to_string()))?
+        };
         Ok(Self {
             surface,
+            #[cfg(target_os = "macos")]
+            drawables,
             renderer,
             config,
+            outdated: false,
             clear,
+            #[cfg(not(target_arch = "wasm32"))]
+            gate,
             #[cfg(target_os = "macos")]
             composition,
         })
     }
-    fn resize(&mut self, width: u32, height: u32) {
-        if width == 0 || height == 0 {
-            return;
+}
+impl pacing::Screen for Gpu {
+    type Frame = Result<wgpu::SurfaceTexture, wgpu::SurfaceError>;
+    fn size(&self) -> Option<(u32, u32)> {
+        (!self.outdated).then_some((self.config.width, self.config.height))
+    }
+    fn admit(&mut self, configure: bool) -> bool {
+        // The modal loop of a window drag gives no turn to look again.
+        #[cfg(not(target_arch = "wasm32"))]
+        return (cfg!(windows) && configure) || self.gate.admit(&mut self.renderer, configure);
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = configure;
+            true
         }
+    }
+    fn release(&mut self) -> bool {
+        #[cfg(target_os = "macos")]
+        return self.drawables.release();
+        #[cfg(not(target_os = "macos"))]
+        true
+    }
+    fn configure(&mut self, (width, height): (u32, u32)) {
         self.config.width = width;
         self.config.height = height;
+        self.outdated = false;
         self.surface.configure(&self.renderer.device, &self.config);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn display(&mut self) -> pacing::Wait {
+        #[cfg(target_os = "macos")]
+        return self.drawables.expect();
+        #[cfg(not(target_os = "macos"))]
+        pacing::Wait::Ready
+    }
+    fn frame(&mut self) -> Option<Self::Frame> {
+        #[cfg(target_os = "macos")]
+        let frame = self.drawables.take()?;
+        #[cfg(not(target_os = "macos"))]
+        let frame = self.surface.get_current_texture();
+        self.outdated = matches!(
+            frame,
+            Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated)
+        );
+        Some(frame)
+    }
+}
+#[cfg(not(target_arch = "wasm32"))]
+impl frame_gate::FrameGpu for Renderer {
+    fn poll(&mut self) {
+        self.device.poll(wgpu::Maintain::Poll);
+    }
+    fn on_work_done(&mut self, done: Box<dyn FnOnce() + Send>) {
+        self.queue.on_submitted_work_done(done);
     }
 }
 #[cfg(target_arch = "wasm32")]
@@ -260,6 +351,9 @@ unsafe impl Send for SendProxy {}
 unsafe impl Sync for SendProxy {}
 enum UserEvent {
     Wake,
+    /// The GPU or the display can take a frame that a redraw went without.
+    #[cfg(not(target_arch = "wasm32"))]
+    Redraw,
     #[cfg(not(target_arch = "wasm32"))]
     ToggleFullscreen,
     #[cfg(target_os = "macos")]
@@ -325,6 +419,8 @@ struct Host<A: Application> {
     #[cfg(target_os = "macos")]
     file_open: Option<macos_file_open::MacFileOpen>,
     gpu: Option<Gpu>,
+    #[cfg(not(target_arch = "wasm32"))]
+    redraw_put_off: pacing::PutOff,
     window: Option<Arc<Window>>,
     last_title: String,
     #[cfg_attr(
@@ -419,6 +515,8 @@ impl<A: Application> Host<A> {
             #[cfg(target_os = "macos")]
             file_open,
             gpu: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            redraw_put_off: pacing::PutOff::default(),
             window: None,
             last_title: String::new(),
             proxy,
@@ -1111,6 +1209,11 @@ impl<A: Application> Host<A> {
     }
     /// Draw when the caret is due to blink. Returns the time until then.
     fn poll_caret_blink(&mut self) -> Option<std::time::Duration> {
+        // The redraw that is put off draws the caret too.
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.redraw_put_off.waits() {
+            return None;
+        }
         let deadline = self.runtime.try_borrow().ok()?.caret_blink_deadline_ms()?;
         if !self.can_wake_on_redraw() {
             return None;
@@ -1139,6 +1242,22 @@ impl<A: Application> Host<A> {
     /// Draw one frame. A held wake runs first, so no input event can fall
     /// between its rebuild and the layout of this frame.
     fn redraw_requested(&mut self, event_loop: &ActiveEventLoop) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let (Some(window), Some(gpu)) = (&self.window, &mut self.gpu) {
+            // More work now would not be shown sooner. The GPU, the display or
+            // `about_to_wait` asks for this redraw again.
+            let (size, _) = drawable_size(window);
+            if size.width > 0 && size.height > 0 {
+                let wait = pacing::next_wait(gpu, (size.width, size.height));
+                if self.redraw_put_off.begin(wait, std::time::Instant::now()) {
+                    #[cfg(feature = "devtools")]
+                    {
+                        self.redraw_pending = true;
+                    }
+                    return;
+                }
+            }
+        }
         // Ask the window about its state only while a wake is held.
         let due = self.wake_delivery.pending() && {
             let can_draw = self.can_wake_on_redraw();
@@ -1198,7 +1317,26 @@ impl<A: Application> Host<A> {
     fn input(&mut self, event_loop: &ActiveEventLoop, event: Event) {
         #[cfg(target_arch = "wasm32")]
         self.stop_following_web_focus_on_press(&event);
-        self.dispatch_input(event_loop, |runtime| runtime.dispatch(event));
+        #[cfg(not(target_arch = "wasm32"))]
+        let needs_layout = pacing::needs_layout(&event);
+        #[cfg(target_arch = "wasm32")]
+        let needs_layout = false;
+        self.dispatch(event_loop, needs_layout, |runtime| runtime.dispatch(event));
+    }
+    /// Input at a place in the window. It meets the layout of the current state.
+    fn dispatch_pointer(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        action: impl FnOnce(&mut Runtime<A>) -> Result<bool, surface_app::AppError>,
+    ) {
+        self.dispatch(event_loop, true, action);
+    }
+    fn dispatch_input(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        action: impl FnOnce(&mut Runtime<A>) -> Result<bool, surface_app::AppError>,
+    ) {
+        self.dispatch(event_loop, false, action);
     }
     fn reset_pointer_route(&mut self) {
         self.touch.reset();
@@ -1249,9 +1387,11 @@ impl<A: Application> Host<A> {
             }
         }
     }
-    fn dispatch_input(
+    /// `needs_layout`: the input can need the place of the nodes.
+    fn dispatch(
         &mut self,
         event_loop: &ActiveEventLoop,
+        #[cfg_attr(target_arch = "wasm32", allow(unused_variables))] needs_layout: bool,
         action: impl FnOnce(&mut Runtime<A>) -> Result<bool, surface_app::AppError>,
     ) {
         let result = {
@@ -1259,6 +1399,23 @@ impl<A: Application> Host<A> {
             if let Some(now) = self.clock.now_ms() {
                 runtime.set_time(now);
             }
+            #[cfg(not(target_arch = "wasm32"))]
+            match (self.window.as_deref().map(drawable_size), &mut self.gpu) {
+                (Some((size, scale)), Some(gpu)) if size.width > 0 && size.height > 0 => {
+                    let size = (size.width as f32 / scale, size.height as f32 / scale);
+                    let text = &mut gpu.renderer.text;
+                    pacing::input(
+                        &self.redraw_put_off,
+                        needs_layout,
+                        &mut runtime,
+                        size,
+                        text,
+                        action,
+                    )
+                }
+                _ => action(&mut runtime),
+            }
+            #[cfg(target_arch = "wasm32")]
             action(&mut runtime)
         };
         match result {
@@ -1468,10 +1625,14 @@ impl<A: Application> Host<A> {
                 window.set_ime_allowed(allowed);
             }
             if let Some(caret) = input.and_then(|i| i.caret).filter(|_| allowed) {
-                window.set_ime_cursor_area(
-                    winit::dpi::LogicalPosition::new(caret.x, caret.y),
-                    winit::dpi::LogicalSize::new(caret.width.max(1.), caret.height.max(1.)),
-                );
+                let area = [caret.x, caret.y, caret.width.max(1.), caret.height.max(1.)];
+                self.ime
+                    .cursor_area(area, window.scale_factor(), |[x, y, width, height]| {
+                        window.set_ime_cursor_area(
+                            winit::dpi::LogicalPosition::new(x, y),
+                            winit::dpi::LogicalSize::new(width, height),
+                        );
+                    });
             }
         }
     }
@@ -1501,9 +1662,6 @@ impl<A: Application> Host<A> {
         if let Some(composition) = &gpu.composition {
             composition.resize(f64::from(scale));
         }
-        if gpu.config.width != size.width || gpu.config.height != size.height {
-            gpu.resize(size.width, size.height);
-        }
         let (result, animating) = {
             let mut runtime = self.runtime.borrow_mut();
             if let Some(now) = self.clock.now_ms() {
@@ -1529,17 +1687,52 @@ impl<A: Application> Host<A> {
         {
             self.redraw_pending = animating;
         }
+        #[cfg(target_arch = "wasm32")]
+        {
+            // The page owns the canvas and can change its size.
+            use winit::platform::web::WindowExtWebSys;
+            let canvas = window.canvas().expect("web window owns a canvas");
+            gpu.outdated |=
+                (canvas.width(), canvas.height()) != (gpu.config.width, gpu.config.height);
+        }
+        // Layout ran, so input meets the current geometry. While the GPU is
+        // late or the display has no drawable yet, only the GPU work is
+        // skipped. A redraw follows, which draws the newest state.
+        let frame = pacing::next_frame(gpu, (size.width, size.height));
+        let Some(frame) = frame else {
+            #[cfg(not(target_arch = "wasm32"))]
+            self.redraw_put_off.skipped(std::time::Instant::now());
+            #[cfg(all(feature = "devtools", not(target_arch = "wasm32")))]
+            {
+                self.redraw_pending = true;
+                // A screenshot renders the list offscreen by itself.
+                if let Some(presented) = presented {
+                    *presented = Some(PresentedFrame {
+                        list,
+                        size: (size.width, size.height),
+                        scale,
+                    });
+                }
+            }
+            self.sync_title();
+            self.sync_text_input();
+            #[cfg(not(target_arch = "wasm32"))]
+            self.sync_cursor();
+            #[cfg(all(target_os = "macos", feature = "macos-accessibility"))]
+            self.publish_accessibility(size, scale);
+            return;
+        };
         if animating {
             window.request_redraw();
         }
-        let frame = match gpu.surface.get_current_texture() {
+        let frame = match frame {
             Ok(frame) => frame,
-            Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
-                gpu.resize(size.width, size.height);
-                window.request_redraw();
-                return;
-            }
-            Err(wgpu::SurfaceError::Timeout) => {
+            // The next redraw configures an outdated surface.
+            Err(
+                wgpu::SurfaceError::Lost
+                | wgpu::SurfaceError::Outdated
+                | wgpu::SurfaceError::Timeout,
+            ) => {
                 window.request_redraw();
                 return;
             }
@@ -1576,6 +1769,8 @@ impl<A: Application> Host<A> {
             );
         }
         frame.present();
+        #[cfg(not(target_arch = "wasm32"))]
+        gpu.gate.submitted(&mut gpu.renderer);
         #[cfg(all(feature = "devtools", not(target_arch = "wasm32")))]
         if let Some(presented) = presented {
             *presented = Some(PresentedFrame {
@@ -1839,8 +2034,13 @@ impl<A: Application> ApplicationHandler<UserEvent> for Host<A> {
         }
         host_preferences::refresh(&mut self.runtime.borrow_mut());
         #[cfg(not(target_arch = "wasm32"))]
+        let proxy = self.proxy.clone();
+        #[cfg(not(target_arch = "wasm32"))]
         match pollster::block_on(Gpu::new(
-            window,
+            &window,
+            #[cfg(not(target_os = "macos"))]
+            window.clone(),
+            redraw_request(proxy),
             self.config.raster_cache,
             self.config.fonts.clone(),
             #[cfg(target_os = "macos")]
@@ -1862,7 +2062,9 @@ impl<A: Application> ApplicationHandler<UserEvent> for Host<A> {
             let cache = self.config.raster_cache;
             let fonts = self.config.fonts.clone();
             wasm_bindgen_futures::spawn_local(async move {
-                let result = Gpu::new(window, cache, fonts).await.map(Box::new);
+                let result = Gpu::new(&window, window.clone(), cache, fonts)
+                    .await
+                    .map(Box::new);
                 let _ = proxy.send_event(UserEvent::Ready(result));
             });
         }
@@ -1870,6 +2072,12 @@ impl<A: Application> ApplicationHandler<UserEvent> for Host<A> {
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
         match event {
             UserEvent::Wake => self.wake_app(event_loop),
+            #[cfg(not(target_arch = "wasm32"))]
+            UserEvent::Redraw => {
+                if let Some(window) = &self.window {
+                    window.request_redraw();
+                }
+            }
             #[cfg(not(target_arch = "wasm32"))]
             UserEvent::ToggleFullscreen => {
                 if let Some(window) = self.window.as_ref().filter(|_| !self.closing) {
@@ -1914,7 +2122,7 @@ impl<A: Application> ApplicationHandler<UserEvent> for Host<A> {
             UserEvent::WebDisplayContrast => self.refresh_web_display_contrast(),
             #[cfg(target_arch = "wasm32")]
             UserEvent::WebScroll(scroll) => {
-                self.dispatch_input(event_loop, |runtime| runtime.dispatch_scroll_input(scroll));
+                self.dispatch_pointer(event_loop, |runtime| runtime.dispatch_scroll_input(scroll));
             }
             #[cfg(target_arch = "wasm32")]
             UserEvent::WebFocusLost => self.web_focus_lost(event_loop),
@@ -1947,9 +2155,7 @@ impl<A: Application> ApplicationHandler<UserEvent> for Host<A> {
                 self.gpu = Some(*gpu);
                 #[cfg(feature = "devtools")]
                 self.install_bridge(event_loop);
-                if let (Some(window), Some(gpu)) = (&self.window, &mut self.gpu) {
-                    let size = window.inner_size();
-                    gpu.resize(size.width, size.height);
+                if let Some(window) = &self.window {
                     window.request_redraw();
                 }
             }
@@ -1977,6 +2183,28 @@ impl<A: Application> ApplicationHandler<UserEvent> for Host<A> {
             (a, b) => a.or(b),
         };
         let sleep = match (sleep, self.poll_caret_blink()) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        let sleep = {
+            let skipped = self
+                .gpu
+                .as_mut()
+                .and_then(|gpu| gpu.gate.poll_skipped(&mut gpu.renderer));
+            match (sleep, skipped) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            }
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        let put_off = self.redraw_put_off.poll(std::time::Instant::now(), || {
+            if let Some(window) = &self.window {
+                window.request_redraw();
+            }
+        });
+        #[cfg(not(target_arch = "wasm32"))]
+        let sleep = match (sleep, put_off) {
             (Some(a), Some(b)) => Some(a.min(b)),
             (a, b) => a.or(b),
         };
@@ -2020,15 +2248,13 @@ impl<A: Application> ApplicationHandler<UserEvent> for Host<A> {
                 }
             }
             WindowEvent::ThemeChanged(theme) => self.appearance_changed(event_loop, theme),
-            WindowEvent::Resized(size) => {
+            WindowEvent::Resized(_) => {
                 // A browser has no event for its text size or language.
                 #[cfg(target_arch = "wasm32")]
                 host_preferences::refresh(&mut self.runtime.borrow_mut());
                 self.reset_pointer_route();
                 self.dispatch_input(event_loop, Runtime::pointer_geometry_changed);
-                if let Some(gpu) = &mut self.gpu {
-                    gpu.resize(size.width, size.height);
-                }
+                // The redraw reads the newest size and configures the surface.
                 if let Some(window) = &self.window {
                     window.request_redraw();
                 }
@@ -2060,7 +2286,7 @@ impl<A: Application> ApplicationHandler<UserEvent> for Host<A> {
                         modifiers: self.mods,
                         click_count: 0,
                     };
-                    self.dispatch_input(event_loop, |runtime| {
+                    self.dispatch_pointer(event_loop, |runtime| {
                         runtime.dispatch_pointer_input(input)
                     });
                 }
@@ -2088,7 +2314,7 @@ impl<A: Application> ApplicationHandler<UserEvent> for Host<A> {
                     self.clock.now_ms(),
                 );
                 let mut raw_handled = false;
-                self.dispatch_input(event_loop, |runtime| {
+                self.dispatch_pointer(event_loop, |runtime| {
                     raw_handled = runtime.try_pointer_input(raw)?;
                     Ok(raw_handled)
                 });
@@ -2169,7 +2395,7 @@ impl<A: Application> ApplicationHandler<UserEvent> for Host<A> {
                         #[cfg(target_arch = "wasm32")]
                         let down = matches!(event, Event::PointerDown { .. });
                         let released = matches!(event, Event::PointerUp { .. });
-                        self.dispatch_input(event_loop, move |runtime| {
+                        self.dispatch_pointer(event_loop, move |runtime| {
                             let changed = runtime.dispatch_touch(event)?;
                             let left = released && runtime.dispatch(Event::PointerLeave)?;
                             Ok(changed || left)
@@ -2206,7 +2432,7 @@ impl<A: Application> ApplicationHandler<UserEvent> for Host<A> {
                     delta: (dx, dy),
                     modifiers: self.mods,
                 };
-                self.dispatch_input(event_loop, |runtime| runtime.dispatch_scroll_input(scroll));
+                self.dispatch_pointer(event_loop, |runtime| runtime.dispatch_scroll_input(scroll));
             }
             #[cfg(target_os = "macos")]
             WindowEvent::PinchGesture { delta, phase, .. } => {
@@ -2223,7 +2449,7 @@ impl<A: Application> ApplicationHandler<UserEvent> for Host<A> {
                     delta,
                     phase,
                 };
-                self.dispatch_input(event_loop, |runtime| runtime.dispatch_magnify(magnify));
+                self.dispatch_pointer(event_loop, |runtime| runtime.dispatch_magnify(magnify));
             }
             #[cfg(target_arch = "wasm32")]
             WindowEvent::ModifiersChanged(m) => {
@@ -2409,6 +2635,16 @@ fn wake_control_flow(sleep: Option<std::time::Duration>) -> ControlFlow {
     sleep.map_or(ControlFlow::Wait, ControlFlow::wait_duration)
 }
 
+/// Asks for a redraw from any thread. It gets no window: a request without an
+/// answer would keep a closed window on screen.
+#[cfg(not(target_arch = "wasm32"))]
+fn redraw_request(proxy: HostProxy) -> impl Fn() + Clone + Send + Sync + 'static {
+    move || {
+        // After the end of the app there is nothing to draw.
+        let _ = proxy.send_event(UserEvent::Redraw);
+    }
+}
+
 fn wake_handle(proxy: HostProxy) -> WakeHandle {
     let proxy = SendProxy(proxy);
     WakeHandle::new(move || {
@@ -2515,6 +2751,10 @@ fn run_native<A: Application>(
         }
         trace.finish();
     }
+    // A request without an answer still uses the surface. Its layer looks at
+    // the layer of the window when it goes, so it goes after the window.
+    #[cfg(target_os = "macos")]
+    let surface = host.gpu.as_ref().map(|gpu| gpu.surface.clone());
     host.gpu = None;
     #[cfg(target_os = "macos")]
     if let Some(mut file_open) = host.file_open.take() {
@@ -2529,6 +2769,8 @@ fn run_native<A: Application>(
         let state = if window.strong_count() == 0 { 1 } else { 2 };
         WINDOW_RELEASED.store(state, std::sync::atomic::Ordering::SeqCst);
     }
+    #[cfg(target_os = "macos")]
+    drop(surface);
     result.map_err(|e| HostError(e.to_string()))?;
     if let Some(error) = host.error {
         return Err(error);

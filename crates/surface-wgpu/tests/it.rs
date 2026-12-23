@@ -8,12 +8,18 @@ mod badge_midfade;
 #[path = "it/basic_dialog_motion.rs"]
 mod basic_dialog_motion;
 #[cfg(feature = "bundled-fonts")]
+#[path = "it/buffer_reuse.rs"]
+mod buffer_reuse;
+#[cfg(feature = "bundled-fonts")]
 #[path = "it/cell_grid.rs"]
 mod cell_grid;
 #[path = "it/edge_fade.rs"]
 mod edge_fade;
 #[path = "it/full_screen_dialog_motion.rs"]
 mod full_screen_dialog_motion;
+#[cfg(feature = "bundled-fonts")]
+#[path = "it/glyph_upload.rs"]
+mod glyph_upload;
 #[path = "it/isolated_transform.rs"]
 mod isolated_transform;
 #[path = "it/list_ripple.rs"]

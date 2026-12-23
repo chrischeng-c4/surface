@@ -16,6 +16,11 @@ gaps when they fit and dividers when they scroll.
 [Expressive measurements](https://m3.material.io/components/menus/specs#ac633cbc-9032-43ce-afab-2c88428bbdd3) ·
 [Scrolling groups](https://m3.material.io/components/menus/guidelines#f42850b1-b331-4376-aedf-98a52fe51bdf)
 
+The `menu` constants are the Baseline menu: items 48 dp high with 24 dp
+icons, 12 dp of side padding and Label Large. Google's `SegmentedMenu` tokens,
+the Expressive form, have 44, 20, 16 and Body Large, and Label Small for the
+trailing text.
+
 ## Stitch screens
 
 | Screen | What the audit checks |
