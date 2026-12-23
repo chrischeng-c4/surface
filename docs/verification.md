@@ -37,9 +37,19 @@ One ignored test there, run by `scripts/check-gpu.sh`, checks on a real adapter
 that `poll` finishes a skipped frame. It passed on Apple M1 Max / Metal
 together with the other GPU tests.
 
-Did not run: a real window, a late GPU, a hidden or minimized window, a
-sleeping display, and live resize. The wiring of the gate into the redraw has
-no automated test, because it needs a window.
+The tests in `acquire.rs` use a stand-in display. They show that a redraw does
+not wait for it, that no drawable, wake or panic is lost, and that a drawable
+goes before its surface. One runs an event loop without a window at 30 frames a
+second. One ignored test, run by `scripts/check-gpu.sh`, uses the thread with
+wgpu and a layer without a window.
+
+The tests in `pacing.rs` show the steps of a redraw with a stand-in for both:
+no configure while a request is open, no request while the GPU is late, and the
+pace while no frame can be shown.
+
+Did not run: a late GPU, a hidden or minimized window, a sleeping display, and
+live resize. The calls from the window events into these parts have no
+automated test, because they need a window.
 
 ## Native coverage scope
 

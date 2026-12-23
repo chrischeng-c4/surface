@@ -349,6 +349,13 @@ done. It skips the GPU work and handles the next event.
   While a frame is skipped, the event loop wakes every 4 ms and calls
   `poll(Maintain::Poll)`. The callback then asks for one redraw. The window
   thread never calls `Maintain::Wait` for a frame.
+- While no frame can be shown, at most about 60 redraws a second run without
+  the GPU work, as for a hidden window. So an app with much output does not lay
+  out each change. A frame that becomes possible is drawn at once.
+- On Windows a change of the surface size waits for the GPU, as before. While
+  the user drags an edge, Windows runs its own loop, and winit gives the host no
+  turn to look again. An animation can stand still there while the GPU is late
+  and the edge does not move.
 - The web build does not count frames. The browser paces them.
 
 ### Waiting for a drawable
@@ -370,14 +377,18 @@ On macOS a small thread, `surface-acquire`, calls `get_current_texture`.
   frames than the display shows does one layout for each shown frame, as
   before, and not one for each request.
 - After 100 ms without an answer, redraws run again without the GPU work, as
-  for a late GPU. So the title, the held wakes and the accessibility tree go on
-  while a display sleeps.
+  for a late GPU and at the same pace. So the title, the held wakes and the
+  accessibility tree go on while a display sleeps.
 - There is one request at a time, and none without a redraw that needs it.
 - While the thread waits, wgpu 24 holds the fence lock of the device and the
   lock of the layer. So the window thread submits nothing and does not
   configure the surface until the request is answered. A redraw needs the
   drawable first, so it follows this by itself. A change of the surface size
   waits for the answer, drops that drawable and then configures.
+- The thread does not own the window. It asks for a redraw through the event
+  loop, and its surface does not keep the window. So a request without an answer
+  does not keep a closed window on screen while the app cleans up. The host
+  drops its own reference to the surface after the window.
 - A panic in the thread is raised again on the window thread.
 - A drawable that nobody used is dropped before its surface. wgpu 24 panics
   otherwise.
@@ -389,7 +400,8 @@ What can still wait:
 
 - At most 2 ms for a drawable, once for each redraw on macOS.
 - `get_current_texture` on Windows and Linux.
-- `Surface::configure` after a `Lost` or `Outdated` surface.
+- `Surface::configure` after a `Lost` or `Outdated` surface, and on Windows for
+  each new size.
 - A DevTools screenshot while the thread waits for a drawable.
 - Submit, present and resource creation inside a driver call.
 - DevTools screenshots render offscreen and wait for the GPU.
@@ -398,8 +410,8 @@ So this does not show that every input stall is gone. A late GPU was not
 reproduced on a real device. The tests use a stand-in for the GPU and
 for the display. One runs an event loop without a window on a stand-in display
 with 30 frames a second, and compares the time that input waits with a loop
-that waits for each drawable. A layer without a window always gives a drawable, so a test
-without a window cannot show the wait for the display.
+that waits for each drawable. A layer without a window always gives a drawable,
+so a test without a window cannot show the wait for the display.
 
 A GPU that never finishes a frame leaves the old picture on screen. Input is
 still handled. There is no time limit.
