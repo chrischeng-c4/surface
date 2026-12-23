@@ -253,3 +253,136 @@ fn gpu_offscreen_glyphs_of_a_failed_frame_are_drawn_later() {
         assert!(pixels(&mut renderer, &list) == expected);
     });
 }
+
+/// `TextRenderer::prepare` writes with the queue. Nothing here uses it, but it
+/// is a public function of the vendored crate, and its atlas grows in the same
+/// way.
+#[test]
+#[ignore = "requires a native GPU; run explicitly, never skip a missing adapter"]
+fn gpu_offscreen_prepare_with_the_queue_keeps_glyphs_when_the_atlas_grows() {
+    use glyphon::{Attrs, Buffer, Family, Metrics, Shaping};
+    pollster::block_on(async {
+        let gpu = renderer().await;
+        let (device, queue) = (&gpu.device, &gpu.queue);
+        let mut fonts = glyphon::FontSystem::new_with_locale_and_db("en".into(), {
+            let mut db = glyphon::fontdb::Database::new();
+            db.load_font_data(include_bytes!("../../assets/NotoSansCJKtc-Subset.otf").to_vec());
+            db
+        });
+        let characters = characters();
+        let mut buffer = |count: usize| {
+            let text: String = characters[..count].iter().collect();
+            let mut buffer = Buffer::new(&mut fonts, Metrics::new(SIZE, LINE as f32));
+            buffer.set_size(&mut fonts, Some(WIDTH as f32), Some(HEIGHT as f32));
+            let family = Attrs::new().family(Family::Name("Noto Sans CJK TC"));
+            buffer.set_text(&mut fonts, &text, family, Shaping::Advanced);
+            buffer.shape_until_scroll(&mut fonts, false);
+            buffer
+        };
+        let (first, all) = (buffer(50), buffer(200));
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let cache = glyphon::Cache::new(device);
+        let mut viewport = glyphon::Viewport::new(device, &cache);
+        viewport.update(
+            queue,
+            glyphon::Resolution {
+                width: WIDTH,
+                height: HEIGHT,
+            },
+        );
+        let mut atlas = glyphon::TextAtlas::new(device, queue, &cache, format);
+        let mut text = glyphon::TextRenderer::new(&mut atlas, device, Default::default(), None);
+        let mut swash = glyphon::SwashCache::new();
+        let mut draw = |buffer: &Buffer| {
+            let area = glyphon::TextArea {
+                buffer,
+                left: 0.,
+                top: 0.,
+                scale: 1.,
+                bounds: Default::default(),
+                default_color: glyphon::Color::rgb(255, 255, 255),
+                custom_glyphs: &[],
+            };
+            text.prepare(
+                device,
+                queue,
+                &mut fonts,
+                &mut atlas,
+                &viewport,
+                [area],
+                &mut swash,
+            )
+            .unwrap();
+            let pixels = read(device, queue, |pass| {
+                text.render(&atlas, &viewport, pass).unwrap();
+            });
+            atlas.trim();
+            pixels
+        };
+        let before = draw(&first);
+        assert!(before.iter().any(|&byte| byte != before[0]));
+        let large = draw(&all);
+        assert!(large != before);
+        assert!(draw(&first) == before, "after the growth");
+        assert!(draw(&all) == large, "with a warm atlas");
+    });
+}
+
+fn read(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    draw: impl FnOnce(&mut wgpu::RenderPass<'_>),
+) -> Vec<u8> {
+    let size = wgpu::Extent3d {
+        width: WIDTH,
+        height: HEIGHT,
+        depth_or_array_layers: 1,
+    };
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    // A row of 320 pixels is a multiple of 256 bytes.
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: (WIDTH * HEIGHT * 4) as u64,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let view = texture.create_view(&Default::default());
+    let mut encoder = device.create_command_encoder(&Default::default());
+    draw(&mut encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: None,
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: &view,
+            resolve_target: None,
+            ops: Default::default(),
+        })],
+        depth_stencil_attachment: None,
+        timestamp_writes: None,
+        occlusion_query_set: None,
+    }));
+    encoder.copy_texture_to_buffer(
+        texture.as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(WIDTH * 4),
+                rows_per_image: None,
+            },
+        },
+        size,
+    );
+    queue.submit(Some(encoder.finish()));
+    buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+    device.poll(wgpu::Maintain::Wait);
+    let pixels = buffer.slice(..).get_mapped_range().to_vec();
+    pixels
+}
