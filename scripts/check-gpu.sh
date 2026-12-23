@@ -12,3 +12,5 @@ cap cargo test --locked -p surface-wgpu --lib --tests -- --ignored --nocapture -
 cap cargo test --locked -p surface-wgpu --no-default-features --test lean_fonts gpu_offscreen -- --ignored --nocapture
 # In-process headless driver GPU screenshot journey (O14).
 cap cargo test --locked -p surface-driver --features gpu --test journey gpu_journey_screenshot -- --ignored --nocapture
+# Frames in flight of the window host (issue 585). No window.
+cap cargo test --locked -p surface-platform --lib gpu_offscreen -- --ignored --nocapture
