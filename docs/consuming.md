@@ -58,10 +58,11 @@ version, read [v0.18.0](#upgrading-to-v0180) too. What to do:
   Know these points:
   - A redraw can be put off until a frame can be shown. Layout and drawing run
     then, with the newest state, and states in between are not drawn.
-  - `animation_frame`, `layout_changed` and `cell_grid_fit_changed` can run with
-    no frame drawn: for a redraw that runs without a frame, and for input while a
-    redraw is put off. Do not count their calls as drawn frames, and take the
-    time of an animation from the clock.
+  - Hooks such as `view`, `animation_frame`, `layout_changed` and
+    `cell_grid_fit_changed` can run with no frame drawn: for a redraw that runs
+    without a frame, and for input while a redraw is put off. Do not count their
+    calls as drawn frames, and take the time of an animation from
+    `AnimationFrame::now_ms`.
   - Input that arrives meanwhile meets the layout of the current state, as
     before. An action of a screen reader right after a change can be rejected
     until the next redraw (feature `macos-accessibility`).
