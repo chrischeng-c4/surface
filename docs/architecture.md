@@ -374,6 +374,8 @@ On macOS a small thread, `surface-acquire`, calls `get_current_texture`.
   drawable first, so it follows this by itself. A change of the surface size
   waits for the answer, drops that drawable and then configures.
 - A panic in the thread is raised again on the window thread.
+- A drawable that nobody used is dropped before its surface. wgpu 24 panics
+  otherwise.
 
 Other native systems still call `get_current_texture` on the window thread. The
 wait was not measured there.
@@ -388,8 +390,9 @@ What can still wait:
 - DevTools screenshots render offscreen and wait for the GPU.
 
 So this does not show that every input stall is gone. A late GPU was not
-reproduced on a real device. The tests use a stand-in for the GPU, and a layer
-without a window whose drawables are all taken.
+reproduced on a real device. The tests use a stand-in for the GPU and
+for the display. A layer without a window always gives a drawable, so a test
+without a window cannot show the wait for the display.
 
 A GPU that never finishes a frame leaves the old picture on screen. Input is
 still handled. There is no time limit.

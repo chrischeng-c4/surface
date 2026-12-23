@@ -1,37 +1,133 @@
 //! Gets the next drawable on a thread of its own, so the window thread can
 //! handle input meanwhile (issue 585). See "Waiting for a drawable" in
 //! `docs/architecture.md`.
-use std::{sync::Arc, time::Duration};
+use std::{
+    panic::{catch_unwind, resume_unwind, AssertUnwindSafe},
+    sync::{
+        mpsc::{channel, Sender},
+        Arc, Condvar, Mutex, MutexGuard,
+    },
+    thread,
+    time::Duration,
+};
 
-/// How long a redraw waits for its drawable.
+/// How long a redraw waits for its drawable. An idle window gets one sooner.
 const WAIT: Duration = Duration::from_millis(2);
 
-type Get<F> = Arc<dyn Fn() -> F + Send + Sync>;
+enum Slot<F> {
+    /// No request is open.
+    Idle,
+    /// The thread is getting a drawable. `missed`: a redraw went on without it.
+    Asked {
+        missed: bool,
+    },
+    Ready(thread::Result<F>),
+    /// Nobody will take the answer.
+    Closed,
+}
+
+struct Shared<F> {
+    slot: Mutex<Slot<F>>,
+    ready: Condvar,
+}
+
+impl<F> Shared<F> {
+    /// No code that can panic runs under the lock.
+    fn lock(&self) -> MutexGuard<'_, Slot<F>> {
+        self.slot.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
 
 pub(crate) struct Acquirer<F> {
-    get: Get<F>,
+    shared: Arc<Shared<F>>,
+    ask: Sender<()>,
 }
 
 impl<F: Send + 'static> Acquirer<F> {
     /// `get` may block. `wake` asks for a redraw. It runs when an answer
-    /// arrives after a redraw went on without it.
+    /// arrives after a redraw went on without it. The thread ends after its
+    /// last request when this is dropped; nothing waits for it.
     pub(crate) fn new(
-        get: impl Fn() -> F + Send + Sync + 'static,
-        _wake: impl Fn() + Send + Sync + 'static,
+        get: impl Fn() -> F + Send + 'static,
+        wake: impl Fn() + Send + 'static,
     ) -> std::io::Result<Self> {
-        Ok(Self { get: Arc::new(get) })
+        let shared = Arc::new(Shared {
+            slot: Mutex::new(Slot::Idle),
+            ready: Condvar::new(),
+        });
+        let (ask, asked) = channel();
+        let answer = shared.clone();
+        thread::Builder::new()
+            .name("surface-acquire".into())
+            .spawn(move || {
+                while asked.recv().is_ok() {
+                    let frame = catch_unwind(AssertUnwindSafe(&get));
+                    let old = {
+                        let mut slot = answer.lock();
+                        if matches!(*slot, Slot::Closed) {
+                            // `get` still holds the surface.
+                            break;
+                        }
+                        std::mem::replace(&mut *slot, Slot::Ready(frame))
+                    };
+                    answer.ready.notify_one();
+                    // Not under the lock: on macOS this waits for the window
+                    // thread.
+                    if matches!(old, Slot::Asked { missed: true }) {
+                        wake();
+                    }
+                }
+            })?;
+        Ok(Self { shared, ask })
     }
 
     /// The next drawable, or `None` when it is not there in time.
     pub(crate) fn take(&self) -> Option<F> {
-        let _ = WAIT;
-        Some((self.get)())
+        let mut slot = self.shared.lock();
+        if matches!(*slot, Slot::Idle) {
+            *slot = Slot::Asked { missed: false };
+            // The thread catches the panics of `get`, so it is there.
+            let _ = self.ask.send(());
+        }
+        let (mut slot, _) = self
+            .shared
+            .ready
+            .wait_timeout_while(slot, WAIT, |slot| matches!(slot, Slot::Asked { .. }))
+            .unwrap_or_else(|e| e.into_inner());
+        if let Slot::Asked { missed } = &mut *slot {
+            *missed = true;
+            return None;
+        }
+        let answer = std::mem::replace(&mut *slot, Slot::Idle);
+        drop(slot);
+        match answer {
+            Slot::Ready(Ok(frame)) => Some(frame),
+            Slot::Ready(Err(panic)) => resume_unwind(panic),
+            Slot::Idle | Slot::Asked { .. } | Slot::Closed => unreachable!("the slot was ready"),
+        }
     }
 
     /// Drop a drawable that nobody took. False while a request is not
-    /// answered: the surface must not be configured then.
+    /// answered: the surface must not be configured then. A redraw follows
+    /// when the answer is there.
     pub(crate) fn release(&self) -> bool {
+        let mut slot = self.shared.lock();
+        if let Slot::Asked { missed } = &mut *slot {
+            *missed = true;
+            return false;
+        }
+        let old = std::mem::replace(&mut *slot, Slot::Idle);
+        drop(slot);
+        drop(old);
         true
+    }
+}
+
+impl<F> Drop for Acquirer<F> {
+    /// A drawable must go before its surface: wgpu panics otherwise.
+    fn drop(&mut self) {
+        let old = std::mem::replace(&mut *self.shared.lock(), Slot::Closed);
+        drop(old);
     }
 }
 
@@ -71,7 +167,9 @@ mod tests {
                     .recv_timeout(Duration::from_secs(3))
                     .unwrap_or(0)
             },
-            move || drop(wake.send(())),
+            move || {
+                let _ = wake.send(());
+            },
         )
         .unwrap();
         Display {
@@ -157,8 +255,13 @@ mod tests {
     #[test]
     fn a_panic_reaches_the_window_thread() {
         let (wake, woken) = channel();
-        let acquirer: Acquirer<u32> =
-            Acquirer::new(|| panic!("no surface"), move || drop(wake.send(()))).unwrap();
+        let acquirer: Acquirer<u32> = Acquirer::new(
+            || panic!("no surface"),
+            move || {
+                let _ = wake.send(());
+            },
+        )
+        .unwrap();
         let take = || catch_unwind(AssertUnwindSafe(|| acquirer.take()));
         let first = take();
         if matches!(first, Ok(None)) {
@@ -176,5 +279,120 @@ mod tests {
         let start = Instant::now();
         drop(d.acquirer);
         assert!(start.elapsed() < Duration::from_secs(1));
+    }
+
+    /// Notes when it is dropped, as a surface and its drawable do.
+    struct Noted(&'static str, Sender<&'static str>);
+    impl Drop for Noted {
+        fn drop(&mut self) {
+            let _ = self.1.send(self.0);
+        }
+    }
+
+    /// wgpu panics when a drawable is dropped after its surface.
+    #[test]
+    fn an_unused_drawable_goes_before_its_surface() {
+        for late in [false, true] {
+            let (note, notes) = channel();
+            let (open, gate) = channel::<()>();
+            let (wake, woken) = channel();
+            let surface = Arc::new(Noted("surface", note.clone()));
+            let gate = Mutex::new(gate);
+            let acquirer = Acquirer::new(
+                {
+                    let surface = surface.clone();
+                    move || {
+                        let _ = gate.lock().unwrap().recv_timeout(Duration::from_secs(3));
+                        Noted("drawable", surface.1.clone())
+                    }
+                },
+                move || {
+                    let _ = wake.send(());
+                },
+            )
+            .unwrap();
+            assert!(acquirer.take().is_none());
+            if !late {
+                open.send(()).unwrap();
+                woken.recv_timeout(LONG).unwrap();
+            }
+            drop(acquirer);
+            drop(surface);
+            if late {
+                open.send(()).unwrap();
+            }
+            let order = [(); 2].map(|()| notes.recv_timeout(LONG).unwrap());
+            assert_eq!(order, ["drawable", "surface"], "late: {late}");
+        }
+    }
+
+    /// The thread with wgpu and a layer without a window. Such a layer always
+    /// gives a drawable, so this does not show a wait for the display.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "requires a native GPU; run explicitly, never skip a missing adapter"]
+    fn gpu_offscreen_a_layer_gives_drawables_through_the_thread() {
+        use objc2::rc::Retained;
+        use objc2_quartz_core::CAMetalLayer;
+
+        let layer = CAMetalLayer::new();
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        // SAFETY: the layer lives longer than the surface.
+        let surface = unsafe {
+            instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(
+                Retained::as_ptr(&layer).cast_mut().cast(),
+            ))
+        }
+        .unwrap();
+        let surface = Arc::new(surface);
+        let (device, queue, mut config) = pollster::block_on(async {
+            let adapter = surface_wgpu::Renderer::request(&instance, Some(&surface))
+                .await
+                .expect("native GPU adapter is required");
+            let (device, queue) = adapter
+                .request_device(&wgpu::DeviceDescriptor::default(), None)
+                .await
+                .unwrap();
+            let config = surface.get_default_config(&adapter, 64, 64).unwrap();
+            (device, queue, config)
+        });
+        surface.configure(&device, &config);
+        let (wake, woken) = channel();
+        let drawables = Acquirer::new(
+            {
+                let surface = surface.clone();
+                move || surface.get_current_texture()
+            },
+            move || {
+                let _ = wake.send(());
+            },
+        )
+        .unwrap();
+        let next = || loop {
+            if let Some(frame) = drawables.take() {
+                break frame.unwrap();
+            }
+            device.poll(wgpu::Maintain::Poll);
+            woken.recv_timeout(LONG).expect("a wake for the drawable");
+        };
+        for size in [64, 64, 96, 128] {
+            if config.width != size {
+                // Leaves a drawable of the old size behind, or an open request.
+                if drawables.take().is_none() {
+                    woken.recv_timeout(LONG).unwrap();
+                }
+                assert!(drawables.release());
+                config.width = size;
+                surface.configure(&device, &config);
+            }
+            let frame = next();
+            assert_eq!(frame.texture.width(), size);
+            queue.submit([]);
+            frame.present();
+        }
+        // Closing the window with a drawable that nobody used.
+        if drawables.take().is_none() {
+            woken.recv_timeout(LONG).unwrap();
+        }
     }
 }

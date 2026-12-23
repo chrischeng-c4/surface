@@ -1,11 +1,11 @@
 //! Thin desktop/browser window host. The application never sees platform events.
-#[cfg(not(target_arch = "wasm32"))]
 #[cfg(any(target_os = "macos", all(test, not(target_arch = "wasm32"))))]
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod acquire;
 mod appearance;
 mod clipboard;
 mod close;
+#[cfg(not(target_arch = "wasm32"))]
 mod cursor;
 #[cfg(feature = "devtools")]
 mod devtools;
@@ -149,7 +149,14 @@ type HostProxy = winit::event_loop::EventLoopProxy<UserEvent>;
 type HostProxy = web_host::AppProxy;
 
 struct Gpu {
+    /// Gets the drawables of `surface`. It is dropped first, with an unused
+    /// drawable.
+    #[cfg(target_os = "macos")]
+    drawables: acquire::Acquirer<Result<wgpu::SurfaceTexture, wgpu::SurfaceError>>,
+    #[cfg(not(target_os = "macos"))]
     surface: wgpu::Surface<'static>,
+    #[cfg(target_os = "macos")]
+    surface: Arc<wgpu::Surface<'static>>,
     renderer: Renderer,
     config: wgpu::SurfaceConfiguration,
     clear: wgpu::Color,
@@ -226,9 +233,25 @@ impl Gpu {
         fonts.install(&mut renderer.text);
         surface.configure(&renderer.device, &config);
         #[cfg(not(target_arch = "wasm32"))]
-        let gate = frame_gate::FrameGate::new(move || window.request_redraw());
+        let gate = {
+            let window = window.clone();
+            frame_gate::FrameGate::new(move || window.request_redraw())
+        };
+        #[cfg(target_os = "macos")]
+        let surface = Arc::new(surface);
+        #[cfg(target_os = "macos")]
+        let drawables = {
+            let surface = surface.clone();
+            acquire::Acquirer::new(
+                move || surface.get_current_texture(),
+                move || window.request_redraw(),
+            )
+            .map_err(|e| HostError(e.to_string()))?
+        };
         Ok(Self {
             surface,
+            #[cfg(target_os = "macos")]
+            drawables,
             renderer,
             config,
             clear,
@@ -237,6 +260,22 @@ impl Gpu {
             #[cfg(target_os = "macos")]
             composition,
         })
+    }
+    /// The next drawable, or `None` when the display does not have one yet. A
+    /// redraw follows then.
+    fn drawable(&self) -> Option<Result<wgpu::SurfaceTexture, wgpu::SurfaceError>> {
+        #[cfg(target_os = "macos")]
+        return self.drawables.take();
+        #[cfg(not(target_os = "macos"))]
+        Some(self.surface.get_current_texture())
+    }
+    /// Drop a drawable of the old size. False while the display still owes one:
+    /// the surface must not be configured then, and a redraw follows.
+    fn release_drawable(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        return self.drawables.release();
+        #[cfg(not(target_os = "macos"))]
+        true
     }
     fn resize(&mut self, width: u32, height: u32) {
         if width == 0 || height == 0 {
@@ -1553,11 +1592,22 @@ impl<A: Application> Host<A> {
             self.redraw_pending = animating;
         }
         // Layout ran, so input meets the current geometry. While the GPU is
-        // late, only the GPU work is skipped. A finished frame asks for a
-        // redraw, which draws the newest state.
+        // late or the display has no drawable yet, only the GPU work is
+        // skipped. A redraw follows, which draws the newest state.
         #[cfg(not(target_arch = "wasm32"))]
-        if !gpu.gate.admit(&mut gpu.renderer, reconfigure) {
-            #[cfg(feature = "devtools")]
+        let admitted = gpu.gate.admit(&mut gpu.renderer, reconfigure);
+        #[cfg(target_arch = "wasm32")]
+        let admitted = true;
+        let frame = if !admitted || (reconfigure && !gpu.release_drawable()) {
+            None
+        } else {
+            if reconfigure {
+                gpu.resize(size.width, size.height);
+            }
+            gpu.drawable()
+        };
+        let Some(frame) = frame else {
+            #[cfg(all(feature = "devtools", not(target_arch = "wasm32")))]
             {
                 self.redraw_pending = true;
                 // A screenshot renders the list offscreen by itself.
@@ -1571,18 +1621,16 @@ impl<A: Application> Host<A> {
             }
             self.sync_title();
             self.sync_text_input();
+            #[cfg(not(target_arch = "wasm32"))]
             self.sync_cursor();
             #[cfg(all(target_os = "macos", feature = "macos-accessibility"))]
             self.publish_accessibility(size, scale);
             return;
-        }
-        if reconfigure {
-            gpu.resize(size.width, size.height);
-        }
+        };
         if animating {
             window.request_redraw();
         }
-        let frame = match gpu.surface.get_current_texture() {
+        let frame = match frame {
             Ok(frame) => frame,
             Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
                 gpu.resize(size.width, size.height);
