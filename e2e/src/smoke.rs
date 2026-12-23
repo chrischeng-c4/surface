@@ -224,14 +224,28 @@ pub async fn run(env: &Env, chrome: &Chrome) -> Result<()> {
     crate::embed::run(env, chrome, &url).await
 }
 
-/// Notes each `configure` with its size and each new texture. `turn` marks the
-/// end of the task that configured: the browser can show the cleared canvas then.
+/// Notes each change of the canvas size, each `configure` with its size and each
+/// new texture. `turn` marks the end of a task that did one of the first two: the
+/// browser can show a cleared canvas then.
 const SURFACE_LOG: &str = "window.surfaceLog = [];
+  let open = false;
+  const note = entry => {
+    surfaceLog.push(entry);
+    if (!open) {
+      open = true;
+      queueMicrotask(() => { open = false; surfaceLog.push('turn'); });
+    }
+  };
+  for (const side of ['width', 'height']) {
+    const old = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, side);
+    Object.defineProperty(HTMLCanvasElement.prototype, side, {
+      ...old, set(value) { note(side); old.set.call(this, value); },
+    });
+  }
   const proto = GPUCanvasContext.prototype;
   const { configure, getCurrentTexture } = proto;
   proto.configure = function (options) {
-    surfaceLog.push(`configure ${this.canvas.width}x${this.canvas.height}`);
-    queueMicrotask(() => surfaceLog.push('turn'));
+    note(`configure ${this.canvas.width}x${this.canvas.height}`);
     return configure.call(this, options);
   };
   proto.getCurrentTexture = function () {
@@ -239,8 +253,9 @@ const SURFACE_LOG: &str = "window.surfaceLog = [];
     return getCurrentTexture.call(this);
   };";
 
-/// `configure` clears the canvas, so a frame must follow in the same task
-/// (issue 587).
+/// A new canvas size and `configure` can clear the canvas, so a frame must
+/// follow in the same task (issue 587). With a focused text field the host also
+/// looks at the window for the caret, outside a redraw.
 async fn configures_inside_a_frame(chrome: &Chrome, url: &str) -> Result<()> {
     step(
         "S35",
@@ -254,6 +269,9 @@ async fn configures_inside_a_frame(chrome: &Chrome, url: &str) -> Result<()> {
     .await?;
     tab.goto(url).await?;
     ready(&tab, "showcase").await?;
+    click(&tab, "showcase", "name").await?;
+    tab.wait_for("window.showcase.inspect().endsWith('focused=name')")
+        .await?;
     for (width, height) in [(480, 600), (700, 650)] {
         tab.settle().await?;
         tab.eval("surfaceLog.length = 0; true").await?;
@@ -270,8 +288,9 @@ async fn configures_inside_a_frame(chrome: &Chrome, url: &str) -> Result<()> {
             .await?;
         println!("  {width}x{height}: {log}");
         check!(
-            log.starts_with(&format!("configure {size}, texture, turn"))
-                && log.matches("configure").count() == 1,
+            log.contains(&format!("width, height, configure {size}, texture, turn"))
+                && ["width", "height", "configure"].map(|entry| log.matches(entry).count())
+                    == [1; 3],
             "expected one configure of {size} and its frame in one task: {log}"
         );
     }
