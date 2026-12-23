@@ -31,18 +31,23 @@ read [v0.19.0](#upgrading-to-v0190) too. What to know:
 - Text that shows new glyphs, such as Chinese input, creates fewer GPU buffers.
   The new glyphs of a frame go through the staging buffer that `surface-wgpu`
   keeps, and no longer through one new buffer for each glyph. The picture is the
-  same.
-- In a browser, a new canvas size is set only inside a redraw, together with the
+  same. Know these points:
+  - `Renderer::gpu_buffers_created` counts this staging buffer. Many new glyphs
+    in one frame can raise the count, where `v0.19.0` did not count them.
+  - The renderer keeps a buffer as large as the largest frame needed. A frame with
+    1000 new glyphs of 56 by 56 pixels leaves about 16 MiB.
+- In a browser, a new canvas size after startup is set only inside a redraw, together with the
   frame that is drawn for it. Before, the canvas was cleared first and drawn
   later. The page needs no change. A page that sets the `width` or `height` of the
   canvas itself still gets the right size back with the next redraw.
 - On native, a surface that is lost or outdated is configured in the redraw that
-  finds it, and that redraw draws the frame. While a frame is still in flight, it is
-  put off, but on Windows it waits for the GPU. See
+  finds it, and that redraw draws the frame when it gets a drawable. If not, a
+  later redraw draws it. While a frame is still in flight, the redraw is put off,
+  but on Windows it waits for the GPU. See
   [When the surface is configured](architecture.md#when-the-surface-is-configured).
-- The rules for hooks that run without a drawn frame did not change. They are
-  described in more detail in the docs of `Application` and in
-  [When the GPU is late](architecture.md#when-the-gpu-is-late).
+- The rules for hooks that run without a drawn frame did not change. The docs of
+  `Application::wake_on_redraw` and the notes of
+  [v0.19.0](#upgrading-to-v0190) describe them better now.
 
 The `wasm-bindgen` pin does not change: it stays `=0.2.130`.
 
