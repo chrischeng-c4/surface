@@ -367,6 +367,26 @@ renderer keeps it with the memory that collects the bytes. For example, 1000
 glyphs of 56 by 56 pixels take about 14 MB, so the buffer has 16 MiB. Later
 small frames use it again.
 
+### When the surface is configured
+
+`Surface::configure` sets the size of the drawables. In wgpu 24 it waits on
+native until the device is idle. In a browser it sets the size of the canvas,
+which clears it at once. So the host configures only inside a redraw, right
+before it gets the drawable (issue 587):
+
+- An event for a new window size only asks for a redraw. The redraw reads the
+  newest size. Many size events before one frame give one configure, with the
+  last size.
+- A size that equals the configured one gives no configure.
+- `Lost` or `Outdated` means that the surface must be configured again. The same
+  redraw does that, asks for a drawable once more and draws. Before that it
+  waits for no frame in flight, as for a new size. When that is not yet so, the
+  redraw is skipped, and a later one configures.
+- One redraw configures at most once. When the new drawable is outdated too,
+  the host asks for the next redraw.
+- Between the size event and the redraw the old picture stays, scaled by the
+  system or the browser.
+
 ### When the GPU is late
 
 On native, the window thread does not send a new frame while 2 frames are not
@@ -450,8 +470,8 @@ What can still wait:
 
 - At most 2 ms for a drawable, once for each redraw on macOS.
 - `get_current_texture` on Windows and Linux.
-- `Surface::configure` after a `Lost` or `Outdated` surface, and on Windows for
-  each new size.
+- `Surface::configure` on Windows, for a new size and after a `Lost` or
+  `Outdated` surface.
 - A DevTools screenshot while the thread waits for a drawable.
 - Submit, present and resource creation inside a driver call.
 - DevTools screenshots render offscreen and wait for the GPU.
