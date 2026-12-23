@@ -1687,9 +1687,6 @@ impl<A: Application> Host<A> {
         {
             self.redraw_pending = animating;
         }
-        // Layout ran, so input meets the current geometry. While the GPU is
-        // late or the display has no drawable yet, only the GPU work is
-        // skipped. A redraw follows, which draws the newest state.
         #[cfg(target_arch = "wasm32")]
         {
             // The page owns the canvas and can change its size.
@@ -1698,6 +1695,9 @@ impl<A: Application> Host<A> {
             gpu.outdated |=
                 (canvas.width(), canvas.height()) != (gpu.config.width, gpu.config.height);
         }
+        // Layout ran, so input meets the current geometry. While the GPU is
+        // late or the display has no drawable yet, only the GPU work is
+        // skipped. A redraw follows, which draws the newest state.
         let frame = pacing::next_frame(gpu, (size.width, size.height));
         let Some(frame) = frame else {
             #[cfg(not(target_arch = "wasm32"))]
