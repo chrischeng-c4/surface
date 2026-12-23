@@ -385,6 +385,9 @@ struct Host<A: Application> {
     #[cfg(target_os = "macos")]
     file_open: Option<macos_file_open::MacFileOpen>,
     gpu: Option<Gpu>,
+    /// Until when the asked redraw waits for a drawable.
+    #[cfg(target_os = "macos")]
+    redraw_put_off: Option<std::time::Instant>,
     window: Option<Arc<Window>>,
     last_title: String,
     #[cfg_attr(
@@ -479,6 +482,8 @@ impl<A: Application> Host<A> {
             #[cfg(target_os = "macos")]
             file_open,
             gpu: None,
+            #[cfg(target_os = "macos")]
+            redraw_put_off: None,
             window: None,
             last_title: String::new(),
             proxy,
@@ -1171,6 +1176,11 @@ impl<A: Application> Host<A> {
     }
     /// Draw when the caret is due to blink. Returns the time until then.
     fn poll_caret_blink(&mut self) -> Option<std::time::Duration> {
+        // The redraw that is put off draws the caret too.
+        #[cfg(target_os = "macos")]
+        if self.redraw_put_off.is_some() {
+            return None;
+        }
         let deadline = self.runtime.try_borrow().ok()?.caret_blink_deadline_ms()?;
         if !self.can_wake_on_redraw() {
             return None;
@@ -1179,6 +1189,20 @@ impl<A: Application> Host<A> {
         if left > 0. {
             return Some(std::time::Duration::from_secs_f64(left / 1000.));
         }
+        self.window.as_ref()?.request_redraw();
+        None
+    }
+    /// Ask again for a redraw whose drawable is late. Returns the time until
+    /// then.
+    #[cfg(target_os = "macos")]
+    fn poll_put_off_redraw(&mut self) -> Option<std::time::Duration> {
+        let left = self
+            .redraw_put_off?
+            .saturating_duration_since(std::time::Instant::now());
+        if !left.is_zero() {
+            return Some(left);
+        }
+        self.redraw_put_off = None;
         self.window.as_ref()?.request_redraw();
         None
     }
@@ -1199,6 +1223,24 @@ impl<A: Application> Host<A> {
     /// Draw one frame. A held wake runs first, so no input event can fall
     /// between its rebuild and the layout of this frame.
     fn redraw_requested(&mut self, event_loop: &ActiveEventLoop) {
+        #[cfg(target_os = "macos")]
+        {
+            // More work now would not be shown sooner. A drawable, or
+            // `about_to_wait` when it is late, asks for this redraw again.
+            self.redraw_put_off = self
+                .gpu
+                .as_ref()
+                .filter(|_| self.can_wake_on_redraw())
+                .and_then(|gpu| gpu.drawables.put_off())
+                .map(|left| std::time::Instant::now() + left);
+            if self.redraw_put_off.is_some() {
+                #[cfg(feature = "devtools")]
+                {
+                    self.redraw_pending = true;
+                }
+                return;
+            }
+        }
         // Ask the window about its state only while a wake is held.
         let due = self.wake_delivery.pending() && {
             let can_draw = self.can_wake_on_redraw();
@@ -2090,6 +2132,11 @@ impl<A: Application> ApplicationHandler<UserEvent> for Host<A> {
                 (Some(a), Some(b)) => Some(a.min(b)),
                 (a, b) => a.or(b),
             }
+        };
+        #[cfg(target_os = "macos")]
+        let sleep = match (sleep, self.poll_put_off_redraw()) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
         };
         #[cfg(not(target_arch = "wasm32"))]
         event_loop.set_control_flow(wake_control_flow(sleep));

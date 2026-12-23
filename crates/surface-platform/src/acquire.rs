@@ -8,7 +8,7 @@ use std::{
         Arc, Condvar, Mutex, MutexGuard,
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 /// How long a redraw waits for its drawable. An idle window gets one sooner.
@@ -23,6 +23,7 @@ enum Slot<F> {
     /// The thread is getting a drawable. `missed`: a redraw went on without it.
     Asked {
         missed: bool,
+        since: Instant,
     },
     Ready(thread::Result<F>),
     /// Nobody will take the answer.
@@ -76,7 +77,7 @@ impl<F: Send + 'static> Acquirer<F> {
                     answer.ready.notify_one();
                     // Not under the lock: on macOS this waits for the window
                     // thread.
-                    if matches!(old, Slot::Asked { missed: true }) {
+                    if matches!(old, Slot::Asked { missed: true, .. }) {
                         wake();
                     }
                 }
@@ -88,25 +89,18 @@ impl<F: Send + 'static> Acquirer<F> {
     /// now: a drawable is ready, or the display is late by more than
     /// `PATIENCE`.
     pub(crate) fn put_off(&self) -> Option<Duration> {
-        let _ = PATIENCE;
-        None
+        match &*self.wait() {
+            Slot::Asked { since, .. } => PATIENCE
+                .checked_sub(since.elapsed())
+                .filter(|left| !left.is_zero()),
+            _ => None,
+        }
     }
 
     /// The next drawable, or `None` when it is not there in time.
     pub(crate) fn take(&self) -> Option<F> {
-        let mut slot = self.shared.lock();
-        if matches!(*slot, Slot::Idle) {
-            *slot = Slot::Asked { missed: false };
-            // The thread catches the panics of `get`, so it is there.
-            let _ = self.ask.send(());
-        }
-        let (mut slot, _) = self
-            .shared
-            .ready
-            .wait_timeout_while(slot, WAIT, |slot| matches!(slot, Slot::Asked { .. }))
-            .unwrap_or_else(|e| e.into_inner());
-        if let Slot::Asked { missed } = &mut *slot {
-            *missed = true;
+        let mut slot = self.wait();
+        if matches!(*slot, Slot::Asked { .. }) {
             return None;
         }
         let answer = std::mem::replace(&mut *slot, Slot::Idle);
@@ -118,12 +112,37 @@ impl<F: Send + 'static> Acquirer<F> {
         }
     }
 
+    /// Ask for a drawable if none is there, and wait for it once. The slot is
+    /// `Ready`, or `Asked` with a wake to come.
+    fn wait(&self) -> MutexGuard<'_, Slot<F>> {
+        let mut slot = self.shared.lock();
+        if matches!(*slot, Slot::Idle) {
+            *slot = Slot::Asked {
+                missed: false,
+                since: Instant::now(),
+            };
+            // The thread catches the panics of `get`, so it is there.
+            let _ = self.ask.send(());
+        }
+        let (mut slot, _) = self
+            .shared
+            .ready
+            .wait_timeout_while(slot, WAIT, |slot| {
+                matches!(slot, Slot::Asked { missed: false, .. })
+            })
+            .unwrap_or_else(|e| e.into_inner());
+        if let Slot::Asked { missed, .. } = &mut *slot {
+            *missed = true;
+        }
+        slot
+    }
+
     /// Drop a drawable that nobody took. False while a request is not
     /// answered: the surface must not be configured then. A redraw follows
     /// when the answer is there.
     pub(crate) fn release(&self) -> bool {
         let mut slot = self.shared.lock();
-        if let Slot::Asked { missed } = &mut *slot {
+        if let Slot::Asked { missed, .. } = &mut *slot {
             *missed = true;
             return false;
         }
