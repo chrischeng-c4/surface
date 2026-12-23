@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 #[cfg(not(target_arch = "wasm32"))]
 use surface::TextMeasurer;
 #[cfg(not(target_arch = "wasm32"))]
-use surface_app::{AppError, Application, Runtime};
+use surface_app::{AppError, Application, Event, Runtime};
 
 /// The GPU and the surface of the window. Only `configure` may block.
 pub(crate) trait Screen {
@@ -111,12 +111,19 @@ impl PutOff {
     }
 }
 
-/// Handle one input. A change of the state dropped the layout, and a redraw
+/// Whether an event needs the place of the nodes.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn hits(_event: &Event) -> bool {
+    true
+}
+
+/// Handle one input. `hits`: it needs the place of the nodes. A change of the state dropped the layout, and a redraw
 /// that is put off makes no new one: input would hit nothing. `size` is the
 /// window in logical pixels.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn input<A: Application, T>(
     put_off: &PutOff,
+    _hits: bool,
     runtime: &mut Runtime<A>,
     size: (f32, f32),
     text: &mut impl TextMeasurer,
@@ -130,10 +137,13 @@ pub(crate) fn input<A: Application, T>(
 
 #[cfg(test)]
 mod tests {
-    use super::{input, next_frame, next_wait, PutOff, Screen, Wait};
+    use super::{hits, input, next_frame, next_wait, PutOff, Screen, Wait};
     use std::time::{Duration, Instant};
     use surface::{Length, Node, Role, Style, TextMeasurer};
-    use surface_app::{Application, Event, Runtime, View};
+    use surface_app::{
+        Application, Event, ImeEvent, Modifiers, PointerButton, PointerInput, PointerPhase, Queue,
+        Runtime, ScrollInput, View,
+    };
 
     const OLD: (u32, u32) = (64, 64);
     const NEW: (u32, u32) = (96, 64);
@@ -275,7 +285,10 @@ mod tests {
     fn a_tap_works_while_the_redraw_after_a_change_is_put_off() {
         let (mut runtime, mut text, put_off) = shown();
         let mut send = |runtime: &mut Runtime<Counter>, event| {
-            input(&put_off, runtime, WINDOW, &mut text, |r| r.dispatch(event)).unwrap()
+            input(&put_off, hits(&event), runtime, WINDOW, &mut text, |r| {
+                r.dispatch(event)
+            })
+            .unwrap()
         };
         // The app changes between the press and the release, and before a press.
         send(&mut runtime, DOWN);
@@ -296,7 +309,10 @@ mod tests {
     fn a_press_keeps_the_focus_of_its_control_while_the_redraw_is_put_off() {
         let (mut runtime, mut text, put_off) = shown();
         let mut send = |runtime: &mut Runtime<Counter>, event| {
-            input(&put_off, runtime, WINDOW, &mut text, |r| r.dispatch(event)).unwrap()
+            input(&put_off, hits(&event), runtime, WINDOW, &mut text, |r| {
+                r.dispatch(event)
+            })
+            .unwrap()
         };
         send(&mut runtime, DOWN);
         send(&mut runtime, UP);
@@ -311,7 +327,7 @@ mod tests {
         let (mut runtime, mut text, mut put_off) = shown();
         let first = text.0;
         let hover = Event::PointerMove { x: 20., y: 20. };
-        input(&put_off, &mut runtime, WINDOW, &mut text, |r| {
+        input(&put_off, true, &mut runtime, WINDOW, &mut text, |r| {
             r.dispatch(hover.clone())
         })
         .unwrap();
@@ -319,11 +335,177 @@ mod tests {
         // Without a redraw that is put off, the next redraw is near.
         runtime.wake().unwrap();
         put_off.begin(Wait::Ready, Instant::now());
-        input(&put_off, &mut runtime, WINDOW, &mut text, |r| {
+        input(&put_off, true, &mut runtime, WINDOW, &mut text, |r| {
             r.dispatch(hover)
         })
         .unwrap();
         assert_eq!(text.0, first);
+    }
+
+    #[derive(Clone)]
+    enum Msg {
+        Edit(String),
+        Touch,
+        Raw,
+    }
+    /// A field, a button, a control with raw pointer input and a list.
+    #[derive(Default)]
+    struct Form {
+        queue: Option<Queue<Msg>>,
+        text: String,
+        touches: u32,
+        raws: u32,
+        /// A wake asks for the focus of the button.
+        ask: bool,
+    }
+    impl Application for Form {
+        type Message = Msg;
+        fn attach_queue(&mut self, queue: Queue<Msg>) {
+            self.queue = Some(queue);
+        }
+        fn update(&mut self, message: Msg) {
+            match message {
+                Msg::Edit(text) => self.text = text,
+                Msg::Touch => self.touches += 1,
+                Msg::Raw => self.raws += 1,
+            }
+        }
+        fn wake(&mut self) {
+            if let (true, Some(queue)) = (self.ask, &self.queue) {
+                queue.focus("button");
+            }
+        }
+        fn view(&self) -> View<Msg> {
+            let node = |role, id: &str, height| {
+                Node::new(role, id)
+                    .id(id)
+                    .styled(Style::default().height(Length::Px(height)))
+            };
+            let field = node(Role::TextInput, "field", 20.).text(&self.text);
+            let list = Style::column().height(Length::Px(40.)).clip(true);
+            View::new(Node::new(Role::Window, "form").styled(Style::column())).children([
+                View::new(field).on_input(Msg::Edit),
+                View::new(node(Role::Button, "button", 20.)).on_press(Msg::Touch),
+                View::new(node(Role::Button, "raw", 20.))
+                    .on_pointer_input(|i| (i.phase == PointerPhase::Down).then_some(Msg::Raw)),
+                View::new(Node::new(Role::Group, "list").id("list").styled(list))
+                    .children([View::new(node(Role::Group, "long", 400.))]),
+            ])
+        }
+    }
+    const RAW: PointerInput = PointerInput {
+        phase: PointerPhase::Down,
+        button: Some(PointerButton::Primary),
+        position: (5., 50.),
+        bounds: surface::Rect {
+            x: 0.,
+            y: 0.,
+            width: 0.,
+            height: 0.,
+        },
+        modifiers: Modifiers {
+            shift: false,
+            control: false,
+            alt: false,
+            meta: false,
+        },
+        click_count: 1,
+    };
+    fn form(ask: bool) -> (Runtime<Form>, PutOff) {
+        let mut runtime = Runtime::new(Form {
+            ask,
+            ..Form::default()
+        })
+        .unwrap();
+        runtime
+            .render_extended(WINDOW.0, WINDOW.1, &mut Text::default())
+            .unwrap();
+        let mut put_off = PutOff::default();
+        assert!(put_off.begin(Wait::For(Duration::from_secs(1)), Instant::now()));
+        (runtime, put_off)
+    }
+
+    #[test]
+    fn touch_wheel_and_raw_input_work_while_the_redraw_is_put_off() {
+        let (mut runtime, put_off) = form(false);
+        let text = &mut Text::default();
+        for event in [
+            Event::PointerDown { x: 5., y: 30. },
+            Event::PointerUp { x: 5., y: 30. },
+        ] {
+            runtime.wake().unwrap();
+            input(&put_off, true, &mut runtime, WINDOW, text, |r| {
+                r.dispatch_touch(event)
+            })
+            .unwrap();
+        }
+        assert_eq!(runtime.app().touches, 1);
+        runtime.wake().unwrap();
+        let wheel = ScrollInput {
+            position: (5., 80.),
+            delta: (0., 10.),
+            modifiers: Modifiers::default(),
+        };
+        assert!(input(&put_off, true, &mut runtime, WINDOW, text, |r| {
+            r.dispatch_scroll_input(wheel)
+        })
+        .unwrap());
+        runtime.wake().unwrap();
+        input(&put_off, true, &mut runtime, WINDOW, text, |r| {
+            r.try_pointer_input(RAW)
+        })
+        .unwrap();
+        assert_eq!(runtime.app().raws, 1);
+    }
+
+    #[test]
+    fn input_after_a_new_size_meets_the_layout_of_that_size() {
+        let (mut runtime, put_off) = form(false);
+        runtime.pointer_geometry_changed().unwrap();
+        input(
+            &put_off,
+            true,
+            &mut runtime,
+            (200., 140.),
+            &mut Text::default(),
+            |r| r.try_pointer_input(RAW),
+        )
+        .unwrap();
+        assert_eq!(runtime.app().raws, 1);
+        assert_eq!(runtime.computed().unwrap().viewport.width, 200.);
+    }
+
+    /// winit sends an empty preedit and the text for one commit. A frame
+    /// between them ends the wait of a focus request, and the text is lost.
+    #[test]
+    fn a_commit_keeps_its_text_while_the_redraw_is_put_off() {
+        let (mut runtime, put_off) = form(true);
+        let ime = |event| Event::ImeFor {
+            id: "field".into(),
+            event,
+        };
+        let preedit = |text: &str| {
+            ime(ImeEvent::Preedit {
+                text: text.into(),
+                selection: None,
+            })
+        };
+        let mut send = |runtime: &mut Runtime<Form>, event: Event| {
+            let text = &mut Text::default();
+            input(&put_off, hits(&event), runtime, WINDOW, text, |r| {
+                r.dispatch(event)
+            })
+            .unwrap()
+        };
+        send(&mut runtime, Event::PointerDown { x: 5., y: 10. });
+        send(&mut runtime, Event::PointerUp { x: 5., y: 10. });
+        assert_eq!(runtime.focused(), Some("field"));
+        send(&mut runtime, preedit("ni"));
+        runtime.wake().unwrap();
+        assert_eq!(runtime.focused(), Some("field"), "the request waits");
+        send(&mut runtime, preedit(""));
+        send(&mut runtime, ime(ImeEvent::Commit("你".into())));
+        assert_eq!(runtime.app().text, "你");
     }
 
     /// Redraws are asked for every 0.2 ms, as for an app with much output.

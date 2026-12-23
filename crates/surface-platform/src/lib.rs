@@ -1385,7 +1385,7 @@ impl<A: Application> Host<A> {
                 (Some((size, scale)), Some(gpu)) if size.width > 0 && size.height > 0 => {
                     let size = (size.width as f32 / scale, size.height as f32 / scale);
                     let text = &mut gpu.renderer.text;
-                    pacing::input(&self.redraw_put_off, &mut runtime, size, text, action)
+                    pacing::input(&self.redraw_put_off, true, &mut runtime, size, text, action)
                 }
                 _ => action(&mut runtime),
             }
