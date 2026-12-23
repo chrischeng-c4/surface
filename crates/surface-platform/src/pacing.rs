@@ -28,8 +28,19 @@ pub(crate) trait Screen {
 }
 
 /// The frame to draw now, or `None` when only the GPU work is skipped. A
-/// redraw follows then.
+/// redraw follows then. The surface is configured at most once, for a new size
+/// or because the display asked for it.
 pub(crate) fn next_frame<S: Screen>(screen: &mut S, size: (u32, u32)) -> Option<S::Frame> {
+    let configured = screen.size() == Some(size);
+    let frame = frame_of(screen, size)?;
+    if configured && screen.size().is_none() {
+        // The answer was an error, so no drawable is in use.
+        return frame_of(screen, size);
+    }
+    Some(frame)
+}
+
+fn frame_of<S: Screen>(screen: &mut S, size: (u32, u32)) -> Option<S::Frame> {
     let configure = screen.size() != Some(size);
     if !screen.admit(configure) || (configure && !screen.release()) {
         return None;
@@ -191,7 +202,8 @@ mod tests {
             (!self.broken).then_some(self.size)
         }
         fn admit(&mut self, configure: bool) -> bool {
-            !self.late && !(configure && self.in_flight)
+            let busy = self.late || (configure && self.in_flight);
+            !busy
         }
         fn release(&mut self) -> bool {
             self.calls.push("release");
@@ -236,13 +248,13 @@ mod tests {
     #[test]
     fn many_sizes_before_a_frame_configure_once_with_the_last_one() {
         let mut screen = stand(true, false);
-        let sizes = (1..=20).map(|step| (64 + step, 64));
-        for size in sizes.clone() {
+        let sizes: Vec<_> = (1..=20).map(|step| (64 + step, 64)).collect();
+        for &size in &sizes {
             assert_eq!(next_wait(&mut screen, size), Wait::Late);
             assert_eq!(next_frame(&mut screen, size), None);
         }
         screen.late = false;
-        let last = sizes.last().unwrap();
+        let last = sizes[19];
         for _ in 0..2 {
             assert_eq!(next_wait(&mut screen, last), Wait::Ready);
             assert_eq!(next_frame(&mut screen, last), Some(last));

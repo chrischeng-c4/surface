@@ -160,6 +160,8 @@ struct Gpu {
     surface: Arc<wgpu::Surface<'static>>,
     renderer: Renderer,
     config: wgpu::SurfaceConfiguration,
+    /// The display said that the surface must be configured again.
+    outdated: bool,
     clear: wgpu::Color,
     /// Frames in flight. The browser paces frames itself.
     #[cfg(not(target_arch = "wasm32"))]
@@ -265,6 +267,7 @@ impl Gpu {
             drawables,
             renderer,
             config,
+            outdated: false,
             clear,
             #[cfg(not(target_arch = "wasm32"))]
             gate,
@@ -272,19 +275,11 @@ impl Gpu {
             composition,
         })
     }
-    fn resize(&mut self, width: u32, height: u32) {
-        if width == 0 || height == 0 {
-            return;
-        }
-        self.config.width = width;
-        self.config.height = height;
-        self.surface.configure(&self.renderer.device, &self.config);
-    }
 }
 impl pacing::Screen for Gpu {
     type Frame = Result<wgpu::SurfaceTexture, wgpu::SurfaceError>;
     fn size(&self) -> Option<(u32, u32)> {
-        Some((self.config.width, self.config.height))
+        (!self.outdated).then_some((self.config.width, self.config.height))
     }
     fn admit(&mut self, configure: bool) -> bool {
         // The modal loop of a window drag gives no turn to look again.
@@ -303,7 +298,10 @@ impl pacing::Screen for Gpu {
         true
     }
     fn configure(&mut self, (width, height): (u32, u32)) {
-        self.resize(width, height);
+        self.config.width = width;
+        self.config.height = height;
+        self.outdated = false;
+        self.surface.configure(&self.renderer.device, &self.config);
     }
     #[cfg(not(target_arch = "wasm32"))]
     fn display(&mut self) -> pacing::Wait {
@@ -314,9 +312,14 @@ impl pacing::Screen for Gpu {
     }
     fn frame(&mut self) -> Option<Self::Frame> {
         #[cfg(target_os = "macos")]
-        return self.drawables.take();
+        let frame = self.drawables.take()?;
         #[cfg(not(target_os = "macos"))]
-        Some(self.surface.get_current_texture())
+        let frame = self.surface.get_current_texture();
+        self.outdated = matches!(
+            frame,
+            Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated)
+        );
+        Some(frame)
     }
 }
 #[cfg(not(target_arch = "wasm32"))]
@@ -1721,12 +1724,12 @@ impl<A: Application> Host<A> {
         }
         let frame = match frame {
             Ok(frame) => frame,
-            Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
-                gpu.resize(size.width, size.height);
-                window.request_redraw();
-                return;
-            }
-            Err(wgpu::SurfaceError::Timeout) => {
+            // The next redraw configures an outdated surface.
+            Err(
+                wgpu::SurfaceError::Lost
+                | wgpu::SurfaceError::Outdated
+                | wgpu::SurfaceError::Timeout,
+            ) => {
                 window.request_redraw();
                 return;
             }
@@ -2149,9 +2152,7 @@ impl<A: Application> ApplicationHandler<UserEvent> for Host<A> {
                 self.gpu = Some(*gpu);
                 #[cfg(feature = "devtools")]
                 self.install_bridge(event_loop);
-                if let (Some(window), Some(gpu)) = (&self.window, &mut self.gpu) {
-                    let size = window.inner_size();
-                    gpu.resize(size.width, size.height);
+                if let Some(window) = &self.window {
                     window.request_redraw();
                 }
             }
@@ -2244,19 +2245,13 @@ impl<A: Application> ApplicationHandler<UserEvent> for Host<A> {
                 }
             }
             WindowEvent::ThemeChanged(theme) => self.appearance_changed(event_loop, theme),
-            WindowEvent::Resized(size) => {
+            WindowEvent::Resized(_) => {
                 // A browser has no event for its text size or language.
                 #[cfg(target_arch = "wasm32")]
                 host_preferences::refresh(&mut self.runtime.borrow_mut());
                 self.reset_pointer_route();
                 self.dispatch_input(event_loop, Runtime::pointer_geometry_changed);
-                // Native configures in the redraw, when no frame is in flight.
-                #[cfg(target_arch = "wasm32")]
-                if let Some(gpu) = &mut self.gpu {
-                    gpu.resize(size.width, size.height);
-                }
-                #[cfg(not(target_arch = "wasm32"))]
-                let _ = size;
+                // The redraw reads the newest size and configures the surface.
                 if let Some(window) = &self.window {
                     window.request_redraw();
                 }
