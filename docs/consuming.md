@@ -23,12 +23,13 @@ revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
 
 ## Upgrading to v0.19.0
 
-Rust code needs no change. The public Rust API only grew, and only in
-`surface-material-html`: the action `Script` is new in `ButtonAction`,
+Rust code needs no change. The public Rust API only grew. In
+`surface-material-html` the action `Script` is new in `ButtonAction`,
 `SegmentAction` and `MenuItemAction`. All three enums are `#[non_exhaustive]`,
-so a `match` in your code that has a wildcard arm still compiles. The canvas
-crates are the same as in `v0.18.0`. From an older version, read
-[v0.18.0](#upgrading-to-v0180) too. What to do:
+so a `match` in your code that has a wildcard arm still compiles. In
+`surface-wgpu` the method `Renderer::gpu_buffers_created` is new. The native
+host in `surface-platform` changes its behavior, not its API. From an older
+version, read [v0.18.0](#upgrading-to-v0180) too. What to do:
 
 - Take the style sheet and the script from this tag, together. The first line of
   the style sheet names `v0.19.0`.
@@ -50,11 +51,23 @@ crates are the same as in `v0.18.0`. From an older version, read
   page gives an action. `Submit`, `Link` and `Command` do not change.
 - Dialogs and menus of the stories use `Script`, so their HTML output now has
   `type="button"` on those buttons. Check snapshot tests of them.
-- The native host of `surface-wgpu` reuses its GPU buffers between frames, so a
-  normal frame creates none. The native host sends the IME candidate area only
-  when it changes. Rust code needs no change for this. The new public method
-  `Renderer::gpu_buffers_created` counts the buffers made so far, for a test
-  or a diagnosis.
+- A redraw of the native host no longer waits for a late GPU or, on macOS, for a
+  display that has no drawable yet. An app needs no change for this.
+  Know these points:
+  - A redraw can be put off until a frame can be shown. Layout and drawing run
+    then, with the newest state, and states in between are not drawn.
+  - With `wake_on_redraw`, a held `Application::wake` waits for that redraw too.
+    After 100 ms without a drawable, or while the GPU is late, such redraws run
+    without a frame, about 60 times a second at most. `wake_is_urgent` still
+    runs at once.
+  - On macOS the host has one more thread, `surface-acquire`.
+  - See [When the GPU is late](architecture.md#when-the-gpu-is-late) and
+    [Waiting for a drawable](architecture.md#waiting-for-a-drawable), also for
+    what can still wait.
+- `surface-wgpu` reuses its GPU buffers between frames, so a normal frame
+  creates none. The new public method `Renderer::gpu_buffers_created` counts the
+  buffers made so far, for a test or a diagnosis.
+- The native host sends the IME candidate area only when it changes.
 
 The `wasm-bindgen` pin does not change: it stays `=0.2.130`.
 
