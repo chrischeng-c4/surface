@@ -21,6 +21,64 @@ revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
   Host web frameworks (such as `faberline/weave`) that embed a Surface canvas
   must pin the same exact `wasm-bindgen` version.
 
+## Upgrading to v0.19.0
+
+Rust code needs no change. The public Rust API only grew. In
+`surface-material-html` the action `Script` is new in `ButtonAction`,
+`SegmentAction` and `MenuItemAction`. All three enums are `#[non_exhaustive]`,
+so a `match` in your code that has a wildcard arm still compiles. In
+`surface-wgpu` the method `Renderer::gpu_buffers_created` is new. The native
+host in `surface-platform` changes its behavior, not its API. From an older
+version, read [v0.18.0](#upgrading-to-v0180) too. What to do:
+
+- Take the style sheet and the script from this tag, together. The first line of
+  the style sheet names `v0.19.0`.
+- The clock face of the HTML time picker is one slider for the hour or the
+  minute, no longer a list of twelve buttons. Press, drag and release pick a
+  value, and the keys of a slider work on it. Markup that you write yourself
+  needs the new markup from the builder: `role="option"`, `aria-selected` and
+  `data-sm-dial-step` are gone. The classes `sm-time-picker__dial`,
+  `__dial-hand`, `__dial-mark`, `__dial-mark--active` and the attribute
+  `data-sm-dial-value` stay. The hand and the marks are SVG parts now: use
+  `stroke` and `fill` for them, not `background` and `color`. Check your CSS,
+  tests and snapshots of the dial.
+  See [time picker: the fields are the control](#time-picker-the-fields-are-the-control).
+- The scroll mode of the HTML time picker has an hour and a minute column, and
+  a period column in the 12 hour form. Before, it looked and worked like the
+  input mode. A picker in scroll mode is about 180 px higher than before, so
+  check the layout of the page that holds it.
+- `ButtonAction::Script`, `SegmentAction::Script` and `MenuItemAction::Script`
+  write a `<button type="button">` with no handler. It sends no form, and
+  without JavaScript it does nothing. Use it for a button that a script of the
+  page gives an action. `Submit`, `Link` and `Command` do not change.
+- Dialogs and menus of the stories use `Script`, so their HTML output now has
+  `type="button"` on those buttons. Check snapshot tests of them.
+- A redraw of the native host no longer waits for a late GPU or, on macOS, for a
+  display that has no drawable yet. An app needs no change for this.
+  Know these points:
+  - A redraw can be put off until a frame can be shown. Layout and drawing run
+    then, with the newest state, and states in between are not drawn.
+  - Input that arrives meanwhile meets the layout of the current state, as
+    before. An action of a screen reader right after a change can be rejected
+    until the next redraw (feature `macos-accessibility`).
+  - With `wake_on_redraw`, a held `Application::wake` waits for that redraw too.
+    After 100 ms without a drawable, or while the GPU is late, such redraws run
+    without a frame, about 60 times a second at most. `wake_is_urgent` still
+    runs at once.
+  - On macOS the host has one more thread, `surface-acquire`.
+  - With the feature `devtools`, `Page.screenshot` draws the current state, which
+    may not be on screen yet.
+  - See [When the GPU is late](architecture.md#when-the-gpu-is-late) and
+    [Waiting for a drawable](architecture.md#waiting-for-a-drawable), also for
+    what can still wait.
+- `surface-wgpu` reuses its GPU buffers between frames, so a normal frame
+  creates none. The new public method `Renderer::gpu_buffers_created` counts the
+  buffers made so far, for a test or a diagnosis.
+- The native host sends the IME candidate area only when the area or the scale of
+  the window changes, or after text input was switched or moved to another field.
+
+The `wasm-bindgen` pin does not change: it stays `=0.2.130`.
+
 ## Upgrading to v0.18.0
 
 Rust code needs no change. The public Rust API only grew, and only in
@@ -178,7 +236,7 @@ no Surface crate. The page needs two files:
 
 | Source | Version | Use it for |
 | --- | --- | --- |
-| By tag, for example [`surface-material.css`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.18.0/crates/surface-material-html/assets/css/surface-material.css) and [`surface-elements.js`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.18.0/crates/surface-material-html/assets/js/surface-elements.js) of `v0.18.0` | Fixed | Your application |
+| By tag, for example [`surface-material.css`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.19.0/crates/surface-material-html/assets/css/surface-material.css) and [`surface-elements.js`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.19.0/crates/surface-material-html/assets/js/surface-elements.js) of `v0.19.0` | Fixed | Your application |
 | The files of the docs site: [`surface-material.css`](https://chrischeng-c4.github.io/surface/assets/surface-material.css) and [`surface-elements.js`](https://chrischeng-c4.github.io/surface/assets/surface-elements.js) | They follow `main` and change without notice | A trial, together with markup from the site |
 
 From `v0.18.0` on, each file also has a small copy in the same folder of the
@@ -201,7 +259,7 @@ link the raw links in a page. GitHub sends them as `text/plain` with `nosniff`,
 so a browser does not apply them.
 
 The first line of the stylesheet names the version, such as
-`surface-material-html v0.18.0`. The script has no version line. The number
+`surface-material-html v0.19.0`. The script has no version line. The number
 changes only at a release, so a file from `main` can show the number of the
 last tag and still differ from it.
 
