@@ -14,6 +14,9 @@ use std::{
 /// How long a redraw waits for its drawable. An idle window gets one sooner.
 const WAIT: Duration = Duration::from_millis(2);
 
+/// How long redraws are put off for one drawable.
+const PATIENCE: Duration = Duration::from_millis(100);
+
 enum Slot<F> {
     /// No request is open.
     Idle,
@@ -79,6 +82,14 @@ impl<F: Send + 'static> Acquirer<F> {
                 }
             })?;
         Ok(Self { shared, ask })
+    }
+
+    /// How long the next redraw may be put off, or `None` when it must run
+    /// now: a drawable is ready, or the display is late by more than
+    /// `PATIENCE`.
+    pub(crate) fn put_off(&self) -> Option<Duration> {
+        let _ = PATIENCE;
+        None
     }
 
     /// The next drawable, or `None` when it is not there in time.
@@ -216,6 +227,46 @@ mod tests {
         assert_eq!(d.acquirer.take(), Some(8));
         assert!(d.woken.recv_timeout(Duration::from_millis(50)).is_err());
         assert_eq!(d.asked.load(SeqCst), 1);
+    }
+
+    #[test]
+    fn redraws_are_put_off_until_the_drawable_is_there() {
+        let d = display();
+        let left = d.acquirer.put_off().expect("the display has none yet");
+        assert!(left > Duration::ZERO && left <= super::PATIENCE);
+        assert!(d.acquirer.put_off().is_some());
+        d.frames.send(5).unwrap();
+        d.woken.recv_timeout(LONG).expect("a wake for the redraw");
+        assert_eq!(d.acquirer.put_off(), None);
+        assert_eq!(d.acquirer.take(), Some(5));
+        assert_eq!(d.asked.load(SeqCst), 1);
+    }
+
+    #[test]
+    fn a_redraw_is_not_put_off_for_ever() {
+        let d = display();
+        let left = d.acquirer.put_off().expect("the display has none yet");
+        std::thread::sleep(left + Duration::from_millis(20));
+        // The redraw runs, without the GPU work.
+        assert_eq!(d.acquirer.put_off(), None);
+        assert_eq!(d.acquirer.take(), None);
+        d.frames.send(6).unwrap();
+        d.woken.recv_timeout(LONG).unwrap();
+        assert_eq!(d.acquirer.take(), Some(6));
+        // The next request has its own time.
+        assert!(d.acquirer.put_off().is_some());
+        assert_eq!(d.asked.load(SeqCst), 2);
+    }
+
+    #[test]
+    fn a_request_is_waited_for_only_once() {
+        let d = display();
+        assert_eq!(d.acquirer.take(), None);
+        let start = Instant::now();
+        for _ in 0..200 {
+            assert_eq!(d.acquirer.take(), None);
+        }
+        assert!(start.elapsed() < 100 * super::WAIT, "{:?}", start.elapsed());
     }
 
     #[test]

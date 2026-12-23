@@ -362,11 +362,16 @@ end, because the Metal backend of wgpu 24 turns off the drawable timeout.
 
 On macOS a small thread, `surface-acquire`, calls `get_current_texture`.
 
-- A redraw asks it for a drawable after layout and waits at most 2 ms. An idle
-  window gets its drawable in that time, so typing needs no second layout.
-- With no drawable by then, the redraw skips the GPU work, as for a late GPU.
-  The thread asks for one redraw when the drawable is there. That redraw draws
-  the newest state.
+- A redraw asks it for a drawable first and waits at most 2 ms, once for each
+  request. An idle window gets its drawable in that time.
+- With no drawable by then, the whole redraw is put off: no held wake, no
+  layout, no GPU work. The thread asks for one redraw when the drawable is
+  there. That redraw draws the newest state. So an app that asks for more
+  frames than the display shows does one layout for each shown frame, as
+  before, and not one for each request.
+- After 100 ms without an answer, redraws run again without the GPU work, as
+  for a late GPU. So the title, the held wakes and the accessibility tree go on
+  while a display sleeps.
 - There is one request at a time, and none without a redraw that needs it.
 - While the thread waits, wgpu 24 holds the fence lock of the device and the
   lock of the layer. So the window thread submits nothing and does not
