@@ -283,8 +283,8 @@ impl Gpu {
 }
 impl pacing::Screen for Gpu {
     type Frame = Result<wgpu::SurfaceTexture, wgpu::SurfaceError>;
-    fn size(&self) -> (u32, u32) {
-        (self.config.width, self.config.height)
+    fn size(&self) -> Option<(u32, u32)> {
+        Some((self.config.width, self.config.height))
     }
     fn admit(&mut self, configure: bool) -> bool {
         // The modal loop of a window drag gives no turn to look again.
