@@ -385,9 +385,8 @@ struct Host<A: Application> {
     #[cfg(target_os = "macos")]
     file_open: Option<macos_file_open::MacFileOpen>,
     gpu: Option<Gpu>,
-    /// Until when the asked redraw waits for a drawable.
     #[cfg(target_os = "macos")]
-    redraw_put_off: Option<std::time::Instant>,
+    redraw_put_off: acquire::PutOff,
     window: Option<Arc<Window>>,
     last_title: String,
     #[cfg_attr(
@@ -483,7 +482,7 @@ impl<A: Application> Host<A> {
             file_open,
             gpu: None,
             #[cfg(target_os = "macos")]
-            redraw_put_off: None,
+            redraw_put_off: acquire::PutOff::default(),
             window: None,
             last_title: String::new(),
             proxy,
@@ -1178,7 +1177,7 @@ impl<A: Application> Host<A> {
     fn poll_caret_blink(&mut self) -> Option<std::time::Duration> {
         // The redraw that is put off draws the caret too.
         #[cfg(target_os = "macos")]
-        if self.redraw_put_off.is_some() {
+        if self.redraw_put_off.waits() {
             return None;
         }
         let deadline = self.runtime.try_borrow().ok()?.caret_blink_deadline_ms()?;
@@ -1189,20 +1188,6 @@ impl<A: Application> Host<A> {
         if left > 0. {
             return Some(std::time::Duration::from_secs_f64(left / 1000.));
         }
-        self.window.as_ref()?.request_redraw();
-        None
-    }
-    /// Ask again for a redraw whose drawable is late. Returns the time until
-    /// then.
-    #[cfg(target_os = "macos")]
-    fn poll_put_off_redraw(&mut self) -> Option<std::time::Duration> {
-        let left = self
-            .redraw_put_off?
-            .saturating_duration_since(std::time::Instant::now());
-        if !left.is_zero() {
-            return Some(left);
-        }
-        self.redraw_put_off = None;
         self.window.as_ref()?.request_redraw();
         None
     }
@@ -1227,13 +1212,12 @@ impl<A: Application> Host<A> {
         {
             // More work now would not be shown sooner. A drawable, or
             // `about_to_wait` when it is late, asks for this redraw again.
-            self.redraw_put_off = self
+            let drawables = self
                 .gpu
                 .as_ref()
                 .filter(|_| self.can_wake_on_redraw())
-                .and_then(|gpu| gpu.drawables.put_off())
-                .map(|left| std::time::Instant::now() + left);
-            if self.redraw_put_off.is_some() {
+                .map(|gpu| &gpu.drawables);
+            if self.redraw_put_off.begin(drawables) {
                 #[cfg(feature = "devtools")]
                 {
                     self.redraw_pending = true;
@@ -2134,7 +2118,13 @@ impl<A: Application> ApplicationHandler<UserEvent> for Host<A> {
             }
         };
         #[cfg(target_os = "macos")]
-        let sleep = match (sleep, self.poll_put_off_redraw()) {
+        let put_off = self.redraw_put_off.poll(|| {
+            if let Some(window) = &self.window {
+                window.request_redraw();
+            }
+        });
+        #[cfg(target_os = "macos")]
+        let sleep = match (sleep, put_off) {
             (Some(a), Some(b)) => Some(a.min(b)),
             (a, b) => a.or(b),
         };

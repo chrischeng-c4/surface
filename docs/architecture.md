@@ -396,7 +396,9 @@ What can still wait:
 
 So this does not show that every input stall is gone. A late GPU was not
 reproduced on a real device. The tests use a stand-in for the GPU and
-for the display. A layer without a window always gives a drawable, so a test
+for the display. One runs an event loop without a window on a stand-in display
+with 30 frames a second, and compares the time that input waits with a loop
+that waits for each drawable. A layer without a window always gives a drawable, so a test
 without a window cannot show the wait for the display.
 
 A GPU that never finishes a frame leaves the old picture on screen. Input is

@@ -161,13 +161,43 @@ impl<F> Drop for Acquirer<F> {
     }
 }
 
+/// The redraw that waits for a drawable.
+#[derive(Default)]
+pub(crate) struct PutOff(Option<Instant>);
+
+impl PutOff {
+    /// True when the redraw that starts now must wait. The wake of
+    /// `acquirer`, or `poll` when the display is late, asks for it again.
+    pub(crate) fn begin<F: Send + 'static>(&mut self, acquirer: Option<&Acquirer<F>>) -> bool {
+        self.0 = acquirer
+            .and_then(Acquirer::put_off)
+            .map(|left| Instant::now() + left);
+        self.0.is_some()
+    }
+
+    pub(crate) fn waits(&self) -> bool {
+        self.0.is_some()
+    }
+
+    /// How long the event loop may sleep. Calls `redraw` when the time is up.
+    pub(crate) fn poll(&mut self, redraw: impl FnOnce()) -> Option<Duration> {
+        let left = self.0?.saturating_duration_since(Instant::now());
+        if !left.is_zero() {
+            return Some(left);
+        }
+        self.0 = None;
+        redraw();
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::Acquirer;
     use std::{
         panic::{catch_unwind, AssertUnwindSafe},
         sync::{
-            atomic::{AtomicUsize, Ordering::SeqCst},
+            atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst},
             mpsc::{channel, Receiver, Sender},
             Arc, Mutex,
         },
@@ -394,6 +424,94 @@ mod tests {
             let order = [(); 2].map(|()| notes.recv_timeout(LONG).unwrap());
             assert_eq!(order, ["drawable", "surface"], "late: {late}");
         }
+    }
+
+    /// What the window thread of an app that draws without a pause did.
+    #[derive(Debug)]
+    struct Run {
+        /// The median time from an input to its handling.
+        median: Duration,
+        layouts: u32,
+        frames: u32,
+    }
+
+    /// An event loop without a window, on a display with 30 frames a second.
+    /// `waits` gets each drawable on the window thread, as before issue 585.
+    fn run_at_30_hz(waits: bool) -> Run {
+        enum Event {
+            Input(Instant),
+            Redraw,
+        }
+        let start = Instant::now();
+        let vsync = move || {
+            let frame = Duration::from_nanos(33_333_333);
+            let shown = start.elapsed().as_nanos() / frame.as_nanos();
+            let next = frame * (shown as u32 + 1);
+            std::thread::sleep(next.saturating_sub(start.elapsed()));
+        };
+        let (events, inbox) = channel();
+        // Like winit, many requests make one redraw.
+        let asked = Arc::new(AtomicBool::new(false));
+        let request_redraw = {
+            let (events, asked) = (events.clone(), asked.clone());
+            move || {
+                if !asked.swap(true, SeqCst) {
+                    let _ = events.send(Event::Redraw);
+                }
+            }
+        };
+        let input = std::thread::spawn(move || {
+            for _ in 0..140 {
+                std::thread::sleep(Duration::from_millis(7));
+                let _ = events.send(Event::Input(Instant::now()));
+            }
+        });
+        let acquirer = Acquirer::new(vsync, request_redraw.clone()).unwrap();
+        let mut put_off = super::PutOff::default();
+        let (mut late, mut layouts, mut frames) = (Vec::new(), 0, 0);
+        request_redraw();
+        while late.len() < 140 {
+            let sleep = put_off.poll(&request_redraw).unwrap_or(LONG);
+            match inbox.recv_timeout(sleep) {
+                Ok(Event::Input(sent)) => late.push(sent.elapsed()),
+                Ok(Event::Redraw) => {
+                    asked.store(false, SeqCst);
+                    if !waits && put_off.begin(Some(&acquirer)) {
+                        continue;
+                    }
+                    layouts += 1;
+                    if waits {
+                        vsync();
+                        frames += 1;
+                    } else if acquirer.take().is_some() {
+                        frames += 1;
+                    }
+                    request_redraw();
+                }
+                Err(_) => {}
+            }
+        }
+        input.join().unwrap();
+        late.sort();
+        Run {
+            median: late[late.len() / 2],
+            layouts,
+            frames,
+        }
+    }
+
+    #[test]
+    fn input_does_not_wait_for_a_display_with_30_frames_a_second() {
+        let before = std::thread::spawn(|| run_at_30_hz(true));
+        let now = run_at_30_hz(false);
+        let before = before.join().unwrap();
+        println!("waits: {before:?}\nnow: {now:?}");
+        // The stand-in shows the fault when the window thread waits.
+        assert!(before.median > Duration::from_millis(8), "{before:?}");
+        assert!(now.median * 3 < before.median, "{now:?} {before:?}");
+        // One layout for each shown frame, and frames go on.
+        assert!(now.layouts <= now.frames + 1, "{now:?}");
+        assert!(now.frames >= 10, "{now:?}");
     }
 
     /// The thread with wgpu and a layer without a window. Such a layer always
