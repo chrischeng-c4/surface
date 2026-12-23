@@ -382,7 +382,9 @@ before it gets the drawable (issue 587):
   redraw does that, asks for a drawable once more and draws. While a frame is
   still in flight, the redraw is skipped and a later one configures, as for a
   new size. Windows does not skip it and waits for the GPU.
-- In a browser nothing else changes the size of the canvas.
+- In a browser the host changes the size of the canvas nowhere else. When the
+  page sets its `width` or `height`, the next redraw configures again. A frame
+  for another size would stay black.
 - One redraw configures at most once. When the new drawable is outdated too,
   the host asks for the next redraw.
 - Between the size event and the redraw the old picture stays, scaled by the

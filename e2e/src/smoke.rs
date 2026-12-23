@@ -301,8 +301,10 @@ async fn configures_inside_a_frame(chrome: &Chrome, url: &str) -> Result<()> {
     );
     let canvas = "(() => { const c = document.querySelector('canvas'); return `${c.width}x${c.height}`; })()";
     let size = tab.eval_str(canvas).await?;
-    tab.eval("(() => { const c = document.querySelector('canvas'); c.width = 300; c.height = 150; })(); surfaceLog.length = 0; true")
+    tab.eval("(() => { const c = document.querySelector('canvas'); c.width = 300; c.height = 150; })(); true")
         .await?;
+    // Without the entries of the page's own change.
+    tab.eval("surfaceLog.length = 0; true").await?;
     click(&tab, "showcase", "increment").await?;
     tab.wait_for("window.showcase.inspect().startsWith('count=1;')")
         .await?;
