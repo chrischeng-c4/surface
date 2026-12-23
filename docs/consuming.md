@@ -21,6 +21,31 @@ revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
   Host web frameworks (such as `faberline/weave`) that embed a Surface canvas
   must pin the same exact `wasm-bindgen` version.
 
+## Upgrading to v0.20.0
+
+Rust code needs no change. The public Rust API of the Surface crates is the same
+as in `v0.19.0`. The components did not change either: in the style sheets only
+the version line differs, and the script is the same. From an older version,
+read [v0.19.0](#upgrading-to-v0190) too. What to know:
+
+- Text that shows new glyphs, such as Chinese input, creates fewer GPU buffers.
+  The new glyphs of a frame go through the staging buffer that `surface-wgpu`
+  keeps, and no longer through one new buffer for each glyph. The picture is the
+  same.
+- In a browser, a new canvas size is set only inside a redraw, together with the
+  frame that is drawn for it. Before, the canvas was cleared first and drawn
+  later. The page needs no change. A page that sets the `width` or `height` of the
+  canvas itself still gets the right size back with the next redraw.
+- On native, a surface that is lost or outdated is configured in the redraw that
+  finds it, and that redraw draws the frame. While a frame is still in flight, it is
+  put off, but on Windows it waits for the GPU. See
+  [When the surface is configured](architecture.md#when-the-surface-is-configured).
+- The rules for hooks that run without a drawn frame did not change. They are
+  described in more detail in the docs of `Application` and in
+  [When the GPU is late](architecture.md#when-the-gpu-is-late).
+
+The `wasm-bindgen` pin does not change: it stays `=0.2.130`.
+
 ## Upgrading to v0.19.0
 
 Rust code needs no change. The public Rust API only grew. In
@@ -241,7 +266,7 @@ no Surface crate. The page needs two files:
 
 | Source | Version | Use it for |
 | --- | --- | --- |
-| By tag, for example [`surface-material.css`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.19.0/crates/surface-material-html/assets/css/surface-material.css) and [`surface-elements.js`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.19.0/crates/surface-material-html/assets/js/surface-elements.js) of `v0.19.0` | Fixed | Your application |
+| By tag, for example [`surface-material.css`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.20.0/crates/surface-material-html/assets/css/surface-material.css) and [`surface-elements.js`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.20.0/crates/surface-material-html/assets/js/surface-elements.js) of `v0.20.0` | Fixed | Your application |
 | The files of the docs site: [`surface-material.css`](https://chrischeng-c4.github.io/surface/assets/surface-material.css) and [`surface-elements.js`](https://chrischeng-c4.github.io/surface/assets/surface-elements.js) | They follow `main` and change without notice | A trial, together with markup from the site |
 
 From `v0.18.0` on, each file also has a small copy in the same folder of the
@@ -264,7 +289,7 @@ link the raw links in a page. GitHub sends them as `text/plain` with `nosniff`,
 so a browser does not apply them.
 
 The first line of the stylesheet names the version, such as
-`surface-material-html v0.19.0`. The script has no version line. The number
+`surface-material-html v0.20.0`. The script has no version line. The number
 changes only at a release, so a file from `main` can show the number of the
 last tag and still differ from it.
 
