@@ -145,10 +145,10 @@ pub(crate) fn input<A: Application, T>(
 mod tests {
     use super::{hits, input, next_frame, next_wait, PutOff, Screen, Wait};
     use std::time::{Duration, Instant};
-    use surface::{Length, Node, Role, Style, TextMeasurer};
+    use surface::{GridRole, Length, Node, Role, Style, TextMeasurer};
     use surface_app::{
-        Application, Event, ImeEvent, Modifiers, PointerButton, PointerInput, PointerPhase, Queue,
-        Runtime, ScrollInput, View,
+        Application, EditKey, Event, ImeEvent, Modifiers, PointerButton, PointerInput,
+        PointerPhase, Queue, Runtime, ScrollInput, View,
     };
 
     const OLD: (u32, u32) = (64, 64);
@@ -462,6 +462,80 @@ mod tests {
         })
         .unwrap();
         assert_eq!(runtime.app().raws, 1);
+    }
+
+    /// Two buttons in one row of a grid, as in a chip group.
+    #[derive(Default)]
+    struct Chips;
+    impl Application for Chips {
+        type Message = ();
+        fn update(&mut self, (): ()) {}
+        fn view(&self) -> View<()> {
+            let grid = |role, name: &str, style: Style| {
+                Node::new(Role::Group, name)
+                    .id(name)
+                    .grid_role(role)
+                    .styled(style)
+            };
+            let chip = |id: &str| {
+                let size = Style::default()
+                    .width(Length::Px(20.))
+                    .height(Length::Px(20.));
+                let button = Node::new(Role::Button, id).id(id).styled(size);
+                let cell = grid(GridRole::GridCell, &format!("{id} cell"), Style::default());
+                View::new(cell).children([View::new(button).on_press(())])
+            };
+            let row = grid(GridRole::Row, "row", Style::row());
+            let chips = grid(GridRole::Grid, "chips", Style::column());
+            View::new(Node::new(Role::Window, "test").styled(Style::column())).children([
+                View::new(chips)
+                    .children([View::new(row).children([chip("a"), chip("b")])])
+                    .roving_grid(),
+            ])
+        }
+    }
+
+    #[test]
+    fn an_arrow_key_moves_in_a_grid_while_the_redraw_is_put_off() {
+        let mut runtime = Runtime::new(Chips).unwrap();
+        let text = &mut Text::default();
+        runtime
+            .render_extended(WINDOW.0, WINDOW.1, &mut *text)
+            .unwrap();
+        runtime
+            .dispatch(Event::PointerDown { x: 5., y: 10. })
+            .unwrap();
+        runtime
+            .dispatch(Event::PointerUp { x: 5., y: 10. })
+            .unwrap();
+        assert_eq!(runtime.focused(), Some("a"));
+        let mut put_off = PutOff::default();
+        assert!(put_off.begin(Wait::For(Duration::from_secs(1)), Instant::now()));
+        runtime.wake().unwrap();
+        let right = Event::Edit {
+            key: EditKey::Right,
+            extend: false,
+            by_word: false,
+        };
+        input(&put_off, hits(&right), &mut runtime, WINDOW, text, |r| {
+            r.dispatch(right)
+        })
+        .unwrap();
+        assert_eq!(runtime.focused(), Some("b"));
+    }
+
+    #[test]
+    fn typed_text_makes_no_layout() {
+        let (mut runtime, put_off) = form(false);
+        let text = &mut Text::default();
+        runtime.wake().unwrap();
+        for event in [Event::Text("a".into()), Event::Backspace] {
+            input(&put_off, hits(&event), &mut runtime, WINDOW, text, |r| {
+                r.dispatch(event)
+            })
+            .unwrap();
+        }
+        assert_eq!(text.0, 0);
     }
 
     #[test]
