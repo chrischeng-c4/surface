@@ -309,7 +309,8 @@ never shrink. Staging buffers are released in two cases:
 All are freed with the renderer. Sizes and offsets are multiples of 4
 (`COPY_BUFFER_ALIGNMENT`).
 
-The vertex and instance data of one frame share one staging buffer. So their
+The vertex and instance data and the new glyphs of one frame share one staging
+buffer. Glyphs kept from a frame that failed count too. So their
 total must not be larger than the device's largest buffer (`max_buffer_size`,
 256 MiB with the default limits). A larger total is a wgpu validation error.
 The copy is not split, because no frame comes near this size.
@@ -352,12 +353,19 @@ There is one atlas for masks (1 byte for each pixel) and one for color glyphs
 (4 bytes). Each starts at 256 by 256 pixels. An atlas first takes the place of
 glyphs that the frame does not use. It grows only when the glyphs of one frame
 do not fit. Then both sides double, so it has room for four times as many
-glyphs. It never shrinks. From 256 to a limit of 8192 it can grow 5 times in
-the life of a renderer, and more than once in one frame.
+glyphs. It never shrinks. The limit is the largest texture of the adapter
+(`max_texture_dimension_2d`). With a limit of 8192 it can grow 5 times in the
+life of a renderer, and with 16384 it can grow 6 times. It can grow more than
+once in one frame.
 
 Growth creates a texture, a view and a bind group. The GPU copies the old atlas
 to the same place in the new one (`copy_texture_to_texture`). No glyph is
 rasterized or uploaded again.
+
+A frame with very many new glyphs leaves a large staging buffer, and the
+renderer keeps it with the memory that collects the bytes. For example, 1000
+glyphs of 56 by 56 pixels take about 14 MB, so the buffer has 16 MiB. Later
+small frames use it again.
 
 ### When the GPU is late
 

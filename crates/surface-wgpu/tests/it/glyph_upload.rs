@@ -81,9 +81,14 @@ fn page(characters: &[char]) -> ExtendedDisplayList {
     )
 }
 
+/// Two physical pixels for each logical one. 200 glyphs are then about 44 by 44
+/// pixels each. That is more than an atlas of 512 by 512 holds, so an atlas of
+/// 256 by 256 must grow twice for them.
+const SCALE: u32 = 2;
+
 fn pixels(renderer: &mut Renderer, list: &ExtendedDisplayList) -> Vec<u8> {
     renderer
-        .capture_extended(list, WIDTH, HEIGHT, 1.)
+        .capture_extended(list, WIDTH * SCALE, HEIGHT * SCALE, SCALE as f32)
         .unwrap()
         .rgba
 }
@@ -181,7 +186,7 @@ fn gpu_offscreen_typing_new_characters_creates_no_buffer() {
 }
 
 /// The glyphs of the second page do not fit the first atlas, and those of the
-/// first page are in use. So the atlas grows, more than once in this frame.
+/// first page are in use. So the atlas grows.
 #[test]
 #[ignore = "requires a native GPU; run explicitly, never skip a missing adapter"]
 fn gpu_offscreen_atlas_growth_uploads_no_glyph_again() {
@@ -214,10 +219,10 @@ fn gpu_offscreen_glyphs_have_the_same_pixels_after_atlas_growth() {
         let large = pixels(&mut grown, &all);
         assert!(pixels(&mut grown, &first) == before, "after the growth");
         assert!(pixels(&mut grown, &all) == large, "with a warm atlas");
-        // All growth in the first frame of a renderer.
+        // The first frame of a renderer, where the atlas grows twice.
         assert!(pixels(&mut renderer().await, &all) == large, "in one frame");
 
-        let line = (WIDTH * LINE * 4) as usize;
+        let line = (WIDTH * LINE * SCALE * SCALE * 4) as usize;
         for (index, text) in characters[..200].chunks(ROW).enumerate() {
             let list = ExtendedDisplayList::new(VIEWPORT, vec![row(index, text.iter().collect())]);
             let alone = pixels(&mut renderer().await, &list);
@@ -234,7 +239,7 @@ fn gpu_offscreen_glyphs_of_a_failed_frame_are_drawn_later() {
     const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgb10a2Unorm;
     pollster::block_on(async {
         let characters = characters();
-        // 200 glyphs, so the atlas also grows in the frame that fails.
+        // 200 glyphs, so the atlas also grows twice in the frame that fails.
         let list = page(&characters[..200]);
         let expected = pixels(&mut renderer_for(FORMAT).await, &list);
 
@@ -247,7 +252,7 @@ fn gpu_offscreen_glyphs_of_a_failed_frame_are_drawn_later() {
         let failing = ExtendedDisplayList::new(VIEWPORT, ops);
         for _ in 0..2 {
             renderer
-                .capture_extended(&failing, WIDTH, HEIGHT, 1.)
+                .capture_extended(&failing, WIDTH * SCALE, HEIGHT * SCALE, SCALE as f32)
                 .expect_err("the group is not supported");
         }
         assert!(pixels(&mut renderer, &list) == expected);
