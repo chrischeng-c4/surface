@@ -379,6 +379,26 @@ export const replacedContainerChecks = async ({ check, js, css, send, evaluate, 
   const kept = await evaluate(`${content}.scrollTop`);
   check("549 dialog in the header of a dialog: removed with the actions, the outer keeps its scroll position", top > 100 && Math.abs(kept - top) <= 1, `was ${top}, now ${kept}`);
 
+  // An element that an application registers under its own tag has a box of
+  // its own too, also around or inside one of ours.
+  const mine = (html) => html.replace(/(<\/?)surface-dialog\b/g, "$1my-dialog");
+  for (const [what, body, change] of [
+    ["my-dialog actions emptied", mine(long.dialog), ""],
+    ["my-dialog in the header of a surface-dialog", long.dialog.replace("</h2>", `</h2>${mine(inner("dialog"))}`), `${byId("in-dg")}.parentElement.remove();`],
+    ["surface-dialog in the header of a my-dialog", mine(long.dialog).replace("</h2>", `</h2>${inner("dialog")}`), `${byId("in-dg")}.parentElement.remove();`],
+  ]) {
+    await load("dialog", body);
+    await run(`customElements.define("my-dialog", class extends customElements.get("surface-dialog") {})`);
+    await run(openIt, 500);
+    await run(`${content}.style.overflowAnchor = "none"; ${content}.scrollTop = 500; ${byId("dg-ok")}.focus({ preventScroll: true })`);
+    const was = await evaluate(`${content}.scrollTop`);
+    check(`549 ${what}: scrolled before`, was > 100, `${was}`);
+    await run(`${change} host.querySelector("#dg > .sm-dialog__surface > .sm-dialog__actions").innerHTML = ""`);
+    const now = await evaluate(`${content}.scrollTop`);
+    check(`549 ${what}: keeps the scroll position`, Math.abs(now - was) <= 1, `was ${was}, now ${now}`);
+    check(`549 ${what}: the focus stays inside`, await evaluate(`host.querySelector("dialog").contains(document.activeElement)`), await evaluate("at()"));
+  }
+
   // The control case: the box of the outer overlay itself is replaced. The
   // new one starts at the top, also when the application scrolls it at once.
   await load("dialog", around.dialog[1]("dialog"));
