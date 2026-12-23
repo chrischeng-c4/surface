@@ -3,6 +3,10 @@
 //! for a drawable" in `docs/architecture.md`.
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::{Duration, Instant};
+#[cfg(not(target_arch = "wasm32"))]
+use surface::TextMeasurer;
+#[cfg(not(target_arch = "wasm32"))]
+use surface_app::{AppError, Application, Runtime};
 
 /// The GPU and the surface of the window. Only `configure` may block.
 pub(crate) trait Screen {
@@ -107,10 +111,25 @@ impl PutOff {
     }
 }
 
+/// Handle one input. `size` is the window in logical pixels.
+#[cfg(not(target_arch = "wasm32"))]
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn input<A: Application, T>(
+    _put_off: &PutOff,
+    runtime: &mut Runtime<A>,
+    _size: (f32, f32),
+    _text: &mut impl TextMeasurer,
+    action: impl FnOnce(&mut Runtime<A>) -> Result<T, AppError>,
+) -> Result<T, AppError> {
+    action(runtime)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{next_frame, next_wait, PutOff, Screen, Wait};
+    use super::{input, next_frame, next_wait, PutOff, Screen, Wait};
     use std::time::{Duration, Instant};
+    use surface::{Length, Node, Role, Style, TextMeasurer};
+    use surface_app::{Application, Event, Runtime, View};
 
     const OLD: (u32, u32) = (64, 64);
     const NEW: (u32, u32) = (96, 64);
@@ -197,6 +216,110 @@ mod tests {
         assert_eq!(screen.calls, ["release"]);
         let mut screen = stand(false, true);
         assert!(matches!(next_wait(&mut screen, NEW), Wait::For(_)));
+    }
+
+    /// A button that counts its presses. A wake or a press changes the view.
+    #[derive(Default)]
+    struct Counter {
+        presses: u32,
+        wakes: u32,
+        views: std::cell::Cell<u32>,
+    }
+    impl Application for Counter {
+        type Message = ();
+        fn update(&mut self, (): ()) {
+            self.presses += 1;
+        }
+        fn wake(&mut self) {
+            self.wakes += 1;
+        }
+        fn view(&self) -> View<()> {
+            self.views.set(self.views.get() + 1);
+            let text = format!("Add {} {}", self.presses, self.wakes);
+            let button = Node::new(Role::Button, &text)
+                .id("add")
+                .styled(Style::default().height(Length::Px(48.)));
+            View::new(Node::new(Role::Window, "test").styled(Style::column()))
+                .children([View::new(button).on_press(())])
+        }
+    }
+    /// Counts the layouts that measure text.
+    #[derive(Default)]
+    struct Text(u32);
+    impl TextMeasurer for Text {
+        fn measure(&mut self, text: &str, _: f32, _: Option<f32>) -> (f32, f32) {
+            self.0 += 1;
+            (text.len() as f32, 16.)
+        }
+    }
+    const WINDOW: (f32, f32) = (100., 140.);
+    const DOWN: Event = Event::PointerDown { x: 20., y: 20. };
+    const UP: Event = Event::PointerUp { x: 20., y: 20. };
+
+    fn shown() -> (Runtime<Counter>, Text, PutOff) {
+        let mut runtime = Runtime::new(Counter::default()).unwrap();
+        let mut text = Text::default();
+        runtime
+            .render_extended(WINDOW.0, WINDOW.1, &mut text)
+            .unwrap();
+        let mut put_off = PutOff::default();
+        assert!(put_off.begin(Wait::For(Duration::from_secs(1)), Instant::now()));
+        (runtime, text, put_off)
+    }
+
+    #[test]
+    fn a_tap_works_while_the_redraw_after_a_change_is_put_off() {
+        let (mut runtime, mut text, put_off) = shown();
+        let mut send = |runtime: &mut Runtime<Counter>, event| {
+            input(&put_off, runtime, WINDOW, &mut text, |r| r.dispatch(event)).unwrap()
+        };
+        // The app changes between the press and the release, and before a press.
+        send(&mut runtime, DOWN);
+        runtime.wake().unwrap();
+        assert!(
+            runtime.computed().is_none(),
+            "the change dropped the layout"
+        );
+        send(&mut runtime, UP);
+        assert_eq!(runtime.app().presses, 1);
+        // The press itself changed the view: a second tap follows at once.
+        send(&mut runtime, DOWN);
+        send(&mut runtime, UP);
+        assert_eq!(runtime.app().presses, 2);
+    }
+
+    #[test]
+    fn a_press_keeps_the_focus_of_its_control_while_the_redraw_is_put_off() {
+        let (mut runtime, mut text, put_off) = shown();
+        let mut send = |runtime: &mut Runtime<Counter>, event| {
+            input(&put_off, runtime, WINDOW, &mut text, |r| r.dispatch(event)).unwrap()
+        };
+        send(&mut runtime, DOWN);
+        send(&mut runtime, UP);
+        let focused = runtime.focused().map(str::to_owned);
+        assert_eq!(focused.as_deref(), Some("add"));
+        send(&mut runtime, DOWN);
+        assert_eq!(runtime.focused(), Some("add"));
+    }
+
+    #[test]
+    fn input_makes_no_layout_that_is_not_needed() {
+        let (mut runtime, mut text, mut put_off) = shown();
+        let first = text.0;
+        let hover = Event::PointerMove { x: 20., y: 20. };
+        input(&put_off, &mut runtime, WINDOW, &mut text, |r| {
+            r.dispatch(hover.clone())
+        })
+        .unwrap();
+        assert_eq!(text.0, first, "the layout was current");
+        // Without a redraw that is put off, the next redraw is near.
+        runtime.wake().unwrap();
+        put_off.begin(Wait::Ready, Instant::now());
+        input(&put_off, &mut runtime, WINDOW, &mut text, |r| {
+            r.dispatch(hover)
+        })
+        .unwrap();
+        assert_eq!(text.0, first);
     }
 
     /// Redraws are asked for every 0.2 ms, as for an app with much output.
