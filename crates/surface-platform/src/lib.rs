@@ -1380,6 +1380,16 @@ impl<A: Application> Host<A> {
             if let Some(now) = self.clock.now_ms() {
                 runtime.set_time(now);
             }
+            #[cfg(not(target_arch = "wasm32"))]
+            match (self.window.as_deref().map(drawable_size), &mut self.gpu) {
+                (Some((size, scale)), Some(gpu)) if size.width > 0 && size.height > 0 => {
+                    let size = (size.width as f32 / scale, size.height as f32 / scale);
+                    let text = &mut gpu.renderer.text;
+                    pacing::input(&self.redraw_put_off, &mut runtime, size, text, action)
+                }
+                _ => action(&mut runtime),
+            }
+            #[cfg(target_arch = "wasm32")]
             action(&mut runtime)
         };
         match result {

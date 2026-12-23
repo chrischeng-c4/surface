@@ -111,16 +111,20 @@ impl PutOff {
     }
 }
 
-/// Handle one input. `size` is the window in logical pixels.
+/// Handle one input. A change of the state dropped the layout, and a redraw
+/// that is put off makes no new one: input would hit nothing. `size` is the
+/// window in logical pixels.
 #[cfg(not(target_arch = "wasm32"))]
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn input<A: Application, T>(
-    _put_off: &PutOff,
+    put_off: &PutOff,
     runtime: &mut Runtime<A>,
-    _size: (f32, f32),
-    _text: &mut impl TextMeasurer,
+    size: (f32, f32),
+    text: &mut impl TextMeasurer,
     action: impl FnOnce(&mut Runtime<A>) -> Result<T, AppError>,
 ) -> Result<T, AppError> {
+    if put_off.waits() && runtime.computed().is_none() {
+        runtime.render_extended(size.0, size.1, text)?;
+    }
     action(runtime)
 }
 
