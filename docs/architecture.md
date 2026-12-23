@@ -377,9 +377,14 @@ On macOS a small thread, `surface-acquire`, calls `get_current_texture`.
   frames than the display shows does one layout for each shown frame, as
   before, and not one for each request.
 - A change of the state drops the layout, and a redraw that is put off makes no
-  new one. So input that arrives meanwhile first lays out the current state. A
-  quick tap whose press changes the state still finds its button. This costs one
-  layout for a change that is followed by input, and none without input.
+  new one. So pointer, touch and wheel input that arrives meanwhile first lays
+  out the current state, also after a change of the window size. A quick tap
+  whose press changes the state still finds its button. This costs one layout
+  for a change that is followed by such input, and none without it.
+- Keys and text input need no layout and make none. A layout between the two
+  events of one IME commit would end the composition early and lose the text.
+- The action of a screen reader names a node of the last published tree. While a
+  redraw is put off after a change, such an action is still rejected.
 - After 100 ms without an answer, redraws run again without the GPU work, as
   for a late GPU and at the same pace. So the title, the held wakes and the
   accessibility tree go on while a display sleeps.
