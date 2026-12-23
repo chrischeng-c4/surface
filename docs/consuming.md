@@ -39,7 +39,9 @@ version, read [v0.18.0](#upgrading-to-v0180) too. What to do:
   needs the new markup from the builder: `role="option"`, `aria-selected` and
   `data-sm-dial-step` are gone. The classes `sm-time-picker__dial`,
   `__dial-hand`, `__dial-mark`, `__dial-mark--active` and the attribute
-  `data-sm-dial-value` stay. Check your CSS, tests and snapshots of the dial.
+  `data-sm-dial-value` stay. The hand and the marks are SVG parts now: use
+  `stroke` and `fill` for them, not `background` and `color`. Check your CSS,
+  tests and snapshots of the dial.
   See [time picker: the fields are the control](#time-picker-the-fields-are-the-control).
 - The scroll mode of the HTML time picker has an hour and a minute column, and
   a period column in the 12 hour form. Before, it looked and worked like the
@@ -56,18 +58,24 @@ version, read [v0.18.0](#upgrading-to-v0180) too. What to do:
   Know these points:
   - A redraw can be put off until a frame can be shown. Layout and drawing run
     then, with the newest state, and states in between are not drawn.
+  - Input that arrives meanwhile meets the layout of the current state, as
+    before. An action of a screen reader right after a change can be rejected
+    until the next redraw (feature `macos-accessibility`).
   - With `wake_on_redraw`, a held `Application::wake` waits for that redraw too.
     After 100 ms without a drawable, or while the GPU is late, such redraws run
     without a frame, about 60 times a second at most. `wake_is_urgent` still
     runs at once.
   - On macOS the host has one more thread, `surface-acquire`.
+  - With the feature `devtools`, `Page.screenshot` draws the current state, which
+    may not be on screen yet.
   - See [When the GPU is late](architecture.md#when-the-gpu-is-late) and
     [Waiting for a drawable](architecture.md#waiting-for-a-drawable), also for
     what can still wait.
 - `surface-wgpu` reuses its GPU buffers between frames, so a normal frame
   creates none. The new public method `Renderer::gpu_buffers_created` counts the
   buffers made so far, for a test or a diagnosis.
-- The native host sends the IME candidate area only when it changes.
+- The native host sends the IME candidate area only when the area or the scale of
+  the window changes, or after text input was switched or moved to another field.
 
 The `wasm-bindgen` pin does not change: it stays `=0.2.130`.
 
