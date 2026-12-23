@@ -1,6 +1,7 @@
 //! Gets the next drawable on a thread of its own, so the window thread can
 //! handle input meanwhile (issue 585). See "Waiting for a drawable" in
 //! `docs/architecture.md`.
+use crate::pacing::Wait;
 use std::{
     panic::{catch_unwind, resume_unwind, AssertUnwindSafe},
     sync::{
@@ -75,8 +76,7 @@ impl<F: Send + 'static> Acquirer<F> {
                         std::mem::replace(&mut *slot, Slot::Ready(frame))
                     };
                     answer.ready.notify_one();
-                    // Not under the lock: on macOS this waits for the window
-                    // thread.
+                    // Not under the lock: `wake` is code of the caller.
                     if matches!(old, Slot::Asked { missed: true, .. }) {
                         wake();
                     }
@@ -94,6 +94,15 @@ impl<F: Send + 'static> Acquirer<F> {
                 .checked_sub(since.elapsed())
                 .filter(|left| !left.is_zero()),
             _ => None,
+        }
+    }
+
+    /// What the next redraw can expect.
+    pub(crate) fn expect(&self) -> Wait {
+        match self.put_off() {
+            Some(left) => Wait::For(left),
+            None if matches!(*self.shared.lock(), Slot::Asked { .. }) => Wait::Late,
+            None => Wait::Ready,
         }
     }
 
@@ -161,39 +170,10 @@ impl<F> Drop for Acquirer<F> {
     }
 }
 
-/// The redraw that waits for a drawable.
-#[derive(Default)]
-pub(crate) struct PutOff(Option<Instant>);
-
-impl PutOff {
-    /// True when the redraw that starts now must wait. The wake of
-    /// `acquirer`, or `poll` when the display is late, asks for it again.
-    pub(crate) fn begin<F: Send + 'static>(&mut self, acquirer: Option<&Acquirer<F>>) -> bool {
-        self.0 = acquirer
-            .and_then(Acquirer::put_off)
-            .map(|left| Instant::now() + left);
-        self.0.is_some()
-    }
-
-    pub(crate) fn waits(&self) -> bool {
-        self.0.is_some()
-    }
-
-    /// How long the event loop may sleep. Calls `redraw` when the time is up.
-    pub(crate) fn poll(&mut self, redraw: impl FnOnce()) -> Option<Duration> {
-        let left = self.0?.saturating_duration_since(Instant::now());
-        if !left.is_zero() {
-            return Some(left);
-        }
-        self.0 = None;
-        redraw();
-        None
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::Acquirer;
+    use crate::pacing::Wait;
     use std::{
         panic::{catch_unwind, AssertUnwindSafe},
         sync::{
@@ -305,6 +285,18 @@ mod tests {
         // The next request has its own time.
         assert!(d.acquirer.put_off().is_some());
         assert_eq!(d.asked.load(SeqCst), 2);
+    }
+
+    #[test]
+    fn a_redraw_knows_what_the_display_owes() {
+        let d = display();
+        assert!(matches!(d.acquirer.expect(), Wait::For(_)));
+        std::thread::sleep(super::PATIENCE + Duration::from_millis(20));
+        assert_eq!(d.acquirer.expect(), Wait::Late);
+        d.frames.send(7).unwrap();
+        d.woken.recv_timeout(LONG).unwrap();
+        assert_eq!(d.acquirer.expect(), Wait::Ready);
+        assert_eq!(d.acquirer.take(), Some(7));
     }
 
     #[test]
@@ -467,16 +459,18 @@ mod tests {
             }
         });
         let acquirer = Acquirer::new(vsync, request_redraw.clone()).unwrap();
-        let mut put_off = super::PutOff::default();
+        let mut put_off = crate::pacing::PutOff::default();
         let (mut late, mut layouts, mut frames) = (Vec::new(), 0, 0);
         request_redraw();
         while late.len() < 140 {
-            let sleep = put_off.poll(&request_redraw).unwrap_or(LONG);
+            let sleep = put_off
+                .poll(Instant::now(), &request_redraw)
+                .unwrap_or(LONG);
             match inbox.recv_timeout(sleep) {
                 Ok(Event::Input(sent)) => late.push(sent.elapsed()),
                 Ok(Event::Redraw) => {
                     asked.store(false, SeqCst);
-                    if !waits && put_off.begin(Some(&acquirer)) {
+                    if !waits && put_off.begin(acquirer.expect(), Instant::now()) {
                         continue;
                     }
                     layouts += 1;

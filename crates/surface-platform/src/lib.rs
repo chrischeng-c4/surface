@@ -35,7 +35,6 @@ mod macos_layer;
 #[cfg(target_os = "macos")]
 mod macos_menu;
 mod motion;
-#[cfg_attr(not(test), allow(dead_code))]
 mod pacing;
 // The web host uses only its click count.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
@@ -176,8 +175,13 @@ struct PresentedFrame {
     scale: f32,
 }
 impl Gpu {
+    /// The window is only borrowed: nothing here, and no thread or callback
+    /// that outlives this, may keep it open after the host drops it. `redraw`
+    /// asks for a redraw from any thread.
     async fn new(
-        window: Arc<Window>,
+        window: &Window,
+        #[cfg(not(target_os = "macos"))] target: Arc<Window>,
+        #[cfg(not(target_arch = "wasm32"))] redraw: impl Fn() + Clone + Send + Sync + 'static,
         cache: RasterCacheLimits,
         fonts: host_config::AppFonts,
         #[cfg(target_os = "macos")] slot: Option<NativeLayerSlot>,
@@ -185,16 +189,22 @@ impl Gpu {
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
         #[cfg(target_os = "macos")]
         let composition = slot
-            .map(|slot| macos_layer::Composition::new(&window, slot))
+            .map(|slot| macos_layer::Composition::new(window, slot))
             .transpose()?;
         #[cfg(target_os = "macos")]
         let native_layer = composition.is_some();
         #[cfg(not(target_os = "macos"))]
         let native_layer = false;
+        #[cfg(target_os = "macos")]
         let window_surface = || {
-            instance
-                .create_surface(window.clone())
-                .map_err(|e| HostError(e.to_string()))
+            // SAFETY: the view is valid now. The Metal backend takes its layer
+            // here, retains it and does not use the view again.
+            unsafe {
+                let target = wgpu::SurfaceTargetUnsafe::from_window(window)
+                    .map_err(|e| HostError(e.to_string()))?;
+                instance.create_surface_unsafe(target)
+            }
+            .map_err(|e| HostError(e.to_string()))
         };
         #[cfg(target_os = "macos")]
         let surface = match &composition {
@@ -202,11 +212,13 @@ impl Gpu {
             None => window_surface()?,
         };
         #[cfg(not(target_os = "macos"))]
-        let surface = window_surface()?;
+        let surface = instance
+            .create_surface(target)
+            .map_err(|e| HostError(e.to_string()))?;
         let adapter = Renderer::request(&instance, Some(&surface))
             .await
             .map_err(|e| HostError(e.to_string()))?;
-        let (size, _) = drawable_size(&window);
+        let (size, _) = drawable_size(window);
         let mut config = surface
             .get_default_config(&adapter, size.width.max(1), size.height.max(1))
             .ok_or_else(|| HostError("no surface configuration".to_owned()))?;
@@ -235,20 +247,14 @@ impl Gpu {
         fonts.install(&mut renderer.text);
         surface.configure(&renderer.device, &config);
         #[cfg(not(target_arch = "wasm32"))]
-        let gate = {
-            let window = window.clone();
-            frame_gate::FrameGate::new(move || window.request_redraw())
-        };
+        let gate = frame_gate::FrameGate::new(redraw.clone());
         #[cfg(target_os = "macos")]
         let surface = Arc::new(surface);
         #[cfg(target_os = "macos")]
         let drawables = {
             let surface = surface.clone();
-            acquire::Acquirer::new(
-                move || surface.get_current_texture(),
-                move || window.request_redraw(),
-            )
-            .map_err(|e| HostError(e.to_string()))?
+            acquire::Acquirer::new(move || surface.get_current_texture(), redraw)
+                .map_err(|e| HostError(e.to_string()))?
         };
         Ok(Self {
             surface,
@@ -263,22 +269,6 @@ impl Gpu {
             composition,
         })
     }
-    /// The next drawable, or `None` when the display does not have one yet. A
-    /// redraw follows then.
-    fn drawable(&self) -> Option<Result<wgpu::SurfaceTexture, wgpu::SurfaceError>> {
-        #[cfg(target_os = "macos")]
-        return self.drawables.take();
-        #[cfg(not(target_os = "macos"))]
-        Some(self.surface.get_current_texture())
-    }
-    /// Drop a drawable of the old size. False while the display still owes one:
-    /// the surface must not be configured then, and a redraw follows.
-    fn release_drawable(&self) -> bool {
-        #[cfg(target_os = "macos")]
-        return self.drawables.release();
-        #[cfg(not(target_os = "macos"))]
-        true
-    }
     fn resize(&mut self, width: u32, height: u32) {
         if width == 0 || height == 0 {
             return;
@@ -286,6 +276,44 @@ impl Gpu {
         self.config.width = width;
         self.config.height = height;
         self.surface.configure(&self.renderer.device, &self.config);
+    }
+}
+impl pacing::Screen for Gpu {
+    type Frame = Result<wgpu::SurfaceTexture, wgpu::SurfaceError>;
+    fn size(&self) -> (u32, u32) {
+        (self.config.width, self.config.height)
+    }
+    fn admit(&mut self, configure: bool) -> bool {
+        // The modal loop of a window drag gives no turn to look again.
+        #[cfg(not(target_arch = "wasm32"))]
+        return (cfg!(windows) && configure) || self.gate.admit(&mut self.renderer, configure);
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = configure;
+            true
+        }
+    }
+    fn release(&mut self) -> bool {
+        #[cfg(target_os = "macos")]
+        return self.drawables.release();
+        #[cfg(not(target_os = "macos"))]
+        true
+    }
+    fn configure(&mut self, (width, height): (u32, u32)) {
+        self.resize(width, height);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn display(&mut self) -> pacing::Wait {
+        #[cfg(target_os = "macos")]
+        return self.drawables.expect();
+        #[cfg(not(target_os = "macos"))]
+        pacing::Wait::Ready
+    }
+    fn frame(&mut self) -> Option<Self::Frame> {
+        #[cfg(target_os = "macos")]
+        return self.drawables.take();
+        #[cfg(not(target_os = "macos"))]
+        Some(self.surface.get_current_texture())
     }
 }
 #[cfg(not(target_arch = "wasm32"))]
@@ -322,6 +350,9 @@ unsafe impl Send for SendProxy {}
 unsafe impl Sync for SendProxy {}
 enum UserEvent {
     Wake,
+    /// The GPU or the display can take a frame that a redraw went without.
+    #[cfg(not(target_arch = "wasm32"))]
+    Redraw,
     #[cfg(not(target_arch = "wasm32"))]
     ToggleFullscreen,
     #[cfg(target_os = "macos")]
@@ -387,8 +418,8 @@ struct Host<A: Application> {
     #[cfg(target_os = "macos")]
     file_open: Option<macos_file_open::MacFileOpen>,
     gpu: Option<Gpu>,
-    #[cfg(target_os = "macos")]
-    redraw_put_off: acquire::PutOff,
+    #[cfg(not(target_arch = "wasm32"))]
+    redraw_put_off: pacing::PutOff,
     window: Option<Arc<Window>>,
     last_title: String,
     #[cfg_attr(
@@ -483,8 +514,8 @@ impl<A: Application> Host<A> {
             #[cfg(target_os = "macos")]
             file_open,
             gpu: None,
-            #[cfg(target_os = "macos")]
-            redraw_put_off: acquire::PutOff::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            redraw_put_off: pacing::PutOff::default(),
             window: None,
             last_title: String::new(),
             proxy,
@@ -1178,7 +1209,7 @@ impl<A: Application> Host<A> {
     /// Draw when the caret is due to blink. Returns the time until then.
     fn poll_caret_blink(&mut self) -> Option<std::time::Duration> {
         // The redraw that is put off draws the caret too.
-        #[cfg(target_os = "macos")]
+        #[cfg(not(target_arch = "wasm32"))]
         if self.redraw_put_off.waits() {
             return None;
         }
@@ -1210,21 +1241,20 @@ impl<A: Application> Host<A> {
     /// Draw one frame. A held wake runs first, so no input event can fall
     /// between its rebuild and the layout of this frame.
     fn redraw_requested(&mut self, event_loop: &ActiveEventLoop) {
-        #[cfg(target_os = "macos")]
-        {
-            // More work now would not be shown sooner. A drawable, or
-            // `about_to_wait` when it is late, asks for this redraw again.
-            let drawables = self
-                .gpu
-                .as_ref()
-                .filter(|_| self.can_wake_on_redraw())
-                .map(|gpu| &gpu.drawables);
-            if self.redraw_put_off.begin(drawables) {
-                #[cfg(feature = "devtools")]
-                {
-                    self.redraw_pending = true;
+        #[cfg(not(target_arch = "wasm32"))]
+        if let (Some(window), Some(gpu)) = (&self.window, &mut self.gpu) {
+            // More work now would not be shown sooner. The GPU, the display or
+            // `about_to_wait` asks for this redraw again.
+            let (size, _) = drawable_size(window);
+            if size.width > 0 && size.height > 0 {
+                let wait = pacing::next_wait(gpu, (size.width, size.height));
+                if self.redraw_put_off.begin(wait, std::time::Instant::now()) {
+                    #[cfg(feature = "devtools")]
+                    {
+                        self.redraw_pending = true;
+                    }
+                    return;
                 }
-                return;
             }
         }
         // Ask the window about its state only while a wake is held.
@@ -1593,7 +1623,6 @@ impl<A: Application> Host<A> {
         if let Some(composition) = &gpu.composition {
             composition.resize(f64::from(scale));
         }
-        let reconfigure = gpu.config.width != size.width || gpu.config.height != size.height;
         let (result, animating) = {
             let mut runtime = self.runtime.borrow_mut();
             if let Some(now) = self.clock.now_ms() {
@@ -1622,19 +1651,10 @@ impl<A: Application> Host<A> {
         // Layout ran, so input meets the current geometry. While the GPU is
         // late or the display has no drawable yet, only the GPU work is
         // skipped. A redraw follows, which draws the newest state.
-        #[cfg(not(target_arch = "wasm32"))]
-        let admitted = gpu.gate.admit(&mut gpu.renderer, reconfigure);
-        #[cfg(target_arch = "wasm32")]
-        let admitted = true;
-        let frame = if !admitted || (reconfigure && !gpu.release_drawable()) {
-            None
-        } else {
-            if reconfigure {
-                gpu.resize(size.width, size.height);
-            }
-            gpu.drawable()
-        };
+        let frame = pacing::next_frame(gpu, (size.width, size.height));
         let Some(frame) = frame else {
+            #[cfg(not(target_arch = "wasm32"))]
+            self.redraw_put_off.skipped(std::time::Instant::now());
             #[cfg(all(feature = "devtools", not(target_arch = "wasm32")))]
             {
                 self.redraw_pending = true;
@@ -1967,8 +1987,16 @@ impl<A: Application> ApplicationHandler<UserEvent> for Host<A> {
         }
         host_preferences::refresh(&mut self.runtime.borrow_mut());
         #[cfg(not(target_arch = "wasm32"))]
+        let proxy = self.proxy.clone();
+        #[cfg(not(target_arch = "wasm32"))]
         match pollster::block_on(Gpu::new(
-            window,
+            &window,
+            #[cfg(not(target_os = "macos"))]
+            window.clone(),
+            move || {
+                // After the end of the app there is nothing to draw.
+                let _ = proxy.send_event(UserEvent::Redraw);
+            },
             self.config.raster_cache,
             self.config.fonts.clone(),
             #[cfg(target_os = "macos")]
@@ -1990,7 +2018,9 @@ impl<A: Application> ApplicationHandler<UserEvent> for Host<A> {
             let cache = self.config.raster_cache;
             let fonts = self.config.fonts.clone();
             wasm_bindgen_futures::spawn_local(async move {
-                let result = Gpu::new(window, cache, fonts).await.map(Box::new);
+                let result = Gpu::new(&window, window.clone(), cache, fonts)
+                    .await
+                    .map(Box::new);
                 let _ = proxy.send_event(UserEvent::Ready(result));
             });
         }
@@ -1998,6 +2028,12 @@ impl<A: Application> ApplicationHandler<UserEvent> for Host<A> {
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
         match event {
             UserEvent::Wake => self.wake_app(event_loop),
+            #[cfg(not(target_arch = "wasm32"))]
+            UserEvent::Redraw => {
+                if let Some(window) = &self.window {
+                    window.request_redraw();
+                }
+            }
             #[cfg(not(target_arch = "wasm32"))]
             UserEvent::ToggleFullscreen => {
                 if let Some(window) = self.window.as_ref().filter(|_| !self.closing) {
@@ -2119,13 +2155,13 @@ impl<A: Application> ApplicationHandler<UserEvent> for Host<A> {
                 (a, b) => a.or(b),
             }
         };
-        #[cfg(target_os = "macos")]
-        let put_off = self.redraw_put_off.poll(|| {
+        #[cfg(not(target_arch = "wasm32"))]
+        let put_off = self.redraw_put_off.poll(std::time::Instant::now(), || {
             if let Some(window) = &self.window {
                 window.request_redraw();
             }
         });
-        #[cfg(target_os = "macos")]
+        #[cfg(not(target_arch = "wasm32"))]
         let sleep = match (sleep, put_off) {
             (Some(a), Some(b)) => Some(a.min(b)),
             (a, b) => a.or(b),
@@ -2669,6 +2705,10 @@ fn run_native<A: Application>(
         }
         trace.finish();
     }
+    // A request without an answer still uses the surface. Its layer looks at
+    // the layer of the window when it goes, so it goes after the window.
+    #[cfg(target_os = "macos")]
+    let surface = host.gpu.as_ref().map(|gpu| gpu.surface.clone());
     host.gpu = None;
     #[cfg(target_os = "macos")]
     if let Some(mut file_open) = host.file_open.take() {
@@ -2683,6 +2723,8 @@ fn run_native<A: Application>(
         let state = if window.strong_count() == 0 { 1 } else { 2 };
         WINDOW_RELEASED.store(state, std::sync::atomic::Ordering::SeqCst);
     }
+    #[cfg(target_os = "macos")]
+    drop(surface);
     result.map_err(|e| HostError(e.to_string()))?;
     if let Some(error) = host.error {
         return Err(error);

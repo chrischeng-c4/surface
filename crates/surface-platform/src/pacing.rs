@@ -48,15 +48,28 @@ pub(crate) enum Wait {
 
 /// What a redraw that starts now can expect.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn next_wait<S: Screen>(screen: &mut S, _size: (u32, u32)) -> Wait {
-    screen.display()
+pub(crate) fn next_wait<S: Screen>(screen: &mut S, size: (u32, u32)) -> Wait {
+    let configure = screen.size() != size;
+    if !screen.admit(configure) {
+        Wait::Late
+    } else if configure && screen.release() {
+        Wait::Ready
+    } else {
+        screen.display()
+    }
 }
+
+/// The time between two redraws that cannot show a frame: about 60 a second,
+/// as for the held wakes of a hidden window.
+#[cfg(not(target_arch = "wasm32"))]
+const PACE: Duration = Duration::from_micros(16_667);
 
 /// The redraw that waits for the GPU or the display.
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Default)]
 pub(crate) struct PutOff {
     until: Option<Instant>,
+    skipped: Option<Instant>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -66,13 +79,16 @@ impl PutOff {
     pub(crate) fn begin(&mut self, wait: Wait, now: Instant) -> bool {
         self.until = match wait {
             Wait::For(left) => Some(now + left),
-            Wait::Ready | Wait::Late => None,
+            Wait::Late => self.skipped.map(|at| at + PACE).filter(|at| *at > now),
+            Wait::Ready => None,
         };
         self.until.is_some()
     }
 
     /// A redraw ran without the GPU work.
-    pub(crate) fn skipped(&mut self, _now: Instant) {}
+    pub(crate) fn skipped(&mut self, now: Instant) {
+        self.skipped = Some(now);
+    }
 
     pub(crate) fn waits(&self) -> bool {
         self.until.is_some()
