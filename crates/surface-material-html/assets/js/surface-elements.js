@@ -1266,8 +1266,8 @@ function followFocus(host, signal) {
       overlayFocus.set(host, {
         control,
         owner: control.closest(OVERLAY_HOSTS),
-        // A control beside the box, such as an action of a dialog, too.
-        box: control.closest(boxes) || host.querySelector(boxes),
+        // The box of this overlay, not of one inside it.
+        box: Array.from(host.querySelectorAll(boxes)).find((el) => el.closest(OVERLAY_HOSTS) === host) ?? null,
       });
     }
   };
