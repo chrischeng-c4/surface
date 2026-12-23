@@ -340,6 +340,52 @@ export const replacedContainerChecks = async ({ check, js, css, send, evaluate, 
     check(`549 ${what}: the focus stays inside`, await evaluate(`host.querySelector("dialog").contains(document.activeElement)`), await evaluate("at()"));
   }
 
+  // An overlay inside a scrolled one has the focus and leaves the page: the
+  // box of the outer one decides about its position, not the box of the inner.
+  const inner = (kind) => cases[kind].replace(/ (id|for|aria-labelledby|data-sm-[a-z]+-id)="/g, "$&in-");
+  const innerId = { dialog: "in-dg", sheet: "in-sh", drawer: "in-dr" };
+  const around = {
+    dialog: [".sm-dialog__content", (kind) => long.dialog.replace(rows, rows + inner(kind))],
+    sheet: [".sm-sheet__surface", (kind) => long.sheet.replace(rows, rows + inner(kind))],
+    drawer: [".sm-drawer__panel", (kind) => long.drawer.replace(links, `${links}<li>${inner(kind)}</li>`)],
+  };
+  const openInner = async (kind, box) => {
+    await run(openIt, 500);
+    await run(`${box}.style.overflowAnchor = "none"; ${box}.scrollTop = 500`);
+    await run(`${byId(innerId[kind])}.showModal(); ${byId(innerId[kind])}.querySelector("input, a[href], button").focus({ preventScroll: true })`);
+  };
+  for (const [outer, kind] of [["dialog", "dialog"], ["dialog", "sheet"], ["dialog", "drawer"], ["sheet", "dialog"], ["drawer", "dialog"]]) {
+    const what = `${kind} in a ${outer}`;
+    const [scroller, body] = around[outer];
+    const box = `host.querySelector("${scroller}")`;
+    await load(outer, body(kind));
+    await openInner(kind, box);
+    const was = await evaluate(`${box}.scrollTop`);
+    check(`549 ${what}: scrolled before`, was > 100, `${was}`);
+    check(`549 ${what}: the inner one has the focus`, await evaluate(`${byId(innerId[kind])}.contains(document.activeElement)`), await evaluate("at()"));
+    await run(`${byId(innerId[kind])}.parentElement.remove()`);
+    const now = await evaluate(`${box}.scrollTop`);
+    const most = await evaluate(`${box}.scrollHeight - ${box}.clientHeight`);
+    check(`549 ${what}: removed, the outer keeps its scroll position`, Math.abs(now - Math.min(was, most)) <= 1, `was ${was}, now ${now}`);
+    check(`549 ${what}: removed, the focus stays inside`, await evaluate(`host.querySelector("dialog").contains(document.activeElement)`), await evaluate("at()"));
+  }
+  // The box of an inner overlay before the outer one in document order.
+  const content = `host.querySelector("#dg > .sm-dialog__surface > .sm-dialog__content")`;
+  await load("dialog", long.dialog.replace("</h2>", `</h2>${inner("dialog")}`));
+  await run(openIt, 500);
+  await run(`${content}.style.overflowAnchor = "none"; ${content}.scrollTop = 500; ${byId("dg-ok")}.focus({ preventScroll: true })`);
+  const top = await evaluate(`${content}.scrollTop`);
+  await run(`${byId("in-dg")}.parentElement.remove(); host.querySelector(".sm-dialog__actions").innerHTML = ""`);
+  const kept = await evaluate(`${content}.scrollTop`);
+  check("549 dialog in the header of a dialog: removed with the actions, the outer keeps its scroll position", top > 100 && Math.abs(kept - top) <= 1, `was ${top}, now ${kept}`);
+
+  // The control case: the box of the outer overlay itself is replaced. The
+  // new one starts at the top, also when the application scrolls it at once.
+  await load("dialog", around.dialog[1]("dialog"));
+  await openInner("dialog", content);
+  await run(`const next = fresh(".sm-dialog__content"); next.querySelector("surface-dialog").remove(); ${content}.replaceWith(next); next.scrollTop = 300`);
+  is("dialog in a dialog: a new outer box starts at the top", await evaluate(`${content}.scrollTop`), 0);
+
   // A tooltip that waits, and its button changes.
   const hover = async (selector) => {
     const [x, y] = await center(selector);
