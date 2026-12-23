@@ -379,7 +379,8 @@ before it gets the drawable (issue 587):
   last size.
 - A size that equals the configured one gives no configure.
 - `Lost` or `Outdated` means that the surface must be configured again. The same
-  redraw does that, asks for a drawable once more and draws. While a frame is
+  redraw does that, asks for a drawable once more and draws when it gets one. If
+  not, a later redraw draws. While a frame is
   still in flight, the redraw is skipped and a later one configures, as for a
   new size. Windows does not skip it and waits for the GPU.
 - In a browser the host changes the size of the canvas nowhere else. When the
