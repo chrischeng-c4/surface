@@ -267,12 +267,9 @@ mod tests {
                 .children([View::new(button).on_press(())])
         }
     }
-    /// Counts the layouts that measure text.
-    #[derive(Default)]
-    struct Text(u32);
+    struct Text;
     impl TextMeasurer for Text {
         fn measure(&mut self, text: &str, _: f32, _: Option<f32>) -> (f32, f32) {
-            self.0 += 1;
             (text.len() as f32, 16.)
         }
     }
@@ -282,7 +279,7 @@ mod tests {
 
     fn shown() -> (Runtime<Counter>, Text, PutOff) {
         let mut runtime = Runtime::new(Counter::default()).unwrap();
-        let mut text = Text::default();
+        let mut text = Text;
         runtime
             .render_extended(WINDOW.0, WINDOW.1, &mut text)
             .unwrap();
@@ -345,21 +342,24 @@ mod tests {
     #[test]
     fn input_makes_no_layout_that_is_not_needed() {
         let (mut runtime, mut text, mut put_off) = shown();
-        let first = text.0;
         let hover = Event::PointerMove { x: 20., y: 20. };
+        // A new layout has new nodes, made while the old ones are still there.
+        let nodes = |r: &Runtime<Counter>| r.computed().map(|layout| layout.nodes.as_ptr());
+        let shown = nodes(&runtime);
+        assert!(shown.is_some());
         input(&put_off, true, &mut runtime, WINDOW, &mut text, |r| {
+            assert_eq!(nodes(r), shown, "the layout was current");
             r.dispatch(hover.clone())
         })
         .unwrap();
-        assert_eq!(text.0, first, "the layout was current");
         // Without a redraw that is put off, the next redraw is near.
         runtime.wake().unwrap();
         put_off.begin(Wait::Ready, Instant::now());
         input(&put_off, true, &mut runtime, WINDOW, &mut text, |r| {
+            assert!(r.computed().is_none());
             r.dispatch(hover)
         })
         .unwrap();
-        assert_eq!(text.0, first);
     }
 
     #[derive(Clone)]
@@ -438,7 +438,7 @@ mod tests {
         })
         .unwrap();
         runtime
-            .render_extended(WINDOW.0, WINDOW.1, &mut Text::default())
+            .render_extended(WINDOW.0, WINDOW.1, &mut Text)
             .unwrap();
         let mut put_off = PutOff::default();
         assert!(put_off.begin(Wait::For(Duration::from_secs(1)), Instant::now()));
@@ -448,7 +448,7 @@ mod tests {
     #[test]
     fn touch_wheel_and_raw_input_work_while_the_redraw_is_put_off() {
         let (mut runtime, put_off) = form(false);
-        let text = &mut Text::default();
+        let text = &mut Text;
         for event in [
             Event::PointerDown { x: 5., y: 30. },
             Event::PointerUp { x: 5., y: 30. },
@@ -512,7 +512,7 @@ mod tests {
     #[test]
     fn an_arrow_key_moves_in_a_grid_while_the_redraw_is_put_off() {
         let mut runtime = Runtime::new(Chips).unwrap();
-        let text = &mut Text::default();
+        let text = &mut Text;
         runtime
             .render_extended(WINDOW.0, WINDOW.1, &mut *text)
             .unwrap();
@@ -546,7 +546,7 @@ mod tests {
     #[test]
     fn typed_text_makes_no_layout() {
         let (mut runtime, put_off) = form(false);
-        let text = &mut Text::default();
+        let text = &mut Text;
         runtime.wake().unwrap();
         for event in [Event::Text("a".into()), Event::Backspace] {
             input(
@@ -555,11 +555,13 @@ mod tests {
                 &mut runtime,
                 WINDOW,
                 text,
-                |r| r.dispatch(event),
+                |r| {
+                    assert!(r.computed().is_none());
+                    r.dispatch(event)
+                },
             )
             .unwrap();
         }
-        assert_eq!(text.0, 0);
     }
 
     #[test]
@@ -571,14 +573,9 @@ mod tests {
             position: (150., 50.),
             ..RAW
         };
-        input(
-            &put_off,
-            true,
-            &mut runtime,
-            (200., 140.),
-            &mut Text::default(),
-            |r| r.try_pointer_input(press),
-        )
+        input(&put_off, true, &mut runtime, (200., 140.), &mut Text, |r| {
+            r.try_pointer_input(press)
+        })
         .unwrap();
         assert_eq!(runtime.app().raws, 1);
     }
@@ -599,7 +596,7 @@ mod tests {
             })
         };
         let send = |runtime: &mut Runtime<Form>, event: Event| {
-            let text = &mut Text::default();
+            let text = &mut Text;
             input(&put_off, needs_layout(&event), runtime, WINDOW, text, |r| {
                 r.dispatch(event)
             })
