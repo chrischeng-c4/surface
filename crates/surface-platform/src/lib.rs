@@ -35,6 +35,8 @@ mod macos_layer;
 #[cfg(target_os = "macos")]
 mod macos_menu;
 mod motion;
+#[cfg_attr(not(test), allow(dead_code))]
+mod pacing;
 // The web host uses only its click count.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 mod pointer_route;

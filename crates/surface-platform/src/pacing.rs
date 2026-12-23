@@ -1,0 +1,231 @@
+//! The steps of a redraw that reach for the GPU and the display, and when a
+//! redraw waits for them (issue 585). See "When the GPU is late" and "Waiting
+//! for a drawable" in `docs/architecture.md`.
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::{Duration, Instant};
+
+/// The GPU and the surface of the window. Only `configure` may block.
+pub(crate) trait Screen {
+    type Frame;
+    /// The configured size.
+    fn size(&self) -> (u32, u32);
+    /// False while the GPU is late. `configure`: the size must change first.
+    fn admit(&mut self, configure: bool) -> bool;
+    /// Drop a drawable of the old size. False while a request is open: the
+    /// surface must not be configured then.
+    fn release(&mut self) -> bool;
+    fn configure(&mut self, size: (u32, u32));
+    /// Ask the display for a drawable.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn display(&mut self) -> Wait;
+    /// The next drawable, or `None` when it is not there yet.
+    fn frame(&mut self) -> Option<Self::Frame>;
+}
+
+/// The frame to draw now, or `None` when only the GPU work is skipped. A
+/// redraw follows then.
+pub(crate) fn next_frame<S: Screen>(screen: &mut S, size: (u32, u32)) -> Option<S::Frame> {
+    let configure = screen.size() != size;
+    if !screen.admit(configure) || (configure && !screen.release()) {
+        return None;
+    }
+    if configure {
+        screen.configure(size);
+    }
+    screen.frame()
+}
+
+/// Whether a redraw can show a frame.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Wait {
+    Ready,
+    /// A drawable should come within this time.
+    For(Duration),
+    /// Nobody knows when.
+    Late,
+}
+
+/// What a redraw that starts now can expect.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn next_wait<S: Screen>(screen: &mut S, _size: (u32, u32)) -> Wait {
+    screen.display()
+}
+
+/// The redraw that waits for the GPU or the display.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Default)]
+pub(crate) struct PutOff {
+    until: Option<Instant>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl PutOff {
+    /// True when the redraw that starts now must wait. The GPU, the display or
+    /// `poll` asks for it again.
+    pub(crate) fn begin(&mut self, wait: Wait, now: Instant) -> bool {
+        self.until = match wait {
+            Wait::For(left) => Some(now + left),
+            Wait::Ready | Wait::Late => None,
+        };
+        self.until.is_some()
+    }
+
+    /// A redraw ran without the GPU work.
+    pub(crate) fn skipped(&mut self, _now: Instant) {}
+
+    pub(crate) fn waits(&self) -> bool {
+        self.until.is_some()
+    }
+
+    /// How long the event loop may sleep. Calls `redraw` when the time is up.
+    pub(crate) fn poll(&mut self, now: Instant, redraw: impl FnOnce()) -> Option<Duration> {
+        let left = self.until?.saturating_duration_since(now);
+        if !left.is_zero() {
+            return Some(left);
+        }
+        self.until = None;
+        redraw();
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{next_frame, next_wait, PutOff, Screen, Wait};
+    use std::time::{Duration, Instant};
+
+    const OLD: (u32, u32) = (64, 64);
+    const NEW: (u32, u32) = (96, 64);
+
+    /// Notes each call. `late`: the GPU has frames to finish. `open`: the
+    /// display owes a drawable.
+    struct Stand {
+        size: (u32, u32),
+        late: bool,
+        open: bool,
+        calls: Vec<&'static str>,
+    }
+    fn stand(late: bool, open: bool) -> Stand {
+        Stand {
+            size: OLD,
+            late,
+            open,
+            calls: Vec::new(),
+        }
+    }
+    impl Screen for Stand {
+        type Frame = (u32, u32);
+        fn size(&self) -> (u32, u32) {
+            self.size
+        }
+        fn admit(&mut self, _: bool) -> bool {
+            !self.late
+        }
+        fn release(&mut self) -> bool {
+            self.calls.push("release");
+            !self.open
+        }
+        fn configure(&mut self, size: (u32, u32)) {
+            assert!(!self.open && !self.late, "configure would block");
+            self.calls.push("configure");
+            self.size = size;
+        }
+        fn display(&mut self) -> Wait {
+            self.calls.push("display");
+            if self.open {
+                Wait::For(Duration::from_millis(100))
+            } else {
+                Wait::Ready
+            }
+        }
+        fn frame(&mut self) -> Option<(u32, u32)> {
+            self.calls.push("frame");
+            (!self.open).then_some(self.size)
+        }
+    }
+
+    #[test]
+    fn a_new_size_is_configured_before_its_drawable() {
+        let mut screen = stand(false, false);
+        assert_eq!(next_frame(&mut screen, NEW), Some(NEW));
+        assert_eq!(screen.calls, ["release", "configure", "frame"]);
+        screen.calls.clear();
+        assert_eq!(next_frame(&mut screen, NEW), Some(NEW));
+        assert_eq!(screen.calls, ["frame"]);
+    }
+
+    #[test]
+    fn a_new_size_waits_for_the_open_request() {
+        let mut screen = stand(false, true);
+        assert_eq!(next_frame(&mut screen, NEW), None);
+        assert_eq!(screen.calls, ["release"]);
+        assert_eq!(screen.size, OLD);
+    }
+
+    #[test]
+    fn a_late_gpu_asks_the_display_for_nothing() {
+        for size in [OLD, NEW] {
+            let mut screen = stand(true, false);
+            assert_eq!(next_wait(&mut screen, size), Wait::Late);
+            assert_eq!(next_frame(&mut screen, size), None);
+            assert!(screen.calls.is_empty(), "{:?}", screen.calls);
+        }
+    }
+
+    #[test]
+    fn a_new_size_asks_for_no_drawable_of_the_old_size() {
+        let mut screen = stand(false, false);
+        assert_eq!(next_wait(&mut screen, NEW), Wait::Ready);
+        assert_eq!(screen.calls, ["release"]);
+        let mut screen = stand(false, true);
+        assert!(matches!(next_wait(&mut screen, NEW), Wait::For(_)));
+    }
+
+    /// Redraws are asked for every 0.2 ms, as for an app with much output.
+    fn runs_in_a_second(wait: Wait) -> u32 {
+        let start = Instant::now();
+        let mut put_off = PutOff::default();
+        let mut runs = 0;
+        for step in 0..5000 {
+            let now = start + step * Duration::from_micros(200);
+            put_off.poll(now, || {});
+            if !put_off.begin(wait, now) {
+                runs += 1;
+                put_off.skipped(now);
+            }
+        }
+        runs
+    }
+
+    #[test]
+    fn redraws_without_a_frame_keep_a_pace() {
+        let runs = runs_in_a_second(Wait::Late);
+        assert!((50..=61).contains(&runs), "{runs} runs");
+    }
+
+    #[test]
+    fn a_frame_that_can_be_shown_waits_for_no_pace() {
+        let now = Instant::now();
+        let mut put_off = PutOff::default();
+        put_off.skipped(now);
+        assert!(!put_off.begin(Wait::Ready, now));
+        assert!(!put_off.waits());
+    }
+
+    #[test]
+    fn a_redraw_that_is_put_off_runs_once_without_a_new_request() {
+        let now = Instant::now();
+        let mut put_off = PutOff::default();
+        assert!(!put_off.begin(Wait::Late, now), "the first one runs");
+        put_off.skipped(now);
+        assert!(put_off.begin(Wait::Late, now), "the next one waits");
+        let left = put_off.poll(now, || panic!("too early")).unwrap();
+        let mut asked = 0;
+        let then = now + left;
+        assert_eq!(put_off.poll(then, || asked += 1), None);
+        assert!(!put_off.begin(Wait::Late, then));
+        assert_eq!(put_off.poll(then, || asked += 1), None);
+        assert_eq!(asked, 1);
+    }
+}
