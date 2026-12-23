@@ -370,8 +370,8 @@ small frames use it again.
 ### When the surface is configured
 
 `Surface::configure` sets the size of the drawables. In wgpu 24 it waits on
-native until the device is idle. In a browser it sets the size of the canvas,
-which clears it at once. So the host configures only inside a redraw, right
+native until the device is idle. In a browser it sets the size of the canvas and
+clears it at once. So the host configures only inside a redraw, right
 before it gets the drawable (issue 587):
 
 - An event for a new window size only asks for a redraw. The redraw reads the
@@ -379,9 +379,10 @@ before it gets the drawable (issue 587):
   last size.
 - A size that equals the configured one gives no configure.
 - `Lost` or `Outdated` means that the surface must be configured again. The same
-  redraw does that, asks for a drawable once more and draws. Before that it
-  waits for no frame in flight, as for a new size. When that is not yet so, the
-  redraw is skipped, and a later one configures.
+  redraw does that, asks for a drawable once more and draws. While a frame is
+  still in flight, the redraw is skipped and a later one configures, as for a
+  new size. Windows does not skip it and waits for the GPU.
+- In a browser nothing else changes the size of the canvas.
 - One redraw configures at most once. When the new drawable is outdated too,
   the host asks for the next redraw.
 - Between the size event and the redraw the old picture stays, scaled by the

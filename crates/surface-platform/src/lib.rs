@@ -103,12 +103,7 @@ fn drawable_size(window: &Window) -> (winit::dpi::PhysicalSize<u32>, f32) {
             (canvas.client_width() as f32 * scale).round() as u32,
             (canvas.client_height() as f32 * scale).round() as u32,
         );
-        if canvas.width() != size.width {
-            canvas.set_width(size.width);
-        }
-        if canvas.height() != size.height {
-            canvas.set_height(size.height);
-        }
+        // Only `Surface::configure` sets the size of the canvas: that can clear it.
         (size, scale)
     }
 }
