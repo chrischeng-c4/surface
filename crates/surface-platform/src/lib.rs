@@ -1319,7 +1319,26 @@ impl<A: Application> Host<A> {
     fn input(&mut self, event_loop: &ActiveEventLoop, event: Event) {
         #[cfg(target_arch = "wasm32")]
         self.stop_following_web_focus_on_press(&event);
-        self.dispatch_input(event_loop, |runtime| runtime.dispatch(event));
+        #[cfg(not(target_arch = "wasm32"))]
+        let hits = pacing::hits(&event);
+        #[cfg(target_arch = "wasm32")]
+        let hits = false;
+        self.dispatch(event_loop, hits, |runtime| runtime.dispatch(event));
+    }
+    /// Input at a place in the window. It meets the layout of the current state.
+    fn dispatch_pointer(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        action: impl FnOnce(&mut Runtime<A>) -> Result<bool, surface_app::AppError>,
+    ) {
+        self.dispatch(event_loop, true, action);
+    }
+    fn dispatch_input(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        action: impl FnOnce(&mut Runtime<A>) -> Result<bool, surface_app::AppError>,
+    ) {
+        self.dispatch(event_loop, false, action);
     }
     fn reset_pointer_route(&mut self) {
         self.touch.reset();
@@ -1370,9 +1389,11 @@ impl<A: Application> Host<A> {
             }
         }
     }
-    fn dispatch_input(
+    /// `hits`: the input needs the place of the nodes.
+    fn dispatch(
         &mut self,
         event_loop: &ActiveEventLoop,
+        #[cfg_attr(target_arch = "wasm32", allow(unused_variables))] hits: bool,
         action: impl FnOnce(&mut Runtime<A>) -> Result<bool, surface_app::AppError>,
     ) {
         let result = {
@@ -1385,7 +1406,7 @@ impl<A: Application> Host<A> {
                 (Some((size, scale)), Some(gpu)) if size.width > 0 && size.height > 0 => {
                     let size = (size.width as f32 / scale, size.height as f32 / scale);
                     let text = &mut gpu.renderer.text;
-                    pacing::input(&self.redraw_put_off, true, &mut runtime, size, text, action)
+                    pacing::input(&self.redraw_put_off, hits, &mut runtime, size, text, action)
                 }
                 _ => action(&mut runtime),
             }
@@ -2088,7 +2109,7 @@ impl<A: Application> ApplicationHandler<UserEvent> for Host<A> {
             UserEvent::WebDisplayContrast => self.refresh_web_display_contrast(),
             #[cfg(target_arch = "wasm32")]
             UserEvent::WebScroll(scroll) => {
-                self.dispatch_input(event_loop, |runtime| runtime.dispatch_scroll_input(scroll));
+                self.dispatch_pointer(event_loop, |runtime| runtime.dispatch_scroll_input(scroll));
             }
             #[cfg(target_arch = "wasm32")]
             UserEvent::WebFocusLost => self.web_focus_lost(event_loop),
@@ -2260,7 +2281,7 @@ impl<A: Application> ApplicationHandler<UserEvent> for Host<A> {
                         modifiers: self.mods,
                         click_count: 0,
                     };
-                    self.dispatch_input(event_loop, |runtime| {
+                    self.dispatch_pointer(event_loop, |runtime| {
                         runtime.dispatch_pointer_input(input)
                     });
                 }
@@ -2288,7 +2309,7 @@ impl<A: Application> ApplicationHandler<UserEvent> for Host<A> {
                     self.clock.now_ms(),
                 );
                 let mut raw_handled = false;
-                self.dispatch_input(event_loop, |runtime| {
+                self.dispatch_pointer(event_loop, |runtime| {
                     raw_handled = runtime.try_pointer_input(raw)?;
                     Ok(raw_handled)
                 });
@@ -2369,7 +2390,7 @@ impl<A: Application> ApplicationHandler<UserEvent> for Host<A> {
                         #[cfg(target_arch = "wasm32")]
                         let down = matches!(event, Event::PointerDown { .. });
                         let released = matches!(event, Event::PointerUp { .. });
-                        self.dispatch_input(event_loop, move |runtime| {
+                        self.dispatch_pointer(event_loop, move |runtime| {
                             let changed = runtime.dispatch_touch(event)?;
                             let left = released && runtime.dispatch(Event::PointerLeave)?;
                             Ok(changed || left)
@@ -2406,7 +2427,7 @@ impl<A: Application> ApplicationHandler<UserEvent> for Host<A> {
                     delta: (dx, dy),
                     modifiers: self.mods,
                 };
-                self.dispatch_input(event_loop, |runtime| runtime.dispatch_scroll_input(scroll));
+                self.dispatch_pointer(event_loop, |runtime| runtime.dispatch_scroll_input(scroll));
             }
             #[cfg(target_os = "macos")]
             WindowEvent::PinchGesture { delta, phase, .. } => {
@@ -2423,7 +2444,7 @@ impl<A: Application> ApplicationHandler<UserEvent> for Host<A> {
                     delta,
                     phase,
                 };
-                self.dispatch_input(event_loop, |runtime| runtime.dispatch_magnify(magnify));
+                self.dispatch_pointer(event_loop, |runtime| runtime.dispatch_magnify(magnify));
             }
             #[cfg(target_arch = "wasm32")]
             WindowEvent::ModifiersChanged(m) => {

@@ -4,7 +4,7 @@
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::{Duration, Instant};
 #[cfg(not(target_arch = "wasm32"))]
-use surface::TextMeasurer;
+use surface::{ComputedDom, TextMeasurer};
 #[cfg(not(target_arch = "wasm32"))]
 use surface_app::{AppError, Application, Event, Runtime};
 
@@ -111,25 +111,31 @@ impl PutOff {
     }
 }
 
-/// Whether an event needs the place of the nodes.
+/// Whether an event needs the place of the nodes. Not the events of an input
+/// method: a frame between two of them can end the composition.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn hits(_event: &Event) -> bool {
-    true
+pub(crate) fn hits(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::PointerDown { .. } | Event::PointerMove { .. } | Event::PointerUp { .. }
+    )
 }
 
-/// Handle one input. `hits`: it needs the place of the nodes. A change of the state dropped the layout, and a redraw
-/// that is put off makes no new one: input would hit nothing. `size` is the
-/// window in logical pixels.
+/// Handle one input. `hits`: it needs the place of the nodes. A change of the
+/// state drops the layout, a new window size makes it old, and a redraw that is
+/// put off makes no new one: input would hit nothing, or the wrong node. `size`
+/// is the window in logical pixels.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn input<A: Application, T>(
     put_off: &PutOff,
-    _hits: bool,
+    hits: bool,
     runtime: &mut Runtime<A>,
     size: (f32, f32),
     text: &mut impl TextMeasurer,
     action: impl FnOnce(&mut Runtime<A>) -> Result<T, AppError>,
 ) -> Result<T, AppError> {
-    if put_off.waits() && runtime.computed().is_none() {
+    let current = |layout: &ComputedDom| (layout.viewport.width, layout.viewport.height) == size;
+    if hits && put_off.waits() && !runtime.computed().is_some_and(current) {
         runtime.render_extended(size.0, size.1, text)?;
     }
     action(runtime)
@@ -462,17 +468,21 @@ mod tests {
     fn input_after_a_new_size_meets_the_layout_of_that_size() {
         let (mut runtime, put_off) = form(false);
         runtime.pointer_geometry_changed().unwrap();
+        // Only the wider window has this place.
+        let press = PointerInput {
+            position: (150., 50.),
+            ..RAW
+        };
         input(
             &put_off,
             true,
             &mut runtime,
             (200., 140.),
             &mut Text::default(),
-            |r| r.try_pointer_input(RAW),
+            |r| r.try_pointer_input(press),
         )
         .unwrap();
         assert_eq!(runtime.app().raws, 1);
-        assert_eq!(runtime.computed().unwrap().viewport.width, 200.);
     }
 
     /// winit sends an empty preedit and the text for one commit. A frame
@@ -490,7 +500,7 @@ mod tests {
                 selection: None,
             })
         };
-        let mut send = |runtime: &mut Runtime<Form>, event: Event| {
+        let send = |runtime: &mut Runtime<Form>, event: Event| {
             let text = &mut Text::default();
             input(&put_off, hits(&event), runtime, WINDOW, text, |r| {
                 r.dispatch(event)
