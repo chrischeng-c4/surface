@@ -1263,11 +1263,15 @@ function followFocus(host, signal) {
     const control = activeIn(host);
     if (control && host.contains(control)) {
       const boxes = ".sm-dialog__content, .sm-drawer__panel, .sm-sheet__surface";
+      const overlays = "dialog, .sm-sheet, .sm-drawer";
+      // The outer one is first: it contains the others.
+      const overlay = host.querySelector(overlays);
       overlayFocus.set(host, {
         control,
         owner: control.closest(OVERLAY_HOSTS),
-        // The box of this overlay, not of one inside it.
-        box: Array.from(host.querySelectorAll(boxes)).find((el) => el.closest(OVERLAY_HOSTS) === host) ?? null,
+        // The box of this overlay, not of one inside it. The markup says which:
+        // an application may register its own tag.
+        box: Array.from(host.querySelectorAll(boxes)).find((el) => el.closest(overlays) === overlay) ?? null,
       });
     }
   };
