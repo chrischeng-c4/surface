@@ -46,8 +46,9 @@ pub trait Application: 'static {
     /// Return true to let the window host hold a wake until the next frame
     /// and run it just before that frame is drawn. Wakes that arrive in
     /// between share that one run. Use this for frequent updates, such as
-    /// streamed text: input that arrives before the frame still uses the
-    /// layout that is on screen. While the window cannot draw, for example
+    /// streamed text: input that arrives before the frame meets the state from
+    /// before the wake. That layout can be newer than the one on screen when
+    /// a redraw is put off. While the window cannot draw, for example
     /// when it is hidden or minimized, the host limits the runs to about 60
     /// per second: the first wake after a quiet time runs at once, and later
     /// ones share the next run, so the last wake always runs. A browser may
