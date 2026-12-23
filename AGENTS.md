@@ -63,6 +63,11 @@ the step before it is done.
   real adapter.
 - Never turn a skipped or ignored GPU test into passing acceptance evidence.
   If it did not run, say "did not run".
+- A deliberate break or stress run that can make the GPU read wrong data
+  (offsets, sizes, bindings, indices) runs only on a software or fake
+  adapter, never on a real GPU. See `docs/verification.md`.
+- Run `scripts/check-gpu.sh` only on code you believe is correct, and only one
+  GPU run at a time on a machine.
 
 ## Pull requests
 

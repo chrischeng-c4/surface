@@ -15,6 +15,42 @@ not open for readers without access to the archive.
 A status in these documents can be checked again by running the tests of this
 repository. See [Re-run the browser tests](#re-run-the-browser-tests).
 
+## Deliberate GPU breaks
+
+Some checks break the code on purpose to show that a test catches it. A break
+that can make the GPU read wrong data (offsets, sizes, bindings, indices) runs
+only on a software or fake adapter. Never run it on a real GPU: one such break
+hung the GPU of a development machine and forced a restart. The same holds for
+stress runs of this kind.
+
+Run `sh scripts/check-gpu.sh` only on code you believe is correct, and only one
+GPU run at a time on a machine.
+
+## Frames in flight
+
+The tests in `crates/surface-platform/src/frame_gate.rs` use a stand-in GPU
+that finishes frames only when the test says so. They show the limit, the
+skip, one wake when a frame finishes, input applied in order while frames are
+skipped, and the newest state drawn once.
+
+One ignored test there, run by `scripts/check-gpu.sh`, checks on a real adapter
+that `poll` finishes a skipped frame. It passed on Apple M1 Max / Metal
+together with the other GPU tests.
+
+The tests in `acquire.rs` use a stand-in display. They show that a redraw does
+not wait for it, that no drawable, wake or panic is lost, and that a drawable
+goes before its surface. One runs an event loop without a window at 30 frames a
+second. One ignored test, run by `scripts/check-gpu.sh`, uses the thread with
+wgpu and a layer without a window.
+
+The tests in `pacing.rs` show the steps of a redraw with a stand-in for both:
+no configure while a request is open, no request while the GPU is late, and the
+pace while no frame can be shown.
+
+Did not run: a late GPU, a hidden or minimized window, a sleeping display, and
+live resize. The calls from the window events into these parts have no
+automated test, because they need a window.
+
 ## Native coverage scope
 
 CI runs the tests of the selected packages. It has no line coverage

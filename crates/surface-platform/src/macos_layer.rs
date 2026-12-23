@@ -93,8 +93,8 @@ impl Composition {
         &self,
         instance: &wgpu::Instance,
     ) -> Result<wgpu::Surface<'static>, HostError> {
-        // The Metal backend retains this valid CAMetalLayer. The host drops
-        // its surface before it detaches the view and releases the layer tree.
+        // The Metal backend retains this valid CAMetalLayer. A surface that is
+        // still in use elsewhere keeps only the layer, not the view.
         unsafe {
             instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(
                 Retained::as_ptr(&self.metal).cast_mut().cast(),
