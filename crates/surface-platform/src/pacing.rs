@@ -111,31 +111,35 @@ impl PutOff {
     }
 }
 
-/// Whether an event needs the place of the nodes. Not the events of an input
-/// method: a frame between two of them can end the composition.
+/// Whether an event can need the place of the nodes. Typed text does not, and a
+/// layout between two events of an input method can end the composition.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn hits(event: &Event) -> bool {
-    matches!(
+pub(crate) fn needs_layout(event: &Event) -> bool {
+    !matches!(
         event,
-        Event::PointerDown { .. } | Event::PointerMove { .. } | Event::PointerUp { .. }
+        Event::Text(_)
+            | Event::Backspace
+            | Event::Ime(_)
+            | Event::ImeFor { .. }
+            | Event::InputValue { .. }
     )
 }
 
-/// Handle one input. `hits`: it needs the place of the nodes. A change of the
+/// Handle one input. `needs_layout`: it can need the place of the nodes. A change of the
 /// state drops the layout, a new window size makes it old, and a redraw that is
 /// put off makes no new one: input would hit nothing, or the wrong node. `size`
 /// is the window in logical pixels.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn input<A: Application, T>(
     put_off: &PutOff,
-    hits: bool,
+    needs_layout: bool,
     runtime: &mut Runtime<A>,
     size: (f32, f32),
     text: &mut impl TextMeasurer,
     action: impl FnOnce(&mut Runtime<A>) -> Result<T, AppError>,
 ) -> Result<T, AppError> {
     let current = |layout: &ComputedDom| (layout.viewport.width, layout.viewport.height) == size;
-    if hits && put_off.waits() && !runtime.computed().is_some_and(current) {
+    if needs_layout && put_off.waits() && !runtime.computed().is_some_and(current) {
         runtime.render_extended(size.0, size.1, text)?;
     }
     action(runtime)
@@ -143,7 +147,7 @@ pub(crate) fn input<A: Application, T>(
 
 #[cfg(test)]
 mod tests {
-    use super::{hits, input, next_frame, next_wait, PutOff, Screen, Wait};
+    use super::{input, needs_layout, next_frame, next_wait, PutOff, Screen, Wait};
     use std::time::{Duration, Instant};
     use surface::{GridRole, Length, Node, Role, Style, TextMeasurer};
     use surface_app::{
@@ -291,9 +295,14 @@ mod tests {
     fn a_tap_works_while_the_redraw_after_a_change_is_put_off() {
         let (mut runtime, mut text, put_off) = shown();
         let mut send = |runtime: &mut Runtime<Counter>, event| {
-            input(&put_off, hits(&event), runtime, WINDOW, &mut text, |r| {
-                r.dispatch(event)
-            })
+            input(
+                &put_off,
+                needs_layout(&event),
+                runtime,
+                WINDOW,
+                &mut text,
+                |r| r.dispatch(event),
+            )
             .unwrap()
         };
         // The app changes between the press and the release, and before a press.
@@ -315,9 +324,14 @@ mod tests {
     fn a_press_keeps_the_focus_of_its_control_while_the_redraw_is_put_off() {
         let (mut runtime, mut text, put_off) = shown();
         let mut send = |runtime: &mut Runtime<Counter>, event| {
-            input(&put_off, hits(&event), runtime, WINDOW, &mut text, |r| {
-                r.dispatch(event)
-            })
+            input(
+                &put_off,
+                needs_layout(&event),
+                runtime,
+                WINDOW,
+                &mut text,
+                |r| r.dispatch(event),
+            )
             .unwrap()
         };
         send(&mut runtime, DOWN);
@@ -517,9 +531,14 @@ mod tests {
             extend: false,
             by_word: false,
         };
-        input(&put_off, hits(&right), &mut runtime, WINDOW, text, |r| {
-            r.dispatch(right)
-        })
+        input(
+            &put_off,
+            needs_layout(&right),
+            &mut runtime,
+            WINDOW,
+            text,
+            |r| r.dispatch(right),
+        )
         .unwrap();
         assert_eq!(runtime.focused(), Some("b"));
     }
@@ -530,9 +549,14 @@ mod tests {
         let text = &mut Text::default();
         runtime.wake().unwrap();
         for event in [Event::Text("a".into()), Event::Backspace] {
-            input(&put_off, hits(&event), &mut runtime, WINDOW, text, |r| {
-                r.dispatch(event)
-            })
+            input(
+                &put_off,
+                needs_layout(&event),
+                &mut runtime,
+                WINDOW,
+                text,
+                |r| r.dispatch(event),
+            )
             .unwrap();
         }
         assert_eq!(text.0, 0);
@@ -576,7 +600,7 @@ mod tests {
         };
         let send = |runtime: &mut Runtime<Form>, event: Event| {
             let text = &mut Text::default();
-            input(&put_off, hits(&event), runtime, WINDOW, text, |r| {
+            input(&put_off, needs_layout(&event), runtime, WINDOW, text, |r| {
                 r.dispatch(event)
             })
             .unwrap()

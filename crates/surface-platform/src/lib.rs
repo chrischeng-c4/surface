@@ -1320,10 +1320,10 @@ impl<A: Application> Host<A> {
         #[cfg(target_arch = "wasm32")]
         self.stop_following_web_focus_on_press(&event);
         #[cfg(not(target_arch = "wasm32"))]
-        let hits = pacing::hits(&event);
+        let needs_layout = pacing::needs_layout(&event);
         #[cfg(target_arch = "wasm32")]
-        let hits = false;
-        self.dispatch(event_loop, hits, |runtime| runtime.dispatch(event));
+        let needs_layout = false;
+        self.dispatch(event_loop, needs_layout, |runtime| runtime.dispatch(event));
     }
     /// Input at a place in the window. It meets the layout of the current state.
     fn dispatch_pointer(
@@ -1389,11 +1389,11 @@ impl<A: Application> Host<A> {
             }
         }
     }
-    /// `hits`: the input needs the place of the nodes.
+    /// `needs_layout`: the input can need the place of the nodes.
     fn dispatch(
         &mut self,
         event_loop: &ActiveEventLoop,
-        #[cfg_attr(target_arch = "wasm32", allow(unused_variables))] hits: bool,
+        #[cfg_attr(target_arch = "wasm32", allow(unused_variables))] needs_layout: bool,
         action: impl FnOnce(&mut Runtime<A>) -> Result<bool, surface_app::AppError>,
     ) {
         let result = {
@@ -1406,7 +1406,14 @@ impl<A: Application> Host<A> {
                 (Some((size, scale)), Some(gpu)) if size.width > 0 && size.height > 0 => {
                     let size = (size.width as f32 / scale, size.height as f32 / scale);
                     let text = &mut gpu.renderer.text;
-                    pacing::input(&self.redraw_put_off, hits, &mut runtime, size, text, action)
+                    pacing::input(
+                        &self.redraw_put_off,
+                        needs_layout,
+                        &mut runtime,
+                        size,
+                        text,
+                        action,
+                    )
                 }
                 _ => action(&mut runtime),
             }
