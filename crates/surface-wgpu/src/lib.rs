@@ -473,7 +473,7 @@ impl Renderer {
     /// buffer only when all of them are still in use by the GPU.
     ///
     /// The count does not see allocations inside wgpu, such as the staging
-    /// buffer of each `write_texture` call for new glyphs. The texture and
+    /// buffer of each `write_texture` call for a new image. The texture and
     /// readback buffer of `capture` are not counted either.
     pub fn gpu_buffers_created(&self) -> u64 {
         let text = self
@@ -854,7 +854,6 @@ impl Renderer {
                     self.text_renderers[index]
                         .prepare_with_upload(
                             &self.device,
-                            &self.queue,
                             &mut self.text.fonts,
                             &mut self.atlas,
                             &self.viewport,
@@ -868,7 +867,7 @@ impl Renderer {
                                 custom_glyphs: &[],
                             }],
                             &mut self.cache,
-                            |buffer, data| self.uploads.write(buffer, data),
+                            &mut self.uploads,
                         )
                         .map_err(RenderError::from)?;
                     draws.push(Draw::Text { index, scissor });
@@ -1197,13 +1196,12 @@ impl Renderer {
             });
             self.text_renderers[index].prepare_with_upload(
                 &self.device,
-                &self.queue,
                 &mut self.text.fonts,
                 &mut self.atlas,
                 &self.viewport,
                 areas,
                 &mut self.cache,
-                |buffer, data| self.uploads.write(buffer, data),
+                &mut self.uploads,
             )?;
             draws.push(Draw::Text { index, scissor });
         }
@@ -1243,7 +1241,6 @@ impl Renderer {
             }
             self.text_renderers[index].prepare_with_upload(
                 &self.device,
-                &self.queue,
                 &mut self.text.fonts,
                 &mut self.atlas,
                 &self.viewport,
@@ -1257,7 +1254,7 @@ impl Renderer {
                     custom_glyphs: &[],
                 }],
                 &mut self.cache,
-                |buffer, data| self.uploads.write(buffer, data),
+                &mut self.uploads,
             )?;
             draws.push(Draw::Text { index, scissor });
         }

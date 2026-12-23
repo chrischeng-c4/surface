@@ -8,6 +8,7 @@ mod cache;
 mod custom_glyph;
 mod text_atlas;
 mod text_render;
+mod upload;
 mod viewport;
 
 pub use cache::Cache;
@@ -18,6 +19,7 @@ pub use custom_glyph::{
 pub use glyphon_upstream::{PrepareError, RenderError};
 pub use text_atlas::{ColorMode, TextAtlas};
 pub use text_render::TextRenderer;
+pub use upload::Upload;
 pub use viewport::Viewport;
 
 // Re-export all top-level types from `cosmic-text` for convenience.

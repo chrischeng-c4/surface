@@ -1,14 +1,14 @@
 use crate::{
-    custom_glyph::CustomGlyphCacheKey, ColorMode, ContentType, FontSystem, GlyphDetails,
-    GlyphToRender, GpuCacheStatus, PrepareError, RasterizeCustomGlyphRequest,
-    RasterizedCustomGlyph, RenderError, SwashCache, SwashContent, TextArea, TextAtlas, Viewport,
+    custom_glyph::CustomGlyphCacheKey, upload::QueueUpload, ColorMode, ContentType, FontSystem,
+    GlyphDetails, GlyphToRender, GpuCacheStatus, PrepareError, RasterizeCustomGlyphRequest,
+    RasterizedCustomGlyph, RenderError, SwashCache, SwashContent, TextArea, TextAtlas, Upload,
+    Viewport,
 };
 use cosmic_text::{Color, SubpixelBin};
 use std::{slice, sync::Arc};
 use wgpu::{
-    Buffer, BufferDescriptor, BufferUsages, DepthStencilState, Device, Extent3d, MultisampleState,
-    Origin3d, Queue, RenderPass, RenderPipeline, TexelCopyBufferLayout, TexelCopyTextureInfo,
-    TextureAspect, COPY_BUFFER_ALIGNMENT,
+    Buffer, BufferDescriptor, BufferUsages, DepthStencilState, Device, MultisampleState, Queue,
+    RenderPass, RenderPipeline, COPY_BUFFER_ALIGNMENT,
 };
 
 /// A text renderer that uses cached glyphs to render text into an existing render pass.
@@ -136,7 +136,6 @@ impl TextRenderer {
     ) -> Result<(), PrepareError> {
         self.prepare_and_upload(
             device,
-            queue,
             font_system,
             atlas,
             viewport,
@@ -144,27 +143,26 @@ impl TextRenderer {
             cache,
             metadata_to_depth,
             rasterize_custom_glyph,
-            |buffer, data| queue.write_buffer(buffer, 0, data),
+            &mut QueueUpload { device, queue },
         )
     }
 
-    /// Like `prepare`, but the caller writes the vertex data to the start of
-    /// the given buffer. `Queue::write_buffer` creates a staging buffer on
-    /// every call, so a caller with its own staging buffers avoids that.
+    /// Like `prepare`, but the caller writes the vertex data and the new
+    /// glyphs. `Queue::write_buffer` and `Queue::write_texture` create a staging
+    /// buffer on every call, so a caller with its own staging buffers avoids
+    /// that.
     pub fn prepare_with_upload<'a>(
         &mut self,
         device: &Device,
-        queue: &Queue,
         font_system: &mut FontSystem,
         atlas: &mut TextAtlas,
         viewport: &Viewport,
         text_areas: impl IntoIterator<Item = TextArea<'a>>,
         cache: &mut SwashCache,
-        upload: impl FnOnce(&Buffer, &[u8]),
+        upload: &mut impl Upload,
     ) -> Result<(), PrepareError> {
         self.prepare_and_upload(
             device,
-            queue,
             font_system,
             atlas,
             viewport,
@@ -184,7 +182,6 @@ impl TextRenderer {
     fn prepare_and_upload<'a>(
         &mut self,
         device: &Device,
-        queue: &Queue,
         font_system: &mut FontSystem,
         atlas: &mut TextAtlas,
         viewport: &Viewport,
@@ -194,7 +191,7 @@ impl TextRenderer {
         mut rasterize_custom_glyph: impl FnMut(
             RasterizeCustomGlyphRequest,
         ) -> Option<RasterizedCustomGlyph>,
-        upload: impl FnOnce(&Buffer, &[u8]),
+        upload: &mut impl Upload,
     ) -> Result<(), PrepareError> {
         self.glyph_vertices.clear();
 
@@ -244,7 +241,7 @@ impl TextRenderer {
                     cache_key,
                     atlas,
                     device,
-                    queue,
+                    upload,
                     cache,
                     font_system,
                     text_area.scale,
@@ -318,7 +315,7 @@ impl TextRenderer {
                         GlyphonCacheKey::Text(physical_glyph.cache_key),
                         atlas,
                         device,
-                        queue,
+                        upload,
                         cache,
                         font_system,
                         text_area.scale,
@@ -385,7 +382,7 @@ impl TextRenderer {
             });
             self.buffers_created += 1;
         }
-        upload(&self.vertex_buffer, vertices_raw);
+        upload.write_buffer(&self.vertex_buffer, vertices_raw);
 
         Ok(())
     }
@@ -451,7 +448,7 @@ fn prepare_glyph<R>(
     cache_key: GlyphonCacheKey,
     atlas: &mut TextAtlas,
     device: &Device,
-    queue: &Queue,
+    upload: &mut impl Upload,
     cache: &mut SwashCache,
     font_system: &mut FontSystem,
     scale_factor: f32,
@@ -491,15 +488,7 @@ where
                 match inner.try_allocate(image.width as usize, image.height as usize) {
                     Some(a) => break a,
                     None => {
-                        if !atlas.grow(
-                            device,
-                            queue,
-                            font_system,
-                            cache,
-                            image.content_type,
-                            scale_factor,
-                            &mut rasterize_custom_glyph,
-                        ) {
+                        if !atlas.grow(device, image.content_type, upload) {
                             return Err(PrepareError::AtlasFull);
                         }
 
@@ -509,28 +498,11 @@ where
             };
             let atlas_min = allocation.rectangle.min;
 
-            queue.write_texture(
-                TexelCopyTextureInfo {
-                    texture: &inner.texture,
-                    mip_level: 0,
-                    origin: Origin3d {
-                        x: atlas_min.x as u32,
-                        y: atlas_min.y as u32,
-                        z: 0,
-                    },
-                    aspect: TextureAspect::All,
-                },
+            upload.write_texture(
+                &inner.texture,
+                [atlas_min.x as u32, atlas_min.y as u32],
+                [image.width as u32, image.height as u32],
                 &image.data,
-                TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(image.width as u32 * inner.num_channels() as u32),
-                    rows_per_image: None,
-                },
-                Extent3d {
-                    width: image.width as u32,
-                    height: image.height as u32,
-                    depth_or_array_layers: 1,
-                },
             );
 
             (

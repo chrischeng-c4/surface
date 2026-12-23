@@ -295,8 +295,9 @@ frame, writes them into one staging buffer, and records
   frames in flight, a frame of the same size creates none. A host with a
   swapchain has a small, limited number of frames in flight.
 - The vendored glyphon has `TextRenderer::prepare_with_upload`, so text
-  vertices go the same way.
-- A frame that fails before its submit leaves nothing behind.
+  vertices and new glyphs go the same way.
+- A frame that fails before its submit leaves no buffer data behind. Its new
+  glyphs are kept, see below.
 
 A buffer grows when a frame needs more. The new size is the next power of
 two, limited by the device's largest buffer. Target and text vertex buffers
@@ -308,25 +309,63 @@ never shrink. Staging buffers are released in two cases:
 All are freed with the renderer. Sizes and offsets are multiples of 4
 (`COPY_BUFFER_ALIGNMENT`).
 
-The vertex and instance data of one frame share one staging buffer. So their
+The vertex and instance data and the new glyphs of one frame share one staging
+buffer. Glyphs kept from a frame that failed count too. So their
 total must not be larger than the device's largest buffer (`max_buffer_size`,
 256 MiB with the default limits). A larger total is a wgpu validation error.
 The copy is not split, because no frame comes near this size.
 
 `Renderer::gpu_buffers_created` counts the buffers that frames made: target,
-staging and text vertex buffers. It does not see allocations inside wgpu.
-For example, `write_texture` for new glyphs creates a staging buffer on every
-call. It does not count the texture and readback buffer of `capture`.
+staging and text vertex buffers. It does not see allocations inside wgpu, such
+as the staging buffer of each `write_texture` call for a new image. It does not
+count the texture and readback buffer of `capture`. The tests also read the
+buffer counter of wgpu (`counters`, a test-only feature). It sees every buffer.
 
 A frame can still create other things:
 
 - A raster image over the cache limit is uploaded again in each frame.
-- A new image, new glyphs, a larger glyph atlas and a new surface size for
-  isolated groups create or write textures.
+- A new image, a larger glyph atlas and a new surface size for isolated groups
+  create textures.
 - A change of the surface size writes glyphon's viewport with
   `write_buffer`, once.
 - Command encoders and command buffers are new in each frame. wgpu owns
   them.
+
+### New glyphs and the glyph atlas
+
+`Queue::write_texture` creates a staging buffer on every call, like
+`write_buffer`. Text with many new characters, such as Chinese, would make one
+driver call for each of them (issue 586). So new glyphs use the staging buffer
+of the frame, with one `copy_buffer_to_texture` for each glyph. A frame with 50
+new glyphs fills one staging buffer, the same one that carries the vertices.
+
+- Each row of a glyph takes a multiple of 256 bytes in the staging buffer
+  (`COPY_BYTES_PER_ROW_ALIGNMENT`). Each glyph starts at a multiple of 512
+  bytes. Direct3D 12 needs that start, and wgpu 24 does not check it. A glyph of
+  28 by 28 pixels takes 7 KiB, and 50 of them about 350 KiB.
+- The atlas remembers a glyph as soon as it is prepared. So a frame that fails
+  before its submit keeps its glyph copies, and the next frame records them.
+  Without this the glyph would stay empty.
+- Copies are recorded in the order in which they were made, before the first
+  pass. So a glyph that takes the place of an older one is written last.
+
+There is one atlas for masks (1 byte for each pixel) and one for color glyphs
+(4 bytes). Each starts at 256 by 256 pixels. An atlas first takes the place of
+glyphs that the frame does not use. It grows only when the glyphs of one frame
+do not fit. Then both sides double, so it has room for four times as many
+glyphs. It never shrinks. The limit is the largest texture of the adapter
+(`max_texture_dimension_2d`). With a limit of 8192 it can grow 5 times in the
+life of a renderer, and with 16384 it can grow 6 times. It can grow more than
+once in one frame.
+
+Growth creates a texture, a view and a bind group. The GPU copies the old atlas
+to the same place in the new one (`copy_texture_to_texture`). No glyph is
+rasterized or uploaded again.
+
+A frame with very many new glyphs leaves a large staging buffer, and the
+renderer keeps it with the memory that collects the bytes. For example, 1000
+glyphs of 56 by 56 pixels take about 14 MB, so the buffer has 16 MiB. Later
+small frames use it again.
 
 ### When the GPU is late
 

@@ -17,6 +17,9 @@ mod cell_grid;
 mod edge_fade;
 #[path = "it/full_screen_dialog_motion.rs"]
 mod full_screen_dialog_motion;
+#[cfg(feature = "bundled-fonts")]
+#[path = "it/glyph_upload.rs"]
+mod glyph_upload;
 #[path = "it/isolated_transform.rs"]
 mod isolated_transform;
 #[path = "it/list_ripple.rs"]

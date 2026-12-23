@@ -17,10 +17,13 @@ The local Glyphon source has formatting changes. It re-exports the two
 registry Glyphon 0.8.0 error types so public Surface error payloads keep their
 original Rust type identities.
 
-The local Glyphon also adds `TextRenderer::prepare_with_upload` and
-`TextRenderer::buffers_created`. The caller writes the vertex data, because
-`Queue::write_buffer` creates a staging buffer on every call. `prepare` works
-as before. A vertex buffer that grows is now created empty and then written.
+The local Glyphon also adds `TextRenderer::prepare_with_upload`,
+`TextRenderer::buffers_created` and the trait `Upload`. The caller writes the
+vertex data and the new glyphs, because `Queue::write_buffer` and
+`Queue::write_texture` create a staging buffer on every call. `prepare` still
+writes with the queue. A vertex buffer that grows is now created empty and then
+written. An atlas that grows is copied to the larger texture on the GPU. The
+upstream code rasterizes and uploads each glyph again.
 
 The local cosmic-text
 patch adds paragraph-wide tracking in logical pixels. It measures spacing
