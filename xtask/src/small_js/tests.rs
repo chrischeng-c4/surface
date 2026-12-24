@@ -439,9 +439,23 @@ fn text_that_is_no_script_stops_it() {
 /// oxc 0.152.0 writes the short form `{ __proto__ }` with another key.
 #[test]
 fn a_name_that_the_tool_gets_wrong_stops_it() {
-    let js = "export function f({ __proto__ }) { return { __proto__ }; }";
-    let error = small_js(js).unwrap_err().to_string();
-    assert!(error.contains("__proto__"), "{error}");
+    let missed: Vec<&str> = [
+        "export function f({ __proto__ }) { return { __proto__ }; }",
+        // The same name in an escaped spelling.
+        "export function f(\\u005F_proto__) { return Object.keys({ \\u005F_proto__ }); }",
+        "export const a = { [\"\\x5F_proto__\"]: 1 };",
+        "export const a = { [`\\x5F_proto__`]: 1 };",
+    ]
+    .into_iter()
+    .filter(|js| !matches!(small_js(js), Err(error) if error.to_string().contains("__proto__")))
+    .collect();
+    assert!(missed.is_empty(), "made small: {missed:#?}");
+}
+
+/// The tool gets only the name wrong, so other text with it stays.
+#[test]
+fn a_comment_with_that_name_does_not_stop_it() {
+    assert_eq!(small("a(); // __proto__").trim_end(), "a();");
 }
 
 #[test]
