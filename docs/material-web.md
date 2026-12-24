@@ -344,18 +344,18 @@ reasons are in
 - The rules hold for each script that changes the element, also without the live
   options.
 - HTML that never changes works as before.
+- A dialog or modal sheet whose `open` is written after the start becomes modal.
+  It gets the look that a trigger gives: scrim, focus inside, Escape and a page
+  that does not scroll. An explicit `show()` stays in place, as before.
 
-**Open, waits for the owner:** a dialog or modal sheet whose `open` is written
-after the start becomes modal. It gets the look that a trigger gives today:
-scrim, focus inside, Escape and a page that does not scroll. An explicit
-`show()` stays in place, as today. The board is
+The board is
 `project/html-app-opens-dialog.dc.html` on the canvas
-[Surface Design](https://claude.ai/artifact/9KWLe6EAppxzNHexgVgeTZ). The owner has
-not confirmed it yet.
+[Surface Design](https://claude.ai/artifact/9KWLe6EAppxzNHexgVgeTZ). The owner
+confirmed it on 2026-12-24.
 
 | Component | Change of the host | What follows |
 | --- | --- | --- |
-| Dialog, modal sheet | Opens | Open question, see above. The focus goes in, and later back to the control that had it |
+| Dialog, modal sheet | Opens | It becomes modal. The focus goes in, and later back to the control that had it |
 | Two dialogs | Opens a second one | They stack. The one written last is on top, also in the same task. A dialog inside another one goes above it. Escape closes only the top one |
 | Two dialogs | Closes the lower one first | When the upper one closes, the focus goes to the control that opened the lower one |
 | Standard drawer | Opens or closes | `aria-expanded` of the toggles. On close, the focus returns if it was inside |

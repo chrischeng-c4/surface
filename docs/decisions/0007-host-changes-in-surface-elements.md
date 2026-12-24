@@ -1,6 +1,6 @@
 # 0007: `surface-elements.js` follows the changes of a host
 
-Status: Accepted in part (decided by the owner 2026-12-24). Point 2 is open
+Status: Accepted (decided by the owner 2026-12-24)
 Date: 2026-12-24
 Issue: #577
 
@@ -25,10 +25,9 @@ is implemented yet. The rules for each component are in
    written in the same task. A dialog inside another one goes above it. Escape
    closes only the top one. If the lower one closes first, the focus later goes
    to the control that opened the lower one.
-2. **Open, waits for the owner: a written `open` becomes modal.** This is a
-   proposal. The dialog or modal sheet gets the scrim, the focus, Escape and the
-   page lock that a trigger gives today. An explicit `show()` stays in place, as
-   today.
+2. **A written `open` becomes modal.** The dialog or modal sheet gets the scrim,
+   the focus, Escape and the page lock that a trigger gives. An explicit `show()`
+   stays in place, as before.
 3. **The last change wins,** whoever made it. The host hears the user through
    `close`, `input` and `change`. A host that ignores them must go to `false`
    and back to open a dialog again.
@@ -39,16 +38,13 @@ is implemented yet. The rules for each component are in
 
 A host change never fires `input` or `change`.
 
-### What is open in point 2
+### The change of the look in point 2
 
-A page whose application writes `open` after the start looks different with the
-proposal: the page behind gets dark. So the owner decides with a board. It is
+A page whose application writes `open` after the start looks different: the page
+behind gets dark. So the owner decided with a board. It is
 `project/html-app-opens-dialog.dc.html` on the canvas
 [Surface Design](https://claude.ai/artifact/9KWLe6EAppxzNHexgVgeTZ). The owner
-has not confirmed it yet. Tests and code start after that.
-
-If the owner says no, points 1 and 2 need a new text. Dialogs that are not modal
-have no stack and no Escape of their own.
+confirmed it on 2026-12-24.
 
 ## Alternatives
 
