@@ -82,17 +82,19 @@ the crate of the app, so the dependencies are not built again. A release build
 keeps 1 MiB.
 
 Measured on 2026-12-24 with rustc 1.100.0 and Chrome 159 on Apple M5 Ultra, at
-960 × 7000 CSS pixels. Each of the 113 pages was loaded fresh: the 4 sections,
-each demo that a section opens, and each control in a demo that opens a further
-view. The stack was filled with a fixed byte, and the lowest changed byte gives
-the peak.
+960 × 7000 CSS pixels. Each of the 137 pages was loaded fresh: the 4 sections,
+the demos, and the controls named `show`, `open` or `opener` in them, such as
+dialogs and menus. The stack was filled with a fixed byte, and the lowest changed
+byte gives the peak. A slot that a function reserves but does not write is not
+seen, so each peak is a lower bound: the real one can be some 10 KiB higher.
+Typing, other window sizes and longer use were not measured.
 
-| Build of the gallery | Largest frame, `Gallery::view` | Start | Highest peak | Of its stack |
+| Build of the gallery | Largest frame, `Gallery::view` | Highest peak at the start | Highest peak | Of its stack |
 | --- | ---: | ---: | ---: | ---: |
 | `--dev`, measured with 8 MiB | 467,440 bytes | 912 KiB | 1,184 KiB | 29% of 4 MiB |
 | `wasm-release`, without wasm-opt | 124,768 bytes | 281 KiB | 281 KiB | 27% of 1 MiB |
 
-With 1 MiB, 13 of the 113 pages of the dev build need too much: the navigation
+14 of the 137 pages of the dev build need more than 1 MiB: the navigation
 drawer, the text fields, the typography families and the adaptive navigation.
 The release row did not go through wasm-opt.
 
