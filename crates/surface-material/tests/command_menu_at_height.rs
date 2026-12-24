@@ -8,7 +8,7 @@ use surface_app::{
 };
 use surface_material::{
     shape::LayoutDirection, CommandMenuEntry, CommandMenuItem, CommandMenuMeasurement,
-    CommandMenuOptions, Density, MenuAnchor, MenuAtOptions, MenuTypeahead, Theme,
+    CommandMenuOptions, Density, MenuAnchor, MenuAtOptions, MenuTypeahead, Theme, VectorIcon,
 };
 use surface_wgpu::TextSystem;
 
@@ -60,6 +60,8 @@ struct App {
     /// A row with the ID `fold` shows or hides [`MORE`].
     fold: bool,
     unfolded: bool,
+    /// Each row has a trailing icon.
+    icons: bool,
     chosen: Option<&'static str>,
 }
 
@@ -75,6 +77,7 @@ impl App {
             width: 120.,
             fold: false,
             unfolded: false,
+            icons: false,
             chosen: None,
         }
     }
@@ -115,7 +118,15 @@ impl Application for App {
             .iter()
             .chain(self.rows)
             .chain(more)
-            .map(|&(id, label)| entry(id, label, Message::Choose(id)))
+            .map(|&(id, label)| {
+                let mut entry = entry(id, label, Message::Choose(id));
+                if let CommandMenuEntry::Item(item) = &mut entry {
+                    item.trailing_icon = self.icons.then(|| {
+                        VectorIcon::new([[3., 3.], [21., 3.], [21., 21.], [3., 21.]]).unwrap()
+                    });
+                }
+                entry
+            })
             .collect();
         let theme = Theme::dark();
         let menu = match self.form {
@@ -328,6 +339,37 @@ fn the_end_key_reaches_the_last_row_of_a_menu_in_a_low_window() {
         assert_inside(bounds(&runtime, "close"), menu, "the focused row");
         let thumb = scrollbar(&list)[1];
         assert!(thumb.y > menu.y, "the thumb moved: {thumb:?}");
+    }
+}
+
+/// The bar is 10 dp wide, and a row at Compact or Dense has 8 dp of padding.
+#[test]
+fn no_label_or_icon_ends_below_the_scrollbar_at_any_density() {
+    for density in [
+        Density::Standard,
+        Density::Comfortable,
+        Density::Compact,
+        Density::Dense,
+    ] {
+        for direction in [LayoutDirection::LeftToRight, LayoutDirection::RightToLeft] {
+            let (runtime, _, list) = start(App {
+                window: LOW,
+                density,
+                direction,
+                icons: true,
+                ..App::new(LONG)
+            });
+            assert_eq!(scrollbar(&list).len(), 2, "{density:?}");
+            let menu = bounds(&runtime, "menu");
+            let bar_left = menu.x + menu.width - BAR;
+            for id in ["settings-label", "settings-trailing"] {
+                let part = bounds(&runtime, id);
+                assert!(
+                    part.x + part.width <= bar_left + 0.01,
+                    "{density:?} {direction:?} {id}: {part:?} ends after {bar_left}"
+                );
+            }
+        }
     }
 }
 
