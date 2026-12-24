@@ -22,9 +22,9 @@ echo "browser $$ $*" >> "$STAND_IN_LOG"
 i=0; while [ $i -lt 300 ]; do sleep 1; i=$((i+1)); done
 "#;
 
-/// `CHROME` that ignores SIGTERM.
+/// `CHROME` that ignores SIGTERM and SIGHUP.
 const STUBBORN_CHROME: &str = r#"#!/bin/sh
-trap '' TERM
+trap '' TERM HUP
 echo "browser $$ $*" >> "$STAND_IN_LOG"
 i=0; while [ $i -lt 300 ]; do sleep 1; i=$((i+1)); done
 "#;
@@ -56,6 +56,31 @@ struct Run {
 
 impl Run {
     fn start(name: &str, chrome: &str, jet_bridge: &str, suite: &str) -> Self {
+        let program = Command::new(env!("CARGO_BIN_EXE_surface-e2e"));
+        Self::start_with(program, name, chrome, jet_bridge, suite)
+    }
+
+    /// In a terminal that closes when the standard input of the child ends. The
+    /// child ends with 0 and writes how the run ended.
+    fn start_in_terminal(name: &str, chrome: &str, jet_bridge: &str, suite: &str) -> Self {
+        let mut program = Command::new("python3");
+        program
+            .arg(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../scripts/lib/hangup.py"
+            ))
+            .arg(env!("CARGO_BIN_EXE_surface-e2e"))
+            .stdin(Stdio::piped());
+        Self::start_with(program, name, chrome, jet_bridge, suite)
+    }
+
+    fn start_with(
+        mut program: Command,
+        name: &str,
+        chrome: &str,
+        jet_bridge: &str,
+        suite: &str,
+    ) -> Self {
         let home =
             std::env::temp_dir().join(format!("surface-stopped-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
@@ -72,7 +97,7 @@ impl Run {
         }
         let flag =
             |name: &str, path: &str| [name.to_string(), home.join(path).display().to_string()];
-        let child = Command::new(env!("CARGO_BIN_EXE_surface-e2e"))
+        let child = program
             .args(flag("--chrome", "chrome"))
             .args(flag("--jet-bridge", "jet-bridge"))
             .args(flag("--web-root", "web"))
@@ -82,7 +107,7 @@ impl Run {
             .env("TMPDIR", home.join("tmp"))
             .env("STAND_IN_LOG", home.join("log"))
             .env_remove("SURFACE_CHROME_ARGS")
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
@@ -313,6 +338,34 @@ fn a_closed_stderr_does_not_change_the_code() {
 }
 
 #[test]
+fn sighup_while_the_browser_runs() {
+    stopped_while_it_runs("run-hup", CHROME, "HUP", 129);
+}
+
+#[test]
+fn sighup_while_the_browser_starts() {
+    stopped_while_it_starts("start-hup", "HUP", 129);
+}
+
+#[test]
+fn sighup_with_the_browser_of_jet_bridge() {
+    stopped_with_jet_bridge("bridge-hup", "HUP", 129);
+}
+
+/// The browser ignores the signal that it gets from the terminal itself.
+#[test]
+fn a_terminal_that_closes() {
+    let mut run = Run::start_in_terminal("terminal", STUBBORN_CHROME, JET_BRIDGE, "smoke");
+    run.wait_for("browser ");
+    drop(run.child.stdin.take());
+    run.check_end(0);
+    let mut output = String::new();
+    let mut stdout = run.child.stdout.take().unwrap();
+    stdout.read_to_string(&mut output).unwrap();
+    assert!(output.ends_with("\nended with 129\n"), "{output}");
+}
+
+#[test]
 fn sigterm_while_the_browser_starts() {
     stopped_while_it_starts("start-term", "TERM", 143);
 }
@@ -346,23 +399,36 @@ fn sigterm_while_jet_bridge_starts_the_browser() {
     run.stop("TERM", 143);
 }
 
-/// A run that ends by itself leaves nothing either. Here the browser opens no
-/// page, so the suite fails with the usual code.
+/// The answers of a browser that opens no page, so the suite fails.
+fn no_page() -> [(&'static str, Value); 4] {
+    [
+        (
+            "Target.createBrowserContext",
+            json!({"browserContextId": "context"}),
+        ),
+        ("Browser.getVersion", json!({"product": "Stand-in"})),
+        ("Target.createTarget", json!({})),
+        ("Browser.close", json!({})),
+    ]
+}
+
+/// A run that ends by itself leaves nothing either, and has the usual code.
 #[test]
 fn a_run_that_fails_leaves_no_folder() {
     let mut run = Run::start("fails", CHROME, JET_BRIDGE, "smoke");
-    let _open = serve(
-        &run.wait_for("browser "),
-        &[
-            (
-                "Target.createBrowserContext",
-                json!({"browserContextId": "context"}),
-            ),
-            ("Browser.getVersion", json!({"product": "Stand-in"})),
-            ("Target.createTarget", json!({})),
-            ("Browser.close", json!({})),
-        ],
-    );
+    let _open = serve(&run.wait_for("browser "), &no_page());
+    run.check_end(1);
+}
+
+/// A write to a closed output fails, as after a hangup. The run writes its
+/// result there, and that must not change the end of the run.
+#[test]
+fn a_closed_output_does_not_change_the_end() {
+    let mut run = Run::start("output", CHROME, JET_BRIDGE, "smoke");
+    let browser = run.wait_for("browser ");
+    drop(run.child.stdout.take());
+    drop(run.child.stderr.take());
+    let _open = serve(&browser, &no_page());
     run.check_end(1);
 }
 

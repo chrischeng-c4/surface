@@ -16,7 +16,7 @@ export const OTHER = { code: -32000, message: "Internal error" };
  * Write the program that `launch` starts in place of Chrome, and return its
  * path. It adds its pid and its profile folder to the file `STAND_IN_LOG`, if
  * that is set. `slow` never writes the port file, so the start does not end.
- * `stubborn` ignores SIGTERM. `helper` has a second process that, as the network
+ * `stubborn` ignores SIGTERM and SIGHUP. `helper` has a second process that, as the network
  * process of Chrome, ends after the first one and still writes into the profile.
  */
 export const standInChrome = (dir, { slow = false, stubborn = false, helper = false } = {}) => {
@@ -26,7 +26,7 @@ export const standInChrome = (dir, { slow = false, stubborn = false, helper = fa
   writeFileSync(
     path,
     `#!/bin/sh
-${stubborn ? "trap '' TERM" : ""}
+${stubborn ? "trap '' TERM HUP" : ""}
 for arg; do
   case "$arg" in --user-data-dir=*) profile="\${arg#*=}" ;; esac
 done
@@ -82,9 +82,11 @@ const lib = new URL(".", import.meta.url);
  * Start a probe as a program of its own, with the stand-in. `page` is the text
  * of a JavaScript expression that makes the page. Its temporary folder is
  * `tmp`, which is empty when the probe left nothing behind. `atSpawn` is a
- * signal that the probe gets before `spawn` has returned its first browser.
+ * signal that the probe gets before `spawn` has returned its first browser. With
+ * `terminal` the probe runs in a terminal that closes when `program.stdin` ends,
+ * and it writes a line there every few milliseconds.
  */
-export const startProbe = (dir, script, args, page, { env = {}, atSpawn, ...chrome } = {}) => {
+export const startProbe = (dir, script, args, page, { env = {}, atSpawn, terminal = false, ...chrome } = {}) => {
   const home = mkdtempSync(join(dir, "run-"));
   const tmp = join(home, "tmp");
   mkdirSync(tmp);
@@ -99,6 +101,13 @@ import { syncBuiltinESMExports } from "node:module";
 import { connect, NAVIGATED, OTHER } from ${JSON.stringify(new URL("stand-in.mjs", lib).href)};
 const log = (line) => appendFileSync(${JSON.stringify(log)}, line + "\\n");
 connect(() => (${page}));
+if (${terminal}) {
+  setInterval(() => {
+    console.log("a line");
+    console.error("a line");
+    log("wrote");
+  }, 5);
+}
 const { spawn } = childProcess;
 if (${JSON.stringify(atSpawn ?? null)}) {
   childProcess.spawn = (...args) => {
@@ -115,9 +124,11 @@ if (${JSON.stringify(atSpawn ?? null)}) {
   );
   let program;
   const done = new Promise((resolve) => {
+    const command = [process.execPath, "--import", pathToFileURL(preload).href, fileURLToPath(new URL(`../${script}`, lib)), ...args];
+    if (terminal) command.unshift("python3", fileURLToPath(new URL("hangup.py", lib)));
     program = execFile(
-      process.execPath,
-      ["--import", pathToFileURL(preload).href, fileURLToPath(new URL(`../${script}`, lib)), ...args],
+      command[0],
+      command.slice(1),
       { env: { ...process.env, TMPDIR: tmp, CHROME: standInChrome(dir, chrome), STAND_IN_LOG: log, ...env } },
       (error, stdout, stderr) => resolve({ code: program.exitCode, signal: program.signalCode, out: stdout + stderr })
     );

@@ -21,7 +21,7 @@ writeFileSync(
   JSON.stringify({ pages: { page: { script: true } }, families: [{ name: "fixture", cases: [{ id: "c", rule: "r", page: "page", selector: "p", mode: {}, expect: {} }] }] })
 );
 
-const CODES = { SIGINT: 130, SIGTERM: 143 };
+const CODES = { SIGHUP: 129, SIGINT: 130, SIGTERM: 143 };
 // This probe also runs the page lock checks, in browsers of their own.
 const LOCK_BROWSERS = Math.max(1, Math.min(4, availableParallelism()));
 const PROBES = [
@@ -90,6 +90,22 @@ describe("a stopped probe leaves no browser and no folder", { concurrency: 2 }, 
       }
     });
   }
+
+  test("a terminal that closes, while the probe still writes to it", async () => {
+    const probe = startProbe(dir, "small-assets-probe.mjs", [], SILENT, { terminal: true, stubborn: true });
+    try {
+      await until("the probe to have its browser", () => probe.lines("asked").length === 1, 60_000);
+      const wrote = probe.lines("wrote").length;
+      probe.program.stdin.end();
+      const { out } = await probe.done;
+      assert.deepEqual(leftovers(probe), [], "a browser or its folder is left");
+      assert.match(out, /\nended with 129\n$/);
+      // The browser takes a second to end, so there were writes that failed.
+      assert.ok(probe.lines("wrote").length > wrote + 1, "no write after the end of the terminal");
+    } finally {
+      probe.clean();
+    }
+  });
 
   test("a browser that cannot start leaves no folder", async () => {
     const probe = startProbe(dir, "small-assets-probe.mjs", [], SILENT, { env: { CHROME: join(dir, "no-chrome") } });
