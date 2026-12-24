@@ -305,13 +305,15 @@ let config = HostConfig::new(Options::default()).with_late_frames(
     Duration::from_millis(100),
     move |late: LateFrame| {
         // Send it to another thread. Do not write a file here.
-        let _ = records.send((late.wanted, late.presented, late.gpu, late.drawable));
+        let _ = records.send(late);
     },
 );
 ```
 
 - `presented` is `None` in the report after 1 s. One more report follows when the
   frame is shown. Both have the same `wanted`.
+- `gpu`, `drawable`, `drawable_call`, `configure` and `draw` are times. `skipped`
+  and `configured` are counts.
 - The callback runs on the window's thread and must return quickly.
 - `LateFrame` is `#[non_exhaustive]`: more fields can follow.
 - The method and the type do not exist on `wasm32`. The browser paces the frames

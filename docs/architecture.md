@@ -573,11 +573,26 @@ What the times say, and what they do not say:
   of `get_current_texture` on the window's thread. It does not say why there was
   no drawable. The display can still show the old ones, the GPU can still draw
   into them, the system can hold them back, or the thread did not get the CPU.
-- Both count only from `wanted` on, also when a request was already open then.
-  Several waits of one frame are added up.
-- The rest of the time belongs to neither. Examples are a busy window's thread
-  between two redraws, the layout, and on Windows the wait for the GPU inside
-  `Surface::configure`.
+- `drawable_call` is the part of `drawable` inside `get_current_texture`. When it
+  is much shorter than `drawable`, the thread `surface-acquire` was asked and did
+  not run: the computer was busy, not the display. On other systems both are the
+  same.
+- `skipped` counts the redraws that ran layout and no GPU work. A redraw that was
+  put off did not run and is not counted. The redraw that shows the frame is not
+  counted either.
+- `configured` and `configure` say how often the surface was configured, for a
+  new size or because it was lost or outdated, and how long that took on the
+  window's thread. wgpu 24 waits in it until the device is idle, so on Windows a
+  late GPU can be in this time and not in `gpu`.
+- `draw` is the time to render, submit and present on the window's thread, with
+  the update of a native layer. It is zero while the frame is not shown. It is
+  not the time in which the GPU draws.
+- All values count only from `wanted` on, also when a request was already open
+  then. Several waits of one frame are added up. `gpu` and `drawable` can run at
+  the same time, for example when the size changes while a request is open. So the
+  sum can be longer than the whole time.
+- The rest of the time belongs to no field. Examples are a busy window's thread
+  between two redraws, and the layout.
 
 There is no report for a frame when the window was hidden, minimized or covered
 at any time since the frame was wanted, or when the computer slept. The frame is
