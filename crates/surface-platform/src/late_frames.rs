@@ -669,7 +669,7 @@ mod tests {
 
     #[test]
     fn a_frame_during_which_the_computer_slept_gives_no_report() {
-        for before in [ms(10), ms(300), ms(999)] {
+        for before in [ms(300), ms(999)] {
             let mut window = window();
             window.redraw();
             window.run(before);
@@ -679,6 +679,24 @@ mod tests {
             window.drawable_comes();
             assert!(window.reports().is_empty(), "{:?}", window.reports());
         }
+        // A redraw after the sleep starts a new frame. The picture then stands
+        // still while the computer is awake, and only that time is reported.
+        let mut window = window();
+        let start = window.hands.now();
+        window.redraw();
+        window.run(ms(10));
+        window.slept += Duration::from_secs(3600);
+        window.run(ms(5000));
+        window.drawable_comes();
+        let reports = window.reports();
+        assert_eq!(reports.len(), 2, "{reports:?}");
+        // The redraw that was put off comes 100 ms after the first one.
+        assert!(reports.iter().all(|late| late.wanted == start + ms(100)));
+        assert_eq!(reports[0].drawable, ms(1000));
+    }
+
+    #[test]
+    fn a_frame_right_after_a_sleep_gives_no_report() {
         // The loop did not turn between the sleep and the frame.
         let mut window = window();
         window.redraw();
