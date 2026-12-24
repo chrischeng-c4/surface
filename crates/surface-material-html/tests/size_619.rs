@@ -62,7 +62,11 @@ fn only_a_field_with_a_counter_brings_the_code_that_counts() {
         plain.len(),
         counter.len()
     );
-    assert!(has(&plain, b"text_field"), "the module has no names");
+    // With no names, the marks below could not be found in either module.
+    assert!(
+        has(&plain, b"surface_material_html"),
+        "the module has no names"
+    );
 
     let missing: Vec<&str> = MARKS
         .iter()

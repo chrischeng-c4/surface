@@ -125,7 +125,9 @@ impl<'a> TextFieldAdornments<'a> {
 /// The limit is soft: no HTML `maxlength` attribute is written because browsers
 /// count UTF-16 code units instead of grapheme clusters.
 ///
-/// Only a page that makes this value gets the code that counts.
+/// Only a page that makes this value gets the code that counts. The value holds
+/// a function pointer for that, so a constant of this type cannot be a pattern
+/// in `match` or `if let`. Compare with `==`.
 #[non_exhaustive]
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TextFieldCounterOptions<'a> {
@@ -584,15 +586,17 @@ pub fn text_field<H: Host>(options: TextFieldOptions<'_, H>) -> Option<Node<H>> 
         push_text(&mut control, "type", options.kind.input_type().into());
     }
     push_text(&mut control, "name", options.name.to_owned().into());
+    let placeholder: Cow<'static, str> = placeholder.to_owned().into();
     let value = rendered_value.into_owned();
-    let (name, attribute, text) = match rows {
-        Some(rows) => ("rows", rows, Some(value)),
-        None => ("value", value.into(), None),
-    };
-    push_text(&mut control, name, attribute);
-    push_text(&mut control, "placeholder", placeholder.to_owned().into());
-    if let Some(text) = text.filter(|text| !text.is_empty()) {
-        push_node(&mut control, Node::text(text));
+    if let Some(rows) = rows {
+        push_text(&mut control, "rows", rows);
+        push_text(&mut control, "placeholder", placeholder);
+        if !value.is_empty() {
+            push_node(&mut control, Node::text(value));
+        }
+    } else {
+        push_text(&mut control, "value", value.into());
+        push_text(&mut control, "placeholder", placeholder);
     }
 
     if let Some(ac) = options.autocomplete.filter(|s| !s.is_empty()) {

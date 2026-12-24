@@ -162,6 +162,7 @@ impl<H: Host> Element<H> {
         self
     }
 
+    // Not inlined, to keep a page with a text field small (issue 619).
     #[inline(never)]
     pub(crate) fn push_density(&mut self, density: Option<Density>) {
         if let Some(d) = density {

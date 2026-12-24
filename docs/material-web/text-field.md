@@ -172,7 +172,8 @@ The count needs the Unicode tables of `unicode-segmentation`.
 - Only a page that makes a `TextFieldCounterOptions` pays for the counting.
   `TextFieldOptions::counter` makes one too.
 - A page that never makes one gets no code and no tables of
-  `unicode-segmentation`, and not the error of the counter.
+  `unicode-segmentation`, and no code that builds the live over-limit error.
+  It still has the few lines that write the count element.
 
 The reason: whether a field has a counter is an option at run time, so the
 compiler cannot drop code that `text_field` calls. `text_field` therefore
@@ -180,6 +181,9 @@ does not call the counter. `TextFieldCounterOptions::new` keeps a pointer to
 the function that does the work, and nothing else names that function.
 The test `tests/size_619.rs` builds two small WebAssembly modules and reads
 them to check this.
+
+One limit comes with the pointer: a constant of `TextFieldCounterOptions`
+cannot be a pattern in `match` or `if let`. Compare with `==`.
 
 ## Classes
 
