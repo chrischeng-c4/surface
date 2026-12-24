@@ -34,6 +34,11 @@ name = "menu_item_mark_char"
 path = "tests/menu_item_mark_char.rs"
 harness = false
 
+[[test]]
+name = "expanded_changed"
+path = "tests/expanded_changed.rs"
+harness = false
+
 [dependencies.accesskit]
 version = "0.25.2"
 

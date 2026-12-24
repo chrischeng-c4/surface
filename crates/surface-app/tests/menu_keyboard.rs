@@ -201,3 +201,71 @@ fn a_disclosure_or_already_open_trigger_never_borrows_the_closed_menu_shortcut()
         assert_eq!(rt.app().1, 0);
     }
 }
+
+#[test]
+fn the_menu_keys_reach_an_item_that_folds_a_part_of_its_menu() {
+    #[derive(Default)]
+    struct Tabs {
+        quiet_open: bool,
+        toggles: usize,
+    }
+    impl Application for Tabs {
+        type Message = bool;
+        fn update(&mut self, fold: bool) {
+            if fold {
+                self.quiet_open = !self.quiet_open;
+                self.toggles += 1;
+            }
+        }
+        fn view(&self) -> View<bool> {
+            let row = |id, name| {
+                View::new(Node::new(Role::MenuItem, name).id(id)).on_press(id == "quiet-fold")
+            };
+            let fold = row("quiet-fold", "Quiet, 44 tabs").disclosure_expanded(self.quiet_open);
+            let quiet = self.quiet_open.then(|| row("notes", "Notes"));
+            View::new(Node::new(Role::Window, "Test")).children([View::new(
+                Node::new(Role::Menu, "Tabs").id("tabs"),
+            )
+            .menu_keyboard_navigation()
+            .roving(Roving::vertical(false))
+            .children([row("build", "Build"), fold].into_iter().chain(quiet))])
+        }
+    }
+    fn state(rt: &Runtime<Tabs>) -> (Option<bool>, bool) {
+        let (_, node) = rt
+            .dom()
+            .iter()
+            .find(|(_, node)| node.stable_id() == Some("quiet-fold"))
+            .unwrap();
+        (node.expanded_state(), node.has_menu_popup())
+    }
+
+    let mut rt = Runtime::new(Tabs::default()).unwrap();
+    rt.dispatch(Event::FocusNext { reverse: false }).unwrap();
+    assert_eq!(rt.focused(), Some("build"));
+    assert_eq!(state(&rt), (Some(false), false));
+    for (event, target) in [
+        (edit(EditKey::Down), "quiet-fold"),
+        (edit(EditKey::Up), "build"),
+        (edit(EditKey::End), "quiet-fold"),
+        (edit(EditKey::Home), "build"),
+    ] {
+        assert!(rt.dispatch(event).unwrap());
+        assert_eq!(rt.focused(), Some(target));
+    }
+    assert!(rt.key(&key(Key::Character("q".into()))).unwrap());
+    assert_eq!(rt.focused(), Some("quiet-fold"));
+    assert_eq!(rt.app().toggles, 0);
+
+    // The item keeps the focus, and the keys reach the rows that it shows.
+    rt.dispatch(Event::Activate).unwrap();
+    assert_eq!(rt.app().toggles, 1);
+    assert_eq!(rt.focused(), Some("quiet-fold"));
+    assert_eq!(state(&rt), (Some(true), false));
+    assert!(rt.dispatch(edit(EditKey::Down)).unwrap());
+    assert_eq!(rt.focused(), Some("notes"));
+    assert!(rt.dispatch(edit(EditKey::Up)).unwrap());
+    rt.dispatch(Event::Activate).unwrap();
+    assert_eq!(rt.app().toggles, 2);
+    assert_eq!(state(&rt), (Some(false), false));
+}

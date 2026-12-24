@@ -702,6 +702,14 @@ mod tests {
                         )
                         .on_press(*self)
                         .accessible_activation(),
+                        View::new(
+                            SurfaceNode::new(SurfaceRole::MenuItem, "Quiet, 44 tabs")
+                                .id("quiet-fold")
+                                .text("Quiet, 44 tabs"),
+                        )
+                        .disclosure_expanded(expanded)
+                        .on_press(*self)
+                        .accessible_activation(),
                     ]),
                 ]
             });
@@ -2790,6 +2798,10 @@ mod tests {
             assert_eq!(submenu.role(), Role::MenuItem);
             assert_eq!(submenu.is_expanded(), Some(open));
             assert_eq!(submenu.has_popup(), Some(HasPopup::Menu));
+            let fold = named(&view, "Quiet, 44 tabs").1;
+            assert_eq!(fold.role(), Role::MenuItem);
+            assert_eq!(fold.is_expanded(), Some(open));
+            assert_eq!(fold.has_popup(), None);
         }
     }
 

@@ -413,7 +413,8 @@ impl<M> View<M> {
         self.without_interaction(None)
     }
 
-    /// Report whether this control opens or collapses a panel.
+    /// Report whether the part that this button or menu item shows is open.
+    /// It is no menu popup. Other roles get no state.
     pub fn disclosure_expanded(mut self, expanded: bool) -> Self {
         self.node = self.node.disclosure_expanded(expanded);
         self

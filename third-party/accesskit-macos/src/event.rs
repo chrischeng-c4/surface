@@ -166,6 +166,17 @@ fn enqueue_current_change(events: &mut Vec<QueuedEvent>, old: &NodeWrapper, new:
     }
 }
 
+fn enqueue_expanded_change(events: &mut Vec<QueuedEvent>, old: &NodeRef, new: &NodeRef) {
+    if old.data().is_expanded() != new.data().is_expanded() {
+        // kAXExpandedChangedNotification in HIServices/AXWebConstants.h.
+        // AppKit has a name only for the rows of an outline.
+        events.push(QueuedEvent::Generic {
+            node_id: new.id(),
+            notification: ns_string!("AXExpandedChanged"),
+        });
+    }
+}
+
 pub(crate) struct EventGenerator {
     context: Rc<Context>,
     events: Vec<QueuedEvent>,
@@ -299,6 +310,7 @@ impl TreeChangeHandler for EventGenerator {
         enqueue_value_change(&mut self.events, &old_wrapper, &new_wrapper);
         if old_filter_result == FilterResult::Include {
             enqueue_current_change(&mut self.events, &old_wrapper, &new_wrapper);
+            enqueue_expanded_change(&mut self.events, old_node, new_node);
         }
         if old_wrapper.supports_text_ranges()
             && new_wrapper.supports_text_ranges()

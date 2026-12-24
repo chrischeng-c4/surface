@@ -1,5 +1,6 @@
 //! Publish the canvas's current semantic tree to the browser.
 mod descriptions;
+mod expansion;
 mod image;
 mod live_status;
 mod semantics;
