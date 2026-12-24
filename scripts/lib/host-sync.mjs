@@ -1,0 +1,370 @@
+// Issue 577: a host changes an element in place, and the control follows. Real
+// keys and clicks before and after each change. The tasks run with those of
+// page-lock.mjs, on its pages with a strict content security policy.
+import { sleep } from "./cdp.mjs";
+
+export const hostSyncTasks = ({ task, js, drawerMarkup }) => {
+  const button = (id, attrs = "") => `<button type="button" id="${id}" ${attrs}>${id}</button>`;
+  const bar = (...items) => `<div class="triggers">${items.join("")}</div>`;
+  const dialog = (id, content = "") =>
+    `<surface-dialog data-sm-dialog-id="${id}"><dialog class="sm-dialog" id="${id}"><div class="sm-dialog__surface"><h2 class="sm-dialog__headline">${id}</h2><div class="sm-dialog__content">${content}</div><div class="sm-dialog__actions">${button(`${id}-ok`, "data-sm-dialog-close")}</div></div></dialog></surface-dialog>`;
+  const modalSheet = (id, side) =>
+    `<surface-sheet data-sm-sheet-id="${id}"><dialog id="${id}" class="sm-sheet sm-sheet--${side} sm-sheet--modal"><div class="sm-sheet__surface"><h2 class="sm-sheet__headline">${id}</h2>${button(`${id}-ok`, "data-sm-sheet-close")}</div></dialog></surface-sheet>`;
+  const standardSheet = (open) =>
+    `<surface-sheet data-sm-sheet-id="st"><aside id="st" class="sm-sheet sm-sheet--side sm-sheet--standard${open ? " sm-sheet--open" : ""}" data-sm-open="${open}"${open ? "" : " hidden"}><div class="sm-sheet__surface"><input id="st-name" aria-label="Name">${button("st-ok", "data-sm-sheet-close")}</div></aside></surface-sheet>`;
+  const standardDrawer = `<surface-drawer data-sm-drawer-id="sd"><div id="sd" class="sm-drawer sm-drawer--standard" data-sm-open="false"><nav class="sm-drawer__panel">${button("sd-in")}</nav></div></surface-drawer>`;
+
+  /** Writes of a host, as the bindings of `live_open` make them. */
+  const HOST = `
+    window.$ = (id) => document.getElementById(id);
+    window.heard = [];
+    for (const type of ["input", "change", "close"]) addEventListener(type, (e) => heard.push(type + ":" + (e.target.id || e.target.className)), true);
+    window.hostOpen = (id, on) => { const el = $(id);
+      if (el.matches(".sm-sheet")) el.classList.toggle("sm-sheet--open", on);
+      if (el.matches(".sm-drawer")) el.classList.toggle("sm-drawer--open", on);
+      if (el.matches(".sm-sheet--standard, .sm-drawer")) el.setAttribute("data-sm-open", String(on));
+      if (el.matches(".sm-sheet--standard")) el.hidden = !on;
+      if (el.matches("dialog")) el.toggleAttribute("open", on); };
+    window.modal = (id) => $(id).matches(":modal");
+    window.top_ = () => document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest("dialog")?.id || "page";
+    window.heardNow = () => heard.splice(0).join();
+    true`;
+  const setup = async (tab, body) => {
+    await tab.open("plain", body);
+    await tab.evaluate(HOST);
+  };
+  const run = async (tab, code) => {
+    await tab.evaluate(`${code}; true`);
+    await tab.frame();
+  };
+  const locked = (tab) => tab.evaluate(`getComputedStyle(document.documentElement).overflow === "hidden"`);
+  /** Whole page: how many changes the script still makes once all is settled. */
+  const quiet = (tab) =>
+    tab.evaluate(`new Promise((resolve) => { let n = 0; const o = new MutationObserver((r) => (n += r.length));
+      o.observe(document, { subtree: true, attributes: true, childList: true, characterData: true });
+      setTimeout(() => { o.disconnect(); resolve(n); }, 40); })`);
+  const reader = (tab, check) => async (name, code, want) => {
+    const got = await tab.evaluate(code);
+    check(`577 ${name}`, got === want, got === want ? "" : `got ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`);
+  };
+  const FOCUS = "(document.activeElement.id || document.activeElement.tagName)";
+
+  // --- Dialog and modal sheet ---
+
+  for (const [name, id, markup] of [
+    ["dialog", "a", dialog("a")],
+    ["bottom sheet", "bs", modalSheet("bs", "bottom")],
+    ["side sheet", "ss", modalSheet("ss", "side")],
+  ]) {
+    task(`host, ${name}`, async (tab, check) => {
+      const is = reader(tab, check);
+      await setup(tab, bar(button("one"), button("two")) + markup);
+      await run(tab, `window.clicks = 0; $("two").onclick = () => clicks++; $("one").focus(); hostOpen("${id}", true)`);
+      await is(`${name}: a written open is modal`, `modal("${id}")`, true);
+      await is(`${name}: it takes the focus`, FOCUS, `${id}-ok`);
+      check(`577 ${name}: the page behind is locked`, await locked(tab));
+      check(`577 ${name}: nothing goes on changing`, (await quiet(tab)) === 0);
+      await is(`${name}: opening fires no event`, "heardNow()", "");
+      await tab.press("Escape");
+      await is(`${name}: Escape closes it`, `$("${id}").open + "," + modal("${id}")`, "false,false");
+      await is(`${name}: the focus returns to the control that had it`, FOCUS, "one");
+      await is(`${name}: one close event`, "heardNow()", `close:${id}`);
+      check(`577 ${name}: the page is free again`, !(await locked(tab)));
+
+      await run(tab, `$("two").focus(); hostOpen("${id}", true)`);
+      await run(tab, `hostOpen("${id}", false)`);
+      await is(`${name}: opens again, and the host closes it`, `$("${id}").open + "," + modal("${id}") + "," + $("${id}").matches(".sm-sheet--open")`, "false,false,false");
+      await is(`${name}: the focus returns after the host closed it`, FOCUS, "two");
+      await is(`${name}: one close event from the host`, "heardNow()", `close:${id}`);
+
+      await run(tab, `hostOpen("${id}", true)`);
+      await tab.clickOn("#two");
+      await is(`${name}: a click beside it does not reach the page`, "clicks", 0);
+      await is(`${name}: a click beside it closes it`, `$("${id}").open`, false);
+
+      await run(tab, `heardNow(); $("${id}").show()`);
+      await is(`${name}: show() stays in place`, `$("${id}").open + "," + modal("${id}")`, "true,false");
+      await run(tab, `$("${id}").close()`);
+      await run(tab, `$("${id}").open = true`);
+      await is(`${name}: a written open after show() and close() is modal`, `modal("${id}")`, true);
+    });
+  }
+
+  task("host, focus put inside in the same task", async (tab, check) => {
+    const is = reader(tab, check);
+    await setup(tab, bar(button("one")) + dialog("a", `<input id="a-name" aria-label="Name">${button("a-late")}`));
+    await run(tab, `$("one").focus(); hostOpen("a", true); $("a-late").focus()`);
+    await is("the focus of the host inside a dialog stays", FOCUS, "a-late");
+    await tab.press("Escape");
+    await is("then it returns to the control before", FOCUS, "one");
+  });
+
+  task("host, two dialogs", async (tab, check) => {
+    const is = reader(tab, check);
+    await setup(tab, bar(button("one"), button("two", `data-sm-dialog-open="a"`)) + dialog("a", button("a-more", `data-sm-dialog-open="b"`)) + dialog("b"));
+    // Against the order in the page.
+    await run(tab, `$("one").focus(); hostOpen("b", true); hostOpen("a", true)`);
+    await is("two dialogs in one task: the last written is on top", `[modal("a"), modal("b"), top_()].join()`, "true,true,a");
+    await tab.press("Escape");
+    await is("two dialogs: Escape closes only the top one", `[$("a").open, $("b").open, top_()].join()`, "false,true,b");
+    await is("two dialogs: the focus is in the lower one", FOCUS, "b-ok");
+    await tab.press("Escape");
+    await is("two dialogs: the second Escape closes the lower one", `[$("a").open, $("b").open, ${FOCUS}].join()`, "false,false,one");
+    await run(tab, `heardNow(); hostOpen("a", true); hostOpen("b", true)`);
+    await is("two dialogs: the other order", "top_()", "b");
+    await run(tab, `hostOpen("a", false); hostOpen("b", false)`);
+    await is("two dialogs closed in one task", `[heardNow(), ${FOCUS}].join()`, "close:a,close:b,one");
+
+    // The lower one goes first.
+    await tab.clickOn("#two");
+    await run(tab, `$("a-more").focus(); $("a-more").click()`);
+    await run(tab, `hostOpen("a", false)`);
+    await is("the lower one closed first: the upper one stays", `[$("a").open, modal("b"), top_()].join()`, "false,true,b");
+    await tab.press("Escape");
+    await is("the lower one closed first: the focus goes to its opener", FOCUS, "two");
+
+    await run(tab, `$("one").focus(); hostOpen("b", true)`);
+    await run(tab, `hostOpen("a", true); hostOpen("b", false)`);
+    await is("one dialog for another", `[modal("a"), $("b").open, top_()].join()`, "true,false,a");
+    await tab.press("Escape");
+    await is("one dialog for another: the focus returns to the page", FOCUS, "one");
+  });
+
+  task("host, a dialog in a dialog", async (tab, check) => {
+    const is = reader(tab, check);
+    await setup(tab, bar(button("one")) + dialog("a", `<p>Text</p>${dialog("b")}`) + dialog("c"));
+    await run(tab, `$("one").focus(); hostOpen("b", true); hostOpen("a", true)`);
+    await is("the inner dialog is on top, though written first", `[modal("a"), modal("b"), top_()].join()`, "true,true,b");
+    await run(tab, `hostOpen("a", false)`);
+    await is("the outer dialog closes: the inner one goes with it", `[$("b").open, modal("b"), ${FOCUS}].join()`, "false,false,one");
+    check("577 the outer dialog closes: the page is free", !(await locked(tab)));
+    await run(tab, `heardNow(); hostOpen("b", true)`);
+    check("577 an inner dialog in a closed one does not lock the page", !(await locked(tab)));
+    await run(tab, `hostOpen("a", true)`);
+    await is("it opens with the outer one, on top", `[modal("a"), modal("b"), top_()].join()`, "true,true,b");
+  });
+
+  task("host, the last change wins", async (tab, check) => {
+    const is = reader(tab, check);
+    await setup(tab, bar(button("one")) + dialog("a"));
+    await run(tab, `$("one").focus(); hostOpen("a", true)`);
+    await tab.press("Escape");
+    await is("a host that ignores close: it stays closed", `$("a").open`, false);
+    await run(tab, `hostOpen("a", true)`);
+    await run(tab, `$("a").addEventListener("close", () => hostOpen("a", true), { once: true })`);
+    await tab.press("Escape");
+    await is("a host that opens it again in close", `[modal("a"), ${FOCUS}].join()`, "true,a-ok");
+    await tab.press("Escape");
+    await is("and the focus still returns", `[$("a").open, ${FOCUS}].join()`, "false,one");
+    await run(tab, `hostOpen("a", true)`);
+    await run(tab, `$("a").close(); hostOpen("a", true)`);
+    await is("closed and opened in one task", `modal("a")`, true);
+    await tab.press("Escape");
+    await is("closed and opened in one task: the focus returns", FOCUS, "one");
+  });
+
+  task("host, showModal() throws", async (tab, check) => {
+    const is = reader(tab, check);
+    await setup(tab, bar(button("one")) + dialog("a"));
+    await run(tab, `window.tries = 0; $("a").showModal = () => { if (++tries > 20) return; throw new DOMException("no", "InvalidStateError"); }; hostOpen("a", true)`);
+    await is("showModal() throws: tried once, and it stays shown", `[tries, $("a").open].join()`, "1,true");
+  });
+
+  task("host, a modal drawer and a dialog", async (tab, check) => {
+    const is = reader(tab, check);
+    await setup(tab, bar(button("one")) + dialog("a") + drawerMarkup(false, button("nd-in")));
+    await run(tab, `$("one").focus(); hostOpen("nd", true); hostOpen("a", true)`);
+    await is("drawer, then dialog: both modal, the dialog on top", `[modal("nd"), modal("a"), ${FOCUS}].join()`, "true,true,a-ok");
+    await tab.press("Escape");
+    await is("Escape closes the dialog and not the drawer", `[modal("nd"), $("a").open].join()`, "true,false");
+    await tab.press("Escape");
+    await is("Escape closes the drawer, the focus returns", `[$("nd").open, ${FOCUS}].join()`, "false,one");
+    await run(tab, `hostOpen("a", true); hostOpen("nd", true)`);
+    await tab.press("Escape");
+    await is("dialog, then drawer: the drawer was on top", `[$("nd").open, modal("a")].join()`, "false,true");
+  });
+
+  // --- Standard drawer and sheet ---
+
+  task("host, standard drawer", async (tab, check) => {
+    const is = reader(tab, check);
+    await setup(tab, bar(button("toggle", `data-sm-drawer-toggle="sd"`), button("one")) + standardDrawer);
+    const STATE = `[$("sd").matches(".sm-drawer--open"), $("sd").dataset.smOpen, $("toggle").getAttribute("aria-expanded")].join()`;
+    await run(tab, `$("one").focus(); hostOpen("sd", true)`);
+    await is("standard drawer: the toggle follows", STATE, "true,true,true");
+    await is("standard drawer: opening moves no focus", FOCUS, "one");
+    await run(tab, `$("sd-in").focus(); hostOpen("sd", false)`);
+    await is("standard drawer: the toggle follows a close", STATE, "false,false,false");
+    await is("standard drawer: the focus inside returns", FOCUS, "one");
+    await tab.clickOn("#toggle");
+    await run(tab, `$("sd-in").focus(); $("sd").classList.remove("sm-drawer--open")`);
+    await is("standard drawer: only the class changed", `${STATE} + "," + ${FOCUS}`, "false,false,false,toggle");
+    await tab.clickOn("#toggle");
+    await run(tab, `$("one").focus(); hostOpen("sd", false)`);
+    await is("standard drawer: a focus outside stays", FOCUS, "one");
+    await is("standard drawer: no event", "heardNow()", "");
+    check("577 standard drawer: nothing goes on changing", (await quiet(tab)) === 0);
+  });
+
+  task("host, standard sheet", async (tab, check) => {
+    const is = reader(tab, check);
+    await setup(tab, bar(button("open", `data-sm-sheet-open="st"`), button("one")) + standardSheet(false));
+    await tab.clickOn("#open");
+    await run(tab, `$("st-name").focus(); hostOpen("st", false)`);
+    await is("standard sheet: one close event from the host", "heardNow()", "close:st");
+    await is("standard sheet: the focus inside returns", FOCUS, "open");
+    await run(tab, `$("one").focus(); hostOpen("st", true)`);
+    await is("standard sheet: opening moves no focus", FOCUS, "one");
+    await run(tab, `$("st").hidden = true`);
+    await is("standard sheet: only hidden changed", `[$("st").matches(".sm-sheet--open"), $("st").dataset.smOpen, ${FOCUS}, heardNow()].join()`, "false,false,one,close:st");
+    await run(tab, `hostOpen("st", true); $("st").addEventListener("close", () => hostOpen("st", false))`);
+    await run(tab, `$("st-ok").click()`);
+    await is("standard sheet: the host that answers close gets no second one", "heardNow()", "close:st");
+    check("577 standard sheet: nothing goes on changing", (await quiet(tab)) === 0);
+  });
+
+  // --- The other controls ---
+
+  const field = (id, tag) =>
+    `<surface-text-field><div class="sm-text-field sm-text-field--outlined${tag ? " sm-text-field--grow" : ""}"><div class="sm-text-field__face">${tag ? `<textarea id="${id}" class="sm-text-field__input" rows="1" placeholder=" "></textarea>` : `<input id="${id}" class="sm-text-field__input" type="text" value="" placeholder=" ">`}<label class="sm-text-field__label" for="${id}">Name</label></div><div class="sm-text-field__below"><p class="sm-text-field__count" data-sm-counter="5">0/5</p></div></div></surface-text-field>`;
+
+  task("host, text field", async (tab, check) => {
+    const is = reader(tab, check);
+    await setup(tab, bar(field("tf"), field("area", true)));
+    const STATE = `(() => { const r = $("tf").closest(".sm-text-field"), c = r.querySelector("[data-sm-counter]"); return [c.textContent, c.matches(".sm-text-field__count--error"), r.matches(".sm-text-field--over-limit")].join(); })()`;
+    const LABEL = `document.querySelector("label[for=tf]").getBoundingClientRect().top`;
+    const low = await tab.evaluate(LABEL);
+    await run(tab, `$("tf").value = "👩‍👩‍👧 seven"`);
+    await is("text field: the counter and its color follow value", STATE, "7/5,true,true");
+    await tab.evaluate("Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))).then(() => true)");
+    const high = await tab.evaluate(LABEL);
+    check("577 text field: the label floats", high < low, `${low} -> ${high}`);
+    await run(tab, `$("tf").disabled = true`);
+    await is("text field: disabled takes the color away", STATE, "7/5,false,false");
+    await run(tab, `$("tf").disabled = false`);
+    await is("text field: enabled brings it back", STATE, "7/5,true,true");
+    await is("text field: no input and no change", "heardNow()", "");
+    await run(tab, `$("tf").value = ""; $("tf").focus()`);
+    await tab.press("d");
+    await is("text field: the user goes on typing", `${STATE} + "," + heardNow()`, "1/5,false,false,input:tf");
+    await run(tab, `$("area").defaultValue = "abc"`);
+    await is("text field: a default text counts", `$("area").closest(".sm-text-field").querySelector("[data-sm-counter]").textContent`, "3/5");
+    check("577 text field: nothing goes on changing", (await quiet(tab)) === 0);
+  });
+
+  task("host, a field that grows without field-sizing", async (tab, check) => {
+    const is = reader(tab, check);
+    await tab.open("plain", bar(field("area", true)), { script: false });
+    await tab.evaluate(`CSS.supports = () => false; (() => { ${js}\n })(); ${HOST}`);
+    await run(tab, `$("area").value = "a\\nb\\nc"`);
+    await is("text field: the height follows value", `$("area").rows`, 3);
+  });
+
+  const tabs = `<surface-tabs><div id="tb" class="sm-tabs"><div class="sm-tabs__list" role="tablist">${[1, 2, 3].map((n) => `<button type="button" id="t${n}" class="sm-tabs__tab${n === 1 ? " sm-tabs__tab--active" : ""}" role="tab" aria-selected="${n === 1}" aria-controls="p${n}" tabindex="${n === 1 ? 0 : -1}">${n}</button>`).join("")}</div>${[1, 2, 3].map((n) => `<div id="p${n}" class="sm-tabs__panel" role="tabpanel"${n === 1 ? "" : " hidden"}>${n}</div>`).join("")}</div></surface-tabs>`;
+  task("host, tabs", async (tab, check) => {
+    const is = reader(tab, check);
+    await setup(tab, bar(button("one"), tabs));
+    const STATE = `[1, 2, 3].map((n) => [$("t" + n).getAttribute("aria-selected"), $("t" + n).tabIndex, $("t" + n).matches(".sm-tabs__tab--active"), !$("p" + n).hidden].map((v) => Number(v === true || v === "true" || v === 0)).join("")).join()`;
+    await run(tab, `$("one").focus(); $("t1").setAttribute("aria-selected", "false"); $("t2").setAttribute("aria-selected", "true")`);
+    await is("tabs: class, Tab stop and panel follow", STATE, "0000,1111,0000");
+    await is("tabs: the focus stays", FOCUS, "one");
+    await run(tab, `$("t3").setAttribute("aria-selected", "true")`);
+    await is("tabs: only the new tab was written", STATE, "0000,0000,1111");
+    await is("tabs: no event", "heardNow()", "");
+    check("577 tabs: nothing goes on changing", (await quiet(tab)) === 0);
+    await tab.press("Tab");
+    await is("tabs: Tab goes to the selected tab", FOCUS, "t3");
+    await tab.press("ArrowRight");
+    await is("tabs: the arrow goes on from it", `${FOCUS} + ":" + ${STATE} + ":" + heardNow()`, "t1:1111,0000,0000:change:tb");
+  });
+
+  const row = (n) => `<tr id="r${n}" class="sm-table__row" aria-selected="false"><td data-sm-row-select="true"><input type="checkbox" id="c${n}" aria-label="${n}"></td><td>${n}</td></tr>`;
+  const table = `<surface-table><div class="sm-table" tabindex="0"><table class="sm-table__table"><thead><tr><th><span data-sm-select-all="true"><input type="checkbox" id="all" aria-label="All"></span></th><th>Name</th></tr></thead><tbody id="rows">${row(1)}${row(2)}</tbody></table></div></surface-table>`;
+  task("host, table", async (tab, check) => {
+    const is = reader(tab, check);
+    await setup(tab, bar(table));
+    const STATE = `[...document.querySelectorAll("tbody tr")].map((r) => [r.querySelector("input").checked, r.getAttribute("aria-selected") === "true", r.matches(".sm-table__row--selected")].map(Number).join("")).join() + " " + [$("all").checked, $("all").indeterminate].map(Number).join("")`;
+    await run(tab, `$("c1").checked = true`);
+    await is("table: the row and select all follow checked", STATE, "111,000 01");
+    await run(tab, `$("r2").setAttribute("aria-selected", "true")`);
+    await is("table: the checkbox follows the row", STATE, "111,111 10");
+    await run(tab, `$("c1").checked = false; $("r1").setAttribute("aria-selected", "true"); $("r2").setAttribute("aria-selected", "false"); $("c2").checked = true`);
+    await is("table: the checkbox wins in one task", STATE, "000,111 01");
+    await is("table: no event", "heardNow()", "");
+    check("577 table: nothing goes on changing", (await quiet(tab)) === 0);
+    await run(tab, `$("rows").insertAdjacentHTML("beforeend", ${JSON.stringify(row(3))})`);
+    await run(tab, `$("c3").checked = true`);
+    await is("table: a new row follows too", STATE, "000,111,111 01");
+    await run(tab, `$("c1").focus()`);
+    await tab.press("ArrowDown");
+    await tab.press("Space");
+    await is("table: the keys go on, with one change", `${FOCUS} + ":" + ${STATE} + ":" + heardNow()`, "c2:000,000,111 01:input:c2,change:c2");
+    await is("table: a row that left is free", `(() => { window.old = $("c3"); $("r3").remove(); return true; })()`, true);
+    await tab.frame();
+    await is("table: its checkbox is the browser's again", `Object.hasOwn(old, "checked")`, false);
+  });
+
+  const checkbox = `<surface-checkbox><div class="sm-checkbox sm-checkbox--indeterminate"><input id="cb" class="sm-checkbox__input" type="checkbox" aria-checked="mixed" data-sm-indeterminate="true"><label for="cb">All</label></div></surface-checkbox>`;
+  task("host, checkbox", async (tab, check) => {
+    const is = reader(tab, check);
+    await setup(tab, bar(checkbox));
+    const STATE = `[$("cb").indeterminate, $("cb").getAttribute("aria-checked"), $("cb").parentElement.matches(".sm-checkbox--indeterminate")].join()`;
+    await run(tab, `$("cb").removeAttribute("data-sm-indeterminate")`);
+    await is("checkbox: no longer mixed", STATE, "false,,false");
+    await run(tab, `$("cb").setAttribute("data-sm-indeterminate", "true")`);
+    await is("checkbox: mixed again", STATE, "true,mixed,true");
+    await is("checkbox: no event", "heardNow()", "");
+    await run(tab, `$("cb").addEventListener("change", () => { $("cb").indeterminate = true; }, { once: true })`);
+    await tab.clickOn("#cb");
+    await is("checkbox: a mixed state that the application sets in change stays", `$("cb").indeterminate`, true);
+  });
+
+  const snackbar = `<surface-snackbar><div id="sb" class="sm-snackbar sm-snackbar--open" role="status" data-sm-timeout-ms="150"><span>Saved.</span></div></surface-snackbar>`;
+  task("host, snackbar", async (tab, check) => {
+    const is = reader(tab, check);
+    await setup(tab, snackbar);
+    await run(tab, `$("sb").hidden = true`);
+    await is("snackbar: hidden by the host", `$("sb").matches(".sm-snackbar--open")`, false);
+    await sleep(200);
+    await is("snackbar: no close event for it", "heardNow()", "");
+    await tab.evaluate(`$("sb").hidden = false; true`);
+    await is("snackbar: shown again", `!$("sb").hidden && $("sb").matches(".sm-snackbar--open")`, true);
+    await sleep(250);
+    await is("snackbar: its time ran again", `$("sb").hidden + "," + heardNow()`, "true,close:sb");
+  });
+
+  const menu = `<surface-menu><div id="mn" class="sm-menu sm-menu--bottom-start"><div class="sm-menu__trigger" data-sm-menu-trigger="true">${button("mt")}</div><div id="ml" class="sm-menu__list" role="menu" hidden><button type="button" class="sm-menu__item" role="menuitem" id="m1">Edit</button><button type="button" class="sm-menu__item" role="menuitem" id="m2">Share</button></div></div></surface-menu>`;
+  task("host, menu", async (tab, check) => {
+    const is = reader(tab, check);
+    await setup(tab, `<div class="page">${menu}</div>` + bar(button("one"), button("two")));
+    const STATE = `[!$("ml").hidden, $("mn").matches(".sm-menu--open"), $("mt").getAttribute("aria-expanded"), $("mn").dataset.smPlacement].join()`;
+    await run(tab, `$("one").focus(); $("ml").hidden = false`);
+    await is("menu: class, aria-expanded and position follow", STATE, "true,true,true,bottom-start");
+    await is("menu: the focus stays", FOCUS, "one");
+    await tab.clickOn("#two");
+    await is("menu: a click elsewhere closes it", STATE, "false,false,false,bottom-start");
+    await run(tab, `$("two").onclick = () => { $("ml").hidden = false; }`);
+    await tab.clickOn("#two");
+    await is("menu: shown by a click elsewhere, it stays", STATE, "true,true,true,bottom-start");
+    await run(tab, `$("m2").focus(); $("ml").hidden = true`);
+    await is("menu: hidden with the focus inside", `${STATE} + ":" + ${FOCUS}`, "false,false,false,bottom-start:mt");
+    await run(tab, `$("mt").click()`);
+    await is("menu: the trigger still works", `${STATE} + ":" + ${FOCUS}`, "true,true,true,bottom-start:m1");
+    check("577 menu: nothing goes on changing", (await quiet(tab)) === 0);
+  });
+
+  // --- Nothing is left ---
+
+  task("host, removed elements", async (tab, check) => {
+    const is = reader(tab, check);
+    await setup(tab, bar(button("one"), field("tf"), table) + dialog("a") + standardSheet(true));
+    await run(tab, `$("one").focus(); hostOpen("a", true)`);
+    await run(tab, `window.kept = ["a", "tf", "c1", "st"].map($); document.querySelectorAll("surface-dialog, surface-text-field, surface-table, surface-sheet").forEach((e) => e.remove())`);
+    check("577 a removed modal leaves the page free", !(await locked(tab)));
+    await is("removed: the nodes have the properties of the browser", `kept.map((e) => ["show", "value", "checked"].filter((n) => Object.hasOwn(e, n)).join("+")).join()`, ",,,");
+    await run(tab, `kept[1].value = "too long"; kept[2].checked = true; kept[3].hidden = true; document.body.append(kept[0]); kept[0].removeAttribute("open")`);
+    await run(tab, `kept[0].setAttribute("open", "")`);
+    await is("removed: nothing follows any more", `[kept[0].matches(":modal"), kept[1].closest(".sm-text-field").querySelector("[data-sm-counter]").textContent, kept[2].closest("tr").getAttribute("aria-selected"), kept[3].matches(".sm-sheet--open")].join()`, "false,0/5,false,true");
+    await is("removed: no event", "heardNow()", "");
+  });
+};

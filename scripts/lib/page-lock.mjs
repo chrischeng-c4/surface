@@ -8,7 +8,8 @@
 // The cases of the modal drawer alone are in drawer.mjs, those of the handle of
 // a bottom sheet in sheet.mjs, those of a tooltip at the edge in tooltip.mjs,
 // those of the value bubble of a slider in slider.mjs, those of the column and
-// the keys of a scroll field in scroll-field.mjs.
+// the keys of a scroll field in scroll-field.mjs, those of a host that changes
+// an element in host-sync.mjs.
 //
 // Each shape of page is crossed with the dialog, and each kind of modal with
 // the plain page: the page decides what gets the lock, the modal only whether
@@ -21,6 +22,7 @@ import { createServer } from "node:http";
 import { availableParallelism } from "node:os";
 import { launch, sleep, until } from "./cdp.mjs";
 import { drawerTasks } from "./drawer.mjs";
+import { hostSyncTasks } from "./host-sync.mjs";
 import { linkTasks } from "./links.mjs";
 import { SCROLL_FIELD_CSS, scrollFieldTasks } from "./scroll-field.mjs";
 import { sheetTasks } from "./sheet.mjs";
@@ -691,6 +693,7 @@ export const pageLockChecks = async ({ check, js, css }) => {
   pages.set("/other.html", ["text/html", "<!doctype html><title>Other</title>Other"]);
   linkTasks({ task, drawerMarkup });
   sheetTasks({ task });
+  hostSyncTasks({ task, js, drawerMarkup });
   tooltipTasks({ task, js, drawerMarkup });
   sliderTasks({ task });
   scrollFieldTasks({ task, js });
