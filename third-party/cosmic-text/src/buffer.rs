@@ -274,6 +274,15 @@ impl Buffer {
         buffer
     }
 
+    /// Drop everything that [`Self::layout_runs`] does not read.
+    pub fn discard_shaping(&mut self) {}
+
+    /// The bytes on the heap that a buffer holds after
+    /// [`Self::discard_shaping`].
+    pub fn heap_bytes(&self) -> usize {
+        0
+    }
+
     /// Mutably borrows the buffer together with an [`FontSystem`] for more convenient methods
     pub fn borrow_with<'a>(
         &'a mut self,

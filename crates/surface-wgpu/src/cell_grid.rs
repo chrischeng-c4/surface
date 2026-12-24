@@ -27,6 +27,8 @@ use crate::{cell_shapes, TextSystem};
 const COLUMN_TOLERANCE: f32 = 0.25;
 /// Rows kept after a frame that did not use them, up to this many in all.
 const MAX_CACHED_ROWS: usize = 4096;
+/// The bytes that the cached rows may hold.
+const CACHE_LIMIT_BYTES: usize = 32 << 20;
 
 /// What one column contributes to the glyphs of its row.
 #[derive(Clone, PartialEq)]
@@ -71,6 +73,8 @@ pub(crate) struct Rows {
     rows: HashMap<u64, Row>,
     frame: u64,
     shaped: u64,
+    #[cfg_attr(not(test), allow(dead_code))]
+    limit: usize,
 }
 
 impl Rows {
@@ -89,6 +93,17 @@ impl Rows {
     /// The number of rows shaped since the renderer was created.
     pub(crate) fn shaped(&self) -> u64 {
         self.shaped
+    }
+
+    /// An empty cache with a limit of `limit` bytes.
+    #[cfg(test)]
+    pub(crate) fn with_limit(_limit: usize) -> Self {
+        Self::default()
+    }
+
+    /// The bytes that the cached rows hold.
+    pub(crate) fn held_bytes(&self) -> usize {
+        0
     }
 
     /// Shape one row if it is not cached. Returns its key, or `None` for a
@@ -120,6 +135,26 @@ impl Rows {
     pub(crate) fn segments(&self, key: u64) -> &[Segment] {
         self.rows.get(&key).map_or(&[], |row| &row.segments)
     }
+}
+
+/// For `tests/grid_cache_bytes.rs`, not part of the API: draw each grid in a
+/// frame of its own into one cache. Returns the bytes that the cache counts
+/// and the cache.
+#[doc(hidden)]
+pub fn cached_grid_rows(
+    text: &mut TextSystem,
+    grids: &[CellGrid],
+) -> (usize, Box<dyn std::any::Any>) {
+    let mut rows = Rows::default();
+    for grid in grids {
+        let (style, cell) = metrics(text, grid);
+        rows.begin_frame();
+        for row in 0..grid.rows() {
+            rows.prepare(text, &style, cell.width, grid, row);
+        }
+        rows.end_frame();
+    }
+    (rows.held_bytes(), Box::new(rows))
 }
 
 fn inks(grid: &CellGrid, row: u32) -> Vec<Ink> {
@@ -1143,5 +1178,216 @@ mod tests {
         assert_eq!(prepare(&mut rows, &mut text, &with_lig)[0], Some(k1));
         assert_eq!(prepare(&mut rows, &mut text, &without_lig)[0], Some(k2));
         assert_eq!(rows.shaped(), 2);
+    }
+
+    /// A screen of `columns` x `rows` cells, a color for each word. With
+    /// `chinese`, half of the words are Chinese. `seed` changes every row.
+    fn screen(columns: u32, rows: u32, chinese: bool, seed: u32, family: FontFamily) -> CellGrid {
+        const LATIN: [&str; 6] = ["cargo", "build", "return", "let", "0x1f", "error:"];
+        const HAN: [&str; 5] = ["中文", "終端機", "快取", "記憶體", "畫面"];
+        let mut cells = Vec::new();
+        for row in 0..rows {
+            let mut line = vec![];
+            let number = format!("{seed}.{row} ");
+            line.extend(
+                number
+                    .chars()
+                    .map(|c| Cell::new(c, INK, Color::TRANSPARENT)),
+            );
+            let mut word = (seed + row) as usize;
+            while line.len() < columns as usize {
+                word += 1;
+                let color = Color::rgb((word * 53 % 200) as u8 + 40, (word * 97 % 200) as u8, 200);
+                if chinese && word % 2 == 0 {
+                    for c in HAN[word / 2 % HAN.len()].chars() {
+                        let cell = Cell::new(c, color, Color::TRANSPARENT).flags(CellFlags::WIDE);
+                        line.push(cell);
+                        line.push(Cell::EMPTY);
+                    }
+                } else {
+                    let latin = LATIN[word % LATIN.len()].chars();
+                    line.extend(latin.map(|c| Cell::new(c, color, Color::TRANSPARENT)));
+                }
+                line.push(Cell::EMPTY);
+            }
+            line.truncate(columns as usize);
+            cells.extend(line);
+        }
+        CellGrid::new(columns, rows, cells)
+            .unwrap()
+            .font_family(family)
+            .font_size(20.)
+    }
+
+    /// The face of `mono_text` without its kerning, so that a row of ASCII
+    /// text is one run, as with a terminal font.
+    fn terminal_text() -> (TextSystem, FontFamily) {
+        let mut bytes = mono_font();
+        let count = u16::from_be_bytes([bytes[4], bytes[5]]) as usize;
+        for record in (0..count).map(|i| 12 + 16 * i) {
+            if [b"GPOS", b"GSUB", b"kern"]
+                .iter()
+                .any(|tag| &bytes[record..record + 4] == *tag)
+            {
+                bytes[record] = b'z';
+            }
+        }
+        let mut text = TextSystem::default();
+        text.add_font(bytes);
+        (text, FontFamily::Named("Tuffm".into()))
+    }
+
+    fn held(rows: &Rows, key: Option<u64>) -> bool {
+        !rows.segments(key.unwrap()).is_empty()
+    }
+
+    #[test]
+    fn a_cached_row_is_drawn_as_it_was_shaped() {
+        let (mut text, family) = terminal_text();
+        for line in ["ls -la 0123", "abc אבג def", "e\u{301} 中 -> !="] {
+            let grid = grid(&[line], family.clone());
+            let (style, cell) = metrics(&mut text, &grid);
+            let mut shaped = Vec::new();
+            let row = inks(&grid, 0);
+            shape(&mut text, &style, cell.width, true, &row, 0, &mut shaped);
+            let mut rows = Rows::default();
+            let key = prepare(&mut rows, &mut text, &grid)[0].unwrap();
+            let drawn = |segments: &[Segment]| -> Vec<String> {
+                segments
+                    .iter()
+                    .flat_map(|segment| {
+                        segment
+                            .buffer
+                            .layout_runs()
+                            .map(move |run| format!("{} {run:?}", segment.column))
+                    })
+                    .collect()
+            };
+            assert_eq!(drawn(rows.segments(key)), drawn(&shaped), "{line}");
+        }
+    }
+
+    #[test]
+    fn a_cached_row_holds_only_what_drawing_reads() {
+        let (mut text, family) = terminal_text();
+        let mut rows = Rows::default();
+        let grid = screen(100, 1, false, 1, family);
+        let key = prepare(&mut rows, &mut text, &grid)[0].unwrap();
+        assert_eq!(rows.segments(key).len(), 1);
+        let line = &rows.segments(key)[0].buffer.lines[0];
+        assert!(line.shape_opt().as_ref().unwrap().spans.is_empty());
+        assert_eq!(line.attrs_list().spans().len(), 0);
+        // About one layout glyph of 80 bytes for each column.
+        let bytes = rows.held_bytes();
+        assert!(bytes > 6_000 && bytes < 12_000, "{bytes}");
+    }
+
+    #[test]
+    fn the_cache_stays_below_its_limit_with_ascii_and_chinese_rows() {
+        const LIMIT: usize = 1 << 20;
+        assert_eq!(Rows::default().limit, CACHE_LIMIT_BYTES);
+        assert_eq!(CACHE_LIMIT_BYTES, 32 << 20);
+        let (mut text, family) = terminal_text();
+        let mut rows = Rows::with_limit(LIMIT);
+        for seed in 0..40 {
+            let grid = screen(80, 20, seed % 2 == 1, seed, family.clone());
+            let keys = prepare(&mut rows, &mut text, &grid);
+            assert!(
+                rows.held_bytes() <= LIMIT,
+                "{} after {seed}",
+                rows.held_bytes()
+            );
+            assert!(keys.iter().all(|key| held(&rows, *key)), "screen {seed}");
+        }
+        assert_eq!(rows.shaped(), 800);
+        assert!(rows.rows.len() < 800);
+        assert!(rows.held_bytes() > LIMIT / 2, "it keeps what fits");
+    }
+
+    #[test]
+    fn rows_of_the_current_frame_stay_above_the_limit() {
+        let (mut text, family) = terminal_text();
+        let mut rows = Rows::with_limit(1);
+        let grid = screen(80, 20, true, 1, family);
+        for _ in 0..3 {
+            let keys = prepare(&mut rows, &mut text, &grid);
+            assert!(keys.iter().all(|key| held(&rows, *key)));
+            assert!(rows.held_bytes() > 1);
+        }
+        assert_eq!(rows.shaped(), 20);
+    }
+
+    #[test]
+    fn the_row_unused_for_the_longest_time_goes_first() {
+        let (mut text, family) = terminal_text();
+        let row = |seed| screen(80, 1, false, seed, family.clone());
+        let mut rows = Rows::default();
+        let [a, b, c] = [1, 2, 3].map(|seed| prepare(&mut rows, &mut text, &row(seed))[0]);
+        // Room for three rows and not for four.
+        rows.limit = rows.held_bytes() + 2048;
+        prepare(&mut rows, &mut text, &row(1));
+        let d = prepare(&mut rows, &mut text, &row(4))[0];
+        assert!(!held(&rows, b), "the oldest");
+        assert!(held(&rows, a) && held(&rows, c) && held(&rows, d));
+        let e = prepare(&mut rows, &mut text, &row(5))[0];
+        assert!(!held(&rows, c), "then the next oldest");
+        assert!(held(&rows, a) && held(&rows, d) && held(&rows, e));
+        assert_eq!(rows.shaped(), 5);
+    }
+
+    #[test]
+    fn a_frame_drops_only_about_what_it_added() {
+        let (mut text, family) = terminal_text();
+        let mut rows = Rows::with_limit(256 << 10);
+        for seed in 0..200 {
+            let before = rows.rows.len();
+            prepare(
+                &mut rows,
+                &mut text,
+                &screen(80, 1, false, seed, family.clone()),
+            );
+            assert!(rows.rows.len() >= before.saturating_sub(1), "frame {seed}");
+        }
+        assert!(rows.rows.len() < 200);
+    }
+
+    #[test]
+    fn frames_that_never_end_do_not_fill_the_cache() {
+        let (mut text, family) = terminal_text();
+        let mut rows = Rows::with_limit(64 << 10);
+        let (style, cell) = metrics(&mut text, &screen(80, 1, false, 0, family.clone()));
+        for seed in 0..100 {
+            // A render that fails does not reach `end_frame`.
+            rows.begin_frame();
+            rows.prepare(
+                &mut text,
+                &style,
+                cell.width,
+                &screen(80, 1, false, seed, family.clone()),
+                0,
+            );
+        }
+        assert!(rows.held_bytes() < 128 << 10, "{}", rows.held_bytes());
+        assert!(rows.rows.len() < 100);
+    }
+
+    /// Going back and forth between three tabs shapes nothing again.
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn three_large_screens_drawn_in_turn_shape_nothing_again() {
+        let (mut text, family) = terminal_text();
+        let screens: Vec<CellGrid> = (0..3)
+            .map(|seed| screen(200, 60, true, seed * 1000, family.clone()))
+            .collect();
+        let mut rows = Rows::default();
+        for _ in 0..4 {
+            for grid in &screens {
+                prepare(&mut rows, &mut text, grid);
+                assert!(rows.shaped() <= 180, "{}", rows.shaped());
+            }
+        }
+        assert_eq!(rows.shaped(), 180);
+        // They are a fraction of the limit: about twelve such screens fit.
+        assert!(rows.held_bytes() < 12 << 20, "{}", rows.held_bytes());
     }
 }
