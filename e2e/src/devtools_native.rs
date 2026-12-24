@@ -26,6 +26,7 @@ use std::time::{Duration, Instant};
 use tokio::process::{Child, Command};
 
 use crate::check::step;
+use crate::stop::Folder;
 use crate::{check, check_eq, Env};
 
 pub const STEPS: &[&str] = &[
@@ -39,17 +40,13 @@ const HEADLESS_NAME: &str = "devtools-headless";
 pub const HEADLESS_STEPS: &[&str] = &["DH1", "DH2", "DH3"];
 
 pub async fn run(env: &Env, bin: &Path) -> Result<()> {
-    let folder = temp_folder(NAME)?;
-    let result = run_in(env, bin, &folder).await;
-    let _ = std::fs::remove_dir_all(&folder);
-    result
+    let folder = Folder::new(NAME)?;
+    run_in(env, bin, folder.path()).await
 }
 
 pub async fn run_headless(env: &Env, bin: &Path) -> Result<()> {
-    let folder = temp_folder(HEADLESS_NAME)?;
-    let result = run_headless_in(env, bin, &folder).await;
-    let _ = std::fs::remove_dir_all(&folder);
-    result
+    let folder = Folder::new(HEADLESS_NAME)?;
+    run_headless_in(env, bin, folder.path()).await
 }
 
 /// One persistent, authenticated connection.
@@ -1042,13 +1039,4 @@ async fn terminate(child: &mut Child) {
 
 fn append(path: &Path) -> Result<File> {
     Ok(std::fs::OpenOptions::new().append(true).open(path)?)
-}
-
-fn temp_folder(name: &str) -> Result<std::path::PathBuf> {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)?
-        .as_nanos();
-    let dir = std::env::temp_dir().join(format!("surface-{name}-{}-{nanos}", std::process::id()));
-    std::fs::create_dir_all(&dir)?;
-    Ok(dir)
 }

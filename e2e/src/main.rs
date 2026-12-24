@@ -19,6 +19,7 @@ mod material;
 mod server;
 mod shard;
 mod smoke;
+mod stop;
 
 use anyhow::{bail, Context, Result};
 use serde_json::Value;
@@ -278,15 +279,27 @@ async fn run_suite(
 
 #[tokio::main]
 async fn main() {
-    let code = match real_main().await {
-        Ok(true) => 0,
-        Ok(false) => 1,
+    let code = match run_or_stop().await {
+        Ok(code) => code,
         Err(error) => {
             eprintln!("error: {error:#}");
             2
         }
     };
     std::process::exit(code);
+}
+
+/// The exit code of the run, or of the signal that stopped it.
+async fn run_or_stop() -> Result<i32> {
+    let stopped = stop::signals()?;
+    tokio::select! {
+        passed = real_main() => passed.map(|passed| if passed { 0 } else { 1 }),
+        // The run is dropped, which closes what it started.
+        code = stopped => {
+            eprintln!("stopped by a signal");
+            Ok(code)
+        }
+    }
 }
 
 async fn real_main() -> Result<bool> {

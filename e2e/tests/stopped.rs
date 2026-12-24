@@ -12,6 +12,9 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 use tungstenite::Message;
 
+/// For the start and for the end of a run, on a busy machine.
+const LIMIT: Duration = Duration::from_secs(60);
+
 /// Writes its pid and arguments to the log, then runs until a signal ends it.
 const CHROME: &str = r#"#!/bin/sh
 echo "browser $$ $*" >> "$STAND_IN_LOG"
@@ -92,7 +95,7 @@ impl Run {
 
     /// Wait for a line of the log that starts with `word`.
     fn wait_for(&self, word: &str) -> String {
-        let deadline = Instant::now() + Duration::from_secs(20);
+        let deadline = Instant::now() + LIMIT;
         loop {
             if let Some(line) = self.log().into_iter().find(|l| l.starts_with(word)) {
                 return line;
@@ -119,7 +122,7 @@ impl Run {
 
     /// Wait for the end of the run, and check its code and what it left.
     fn check_end(&mut self, code: i32) {
-        let deadline = Instant::now() + Duration::from_secs(20);
+        let deadline = Instant::now() + LIMIT;
         let status = loop {
             if let Some(status) = self.child.try_wait().unwrap() {
                 break status;
@@ -331,6 +334,7 @@ fn a_run_that_fails_leaves_no_folder() {
 #[test]
 fn a_browser_that_the_run_did_not_start_stays() {
     let run = Run::start("other", CHROME, JET_BRIDGE, "bridge-web");
+    run.wait_for("browser ");
     run.wait_for("asked");
     let folder = our_folder(&run.home.join("tmp"));
     let mut other = Other(

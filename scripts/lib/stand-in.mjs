@@ -19,7 +19,9 @@ export const OTHER = { code: -32000, message: "Internal error" };
  * `stubborn` ignores SIGTERM.
  */
 export const standInChrome = (dir, { slow = false, stubborn = false } = {}) => {
-  const path = join(dir, "chrome");
+  const path = join(dir, `chrome${slow ? "-slow" : ""}${stubborn ? "-stubborn" : ""}`);
+  // One file for all tests: a Mac checks each new program at its first start.
+  if (existsSync(path)) return path;
   writeFileSync(
     path,
     `#!/bin/sh
@@ -89,7 +91,7 @@ connect(() => (${page}));
     program = execFile(
       process.execPath,
       ["--import", pathToFileURL(preload).href, fileURLToPath(new URL(`../${script}`, lib)), ...args],
-      { env: { ...process.env, TMPDIR: tmp, CHROME: standInChrome(home, chrome), STAND_IN_LOG: log, ...env } },
+      { env: { ...process.env, TMPDIR: tmp, CHROME: standInChrome(dir, chrome), STAND_IN_LOG: log, ...env } },
       (error, stdout, stderr) => resolve({ code: program.exitCode, signal: program.signalCode, out: stdout + stderr })
     );
   });

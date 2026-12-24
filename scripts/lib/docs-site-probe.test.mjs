@@ -55,7 +55,9 @@ const stopsWith = async (options) => {
 
 describe("the docs site probe", { concurrency: 4 }, () => {
   test("shows the message of the protocol when a question to the page fails", async () => {
-    assert.match(await stopsWith({ failing: ["Runtime.evaluate"] }), /Runtime\.evaluate: Internal error \(-32000\)/);
+    const line = await stopsWith({ failing: ["Runtime.evaluate"] });
+    assert.match(line, /Runtime\.evaluate: Internal error \(-32000\)/);
+    assert.match(line, /dataset\.gpu === 'ready'/, "the question");
   });
 
   test("shows the message of the protocol when another call fails", async () => {

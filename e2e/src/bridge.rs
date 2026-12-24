@@ -16,6 +16,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader as AsyncBufReader, Lin
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
 use crate::check::step;
+use crate::stop::Folder;
 use crate::{check, check_eq, Env};
 
 pub const NATIVE_STEPS: &[&str] = &[
@@ -49,6 +50,9 @@ struct Bridge {
     diagnostic: PathBuf,
     cwd: PathBuf,
     chrome_path: Option<PathBuf>,
+    /// Where the program makes the profile of its browser. It does not remove
+    /// that folder itself.
+    temp: Option<PathBuf>,
 }
 
 impl Bridge {
@@ -61,6 +65,9 @@ impl Bridge {
         command.args(&self.prefix).current_dir(&self.cwd);
         if let Some(chrome) = &self.chrome_path {
             command.env("CHROME_PATH", chrome);
+        }
+        if let Some(temp) = &self.temp {
+            command.env("TMPDIR", temp);
         }
         command.kill_on_drop(true);
         command
@@ -491,18 +498,6 @@ async fn journey(
     }))
 }
 
-fn temp_folder(mode: &str) -> Result<PathBuf> {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)?
-        .as_nanos();
-    let dir = std::env::temp_dir().join(format!(
-        "surface-bridge-{mode}-{}-{nanos}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&dir)?;
-    Ok(dir)
-}
-
 pub struct NativeOptions<'a> {
     pub name: &'a str,
     pub bin: &'a Path,
@@ -510,10 +505,8 @@ pub struct NativeOptions<'a> {
 }
 
 pub async fn native(env: &Env, options: NativeOptions<'_>) -> Result<()> {
-    let folder = temp_folder(options.name)?;
-    let result = native_in(env, &options, &folder).await;
-    let _ = std::fs::remove_dir_all(&folder);
-    result
+    let folder = Folder::new(options.name)?;
+    native_in(env, &options, folder.path()).await
 }
 
 async fn native_in(env: &Env, options: &NativeOptions<'_>, folder: &Path) -> Result<()> {
@@ -534,6 +527,7 @@ async fn native_in(env: &Env, options: &NativeOptions<'_>, folder: &Path) -> Res
         diagnostic: diagnostic.clone(),
         cwd: env.root.clone(),
         chrome_path: None,
+        temp: None,
     };
     let outcome = async {
         step("BN1", "session file appears within 30 s with the app pid");
@@ -691,10 +685,8 @@ pub struct WebOptions<'a> {
 }
 
 pub async fn web(env: &Env, options: WebOptions<'_>) -> Result<()> {
-    let folder = temp_folder("web")?;
-    let result = web_in(env, &options, &folder).await;
-    let _ = std::fs::remove_dir_all(&folder);
-    result
+    let folder = Folder::new("bridge-web")?;
+    web_in(env, &options, folder.path()).await
 }
 
 async fn web_in(env: &Env, options: &WebOptions<'_>, folder: &Path) -> Result<()> {
@@ -709,6 +701,7 @@ async fn web_in(env: &Env, options: &WebOptions<'_>, folder: &Path) -> Result<()
         diagnostic,
         cwd: env.root.clone(),
         chrome_path: Some(chrome_wrapper(folder, options.chrome, options.chrome_args)?),
+        temp: Some(folder.to_path_buf()),
     };
     let mut owned: Option<u64> = None;
     let outcome = async {
@@ -813,17 +806,18 @@ mod tests {
     #[tokio::test]
     async fn cli_failures_reach_the_diagnostic_log() {
         // Use this test binary as a CLI that rejects an unknown flag.
-        let cwd = temp_folder("cli-diagnostic").unwrap();
+        let folder = Folder::new("bridge-cli-diagnostic").unwrap();
+        let cwd = folder.path().to_path_buf();
         let bridge = Bridge {
             bin: std::env::current_exe().unwrap(),
             prefix: Vec::new(),
             diagnostic: cwd.join("stderr.log"),
             cwd,
             chrome_path: None,
+            temp: None,
         };
         let result = bridge.cli(&["--surface-invalid-option"]).await;
         let diagnostic = std::fs::read_to_string(&bridge.diagnostic).unwrap();
-        std::fs::remove_dir_all(&bridge.cwd).unwrap();
         assert!(result.is_err());
         assert!(diagnostic.contains("surface-invalid-option"));
     }

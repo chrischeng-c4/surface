@@ -42,7 +42,7 @@ const SILENT = `{
 const stop = async ([script, args], ready, signals, chrome) => {
   const probe = startProbe(dir, script, args, SILENT, chrome);
   try {
-    await until(`${script} to have its browser`, () => ready(probe));
+    await until(`${script} to have its browser`, () => ready(probe), 60_000);
     for (const signal of signals) {
       probe.program.kill(signal);
       await new Promise((r) => setTimeout(r, 100));
@@ -69,6 +69,18 @@ describe("a stopped probe leaves no browser and no folder", { concurrency: 4 }, 
 
   test("a browser that ignores SIGTERM ends too, and a second signal changes nothing", () =>
     stop(PROBES[1], ({ lines }) => lines("asked").length === 1, ["SIGTERM", "SIGINT"], { stubborn: true }));
+
+  test("a browser that cannot start leaves no folder", async () => {
+    const probe = startProbe(dir, "small-assets-probe.mjs", [], SILENT, { env: { CHROME: join(dir, "no-chrome") } });
+    try {
+      const { code, out } = await probe.done;
+      assert.equal(code, 1, out);
+      assert.match(out, /ENOENT/);
+      assert.deepEqual(readdirSync(probe.tmp), []);
+    } finally {
+      probe.clean();
+    }
+  });
 
   test("a browser that the probe did not start stays", async () => {
     const home = join(dir, "other");

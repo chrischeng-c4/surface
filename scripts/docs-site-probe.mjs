@@ -1,5 +1,6 @@
 // Browser checks for the docs site (issues 474 and 489) over the Chrome DevTools
-// Protocol, with trusted input and no npm dependencies.
+// Protocol, with trusted input and no npm dependencies. The driver is
+// lib/cdp.mjs.
 //
 // Usage: cargo xtask docs-site build && node scripts/docs-site-probe.mjs [site-dir]
 // Set CHROME to the Chrome or Chromium binary (default: the macOS app), and
@@ -7,11 +8,10 @@
 // checks that the canvas draws text (issue 490). It starts its own file server
 // and a headless Chrome with a temporary profile, and stops both. The site is
 // served below /surface/.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { spawn } from "node:child_process";
-import { tmpdir } from "node:os";
 import { extname, join, normalize, resolve } from "node:path";
+import { launch, sleep } from "./lib/cdp.mjs";
 
 const root = resolve(process.argv[2] || "target/web/docs-site");
 if (!existsSync(join(root, "index.html"))) {
@@ -102,71 +102,29 @@ const server = createServer((request, response) => {
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const base = `http://127.0.0.1:${server.address().port}${PREFIX}`;
 
-const profile = mkdtempSync(join(tmpdir(), "surface-docs-probe-"));
-const chrome = spawn(
-  process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  [
-    "--headless=new",
-    ...(process.env.CHROME_NO_SANDBOX ? ["--no-sandbox"] : []),
-    ...(process.env.CHROME_ARGS || "--enable-unsafe-webgpu").split(" "),
-    "--remote-debugging-port=0",
-    `--user-data-dir=${profile}`,
-    "--no-first-run",
-    "about:blank",
-  ],
-  { stdio: "ignore" }
-);
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
 const check = (name, ok, detail = "") => {
   results.push(ok);
   console.log(`${ok ? "PASS" : "FAIL"} ${name}${!ok && detail ? ` (${detail})` : ""}`);
 };
 
+let cdp;
+
 async function main() {
-  let port;
-  for (let i = 0; i < 100 && !port; i += 1) {
-    await sleep(100);
-    try {
-      port = readFileSync(join(profile, "DevToolsActivePort"), "utf8").split("\n")[0];
-    } catch {}
-  }
-  let page;
-  for (let i = 0; i < 50 && !page; i += 1) {
-    const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-    page = targets.find((t) => t.type === "page");
-    if (!page) await sleep(100);
-  }
-  const ws = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((r) => ws.addEventListener("open", r));
-  let nextId = 1;
-  const pending = new Map();
+  cdp = await launch({ name: "surface-docs-probe", args: (process.env.CHROME_ARGS || "--enable-unsafe-webgpu").split(" ") });
+  const { send, call, evaluate } = cdp;
   const errors = [];
-  ws.addEventListener("message", (e) => {
-    const msg = JSON.parse(e.data);
-    if (msg.id && pending.has(msg.id)) {
-      pending.get(msg.id)(msg);
-      pending.delete(msg.id);
-    } else if (msg.method === "Runtime.exceptionThrown") {
-      errors.push(msg.params.exceptionDetails.exception?.description || msg.params.exceptionDetails.text);
-    } else if (msg.method === "Runtime.consoleAPICalled" && msg.params.type === "error") {
-      errors.push(msg.params.args.map((a) => a.value ?? a.description).join(" "));
-    }
+  cdp.on("Runtime.exceptionThrown", ({ exceptionDetails: e }) => errors.push(e.exception?.description || e.text));
+  cdp.on("Runtime.consoleAPICalled", ({ type, args }) => {
+    if (type === "error") errors.push(args.map((a) => a.value ?? a.description).join(" "));
   });
-  const send = (method, params = {}) =>
-    new Promise((done) => {
-      const id = nextId++;
-      pending.set(id, done);
-      ws.send(JSON.stringify({ id, method, params }));
+  // The error names the question too. `reason` is for `orNavigated`.
+  const js = (expression) =>
+    evaluate(expression).catch((error) => {
+      throw Object.assign(new Error(`${expression}: ${error.message}`), { reason: error.reason });
     });
-  const js = async (expression) => {
-    const r = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
-    if (r.result.exceptionDetails) throw new Error(`${expression}: ${JSON.stringify(r.result.exceptionDetails)}`);
-    return r.result.result.value;
-  };
   await send("Page.enable");
   await send("Runtime.enable");
-  await send("Emulation.setFocusEmulationEnabled", { enabled: true });
   const size = async (width, height = 900, scheme = "light") => {
     await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
     await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
@@ -174,10 +132,11 @@ async function main() {
   const open = async (path) => {
     await send("Page.navigate", { url: "about:blank" });
     await sleep(50);
+    const blank = await cdp.documentId();
     await send("Page.navigate", { url: base + path });
     for (let i = 0; i < 100; i += 1) {
       await sleep(50);
-      if (await js(`location.href !== 'about:blank' && document.readyState === 'complete'`)) break;
+      if (await cdp.orNavigated(blank, () => js(`location.href !== 'about:blank' && document.readyState === 'complete'`))) break;
     }
     await sleep(150);
   };
@@ -208,7 +167,7 @@ async function main() {
     );
     await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1, y: 1 });
     await sleep(700);
-    return (await send("Page.captureScreenshot", { format: "png", clip })).result.data;
+    return (await call("Page.captureScreenshot", { format: "png", clip })).data;
   };
   const noScroll = () => js(`document.documentElement.scrollWidth <= document.documentElement.clientWidth`);
 
@@ -287,7 +246,6 @@ async function main() {
   await drawsText("text-fields: typed letters", "#gpu-canvas", { middle: -40, top: 33, width: 180, height: 26 }, TEXT.typed);
   if (process.env.ONLY === "text") {
     console.log("ONLY=text: the other checks did not run");
-    ws.close();
     return;
   }
 
@@ -1049,11 +1007,11 @@ async function main() {
     check(`start ${mode}: no WebGPU message`, (await gpuState()) === "failed,true", await gpuState());
     check(`start ${mode}: the console has the error`, errors.some((e) => e.includes("duplicate stable ID: x")), errors.join("; "));
   }
-  const none = await send("Page.addScriptToEvaluateOnNewDocument", { source: `if (navigator.gpu) navigator.gpu.requestAdapter = async () => null;` });
+  const none = await call("Page.addScriptToEvaluateOnNewDocument", { source: `if (navigator.gpu) navigator.gpu.requestAdapter = async () => null;` });
   await open("fixture/canvas.html?mode=throw");
   await until(`document.querySelector('[data-gpu]').dataset.gpu !== 'loading'`, 5000);
   check("start without an adapter: the WebGPU message", (await gpuState()) === "unavailable,false", await gpuState());
-  await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: none.result.identifier });
+  await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: none.identifier });
 
   // The demos menu.
   await size(1280);
@@ -1073,17 +1031,17 @@ async function main() {
   for (const width of [1280, 390]) {
     await size(width);
     await open("components/buttons.html");
-    const offDom = await send("DOM.getDocument", { depth: -1 });
-    const query = async (selector) => (await send("DOM.querySelectorAll", { nodeId: offDom.result.root.nodeId, selector })).result.nodeIds.length;
+    const offDom = await call("DOM.getDocument", { depth: -1 });
+    const query = async (selector) => (await call("DOM.querySelectorAll", { nodeId: offDom.root.nodeId, selector })).nodeIds.length;
     check(`no JavaScript at ${width}: the HTML button is there`, (await query("#html-preview surface-button button")) === 1);
     check(`no JavaScript at ${width}: the controls are off`, (await query("[data-control]:not([disabled])")) === 0 && (await query("[data-control]")) > 0);
     check(`no JavaScript at ${width}: the page says why`, (await query("noscript")) > 0);
-    const tree = await send("Accessibility.getFullAXTree");
-    const texts = tree.result.nodes.map((n) => n.name?.value || "").join(" ");
+    const tree = await call("Accessibility.getFullAXTree");
+    const texts = tree.nodes.map((n) => n.name?.value || "").join(" ");
     check(`no JavaScript at ${width}: the message is shown`, texts.includes("JavaScript is off"), texts.slice(0, 200));
     await open("components/checkbox.html");
-    const checkboxDom = await send("DOM.getDocument", { depth: -1 });
-    const found = (await send("DOM.querySelectorAll", { nodeId: checkboxDom.result.root.nodeId, selector: "#html-preview surface-checkbox input" })).result.nodeIds.length;
+    const checkboxDom = await call("DOM.getDocument", { depth: -1 });
+    const found = (await call("DOM.querySelectorAll", { nodeId: checkboxDom.root.nodeId, selector: "#html-preview surface-checkbox input" })).nodeIds.length;
     check(`no JavaScript at ${width}: the HTML checkbox is there`, found === 1);
     await open("components/switch.html");
     const wifi = () => js(`document.querySelector('#html-preview surface-switch input[role="switch"]').checked`);
@@ -1352,7 +1310,7 @@ async function main() {
   await send("Emulation.setScriptExecutionDisabled", { value: false });
 
   // No WebGPU.
-  const added = await send("Page.addScriptToEvaluateOnNewDocument", {
+  const added = await call("Page.addScriptToEvaluateOnNewDocument", {
     source: `Object.defineProperty(Navigator.prototype, 'gpu', { get: () => undefined, configurable: true });`,
   });
   errors.length = 0;
@@ -1362,7 +1320,7 @@ async function main() {
   await click(`[data-control="variant"][data-value="tonal"]`);
   check("no WebGPU: the controls change the HTML version", await js(`document.querySelector('#html-preview button').classList.contains('sm-button--tonal')`));
   check("no WebGPU: no script error", errors.length === 0, errors.join("; "));
-  await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: added.result.identifier });
+  await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: added.identifier });
 
   if (process.env.SHOTS) {
     mkdirSync(process.env.SHOTS, { recursive: true });
@@ -1397,7 +1355,7 @@ async function main() {
             await js(`scrollTo(0, 0); true`);
             await sleep(400);
           }
-          const data = (await send("Page.captureScreenshot", { format: "png" })).result.data;
+          const data = (await call("Page.captureScreenshot", { format: "png" })).data;
           writeFileSync(join(process.env.SHOTS, `${name}-${width}-${theme}.png`), Buffer.from(data, "base64"));
           // The HTML dialog covers the whole window.
           if (name === "dialogs") {
@@ -1406,7 +1364,7 @@ async function main() {
             if (theme === "dark") await click(`[data-control="theme"][data-value="dark"]`);
             await click("#html-preview #delete-trigger");
             await sleep(900);
-            const modal = (await send("Page.captureScreenshot", { format: "png" })).result.data;
+            const modal = (await call("Page.captureScreenshot", { format: "png" })).data;
             writeFileSync(join(process.env.SHOTS, `${name}-modal-${width}-${theme}.png`), Buffer.from(modal, "base64"));
           }
         }
@@ -1414,7 +1372,6 @@ async function main() {
     }
     console.log(`screenshots in ${process.env.SHOTS}`);
   }
-  ws.close();
 }
 
 try {
@@ -1422,10 +1379,8 @@ try {
 } catch (error) {
   check("probe ran to the end", false, error.stack);
 } finally {
-  chrome.kill();
+  await cdp?.close();
   server.close();
-  await sleep(300);
-  rmSync(profile, { recursive: true, force: true });
 }
 const failed = results.filter((ok) => !ok).length;
 console.log(`${results.length - failed} passed, ${failed} failed`);
