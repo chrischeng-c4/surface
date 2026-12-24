@@ -2740,60 +2740,41 @@ point-anchored `place_menu_at_point` edge-flip solver with the runtime
 viewport, the same 500 ms typeahead, density scaling, and focus restoration;
 see [Context menu](context-menu.md).
 
-### Height of a command menu at a point (planned, issue 601)
+### Height of a command menu at a point
 
-This part is a plan. It is not built. Today `command_menu_at` and its
-typeahead forms add one fixed height for each item. A label that wraps makes its row higher, and
-the last rows are cut off.
+`command_menu_at`, its typeahead forms and
+`command_menu_overlay_with_typeahead_state` take their height from layout.
+
+- A label wraps and its row grows. No label is cut short.
+- The place (below, above, beside) is chosen after layout with that height,
+  in the same frame. An application passes nothing new.
+- The menu is at most as high as the window less 8 dp at the top and the
+  bottom. In a lower window the rows scroll, and the menu keeps its
+  scrollbar visible, not only while it is used.
+  `ScrollbarVisibility::Never` still hides it.
+- The scrollbar is the one that the runtime draws
+  ([`scrolling.md`](scrolling.md)): 10 dp wide on the right edge, over the
+  rows, in the On Surface color of the menu. A label ends 12 dp inside the
+  menu, so no label is under it. A row can be pressed beside it.
+- A menu with one line for each entry is as high as the sum of its item
+  heights, with one exception. At `Density::Dense` a row is 40 dp (8 dp of
+  padding around a 24 dp line) and not 36 dp.
+
+`command_menu_layout` gets only the entries, so it cannot measure text. Its
+result is an estimate, which can be lower than the menu. Read the computed
+bounds of the node with the menu ID for the real ones.
+
+`menu_at` is not part of this. The rows of `menu_item` have a fixed height,
+so their labels do not make them higher.
 
 **What Material names.** The guidelines say that menus "can scroll when
 all menu items can't display at once. In this state, menus show a
 persistent scrollbar"
 ([Menus, Scrolling](https://m3.material.io/components/menus/guidelines)).
-They say that a menu which would be cut off moves to another side of its
-anchor. For small screens they suggest a bottom sheet, which has room for
-longer labels. They name no line limit, no ellipsis and no maximum height
-for a menu. Compose sets only a minimum height on an item, so a long label
-wraps and the item grows
+They name no line limit, no ellipsis and no maximum height for a menu.
+Compose sets only a minimum height on an item, so a long label wraps and
+the item grows
 ([`Menu.kt`](https://github.com/androidx/androidx/blob/3dba9d2e51fe31cd6e23c5910284f232ad1f40cb/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Menu.kt)).
-
-**Recommendation.**
-
-- A label wraps and its row grows. No label is cut short.
-- The height is the height that layout gives the rows. The place (below,
-  above, beside) is chosen after layout with that height, in the same
-  frame. `surface` gets an added way to place a fixed node after layout.
-  No public signature changes, and an application passes nothing new.
-- The menu is at most as high as the window less 8 dp at the top and the
-  bottom. In a lower window the rows scroll, and the menu keeps its
-  scrollbar visible, not only while it is used. This needs an added
-  per-node setting, because the runtime setting is for all scroll areas.
-  `ScrollbarVisibility::Never` still hides it.
-- The scrollbar is the one that the runtime draws
-  ([`scrolling.md`](scrolling.md)): 10 dp wide on the right edge, over the
-  rows. It takes the foreground color of the panel. The panel sets none
-  today, so the bar would be near black in the dark theme. The panel gets
-  On Surface, and the canvas text color in forced colors.
-- A menu with one line for each entry keeps its size and place, with one
-  exception. At `Density::Dense` the sum counts 36 dp for a row, but the
-  row is 40 dp high (8 dp of padding around a 24 dp line). Such a menu is
-  cut off by 4 dp for each row today, and it becomes that much higher.
-
-`command_menu_layout` gets only the entries, so it cannot measure text. Its
-result stays an estimate, which can be lower than the menu, and its
-documentation will say so. A menu that
-`command_menu_overlay_with_typeahead_state` builds with the same anchor is
-placed with the measured height.
-
-`menu_at` is not part of this change. The rows of `menu_item` have a fixed
-height, so their labels do not make them higher.
-
-**Alternative.** No change to `surface`: the runtime reports the last laid
-out height to the view builder, as it reports the viewport. The first
-frame then has the estimated height, and the menu needs a second layout.
-
-A single line with an ellipsis is not proposed. Material does not name it,
-and `surface` has no text truncation.
 
 Open **命令選單** in the Gallery's **浮層** tab. Try the bottom trigger
 with right-to-left layout and large text.

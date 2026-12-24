@@ -280,6 +280,10 @@ pub struct Node {
     #[serde(skip)]
     measured_group: Option<crate::layout::MeasuredGroup>,
     #[serde(skip)]
+    fixed_placement: Option<Box<crate::layout::FixedPlacement>>,
+    #[serde(skip)]
+    persistent_scrollbar: bool,
+    #[serde(skip)]
     absolute_overlay_fit: Option<Box<AbsoluteOverlayFit>>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     shrink_to_fit_width: bool,
@@ -436,6 +440,8 @@ impl Node {
             disclosure: false,
             horizontal_slide: 0.,
             measured_group: None,
+            fixed_placement: None,
+            persistent_scrollbar: false,
             absolute_overlay_fit: None,
             shrink_to_fit_width: false,
             shrink_to_fit_height: false,
@@ -1269,6 +1275,42 @@ impl Node {
     }
     pub(crate) fn measured_group_layout(&self) -> Option<&dyn crate::MeasuredGroupLayout> {
         self.measured_group.as_ref().map(|group| group.0.as_ref())
+    }
+    /// Place this fixed node after layout, from the size that layout gave it.
+    ///
+    /// `place` receives that size and the viewport, and returns the bounds of
+    /// the node in the viewport, in the same frame. The content is not laid
+    /// out again: a smaller rectangle clips it, when the node clips. So give
+    /// the node its size limits in its style. The bounds must be finite, with
+    /// no negative size. This setting applies only to fixed positioning. It is
+    /// runtime-only and is not serialized.
+    pub fn place_fixed(
+        mut self,
+        place: impl Fn((f32, f32), crate::Rect) -> crate::Rect + Send + Sync + 'static,
+    ) -> Self {
+        self.fixed_placement = Some(Box::new(crate::layout::FixedPlacement(Arc::new(place))));
+        self
+    }
+    pub(crate) fn fixed_placement(
+        &self,
+    ) -> Option<&(dyn Fn((f32, f32), crate::Rect) -> crate::Rect + Send + Sync)> {
+        self.fixed_placement
+            .as_ref()
+            .filter(|_| self.style.position == crate::Position::Fixed)
+            .map(|placement| placement.0.as_ref())
+    }
+    /// Show the scrollbars of this scroll area for as long as its content
+    /// overflows, not only while it is used.
+    ///
+    /// The node needs a stable ID and a style that clips. A host that hides
+    /// all scrollbars hides these too. The setting is runtime-only and is not
+    /// serialized.
+    pub fn persistent_scrollbar(mut self) -> Self {
+        self.persistent_scrollbar = true;
+        self
+    }
+    pub fn has_persistent_scrollbar(&self) -> bool {
+        self.persistent_scrollbar
     }
     /// Move an absolute decoration clear of the top and a physical edge.
     ///
