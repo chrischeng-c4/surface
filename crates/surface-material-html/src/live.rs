@@ -150,7 +150,8 @@ impl Bindings {
         }
     }
 
-    // Not inlined, to keep a page with a text field small (issue 619).
+    // `class` here, `flag` above and `value` below are not inlined, to keep a
+    // page with a text field small (issue 619).
     #[inline(never)]
     pub(crate) fn class(&mut self, name: &'static str, on: Option<&Live<bool>>) {
         if let Some(on) = on.cloned() {
