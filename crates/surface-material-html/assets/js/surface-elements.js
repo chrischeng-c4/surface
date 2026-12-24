@@ -2094,7 +2094,8 @@ export class SurfaceTableElement extends SurfaceElement {
         const el = /** @type {Element} */ (target);
         const cell = cellOf(el, table);
         if (attributeName === "tabindex") {
-          if (inInnerGrid(el)) continue;
+          // A row that left for another grid is not of this one either.
+          if (inInnerGrid(el) || !wrapper.contains(el)) continue;
           gridOwned.set(el, el.getAttribute("tabindex"));
           if (cell) noted.add(cell);
         } else if (attributeName && cell && cell !== el) {
