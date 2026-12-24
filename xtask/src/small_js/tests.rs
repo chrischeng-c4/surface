@@ -440,7 +440,7 @@ fn the_comparison_finds_other_code() {
         "let a; ({ a = 1 } = b);",
         "let x; ({ a: x = 1 } = b);"
     ));
-    for (a, b) in [
+    let missed: Vec<(&str, &str)> = [
         ("let a = 1, b = 2; c(a, b);", "let a = 1, b = 2; c(b, a);"),
         ("b(a);", "b(c);"),
         ("a.b;", "a.c;"),
@@ -460,6 +460,18 @@ fn the_comparison_finds_other_code() {
         ("a(`x${b}`);", "a(`y${b}`);"),
         ("a(() => b);", "a(() => { b });"),
         ("a(() => b);", "a(async () => b);"),
+        // What is inside what.
+        ("if (x) { a(); b(); }", "if (x) { a(); } b();"),
+        ("function f() { g(); h(); }", "function f() { g(); } h();"),
+        ("a(b(c));", "a(b(), c);"),
+        ("x = [[a], b];", "x = [[a, b]];"),
+        ("x = { p: { q: 1, r: 2 } };", "x = { p: { q: 1 }, r: 2 };"),
+        // Which place of a node is filled.
+        ("for (; a; ) b();", "for (a; ; ) b();"),
+        (
+            "class A { #b; c() { a?.d?.#b; } }",
+            "class A { #b; c() { a?.d.#b; } }",
+        ),
         ("function* a() { yield b; }", "function* a() { yield* b; }"),
         ("a(1n);", "a(2n);"),
         ("let [, a] = b; c(a);", "let [a] = b; c(a);"),
@@ -468,7 +480,9 @@ fn the_comparison_finds_other_code() {
         ("a`\\x41${b}`;", "a`A${b}`;"),
         ("class A { accessor b }", "class A { static accessor b }"),
         ("a('\\uD800');", "a('\\uFFFDd800');"),
-    ] {
-        assert!(!same(a, b), "{a} | {b}");
-    }
+    ]
+    .into_iter()
+    .filter(|(a, b)| same(a, b))
+    .collect();
+    assert!(missed.is_empty(), "counted as the same code: {missed:#?}");
 }
