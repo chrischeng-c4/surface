@@ -213,7 +213,10 @@ impl Drop for Run {
             .concat()
         {
             if alive(pid) {
-                kill("KILL", pid);
+                // It can end in between, and a panic here would hide the first.
+                let _ = Command::new("kill")
+                    .args(["-KILL", &pid.to_string()])
+                    .status();
             }
         }
         let _ = std::fs::remove_dir_all(&self.home);
