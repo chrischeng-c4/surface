@@ -41,6 +41,7 @@ const RING_OUTER: Rule = Rule::met("Selected, forced colors: a CanvasText focus 
 const ONCE: Rule = Rule::met("Disabled, forced colors: GrayText is not dimmed again");
 const EXTRA: Rule = Rule::met("Forced colors: ring, stops and edges in system colors");
 const HANDLE_RING: Rule = Rule::met("Sheet handle, forced colors: a CanvasText focus ring");
+const GRID_RING: Rule = Rule::met("Table grid, forced colors: the focused cell has a ring");
 const MET_EDGE: Rule = Rule::met("Forced colors: an edge in a system color");
 
 fn submit() -> ButtonAction<Plain> {
@@ -1384,6 +1385,21 @@ fn rings(f: &mut Family) {
         "fc-list-linked",
         "#linked .sm-list__action",
         Some("::after"),
+    );
+    // Issue 509: the focused cell of a table grid.
+    let grid = TableOptions::new("tg", "Files")
+        .grid(true)
+        .column(TableColumn::new("name", "Name"))
+        .row(TableRow::new("tg-1", [vec![Node::text("Reports")]]));
+    f.page("fc-table-grid", &nodes(table(grid)));
+    ring_in(
+        f,
+        GRID_RING,
+        "table-cell",
+        "fc-table-grid",
+        "#tg th",
+        None,
+        "CanvasText",
     );
 }
 

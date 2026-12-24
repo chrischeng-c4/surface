@@ -677,6 +677,25 @@ For an existing application:
   which fires for each input. A controlled React start input gets its old value
   back at the next render, so use `confirm` there.
 
+## Table row keys and the grid
+
+With `<surface-table>`, a selectable table now takes ArrowUp, ArrowDown, Home
+and End on a row's selection checkbox
+([issue 509](https://github.com/chrischeng-c4/surface/issues/509)). Before,
+they scrolled the page. Tab order does not change.
+
+`TableOptions::grid(true)` adds cell focus: the whole table is one Tab stop and
+the arrows move between cells. It is off by default. See the
+[table rules](material-web/table.md#behavior-and-keyboard-rules-issue-509)
+before you turn it on:
+
+- The focus lands on the control of a cell that has one. A cell with more, or
+  with a text field, a select or a menu button, is entered with Enter and left
+  with Escape.
+- The script writes `tabindex` on the cells and on the controls in them. Do not
+  write it yourself inside a grid.
+- Without the script the table is a native one.
+
 ## Replacing a part of the page
 
 An application may put new server HTML into the page, as htmx does

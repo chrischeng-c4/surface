@@ -124,6 +124,18 @@ fn cases() -> Vec<(&'static str, Option<Node<Plain>>)> {
             ),
         ),
         (
+            "table-grid",
+            table(
+                TableOptions::new("tg", "People")
+                    .grid(true)
+                    .selectable(true)
+                    .select_all(check("tg-all"))
+                    .column(TableColumn::new("name", "Name"))
+                    .row(TableRow::new("tg-1", [text("Ann")]).selection(check("tg-c1")))
+                    .row(TableRow::new("tg-2", [text("Bob")]).selection(check("tg-c2"))),
+            ),
+        ),
+        (
             "tooltip",
             tooltip(TooltipOptions::new("tt", push("tt-b", "Copy"), "Copy link")),
         ),

@@ -13,6 +13,7 @@ import { scriptActionChecks } from "./lib/script-action.mjs";
 import { timePickerChecks } from "./lib/time-picker.mjs";
 import { valueWriteChecks } from "./lib/value-write.mjs";
 import { replacedContainerChecks } from "./lib/replaced-container.mjs";
+import { tableGridChecks } from "./lib/table-grid.mjs";
 
 const root = new URL("../crates/surface-material-html/assets/", import.meta.url);
 const [
@@ -729,6 +730,9 @@ await timePickerChecks({ check, js, css, send, evaluate, press, clickOn, mouse }
 // Issue 561: a framework that tracks a value hears what the user picks.
 await valueWriteChecks({ check, js, css, send, evaluate, press, clickOn, clickAt });
 await replacedContainerChecks({ check, js, css, send, evaluate, press, mouse, center });
+
+// Issue 509, item 11: the row keys and the grid of the table.
+await tableGridChecks({ check, js, css, send, evaluate, press, mouse, center, clickOn });
 
 // Issue 542: a button of a plain server page that sends no form.
 await scriptActionChecks({ check, js, css, send, evaluate });

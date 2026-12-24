@@ -42,6 +42,7 @@ const elements = [
   ["toolbar", "#tl", [".sm-toolbar-wrap"], focus("tl-1"), ["ArrowRight", "End", "Home"], STOPS, "tl-1:1 tl-2:1 tl-3:1 tl-1:1"],
   ["carousel", "#cr", [".sm-carousel__track", "[data-sm-carousel-prev]", "[data-sm-carousel-next]"], focus("cr-1"), ["ArrowRight", `(host.querySelector("[data-sm-carousel-next]").click())`, `(host.querySelector("[data-sm-carousel-prev]").click())`], `host.querySelector('.sm-carousel__item[tabindex="0"]').id`, "cr-1:cr-1 cr-2:cr-2 cr-2:cr-3 cr-2:cr-2"],
   ["table", "#ta", ["[data-sm-select-all]", "#ta-all"], focus("ta-all"), ["Space", `(${byId("ta-c1")}.click())`], `[${byId("ta-all")}.indeterminate, ${byId("ta-c1")}.checked, ${byId("ta-c2")}.checked].map(Number).join("")`, "ta-all:000 ta-all:011 ta-all:101"],
+  ["table-grid", "#tg", ["table", "tbody"], focus("tg-all"), ["ArrowDown", "ArrowRight", "Space"], `host.querySelector("table").getAttribute("role") + [...host.querySelectorAll("th, td, input")].filter((e) => e.tabIndex >= 0).length + Number(${byId("tg-c1")}.checked)`, "tg-all:grid10 tg-c1:grid10 TD:grid10 TD:grid11"],
   ["tooltip", "#tt", ["[role=tooltip]", "[data-sm-tooltip-trigger]", "#tt-b"], `${byId("open")}.focus()`, ["Tab", "Escape"], `${byId("tt-tip")}.hidden + (${byId("tt-b")}.getAttribute("aria-describedby") || "")`, "open:truett-tip tt-b:falsett-tip tt-b:truett-tip"],
   ["dialog", "#dg", [".sm-dialog__surface", ".sm-dialog__content"], `${byId("open")}.focus(); ${byId("open")}.click()`, ["Escape"], `${byId("dg")}.matches(":modal")`, "dg-name:true open:false"],
   ["sheet", "#sh", [".sm-sheet__surface"], `${byId("open")}.focus(); ${byId("open")}.click()`, ["Escape"], `${byId("sh")}.matches(":modal")`, null],
@@ -87,7 +88,7 @@ export const replacedContainerChecks = async ({ check, js, css, send, evaluate, 
       window.fresh = (selector) => server.content.firstElementChild.querySelector(selector).cloneNode(true);
       window.swap = (selector) => host.querySelector(selector).replaceWith(fresh(selector));
       window.swapHost = () => { host.innerHTML = server.content.firstElementChild.innerHTML; };
-      window.at = () => { const e = document.activeElement; return e.dataset.key || e.id || (e.matches("[data-sm-fab-toggle]") ? "toggle" : e.closest("li")?.id) || e.className.split(" ")[0] || e.tagName; };
+      window.at = () => { const e = document.activeElement; return e.dataset.key || e.id || (e.matches("[data-sm-fab-toggle]") ? "toggle" : e.closest("li")?.id) || (e.matches("td, th") ? e.tagName : e.className.split(" ")[0]) || e.tagName; };
       true`);
     await evaluate(`(() => { ${COUNTERS} ${js}\n;defineSurfaceElements();
       window.starts = [];
