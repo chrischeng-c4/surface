@@ -39,6 +39,19 @@ pub const WASM_OPT_ARGS: &[&str] = &[
     "--strip-producers",
 ];
 
+/// The wasm-opt arguments of one build.
+fn wasm_opt_args(options: &BuildOptions) -> Vec<&'static str> {
+    // First, because `-Oz` puts functions into their callers, and then none are
+    // similar.
+    let merge = options
+        .merge_functions
+        .then_some("--merge-similar-functions");
+    merge
+        .into_iter()
+        .chain(WASM_OPT_ARGS.iter().copied())
+        .collect()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Profile {
     /// `wasm-release` cargo profile plus wasm-opt.
@@ -78,8 +91,13 @@ pub struct BuildOptions {
     pub no_default_features: bool,
     pub out: PathBuf,
     pub compress: bool,
-    /// Remap the workspace and Cargo home paths in this build (the docs site).
+    /// Give the paths of the build machine fixed names in this build: the
+    /// workspace, the Cargo home, the sysroot and the output of the build
+    /// scripts (the docs site).
     pub remap_paths: bool,
+    /// Merge functions that differ only in constants, before the other passes
+    /// of wasm-opt (the docs site, issue 599).
+    pub merge_functions: bool,
 }
 
 pub struct Report {
@@ -157,7 +175,10 @@ pub fn build(ws: &Workspace, options: &BuildOptions) -> Result<Report> {
                 rustc,
                 wasm_bindgen,
                 wasm_opt_args: match wasm_opt {
-                    Some(_) => WASM_OPT_ARGS.iter().map(|arg| arg.to_string()).collect(),
+                    Some(_) => wasm_opt_args(options)
+                        .into_iter()
+                        .map(str::to_owned)
+                        .collect(),
                     None => Vec::new(),
                 },
                 wasm_opt,
@@ -183,7 +204,7 @@ fn cargo_build(ws: &Workspace, options: &BuildOptions) -> Result<()> {
     let args = cargo_args(options);
     command.current_dir(&ws.root).args(&args);
     if options.remap_paths {
-        command.env("RUSTFLAGS", remapped_rustflags(ws)?);
+        command.env("RUSTFLAGS", remapped_rustflags(ws, options.profile)?);
         command.env_remove("CARGO_ENCODED_RUSTFLAGS");
     }
     run(&mut command, &format!("cargo {}", args[0]))
@@ -217,9 +238,14 @@ fn cargo_args(options: &BuildOptions) -> Vec<String> {
 
 /// The rustflags of this build, with the remap flags added at the end. The
 /// flags of `CARGO_ENCODED_RUSTFLAGS` and `RUSTFLAGS` are kept.
-fn remapped_rustflags(ws: &Workspace) -> Result<String> {
+fn remapped_rustflags(ws: &Workspace, profile: Profile) -> Result<String> {
     let home = crate::docs_site::cargo_home()?;
-    for path in [&ws.root, &home] {
+    let build_output = ws
+        .build_directory()?
+        .join(RUSTC_TARGET)
+        .join(profile.cargo_dir())
+        .join("build");
+    for path in [&ws.root, &home, &build_output] {
         if path.to_string_lossy().contains(char::is_whitespace) {
             bail!(
                 "{} has a space; the remap flags cannot name it",
@@ -239,7 +265,12 @@ fn remapped_rustflags(ws: &Workspace) -> Result<String> {
         flags.extend(plain.split_whitespace().map(str::to_owned));
     }
     let sysroot = crate::docs_site::sysroot()?;
-    flags.push(crate::docs_site::remap_flags(&ws.root, &home, &sysroot));
+    flags.push(crate::docs_site::remap_flags(
+        &ws.root,
+        &home,
+        &sysroot,
+        &build_output,
+    ));
     Ok(flags.join(" "))
 }
 
@@ -279,7 +310,7 @@ fn assemble(
         let optimized = bindgen_dir.join(format!("{stem}_opt.wasm"));
         run(
             Command::new(tools::wasm_opt_bin())
-                .args(WASM_OPT_ARGS)
+                .args(wasm_opt_args(options))
                 .arg(&bindgen_wasm)
                 .arg("-o")
                 .arg(&optimized),
@@ -601,8 +632,8 @@ mod tests {
         assert_eq!(Profile::Dev.cargo_dir(), "debug");
     }
 
-    fn args(profile: Profile) -> Vec<String> {
-        cargo_args(&BuildOptions {
+    fn options(profile: Profile) -> BuildOptions {
+        BuildOptions {
             app: crate::apps::find("material-gallery").unwrap(),
             profile,
             features: vec!["devtools".into()],
@@ -610,7 +641,26 @@ mod tests {
             out: PathBuf::new(),
             compress: false,
             remap_paths: false,
-        })
+            merge_functions: false,
+        }
+    }
+
+    fn args(profile: Profile) -> Vec<String> {
+        cargo_args(&options(profile))
+    }
+
+    /// Issue 599: after `-Oz` the functions are in their callers, and none are
+    /// similar.
+    #[test]
+    fn similar_functions_are_merged_before_the_other_passes() {
+        let mut options = options(Profile::Release);
+        assert_eq!(wasm_opt_args(&options), WASM_OPT_ARGS);
+        assert_eq!(WASM_OPT_ARGS[0], "-Oz");
+        assert!(!WASM_OPT_ARGS.contains(&"--merge-similar-functions"));
+        options.merge_functions = true;
+        let args = wasm_opt_args(&options);
+        assert_eq!(args[0], "--merge-similar-functions");
+        assert_eq!(args[1..], *WASM_OPT_ARGS);
     }
 
     /// Issue 513: the gallery needs 1184 KiB of stack without optimization.

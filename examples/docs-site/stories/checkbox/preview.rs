@@ -5,7 +5,7 @@ use surface_app::{AnimationFrame, AnimationUpdate, FrameInput, FramePress, View}
 use surface_material::{shape::LayoutDirection, CheckValue, CheckboxMotion, CheckboxOptions};
 use surface_material_tokens::components::checkbox as tokens;
 
-use crate::scene::{self, Layout, Scene};
+use crate::scene::{self, Layout, Message, Scene};
 use crate::story::Story;
 use crate::template::{Facts, PageText, Selection, Sizes, State};
 
@@ -64,7 +64,7 @@ impl CheckboxScene {
 }
 
 impl Scene for CheckboxScene {
-    type Message = CheckValue;
+    type Message = Message;
     const STORY: &'static Story = &crate::stories::checkbox::STORY;
 
     fn select(&mut self, selection: &Selection) {
@@ -74,24 +74,24 @@ impl Scene for CheckboxScene {
         }
     }
 
-    fn update(&mut self, value: CheckValue) {
-        self.live = Some(value);
+    fn update(&mut self, message: Message) {
+        self.live = message.get();
     }
 
-    fn live(&self, selection: &Selection) -> View<CheckValue> {
+    fn live(&self, selection: &Selection) -> View<Message> {
         code::canvas(
             selection.canvas_index(Self::STORY),
             self.value(),
             &self.motion,
-            |value| value,
+            Message::new,
         )
     }
 
-    fn fixed(&self, selection: &Selection, id: &str, disabled: bool) -> Option<View<CheckValue>> {
+    fn fixed(&self, selection: &Selection, id: &str, disabled: bool) -> Option<View<Message>> {
         let value = VALUES[selection.chosen(Self::STORY, "value")];
         let options = options(id, value, selection, disabled);
         let motion = CheckboxMotion::default();
-        Some(scene::theme(selection).checkbox_with_options(options, &motion, |value| value))
+        Some(scene::theme(selection).checkbox_with_options(options, &motion, Message::new))
     }
 
     fn advance(

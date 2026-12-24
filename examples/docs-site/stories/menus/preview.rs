@@ -42,7 +42,7 @@ pub struct MenusScene {
 }
 
 impl Scene for MenusScene {
-    type Message = Message;
+    type Message = scene::Message;
     const STORY: &'static Story = &crate::stories::menus::STORY;
 
     fn select(&mut self, selection: &Selection) {
@@ -53,20 +53,23 @@ impl Scene for MenusScene {
         }
     }
 
-    fn update(&mut self, message: Message) {
-        self.open = matches!(message, Message::Toggle) && !self.open;
+    fn update(&mut self, message: scene::Message) {
+        self.open = matches!(message.get(), Some(Message::Toggle)) && !self.open;
     }
 
-    fn live(&self, selection: &Selection) -> View<Message> {
+    fn live(&self, selection: &Selection) -> View<scene::Message> {
         let trigger = scene::theme(selection)
-            .button_with_options(ButtonOptions::new(TRIGGER, "Actions", 96.), Message::Toggle)
+            .button_with_options(
+                ButtonOptions::new(TRIGGER, "Actions", 96.),
+                scene::Message::new(Message::Toggle),
+            )
             .expect("valid button");
         let menu = code::canvas(
             selection.canvas_index(Self::STORY),
             self.open,
             trigger,
-            |_| Message::Close,
-            Message::Close,
+            |_| scene::Message::new(Message::Close),
+            scene::Message::new(Message::Close),
             &self.measurement,
         );
         // At the start of the pane, where the menu has room on its right.
@@ -79,7 +82,7 @@ impl Scene for MenusScene {
         View::new(row).children([menu])
     }
 
-    fn fixed(&self, _: &Selection, _: &str, _: bool) -> Option<View<Message>> {
+    fn fixed(&self, _: &Selection, _: &str, _: bool) -> Option<View<scene::Message>> {
         None
     }
 

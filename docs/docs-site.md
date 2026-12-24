@@ -466,6 +466,9 @@ Rules for a story author:
 - A compile error in a control line points at a generated file in `OUT_DIR`.
   The file name gives the story and the form, and the text of the file shows
   the line.
+- A scene has `type Message = scene::Message`, and wraps each message with
+  `Message::new`. Another type does not compile, because the browser mounts one
+  app type ([reason](#code-of-the-webgpu-previews)).
 - `Scene::fixed` derives every ID inside its component from its `id` argument.
   The same component is on the canvas three times, and a duplicate ID stops the
   app.
@@ -989,7 +992,7 @@ Measured from the Button page on 2026-12-19 (generator output; gzip level 9).
 | HTML previews in the page (variant × size × shape × disabled) | 100 | 27.8 kB, 278 B each; 0.9 kB gzip |
 | Whole Button page | 1 | 48.2 kB; 5.8 kB gzip |
 | Code combinations (also density and theme) | 800 | `buttons-code.json` 826 kB, about 1 kB each; 10.9 kB gzip |
-| Compiled sample functions | 400 HTML, 800 canvas | Size in the wasm module: not measured |
+| Compiled sample functions | 400 HTML, 800 canvas | See [Code of the WebGPU previews](#code-of-the-webgpu-previews) |
 
 **Decision** (owner, 2026-12-19): the limit for one story is 100 HTML previews,
 as for Button. The build fails above it, and the author removes a control or a
@@ -1001,7 +1004,8 @@ small, but each combination is compiled, and all families share one wasm
 module. Alternative: change one control at a time (a sum, not a product). Many
 more controls fit, but the code block cannot show two changes together.
 
-Build time and wasm size for seven stories are not measured.
+The wasm size is in [Code of the WebGPU previews](#code-of-the-webgpu-previews).
+The build time for seven stories is not measured.
 
 **A component that opens an overlay** (Dialog, Menu). The template part is
 built; the Menus story uses it.
@@ -1117,15 +1121,74 @@ scripts do not work. Chinese did with the bundled fonts. The HTML version uses
 the fonts of the reader's system.
 
 **Size limit** (owner, 2026-12-24): the wasm module, with its fonts, stays below
-5.5 MB (5,500,000 bytes, before compression). `cargo xtask docs-site build`
+4 MB (4,000,000 bytes, before compression). `cargo xtask docs-site build`
 fails at that size and keeps the previous site. `build --dev` does not check it,
-because that module is not optimized.
+because that module is not optimized. The limit was 5.5 MB until the code became
+smaller. The lower one finds growth early.
 
-The first plan was 4 MB. That limit is not met. The module has about 5.3 MB,
-where it had 16.1 MB with the bundled fonts. The rest is code: all families
-share one module, and each new family adds to it.
-[Issue 599](https://github.com/chrischeng-c4/surface/issues/599) is about the
-size of the code.
+The small fonts took the module from 16.1 MB to 5.3 MB. The rest is code, see
+[Code of the WebGPU previews](#code-of-the-webgpu-previews).
+
+## Code of the WebGPU previews
+
+Tracked in [issue 599](https://github.com/chrischeng-c4/surface/issues/599). All
+pages share one wasm module. The three decisions below
+keep its code small. The owner accepted them on 2026-12-24. They change
+nothing that a reader sees, no library crate, and not the rule that a preview
+[calls the function of its code block](#code-samples).
+
+**Decision: one app type and one message type for all pages.** The browser
+mounts `scene::Page`, which holds the app of the page. Each scene of a story has
+`type Message = scene::Message`, which can hold a value of any type:
+
+```rust
+code::canvas(index, Message::new(Pressed))   // send
+if let Some(Pressed) = message.get() { .. }  // receive, in `update`
+```
+
+Reason: `Runtime`, the window host and the components are generic. With a type
+for each page the compiler made them eight times, about 200 kB for each page
+before wasm-opt. The compiler does not check that a scene handles the type that
+it sends: `get` returns `None` for another type. The tests of each family send
+input and check the result.
+`Page` passes on the methods of `Application` that the apps of the site have. A
+test fails when an app has a method that `Page` does not pass on.
+Alternative: one enum with the messages of all pages. The compiler then checks
+the types, but a new family must edit a shared file.
+
+**Decision: wasm-opt merges similar functions first.** The site build runs
+`--merge-similar-functions` before `-Oz`. The functions of one sample for each
+density, theme and option differ mostly in constants. They become one function
+with these constants as arguments, and a small function for each combination. The
+order matters: `-Oz` first puts the functions into their callers, and then none
+are similar. Only the docs site does this. The other apps keep the
+[arguments of the web build](web-build.md#release-build).
+Alternative: density and theme as values at run time. It needs another rule for
+the code block, and it saves an estimated 0.1 MB more at most.
+
+**Decision: short names for build paths.** A sample with an `expect` holds the
+path of its file for the panic message, about 1,100 times. The site build names
+the folder of the build script output `/build`. A folder outside the repository
+(`build.build-dir` of Cargo) then does not show in the module either, and the
+check for paths of the build machine looks for it.
+
+| Optimized module, on a Mac | Bytes | With gzip |
+| --- | ---: | ---: |
+| Before | 5,296,383 | 1,635,318 |
+| One app type | 3,917,024 | 1,397,628 |
+| And merged functions | 3,471,664 | 1,389,585 |
+| And short build paths | 3,400,841 | 1,389,281 |
+
+Measured on 2026-12-24 with rustc 1.100.0 and wasm-opt 133.
+
+**When a family is added,** the module grows by its scene, its samples and the
+components that no other page uses. The first two are about 5 kB (Switch) to
+48 kB (Tabs) for each of the seven families, and the build paths of its samples
+come on top: about 70 bytes for each `expect` in each combination.
+
+Not done: one module for each family. It changes the structure of the site, and
+a second page does not reuse the module of the first. `opt-level = "s"` makes
+the module larger, and `--converge` saves 0.1 %.
 
 ## Without JavaScript and without WebGPU
 
@@ -1200,8 +1263,9 @@ does not deploy it.
   and wasm reference is relative to its page. A test checks that each one
   resolves inside the site, and the browser probe serves the site below
   `/surface/`.
-- **No build paths.** The build remaps the workspace and Cargo home paths in
-  the wasm module, and then checks every file of the site, the wasm module
+- **No build paths.** The build gives the paths of the workspace, the Cargo
+  home, the Rust sysroot and the output of the build scripts fixed names in the
+  wasm module, and then checks every file of the site, the wasm module
   included, for a path of the build machine. A file that holds one stops the
   build. The same check runs locally in `cargo xtask docs-site build`.
 - **Permissions.** The build job has `contents: read` only. The deploy job

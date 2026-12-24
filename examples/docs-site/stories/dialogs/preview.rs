@@ -54,7 +54,7 @@ impl Default for DialogsScene {
 }
 
 impl Scene for DialogsScene {
-    type Message = Message;
+    type Message = scene::Message;
     const STORY: &'static Story = &crate::stories::dialogs::STORY;
 
     fn select(&mut self, selection: &Selection) {
@@ -65,8 +65,8 @@ impl Scene for DialogsScene {
         }
     }
 
-    fn update(&mut self, message: Message) {
-        self.open = matches!(message, Message::Open);
+    fn update(&mut self, message: scene::Message) {
+        self.open = matches!(message.get(), Some(Message::Open));
     }
 
     fn resize(&mut self, width: f32, height: f32) -> bool {
@@ -75,11 +75,11 @@ impl Scene for DialogsScene {
         changed
     }
 
-    fn live(&self, selection: &Selection) -> View<Message> {
+    fn live(&self, selection: &Selection) -> View<scene::Message> {
         let trigger = scene::theme(selection)
             .button_with_options(
                 ButtonOptions::new(TRIGGER, "Delete item", 128.),
-                Message::Open,
+                scene::Message::new(Message::Open),
             )
             .expect("valid button");
         let dialog = self
@@ -88,9 +88,9 @@ impl Scene for DialogsScene {
                 code::canvas(
                     selection.canvas_index(Self::STORY),
                     self.size,
-                    Message::Close,
-                    Message::Close,
-                    Message::Close,
+                    scene::Message::new(Message::Close),
+                    scene::Message::new(Message::Close),
+                    scene::Message::new(Message::Close),
                 )
             })
             .flatten();
@@ -99,7 +99,7 @@ impl Scene for DialogsScene {
         View::new(column).children([trigger].into_iter().chain(dialog))
     }
 
-    fn fixed(&self, _: &Selection, _: &str, _: bool) -> Option<View<Message>> {
+    fn fixed(&self, _: &Selection, _: &str, _: bool) -> Option<View<scene::Message>> {
         None
     }
 }

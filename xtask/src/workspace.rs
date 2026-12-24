@@ -1,7 +1,8 @@
 //! Workspace paths.
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use crate::apps::App;
 use crate::web_build::Profile;
@@ -27,6 +28,24 @@ impl Workspace {
     /// Default output directory: `target/web/<profile>/<app>`.
     pub fn web_dir(&self, profile: Profile, app: &App) -> PathBuf {
         self.target.join("web").join(profile.name()).join(app.name)
+    }
+
+    /// Where Cargo writes the output of build scripts: `target/`, or the
+    /// folder that `build.build-dir` of the Cargo configuration names.
+    pub fn build_directory(&self) -> Result<PathBuf> {
+        let output = Command::new(self.cargo())
+            .current_dir(&self.root)
+            .args(["metadata", "--locked", "--no-deps", "--format-version", "1"])
+            .output()
+            .context("starting cargo metadata")?;
+        if !output.status.success() {
+            bail!(
+                "cargo metadata failed with {}: {}",
+                output.status,
+                String::from_utf8_lossy(&output.stderr).trim()
+            );
+        }
+        crate::docs_site::build_directory(&String::from_utf8(output.stdout)?)
     }
 
     pub fn cargo(&self) -> String {

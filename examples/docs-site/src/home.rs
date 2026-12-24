@@ -3,7 +3,7 @@
 use surface_app::{Application, View};
 use surface_material::{ButtonAppearance, ButtonOptions, Theme};
 
-use crate::scene::stage;
+use crate::scene::{stage, Message};
 
 #[derive(Default)]
 pub struct HomeApp;
@@ -12,11 +12,11 @@ pub struct HomeApp;
 pub struct Pressed;
 
 impl Application for HomeApp {
-    type Message = Pressed;
+    type Message = Message;
 
-    fn update(&mut self, _message: Pressed) {}
+    fn update(&mut self, _message: Message) {}
 
-    fn view(&self) -> View<Pressed> {
+    fn view(&self) -> View<Message> {
         let theme = Theme::light();
         let buttons = [
             ("filled", "Filled", ButtonAppearance::Filled),
@@ -27,7 +27,7 @@ impl Application for HomeApp {
         .filter_map(|(id, label, appearance)| {
             let mut options = ButtonOptions::new(id, label, 140.);
             options.appearance = appearance;
-            theme.button_with_options(options, Pressed)
+            theme.button_with_options(options, Message::new(Pressed))
         })
         .collect();
         stage(&theme, "Three buttons", true, buttons)

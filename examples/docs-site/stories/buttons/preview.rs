@@ -5,7 +5,7 @@ use surface_app::View;
 use surface_material::ButtonOptions;
 use surface_material_tokens::components::button as tokens;
 
-use crate::scene::{self, Layout, Scene};
+use crate::scene::{self, Layout, Message, Scene};
 use crate::story::Story;
 use crate::template::{Facts, PageText, Selection, Sizes, State};
 
@@ -47,15 +47,15 @@ pub fn layout(selection: &Selection, width: f32) -> Layout {
 pub struct ButtonScene;
 
 impl Scene for ButtonScene {
-    type Message = Pressed;
+    type Message = Message;
     const STORY: &'static Story = &crate::stories::buttons::STORY;
 
-    fn live(&self, selection: &Selection) -> View<Pressed> {
-        code::canvas(selection.canvas_index(Self::STORY), Pressed)
+    fn live(&self, selection: &Selection) -> View<Message> {
+        code::canvas(selection.canvas_index(Self::STORY), Message::new(Pressed))
     }
 
     /// The live button's options with another ID.
-    fn fixed(&self, selection: &Selection, id: &str, disabled: bool) -> Option<View<Pressed>> {
+    fn fixed(&self, selection: &Selection, id: &str, disabled: bool) -> Option<View<Message>> {
         use surface_material::{ButtonAppearance, ButtonShape, ButtonSize};
         let mut options = ButtonOptions::new(id, "Save", 240.);
         options.appearance = [
@@ -75,7 +75,7 @@ impl Scene for ButtonScene {
         options.shape =
             [ButtonShape::Round, ButtonShape::Square][selection.chosen(Self::STORY, "shape")];
         options.disabled = disabled;
-        scene::theme(selection).button_with_options(options, Pressed)
+        scene::theme(selection).button_with_options(options, Message::new(Pressed))
     }
 }
 

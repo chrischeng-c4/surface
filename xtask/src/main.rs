@@ -139,6 +139,7 @@ fn web(command: &str, args: Vec<String>) -> Result<()> {
                 out,
                 compress: profile == Profile::Release && !flags.no_compress,
                 remap_paths: false,
+                merge_functions: false,
             };
             let report = web_build::build(&ws, &options)?;
             report.print();
