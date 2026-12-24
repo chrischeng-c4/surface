@@ -410,6 +410,20 @@ export const tableGridChecks = async ({ check, js, css, send, evaluate, press, m
   await evaluate(`document.getElementById("gr-x1")?.focus(); true`);
   is("grid in a grid: and the inner one keeps its keys", await walk(["Tab", "Escape", "ArrowUp"]), ["gr-y1", "cell 1,5", "cell 0,5"]);
 
+  // A row that moves to an earlier grid: the grid it left does not answer for
+  // it. `focusout` is held back, for a browser that sends none on a removal.
+  const two = `<button type="button" id="x1">Move</button><button type="button" id="y1">Edit</button>`;
+  const named = (id, content) => cases["grid-plain"].replaceAll('id="pl', `id="${id}`).replace(">Report<", `>${content}<`);
+  await load(named("aa", "Report") + named("bb", two));
+  await evaluate(`document.getElementById("x1").addEventListener("click", (e) => {
+    const hold = (out) => out.stopImmediatePropagation();
+    addEventListener("focusout", hold, true); document.querySelector("#aa tbody").append(e.target.closest("tr")); removeEventListener("focusout", hold, true);
+  }); document.getElementById("x1").focus(); true`);
+  await press("Enter");
+  await sleep(50);
+  await focus("#x1");
+  is("grid: Tab moves inside a cell of a row from another grid", await walk(["Tab"]), ["y1"]);
+
   // Inside a dialog, the first Escape comes back to the cell.
   await load(`<surface-dialog data-sm-dialog-id="gd"><dialog class="sm-dialog" id="gd"><div class="sm-dialog__surface">${cases.grid}</div></dialog></surface-dialog>`);
   await evaluate(`document.getElementById("gd").showModal(); true`);
