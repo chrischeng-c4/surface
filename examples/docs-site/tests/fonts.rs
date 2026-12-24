@@ -16,16 +16,26 @@ const SOURCES: [(u16, &str); 3] = [
     (TextStyle::WEIGHT_BOLD, "NotoSansCJKtc-Bold.otf"),
 ];
 
+/// The last font. It has letters that Noto Sans CJK TC lacks, and draws them
+/// with the bundled fonts too.
+const FALLBACK: &str = "Tuffy.ttf";
+
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-fn faces() -> Vec<Face<'static>> {
-    let faces: Vec<_> = FONTS
+fn all() -> Vec<Face<'static>> {
+    FONTS
         .iter()
         .map(|bytes| Face::parse(bytes, 0).expect("a font file"))
-        .collect();
-    assert_eq!(faces.len(), SOURCES.len(), "Regular, Medium and Bold");
+        .collect()
+}
+
+/// Regular, Medium and Bold.
+fn faces() -> Vec<Face<'static>> {
+    let mut faces = all();
+    assert!(faces.len() >= SOURCES.len(), "Regular, Medium and Bold");
+    faces.truncate(SOURCES.len());
     faces
 }
 
@@ -68,6 +78,37 @@ fn each_font_carries_its_copyright_and_license() {
         let license = names(&face, name_id::LICENSE).join(" ");
         assert!(license.contains("SIL Open Font License"), "{license}");
     }
+}
+
+/// A reader can type into the canvas text field. These letters worked with the
+/// bundled fonts, so they must not turn into empty boxes.
+#[test]
+fn typed_text_of_europe_has_a_glyph_in_one_of_the_fonts() {
+    let faces = all();
+    for text in [
+        "Łódź",
+        "Dvořák",
+        "Şişli",
+        "Győr",
+        "Târgu Mureș",
+        "Ελλάδα",
+        "Привет",
+    ] {
+        let missing: String = text
+            .chars()
+            .filter(|c| c.is_alphabetic())
+            .filter(|c| faces.iter().all(|face| face.glyph_index(*c).is_none()))
+            .collect();
+        assert_eq!(missing, "", "{text}");
+    }
+}
+
+/// The fallback has a family of its own, so it adds no weight to the default.
+#[test]
+fn the_fallback_font_is_last_and_is_not_of_the_default_family() {
+    let faces = all();
+    assert_eq!(faces.len(), SOURCES.len() + 1);
+    assert_ne!(family(&faces[SOURCES.len()]), family(&faces[0]));
 }
 
 /// Every character of the files that make the text of the canvas previews.
@@ -141,7 +182,9 @@ fn glyph(face: &Face<'_>, id: GlyphId) -> (Option<u16>, Outline) {
 /// The previews keep the look that they have with the bundled fonts.
 #[test]
 fn each_glyph_is_the_glyph_of_the_pinned_font() {
-    for (face, (_, file)) in faces().iter().zip(SOURCES) {
+    let sources = SOURCES.map(|(_, file)| file).into_iter().chain([FALLBACK]);
+    let mut compared = 0;
+    for (face, file) in all().iter().zip(sources) {
         let path = root().join("crates/surface-wgpu/assets").join(file);
         let bytes = std::fs::read(path).unwrap();
         let source = Face::parse(&bytes, 0).unwrap();
@@ -160,7 +203,9 @@ fn each_glyph_is_the_glyph_of_the_pinned_font() {
             count += 1;
         }
         assert!(count > 200, "{file}: {count} characters");
+        compared += 1;
     }
+    assert!(compared >= SOURCES.len(), "{compared} fonts");
 }
 
 /// Cargo turns a feature on for the whole build when one dependency asks for

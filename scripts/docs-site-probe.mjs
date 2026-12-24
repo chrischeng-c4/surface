@@ -57,6 +57,8 @@ export const set_story = () => 300;
 `,
 };
 // Width and height of a text on the canvas, in pixels, as Noto Sans draws it.
+// After a change of a layout or a text, take the size from the failed check and
+// look at the screenshot. The part of the canvas that is measured is at the call.
 const TEXT = {
   home: [37, 12],
   small: [31, 11],
@@ -70,6 +72,7 @@ const TEXT = {
   dialogs: [76, 12],
   menus: [50, 11],
   headline: [136, 20],
+  typed: [0, 0],
 };
 const CODE = {};
 for (const v of [0, 1]) for (const d of [0, 1, 2, 3]) for (const t of [0, 1]) CODE[`${v}|${d}|${t}`] = {};
@@ -272,7 +275,18 @@ async function main() {
   await click("#gpu-canvas");
   await sleep(600);
   await drawsText("dialogs: the headline of the open dialog", "#gpu-canvas", { middle: -64, top: 144, width: 160, height: 34 }, TEXT.headline);
+  // Typed letters that only the fallback font has. An empty box is wider.
+  await open("components/text-fields.html");
+  await started();
+  const field = await js(`(() => { const c = document.querySelector('#gpu-canvas'); c.scrollIntoView({block:'center'}); const r = c.getBoundingClientRect(); return [r.x + r.width / 2, r.y + 45]; })()`);
+  for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: field[0], y: field[1], button: "left", clickCount: 1 });
+  await sleep(400);
+  await send("Input.insertText", { text: "Łódź Привет" });
+  await js(`document.activeElement.blur(); true`); // no caret
+  await sleep(600);
+  await drawsText("text-fields: typed letters", "#gpu-canvas", { middle: -40, top: 33, width: 180, height: 26 }, TEXT.typed);
   if (process.env.ONLY === "text") {
+    console.log("ONLY=text: the other checks did not run");
     ws.close();
     return;
   }
