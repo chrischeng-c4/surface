@@ -450,6 +450,19 @@ changes for an existing page:
   focus after the overlay closed.
 - An old `div` fragment of a modal drawer keeps the old behavior.
 
+## Close controls in nested overlays
+
+A close control of the HTML track now belongs to the nearest
+`<surface-dialog>`, `<surface-sheet>` or `<surface-drawer>` of its kind that
+holds it ([issue 617](https://github.com/chrischeng-c4/surface/issues/617)).
+Take the script from this revision; the markup and the style sheet do not
+change. What changes for an existing page:
+
+- A close button, link or scrim in an overlay inside another one of the same
+  kind closes only the inner one. Before, both closed, and the outer one got the
+  same `returnValue`. If your page relied on that, close the outer one in your
+  code, for example with `close()` on its dialog.
+
 ## Bottom sheet handle
 
 The handle of a modal bottom sheet that closes by its scrim now works

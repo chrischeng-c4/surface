@@ -40,13 +40,12 @@ const KINDS = {
 };
 
 /** `outer` with `inner` written inside it, and the control that opens each. */
-const nested = (outer, inner, { inOuter = "", inInner = "" } = {}) => {
+const nested = (outer, inner, { inInner = "" } = {}) => {
   const o = KINDS[outer];
   const i = KINDS[inner];
-  return `<div class="triggers"><button type="button" id="open-a" ${o.opener}="a">Open a</button></div>${o.markup(
-    "a",
-    `<button type="button" id="open-b" ${i.opener}="b">Open b</button>${inOuter}${i.markup("b", inInner)}`
-  )}`;
+  const markup = o.markup("a", `<button type="button" id="open-b" ${i.opener}="b">Open b</button>${i.markup("b", inInner)}`);
+  // A standard one is in the page: keep it in the window of the tall page.
+  return `<div class="triggers"><button type="button" id="open-a" ${o.opener}="a">Open a</button></div>${o.standard ? `<div class="at-top below">${markup}</div>` : markup}`;
 };
 
 /** Past the tasks and animations that the last input started. */
@@ -181,6 +180,49 @@ export const nestedCloseTasks = ({ task }) => {
       check(`${name}: closes the ${outer}, and the ${inner} with it`, (await openOnes(tab)) === "" && (await closes(tab)) === "1,1", `${await openOnes(tab)} ${await closes(tab)}`);
     });
   }
+
+  // An application may register its own tag for a class of the script.
+  for (const kind of ["dialog", "sheet", "drawer"]) {
+    for (const own of ["outer", "inner"]) {
+      const name = `617 ${kind} with an own tag for the ${own} one`;
+      task(name, async (tab, check) => {
+        const k = KINDS[kind];
+        const owned = (html) =>
+          html.replace(`<surface-${kind} `, "<own-host ").replace(new RegExp(`</surface-${kind}>$`), "</own-host>");
+        const inner = k.markup("b", "");
+        const outer = k.markup("a", `<button type="button" id="open-b" ${k.opener}="b">Open b</button>${own === "inner" ? owned(inner) : inner}`);
+        await tab.open(
+          "plain",
+          `<div class="triggers"><button type="button" id="open-a" ${k.opener}="a">Open a</button></div>${own === "outer" ? owned(outer) : outer}`
+        );
+        await tab.evaluate(`customElements.define("own-host", class extends customElements.get("surface-${kind}") {}); true`);
+        await click(tab, "open-a");
+        await click(tab, "open-b");
+        const before = await openOnes(tab);
+        await click(tab, "b-x");
+        const after = await openOnes(tab);
+        check(`${name}: the inner button closes only the inner one`, before === "a,b" && after === "a", `${before} then ${after}`);
+      });
+    }
+  }
+
+  task("617 a close button three levels down", async (tab, check) => {
+    const sheet = KINDS.sheet.markup("c", `<button type="button" id="other" data-sm-dialog-close>Close b</button>`);
+    await start(tab, "dialog", "dialog", { inInner: `<button type="button" id="open-c" data-sm-sheet-open="c">Open c</button>${sheet}` });
+    await click(tab, "open-c");
+    await click(tab, "other");
+    const open = await tab.evaluate(`["a", "b", "c"].filter(${IS_OPEN}).join()`);
+    check("617 a dialog control in a sheet in a dialog in a dialog: closes the middle one and the sheet", open === "a", open);
+  });
+
+  // A standard drawer prevents the default action of its own close link, not of
+  // one that belongs to a drawer inside it.
+  task("617 a close link in a drawer in a standard drawer", async (tab, check) => {
+    await start(tab, "standard drawer", "drawer", { inInner: `<a id="link" href="#/route" data-sm-drawer-close>Route</a>` });
+    await click(tab, "link");
+    check("617 a close link in a drawer in a standard drawer: closes the inner one alone", (await openOnes(tab)) === "a", await openOnes(tab));
+    check("617 a close link in a drawer in a standard drawer: the browser follows it", (await hash(tab)) === "#/route", await hash(tab));
+  });
 
   const link = (id, attrs) => `<a id="${id}" href="#/route" ${attrs}>${id}</a>`;
   for (const [what, outer, inner, attrs, left] of [
