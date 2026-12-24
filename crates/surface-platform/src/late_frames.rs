@@ -1116,6 +1116,13 @@ mod tests {
         }
     }
 
+    /// `HostConfig` holds it, and is both on Linux and Windows.
+    #[test]
+    fn the_follower_can_go_to_another_thread() {
+        fn check<T: Send + Sync>() {}
+        check::<LateFrames>();
+    }
+
     #[test]
     fn the_config_keeps_the_callback() {
         let config = crate::HostConfig::<()>::new(crate::Options::default());

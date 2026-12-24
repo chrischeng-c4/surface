@@ -402,6 +402,21 @@ mod tests {
     }
 }
 
+/// On macOS and in a browser the config holds handlers that cannot.
+#[cfg(all(test, not(any(target_os = "macos", target_arch = "wasm32"))))]
+mod thread_tests {
+    use super::HostConfig;
+
+    /// It does not compile when the config loses `Send` or `Sync`. The message
+    /// type of the application needs neither.
+    #[test]
+    fn the_config_can_go_to_another_thread() {
+        fn check<T: Send + Sync>() {}
+        check::<HostConfig<()>>();
+        check::<HostConfig<std::rc::Rc<()>>>();
+    }
+}
+
 #[cfg(test)]
 mod font_tests {
     use super::*;
