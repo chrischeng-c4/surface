@@ -1782,7 +1782,8 @@ const GRID_CONTROL =
 
 // An open dialog or popover that the browser closes with Escape. `:is` skips a
 // selector that the browser does not know.
-const NATIVE_LAYER = ":is(:modal, :popover-open):not([popover='manual'])";
+const NATIVE_LAYER =
+  ":is(:modal, :popover-open, dialog[open][closedby='any' i], dialog[open][closedby='closerequest' i]):not([popover='manual' i])";
 
 /**
  * Whether the control uses the arrow keys itself, so a grid does not stop on it.
@@ -1823,7 +1824,7 @@ const gridOwned = new WeakMap();
 /** @type {WeakMap<Element, string | null>} */
 const gridWritten = new WeakMap();
 
-/** @param {Element} el The `tabindex` that its owner wants. */
+/** @param {Element} el The `tabindex` that its owner wants, also outside a grid. */
 function ownTabIndex(el) {
   const have = el.getAttribute("tabindex");
   return gridWritten.has(el) && have === gridWritten.get(el) ? (gridOwned.get(el) ?? null) : have;
@@ -2036,11 +2037,18 @@ export class SurfaceTableElement extends SurfaceElement {
    * @param {AbortSignal} signal
    */
   _bindGrid(wrapper, table, signal) {
+    // Not those of a table inside a cell.
+    const rowSelect = ":scope > tbody > tr > [data-sm-row-select]";
+
+    /** Whether `el` belongs to a grid inside a cell of this one. */
+    const inInnerGrid = (el) => {
+      const grid = el.closest(".sm-table[data-sm-grid]");
+      return grid !== null && grid !== wrapper && wrapper.contains(grid);
+    };
+
     /** The controls of the cell, without those of a grid inside it. */
     const controlsOf = (cell) =>
-      Array.from(cell.querySelectorAll(GRID_CONTROL)).filter(
-        (el) => el.closest(".sm-table[data-sm-grid]") === wrapper
-      );
+      Array.from(cell.querySelectorAll(GRID_CONTROL)).filter((el) => !inInnerGrid(el));
 
     const usableIn = (cell) => {
       const usable = controlsOf(cell).filter((el) => !el.matches(":disabled") && canTakeStop(el, cell));
@@ -2060,24 +2068,32 @@ export class SurfaceTableElement extends SurfaceElement {
      */
     let touched = [];
 
+    /** Whether the table changed, so that `sync` has to write each cell. */
+    let changed = false;
+    /** @type {Set<HTMLTableCellElement>} The cells where another script wrote a `tabindex`. */
+    const noted = new Set();
+
     /**
      * Keep each `tabindex` that another script wrote, also when it is the value
      * that is there. `sync` drops the records of its own writes. A grid inside
      * a cell keeps its own.
      * @param {MutationRecord[]} records
-     * @returns {boolean} whether there was a change
      */
     const note = (records) => {
       for (const { attributeName, target } of records) {
         const el = /** @type {Element} */ (target);
-        if (attributeName !== "tabindex" || el.closest(".sm-table[data-sm-grid]") !== wrapper) continue;
-        gridOwned.set(el, el.getAttribute("tabindex"));
+        if (attributeName !== "tabindex") {
+          changed = true;
+        } else if (!inInnerGrid(el)) {
+          gridOwned.set(el, el.getAttribute("tabindex"));
+          const cell = cellOf(el, table);
+          if (cell) noted.add(cell);
+        }
       }
-      return records.length > 0;
     };
     const changes = new MutationObserver((records) => {
       note(records);
-      sync();
+      sync(undefined, false);
     });
 
     /**
@@ -2086,12 +2102,13 @@ export class SurfaceTableElement extends SurfaceElement {
      * them; `whole` writes each cell, after the table changed.
      */
     const sync = (focused = activeIn(this), whole = true) => {
-      if (note(changes.takeRecords())) whole = true;
+      note(changes.takeRecords());
+      if (changed) whole = true;
       if (table.getAttribute("role") !== "grid") table.setAttribute("role", "grid");
-      const radios = table.querySelector("tbody [data-sm-row-select] input[type='radio']");
+      const radios = table.querySelector(`${rowSelect} input[type='radio']`);
       const many =
-        table.querySelector("tbody [data-sm-row-select] input[type='checkbox']") ||
-        (!radios && table.querySelector("[data-sm-select-all]"));
+        table.querySelector(`${rowSelect} input[type='checkbox']`) ||
+        (!radios && table.querySelector(":scope > thead > tr > th [data-sm-select-all]"));
       if (many) table.setAttribute("aria-multiselectable", "true");
       else table.removeAttribute("aria-multiselectable");
       wrapper.removeAttribute("tabindex");
@@ -2117,7 +2134,7 @@ export class SurfaceTableElement extends SurfaceElement {
       const inside = active && focused !== active && focused !== targetOf(active) ? active : null;
       const stop = inside ? null : active && focused === active ? active : cell && targetOf(cell);
 
-      const some = [...touched, cell, active].filter((one) => one && table.contains(one));
+      const some = [...touched, ...noted, cell, active].filter((one) => one && table.contains(one));
       // Read all before the first write: a read after a write lays the page out
       // again, once for each cell.
       /** @type {[Element, string | null][]} */
@@ -2135,6 +2152,8 @@ export class SurfaceTableElement extends SurfaceElement {
       }
       for (const [el, value] of writes) writeGridTabIndex(el, value);
       changes.takeRecords();
+      changed = false;
+      noted.clear();
       touched = /** @type {HTMLTableCellElement[]} */ ([cell, active].filter(Boolean));
     };
 
@@ -2165,6 +2184,19 @@ export class SurfaceTableElement extends SurfaceElement {
       { signal }
     );
 
+    // A popover opens and closes without a change of an attribute. The event
+    // does not bubble.
+    this.addEventListener(
+      "toggle",
+      (event) => {
+        const cell = cellOf(event.target, table);
+        if (!cell) return;
+        noted.add(cell);
+        sync(undefined, false);
+      },
+      { signal, capture: true }
+    );
+
     this.addEventListener(
       "keydown",
       (event) => {
@@ -2173,9 +2205,15 @@ export class SurfaceTableElement extends SurfaceElement {
         const cell = cellOf(target, table);
         if (!cell) return;
         const { key } = event;
+        // An open native dialog or popover in the cell has its own keys, also
+        // one in the shadow tree of a component. It closes before Escape
+        // comes back to the cell.
+        const path = event.composedPath();
+        const inside = path.slice(0, path.indexOf(cell));
+        if (inside.some((el) => el instanceof Element && el.matches(NATIVE_LAYER))) return;
+        if (key === "Escape" && cell.querySelector(NATIVE_LAYER)) return;
         if (target !== cell && target !== targetOf(cell)) {
-          // A native dialog or popover in the cell closes first.
-          if (key !== "Escape" || cell.querySelector(NATIVE_LAYER)) return;
+          if (key !== "Escape") return;
           event.preventDefault();
           writeGridTabIndex(cell, "-1");
           cell.focus({ preventScroll: true });
@@ -4249,7 +4287,7 @@ export class SurfaceCarouselElement extends SurfaceElement {
         Array.from(track.querySelectorAll(".sm-carousel__item"))
       );
     // The track may stay when a button is replaced.
-    let activeIdx = Math.max(0, slides().findIndex((el) => el.getAttribute("tabindex") === "0"));
+    let activeIdx = Math.max(0, slides().findIndex((el) => ownTabIndex(el) === "0"));
 
     const syncButtons = () => {
       const items = slides();
@@ -4355,7 +4393,7 @@ export class SurfaceCarouselElement extends SurfaceElement {
       if (items.length === known.length && items.every((el, i) => el === known[i])) return;
       const fresh = !items.some((el) => known.includes(el));
       known = items;
-      const marked = items.findIndex((el) => el.getAttribute("tabindex") === "0");
+      const marked = items.findIndex((el) => ownTabIndex(el) === "0");
       activeIdx = marked >= 0 ? marked : Math.max(0, Math.min(items.length - 1, activeIdx));
       if (items.length) applyRovingTabindex(items, activeIdx, false);
       syncButtons();
