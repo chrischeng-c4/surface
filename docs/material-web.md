@@ -159,6 +159,7 @@ pub trait Host {
     type Slot;
     /// What runs on an event.
     type Handler;
+    // Two more methods have a default. See "Live options".
 }
 
 pub enum Node<H: Host> {
@@ -188,7 +189,8 @@ This is a sketch. The issue for the crate fixes the final names.
 
 - A tree is `Send` when the slot and handler types are `Send`. Weave needs
   this on the server.
-- `Value` can grow. Weave will want an attribute that follows a signal.
+- `Value` can grow. An attribute that follows a signal does not need that:
+  see [live options](#live-options-issue-576).
 - Text inside the tree is never escaped.
 
 | Host | `Slot` | `Handler` |
@@ -231,14 +233,93 @@ handler, so the `Plain` host can write it. It sends no form.
 A toggle can also be a submit button. The server changes the state and
 sends the page again.
 
-### Limits in Weave today
+## Live options (issue 576)
+
+A reactive host, such as Weave, can bind a signal to an option of a component.
+The host then changes the element in place. The element, its focus and its
+scroll position stay. The reasons for this design are in
+[decision 0006](decisions/0006-live-bindings-in-html-components.md).
+
+`Live<T>` is a function that gives the current value:
+
+```rust
+let busy = Live::new(move || is_busy());
+let save = ButtonOptions::new("save", "Save", action).live_disabled(busy);
+```
+
+| Component | Live options |
+| --- | --- |
+| Button, baseline button | `live_disabled` |
+| Text field | `live_disabled`, `live_value`, `live_error`, `live_supporting_text` |
+| Checkbox, switch, radio | `live_checked`, `live_disabled` |
+| Select | `live_disabled`, `live_error` |
+| Chip | `live_selected`, `live_disabled` |
+| Dialog, navigation drawer, bottom sheet, side sheet | `live_open` |
+| Progress indicator | `live_value` |
+
+A live option wins over the fixed option of the same name. `live_error` and
+`live_supporting_text` take a `Live<Option<String>>`. `None` shows no text. A
+later progress value outside `0.0..=1.0` is clamped, and one that is not finite
+counts as 0. Radio groups and the other components have no live options yet.
+
+### What a host does
+
+`Host` has two methods for this. Both have a default, so an old host needs no
+change:
+
+| Method | Gets | Default |
+| --- | --- | --- |
+| `bind_element` | An element with its first values, and a list of `ElementBinding` | The element as it is |
+| `bind_text` | A `Live<String>` | The first text |
+
+A reactive host returns its own `Slot` from them. For each binding it reads the
+value again when a signal changes, and writes this:
+
+| `ElementBinding` | Write |
+| --- | --- |
+| `Attribute` | The text, or no attribute for `None` |
+| `Flag` | `aria-*` and `data-*` get `true` or `false`. Others are present or absent |
+| `Class` | Add or remove this one class. Keep the others: the script adds classes too |
+| `Value` | The property `value`, not the attribute. For a `<textarea>` too |
+| `Checked` | The property `checked`, not the attribute |
+
+- The text of a binding is raw. The host escapes it when it writes HTML, and a
+  DOM call needs no escaping.
+- Never write the `Value` of a password field to HTML. The element does not
+  hold it either.
+- With `Plain`, the tree holds only fixed values. `render_node` and
+  `validate_tree` need nothing new.
+
+### Parts that can appear later
+
+A part that a live option can show later is in the HTML from the start, with
+`hidden`. Only a component with live options writes such a part. HTML without
+live options does not change.
+
+- **Support line.** A live error, a live supporting text, or an error that a live
+  `disabled` can hide. `aria-describedby` names the line at all times. In a text
+  field without a counter and in a select, the row around the line is `hidden`
+  too, so that it takes no space.
+- **Icons of a filter chip.** With `live_selected`, the check icon and the icon
+  of the chip are both there, and one of them is `hidden`.
+
+### Limits until issue 577
+
+`surface-elements.js` does not follow a change of the host yet:
+
+- `open` on a dialog, a modal drawer or a modal sheet changes only the attribute
+  and the class. It opens no modal layer, and it does not move the focus.
+- The counter of a text field counts when the user types, not when the host
+  writes a value.
+
+## Limits in Weave today
 
 These were checked in the Weave code.
 
 | Limit | Effect on Surface |
 | --- | --- |
 | An island empties its element and builds it again at start | Text typed before that is lost. Keep forms outside islands until v0.4. |
-| A signal cannot remove an attribute | `disabled`, `required` and `checked` cannot follow a signal. |
+| A signal cannot remove an attribute | Done in Weave: a signal of type `bool` adds and removes the attribute. |
 | There are no reactive conditions | An error line cannot appear in an island. |
 | `Event::target_value` reads only `<input>` | A `<textarea>` gives no value. |
 | Islands create elements without the SVG namespace | An inline icon does not draw inside an island. Server HTML is fine. |
