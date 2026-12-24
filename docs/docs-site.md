@@ -1121,9 +1121,10 @@ scripts do not work. Chinese did with the bundled fonts. The HTML version uses
 the fonts of the reader's system.
 
 **Size limit** (owner, 2026-12-24): the wasm module, with its fonts, stays below
-5.5 MB (5,500,000 bytes, before compression). `cargo xtask docs-site build`
+4 MB (4,000,000 bytes, before compression). `cargo xtask docs-site build`
 fails at that size and keeps the previous site. `build --dev` does not check it,
-because that module is not optimized.
+because that module is not optimized. The limit was 5.5 MB until the code became
+smaller. The lower one finds growth early.
 
 The small fonts took the module from 16.1 MB to 5.3 MB. The rest is code, see
 [Code of the WebGPU previews](#code-of-the-webgpu-previews).
@@ -1131,7 +1132,8 @@ The small fonts took the module from 16.1 MB to 5.3 MB. The rest is code, see
 ## Code of the WebGPU previews
 
 Tracked in [issue 599](https://github.com/chrischeng-c4/surface/issues/599). All
-pages share one wasm module. Three rules keep its code small. They change
+pages share one wasm module. The three decisions below
+keep its code small. The owner accepted them on 2026-12-24. They change
 nothing that a reader sees, no library crate, and not the rule that a preview
 [calls the function of its code block](#code-samples).
 
