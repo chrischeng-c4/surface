@@ -54,7 +54,7 @@ fn attributes<'a>(html: &'a str, name: &str) -> Vec<&'a str> {
 fn the_page_comes_from_its_story() {
     let site = site();
     let page = page(&site, PAGE);
-    assert!(page.contains("<h1>List</h1>"));
+    assert!(page.contains("<h1>Lists</h1>"));
     assert!(page.contains(LEDE));
     assert!(!page.contains("The demo for this family is not built yet."));
     let try_it = section(page, "try");

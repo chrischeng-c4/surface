@@ -917,7 +917,7 @@ A control change puts the HTML preview back to the values of the controls. So a
 radio button, a list row or an icon toggle that the reader changed in the HTML
 preview does not stay, as for Checkbox and Switch. The canvas keeps the choice.
 
-#### Icon button
+#### Icon buttons
 
 | Part | Content |
 | --- | --- |
@@ -956,7 +956,7 @@ preview does not stay, as for Checkbox and Switch. The canvas keeps the choice.
 | Canvas | The live field, then an enabled and a disabled one. The popup opens inside the canvas, which keeps room for it |
 | Missing | The HTML list is the list of the browser, not a Material menu. The canvas has no leading icon, option groups, required or form value |
 
-#### List
+#### Lists
 
 | Part | Content |
 | --- | --- |
@@ -969,7 +969,7 @@ preview does not stay, as for Checkbox and Switch. The canvas keeps the choice.
 | Canvas | The live list, then an enabled one and one with a disabled row |
 | Missing | The HTML version draws no radio or checkbox mark, and selection needs `surface-elements.js`. The canvas has no link or submit rows. No control for dividers, expandable, media or reorderable lists |
 
-#### Card
+#### Cards
 
 | Part | Content |
 | --- | --- |
@@ -980,9 +980,9 @@ preview does not stay, as for Checkbox and Switch. The canvas keeps the choice.
 | States | Not selected, Selected, Disabled press, Disabled selected |
 | Sizes | Fixed: corner 12, padding 16, gap 8, selection mark 24 |
 | Canvas | The live card, then an enabled and a disabled one |
-| Missing | The canvas has no link card, heading level or container tag. It ignores density. A toggle card in the HTML version changes only when the server writes it again. A passive HTML card ignores Disabled. No control for media |
+| Missing | The canvas has no link card, heading level or container tag. It ignores density. A toggle card that is off looks as a passive one. A toggle card in the HTML version changes only when the server writes it again. A passive HTML card ignores Disabled. No control for media |
 
-#### Progress indicator
+#### Progress indicators
 
 | Part | Content |
 | --- | --- |
@@ -1084,7 +1084,7 @@ module and a docs page.
 
 **Decision:** the build finds them in the source. It lists each public function
 that takes one of the types in `types` and returns a `View` or a `Node`, other
-than the one that the base file calls. The table has its name, form, the first
+than those that the base file calls. The table has its name, form, the first
 sentence of its doc comment and a link to
 the file. This finds `baseline_button` and variants such as
 `button_with_target_density`.
@@ -1171,6 +1171,7 @@ A scene that needs the runtime queue, as tab motion does, gets it from
 
 In the state cards, each ID and each reference to it (`for`, `aria-controls`,
 `aria-labelledby`, `aria-describedby`) has the name of the card at its end.
+So does the `name` of a radio input.
 
 ### Template
 

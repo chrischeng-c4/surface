@@ -560,7 +560,8 @@ fn the_note_says_what_else_a_page_needs() {
         .filter(|v| v.texts.values().any(|t| t.contains("type=\"submit\"")))
         .map(|v| v.family)
         .collect();
-    assert_eq!(submits, BTreeSet::from(["buttons"]));
+    // A card action and an action row are buttons too.
+    assert_eq!(submits, BTreeSet::from(["buttons", "cards", "lists"]));
 }
 
 #[test]

@@ -90,7 +90,7 @@ fn has_flag(tag: &str, name: &str) -> bool {
 fn the_page_comes_from_its_story() {
     let site = site();
     let page = page(&site, PAGE);
-    assert!(page.contains("<h1>Card</h1>"));
+    assert!(page.contains("<h1>Cards</h1>"));
     assert!(page.contains(LEDE));
     assert!(!page.contains("The demo for this family is not built yet."));
     let try_it = section(page, "try");
@@ -473,7 +473,6 @@ fn each_control_of_the_canvas_form_changes_the_canvas() {
         selection([ELEVATED, PASSIVE, 0, 0], 0, false),
         selection([FILLED, PASSIVE, 0, 0], 0, false),
         using(ACTIONS),
-        using(TOGGLE),
         using(SELECTED),
         selection([OUTLINED, PASSIVE, 1, 0], 0, false),
         selection([OUTLINED, PASSIVE, 0, 1], 0, false),
@@ -482,7 +481,9 @@ fn each_control_of_the_canvas_form_changes_the_canvas() {
         assert_ne!(paint(changed.clone()), before, "{changed:?}");
     }
     assert_ne!(paint(using(SELECTED)), paint(using(TOGGLE)));
-    // The canvas has no link card, and its card ignores density.
+    // A toggle card that is off looks as a passive one. The canvas has no link
+    // card, and its card ignores density.
+    assert_eq!(paint(using(TOGGLE)), before);
     assert_eq!(paint(using(LINK)), before);
     assert_eq!(
         paint(selection([OUTLINED, PASSIVE, 0, 0], 2, false)),

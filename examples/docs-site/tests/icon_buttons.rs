@@ -73,7 +73,7 @@ fn card<'a>(states: &'a str, key: &str) -> &'a str {
 fn the_page_comes_from_its_story() {
     let site = site();
     let page = page(&site, PAGE);
-    assert!(page.contains("<h1>Icon button</h1>"));
+    assert!(page.contains("<h1>Icon buttons</h1>"));
     assert!(page.contains(
         "An icon button runs one action, or turns one option on or off, with an icon and no visible label."
     ));
@@ -90,8 +90,12 @@ fn the_page_comes_from_its_story() {
         ("size", &SIZES),
         ("disabled", &["on"]),
     ] {
-        let buttons = try_it.matches(&format!("data-control=\"{control}\""));
-        assert_eq!(buttons.count(), values.len(), "{control}");
+        let attribute = format!("data-control=\"{control}\"");
+        assert_eq!(
+            try_it.matches(&attribute).count(),
+            values.len(),
+            "{control}"
+        );
         for value in values {
             let button = format!("data-control=\"{control}\" data-value=\"{value}\"");
             assert!(try_it.contains(&button), "{button}");

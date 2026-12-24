@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use surface::{ExtendedDisplayList, Node, Rect, TextMeasurer};
-use surface_app::{Event, Key, KeyPress, Modifiers, Runtime};
+use surface_app::{EditKey, Event, Key, KeyPress, Modifiers, Runtime};
 use surface_docs_site::{
     coverage::{Coverage, JSON},
     demos::select::{layout, SelectScene},
@@ -538,7 +538,12 @@ fn keys_open_the_live_field_choose_and_close_it() {
     assert!(!canvas.has(MENU));
     canvas.event(Event::Activate);
     assert_eq!(canvas.runtime.focused(), Some(DAILY));
-    canvas.key(Key::ArrowDown);
+    // In an open list the arrows come as caret moves, as in the menus.
+    canvas.event(Event::Edit {
+        key: EditKey::Down,
+        extend: false,
+        by_word: false,
+    });
     assert_eq!(canvas.runtime.focused(), Some(WEEKLY));
     canvas.key(Key::End);
     assert_eq!(canvas.runtime.focused(), Some(MONTHLY));

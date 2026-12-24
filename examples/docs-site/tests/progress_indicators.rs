@@ -61,7 +61,7 @@ fn attributes<'a>(html: &'a str, name: &str) -> Vec<&'a str> {
 fn the_page_comes_from_its_story() {
     let site = site();
     let page = page(&site, PAGE);
-    assert!(page.contains("<h1>Progress indicator</h1>"));
+    assert!(page.contains("<h1>Progress indicators</h1>"));
     assert!(page.contains(
         "A progress indicator shows how far an operation has come, or that it is still running."
     ));
