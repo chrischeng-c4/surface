@@ -92,7 +92,8 @@ impl<M> View<M> {
 - A browser sends the commit with no empty preedit before it. Both messages run
   before one rebuild, so no frame lies between them. When a part was marked,
   Chrome first moves the cursor to the end of the text. That is one more `Some`
-  before the `None`.
+  before the `None`. This was checked in Chrome only. Other browsers can send
+  other states in between.
 
 Why this order: at the empty preedit nobody knows yet if a commit follows, or
 if the user has deleted the text. If `None` waited for the answer, a cancelled

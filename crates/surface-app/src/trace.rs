@@ -726,6 +726,11 @@ impl<A: Application> Runtime<A> {
         // of `View::on_composition` can come before it.
         let handler = if trace.unsourced > 0 {
             trace.unsourced -= 1;
+            // No message of the binding waits. What `update` posts now is
+            // not from it.
+            if self.queue.is_empty() {
+                trace.pending_handler = None;
+            }
             None
         } else {
             trace.pending_handler.take()
