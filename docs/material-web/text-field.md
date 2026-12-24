@@ -164,6 +164,23 @@ The limit is soft. The field does not write `maxlength`, because
 [`maxlength`](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/input)
 counts UTF-16 units. One emoji can be several. The server checks the limit.
 
+### What a page pays for
+
+This matters for a page that builds its fields in the browser, as WebAssembly.
+The count needs the Unicode tables of `unicode-segmentation`.
+
+- Only a page that makes a `TextFieldCounterOptions` pays for the counting.
+  `TextFieldOptions::counter` makes one too.
+- A page that never makes one gets no code and no tables of
+  `unicode-segmentation`, and not the error of the counter.
+
+The reason: whether a field has a counter is an option at run time, so the
+compiler cannot drop code that `text_field` calls. `text_field` therefore
+does not call the counter. `TextFieldCounterOptions::new` keeps a pointer to
+the function that does the work, and nothing else names that function.
+The test `tests/size_619.rs` builds two small WebAssembly modules and reads
+them to check this.
+
 ## Classes
 
 | Class | Use |
