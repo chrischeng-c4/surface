@@ -182,8 +182,11 @@ the function that does the work, and nothing else names that function.
 The test `tests/size_619.rs` builds two small WebAssembly modules and reads
 them to check this.
 
-One limit comes with the pointer: a constant of `TextFieldCounterOptions`
-cannot be a pattern in `match` or `if let`. Compare with `==`.
+One limit comes with the pointer: a constant that contains a
+`TextFieldCounterOptions` cannot be a pattern in `match` or `if let`. This
+holds for the value itself and for a value around it, such as
+`Some(TextFieldCounterOptions::new(2))`. A `None` constant can still be a
+pattern. Compare with `==`.
 
 ## Classes
 

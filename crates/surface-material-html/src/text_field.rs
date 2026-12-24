@@ -126,8 +126,9 @@ impl<'a> TextFieldAdornments<'a> {
 /// count UTF-16 code units instead of grapheme clusters.
 ///
 /// Only a page that makes this value gets the code that counts. The value holds
-/// a function pointer for that, so a constant of this type cannot be a pattern
-/// in `match` or `if let`. Compare with `==`.
+/// a function pointer for that, so no constant that contains one can be a pattern
+/// in `match` or `if let`, for example a constant `Some` of this type. A `None`
+/// constant can. Compare with `==`.
 #[non_exhaustive]
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TextFieldCounterOptions<'a> {

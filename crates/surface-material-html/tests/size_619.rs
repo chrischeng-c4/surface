@@ -12,7 +12,7 @@ use std::process::Command;
 fn module(example: &str) -> Vec<u8> {
     // A directory of its own, so this build does not wait for the outer one.
     let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("size_619");
-    let status = Command::new(env!("CARGO"))
+    let output = Command::new(env!("CARGO"))
         .args(["build", "--locked", "--offline", "--jobs", "2"])
         .args(["--target", "wasm32-unknown-unknown"])
         .args(["--profile", "wasm-release"])
@@ -23,11 +23,15 @@ fn module(example: &str) -> Vec<u8> {
         .env_remove("RUSTFLAGS")
         .env_remove("CARGO_ENCODED_RUSTFLAGS")
         .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .status()
+        .output()
         .expect("cargo runs");
     assert!(
-        status.success(),
-        "{example} does not build; is the target wasm32-unknown-unknown installed?"
+        output.status.success(),
+        "{example} does not build ({}). One possible cause: the target \
+         wasm32-unknown-unknown is not installed. Output of cargo:\n{}{}",
+        output.status,
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
     );
     let file = out.join(format!(
         "wasm32-unknown-unknown/wasm-release/examples/{example}.wasm"
