@@ -21,6 +21,87 @@ revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
   Host web frameworks (such as `faberline/weave`) that embed a Surface canvas
   must pin the same exact `wasm-bindgen` version.
 
+## Upgrading to v0.21.0
+
+Most Rust code needs no change. The public Rust API grew, and lost one function.
+From an older version, read
+[v0.20.0](#upgrading-to-v0200) too.
+
+Code that can stop compiling:
+
+- `surface_material_html::small::small_js` is gone. Use
+  `surface_material_html::ELEMENTS_MIN_JS`, or serve
+  `surface-elements.min.js`. `small_css` stays.
+- A constant that contains a `TextFieldCounterOptions` can no longer be a
+  pattern in `match` or `if let`, for example a constant of the type or a `Some`
+  of it. A `None` constant still can. Compare with `==`. See
+  [the text field](material-web/text-field.md).
+- On `wasm32`, the option structs that can now hold a live value are no longer
+  `Send` or `Sync`, also when you set none: those of the button, baseline button, text field, checkbox,
+  switch, radio, select, chip, dialog, navigation drawer, bottom sheet, side
+  sheet and progress indicator. On native they are still both.
+
+The HTML components:
+
+- Take the style sheet and the script from this tag, together. The first line of
+  the style sheet names `v0.21.0`.
+- A dialog or modal sheet whose `open` your code writes after the start is now
+  modal. The page gets dark and is locked, as after a click on a button. Before,
+  it stayed bright and usable. To keep that, call `show()` on the `<dialog>`.
+- When your code or framework closes an open dialog, modal sheet or modal
+  drawer, one `close` event now fires and the focus returns. This also happens
+  when your code hides the place around an open one. A standard sheet that your
+  code closes fires `close` once too. So a `close` or `on_close` handler now runs
+  after your own write.
+- The script now follows the other changes that your code or framework makes
+  to the elements, too. Two examples: a dialog in a hidden place waits and
+  opens when the place is shown, also when the server wrote it open there, and
+  a dialog inside another one closes with it. Check the
+  [changes of a host](material-web.md#changes-of-a-host-issue-577) and their
+  limits, and remove code that did this work for the script.
+- You can now replace a part inside an element, as htmx does. Before, most
+  elements did nothing with new content. A dialog that is replaced by an open one
+  becomes modal, and the replaced one sends no `close` event. See
+  [replacing a part of the page](#replacing-a-part-of-the-page).
+- In a selectable table, ArrowUp, ArrowDown, Home and End on a row's selection
+  checkbox now go to another row. Before, they scrolled the page. The new
+  `TableOptions::grid(true)` adds cell focus and is off by default. See
+  [table row keys and the grid](#table-row-keys-and-the-grid).
+- The exported base class `SurfaceElement` has new members: `static parts`, a
+  second argument `again` of `mount`, `contentChanged()` and `_replaced()`. If a
+  subclass of yours uses one of these names, rename it. See
+  [module exports](material-web/web-components.md#module-exports-surface-elementsjs).
+- `surface-elements.min.js` now has short local names and very long lines. It is
+  still an ES module: load it with `type="module"`. If your build removes the
+  `export` words and runs it as a classic script, its short names at the top
+  level become global and can clash with yours.
+- The full script, `surface-elements.js`, is larger than in `v0.20.0`
+  (260,953 bytes, before 206,437). The small one is smaller (112,769 bytes,
+  before 139,216).
+- Without the new live options, the builders write the same HTML as before.
+  `grid` adds `data-sm-grid`. The style sheet has new rules for the grid and for
+  parts that a live option hides.
+- Your own `Host` needs no change: `bind_element` and `bind_text` are new, with
+  defaults that write the first values. A reactive framework overrides them to
+  follow its signals through the new `Live` options. See
+  [decision 0006](decisions/0006-live-bindings-in-html-components.md).
+
+The canvas side:
+
+- `View::on_composition` tells the application the text that an input method
+  composes. See [composed text](text-input.md#composed-text-viewon_composition). In a browser, the
+  composed text now reaches Surface only with the `input` event, so a wrong
+  range and a repeated state are gone.
+- A menu item can fold a part of its own menu with `disclosure_expanded`. Up to
+  `v0.20.0` that call cleared the state of a menu item, so an application that
+  made it gets a state now. See
+  [a menu item that folds a part of its menu](#a-menu-item-that-folds-a-part-of-its-menu).
+- On macOS, assistive technology gets `AXExpandedChanged` when an expanded state
+  changes. This is new for disclosure buttons, menu triggers, submenu rows and
+  selects too.
+
+The `wasm-bindgen` pin does not change: it stays `=0.2.130`.
+
 ## Upgrading to v0.20.0
 
 Rust code needs no change. The public Rust API of the Surface crates is the same
@@ -271,7 +352,7 @@ no Surface crate. The page needs two files:
 
 | Source | Version | Use it for |
 | --- | --- | --- |
-| By tag, for example [`surface-material.css`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.20.0/crates/surface-material-html/assets/css/surface-material.css) and [`surface-elements.js`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.20.0/crates/surface-material-html/assets/js/surface-elements.js) of `v0.20.0` | Fixed | Your application |
+| By tag, for example [`surface-material.css`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.21.0/crates/surface-material-html/assets/css/surface-material.css) and [`surface-elements.js`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.21.0/crates/surface-material-html/assets/js/surface-elements.js) of `v0.21.0` | Fixed | Your application |
 | The files of the docs site: [`surface-material.css`](https://chrischeng-c4.github.io/surface/assets/surface-material.css) and [`surface-elements.js`](https://chrischeng-c4.github.io/surface/assets/surface-elements.js) | They follow `main` and change without notice | A trial, together with markup from the site |
 
 From `v0.18.0` on, each file also has a small copy in the same folder of the
@@ -281,7 +362,7 @@ site has the full files only. A small copy has no indentation and no comments,
 but for the line with the version in the style sheet. The look and the behavior
 are the same.
 
-After `v0.20.0` the small script also has short local names and very long lines
+From `v0.21.0` on, the small script also has short local names and very long lines
 ([issue 616](https://github.com/chrischeng-c4/surface/issues/616)). Its exports
 and all names that a page can use stay: elements, attributes, classes, events,
 properties and methods. To debug, use "Pretty print" in the browser tools, or
@@ -302,7 +383,7 @@ link the raw links in a page. GitHub sends them as `text/plain` with `nosniff`,
 so a browser does not apply them.
 
 The first line of the stylesheet names the version, such as
-`surface-material-html v0.20.0`. The script has no version line. The number
+`surface-material-html v0.21.0`. The script has no version line. The number
 changes only at a release, so a file from `main` can show the number of the
 last tag and still differ from it.
 
