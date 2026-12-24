@@ -73,6 +73,13 @@ const running = new Set();
 let stopping = false;
 const never = () => new Promise(() => {});
 
+/** Wait for `promise`, `ms` at most. No timer stays behind to hold the program. */
+const within = async (promise, ms) => {
+  let timer;
+  await Promise.race([promise, new Promise((r) => (timer = setTimeout(r, ms)))]);
+  clearTimeout(timer);
+};
+
 /** Close a browser of this program, and remove its profile. */
 const end = (browser) =>
   (browser.ended ||= (async () => {
@@ -81,11 +88,13 @@ const end = (browser) =>
     for (const signal of ["SIGTERM", "SIGKILL"]) {
       // False when it has ended, or did not start.
       if (!chrome.kill(signal)) break;
-      await Promise.race([exited, sleep(1000)]);
+      await within(exited, 1000);
     }
+    // Its helper processes end a moment later, and a file that they still write
+    // would bring the folder back.
+    await within(browser.allEnded, 5000);
     running.delete(browser);
     try {
-      // Its helper processes end a moment later and may still write a file.
       rmSync(userDataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
     } catch (error) {
       console.error(`could not remove ${userDataDir}: ${error.message}`);
@@ -142,9 +151,12 @@ const start = ({ name = "surface-cdp", args = [] } = {}) => {
       ...args,
       "about:blank",
     ],
-    { stdio: "ignore" }
+    // The helper processes of Chrome inherit this pipe. It ends with the last of
+    // them, and then `close` comes. Nobody needs its text.
+    { stdio: ["ignore", "pipe", "ignore"] }
   );
-  const browser = { chrome, userDataDir };
+  chrome.stdout?.resume();
+  const browser = { chrome, userDataDir, allEnded: new Promise((r) => chrome.once("close", r)) };
   chrome.on("error", (e) => (browser.spawnError = e));
   running.add(browser);
   return browser;
