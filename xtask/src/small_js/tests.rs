@@ -110,6 +110,26 @@ impl<'a> Visit<'a> for Shape<'_> {
         self.list.push(format!("{:?} {detail}", kind.ty()));
     }
 
+    /// `({ a } = b)` and, with a short local name, `({ a: c } = b)` do the same.
+    /// The tree has two kinds of nodes for them, so the short form counts as the
+    /// long one. The key and the variable still count.
+    fn visit_assignment_target_property_identifier(
+        &mut self,
+        it: &AssignmentTargetPropertyIdentifier<'a>,
+    ) {
+        self.list
+            .push("AssignmentTargetPropertyProperty ".to_owned());
+        self.list
+            .push(format!("IdentifierName {}", it.binding.name));
+        if it.init.is_some() {
+            self.list.push("AssignmentTargetWithDefault ".to_owned());
+        }
+        self.visit_identifier_reference(&it.binding);
+        if let Some(init) = &it.init {
+            self.visit_expression(init);
+        }
+    }
+
     fn leave_node(&mut self, kind: AstKind<'a>) {
         if matches!(kind, AstKind::TemplateLiteral(_)) {
             self.plain_text = false;
@@ -328,6 +348,10 @@ fn what_only_looks_like_a_comment_stays() {
         "a = 1. / 2; // '",
         "if (a) /'/.test(b);\nlet t = '  // x'; a(t);",
         "a = {} / 2;\nb = 3;",
+        "function f(a) { return /'/.test(a); // x\n }",
+        "x => /`/.test(x) // y",
+        "a = i-- / 2; // '",
+        "a = b + /'/.source; // x",
     ] {
         assert_same_code(js, &small(js));
     }
@@ -347,7 +371,13 @@ fn a_line_end_that_ends_a_statement_counts() {
 
 #[test]
 fn text_that_is_no_script_stops_it() {
-    for js in ["a = \"b\nc\";", "a = `b", "a /* b", "class {", "let a; let a;"] {
+    for js in [
+        "a = \"b\nc\";",
+        "a = `b",
+        "a /* b",
+        "class {",
+        "let a; let a;",
+    ] {
         let result = std::panic::catch_unwind(|| small_js(js));
         assert!(matches!(result, Ok(Err(_))), "{js:?}");
     }
@@ -367,12 +397,21 @@ fn the_comparison_finds_other_code() {
     assert!(same("let a = 1; b(a);", "let x=1;b(x)"));
     assert!(same("b('x');", "b(`x`)"));
     assert!(same("b({ a });", "b({a:a})"));
+    // A short local name gives the short form of a property its long form.
+    assert!(same("let a; ({ a } = b);", "let x; ({ a: x } = b);"));
+    assert!(same(
+        "let a; ({ a = 1 } = b);",
+        "let x; ({ a: x = 1 } = b);"
+    ));
     for (a, b) in [
         ("let a = 1, b = 2; c(a, b);", "let a = 1, b = 2; c(b, a);"),
         ("b(a);", "b(c);"),
         ("a.b;", "a.c;"),
         ("a.b;", "a?.b;"),
         ("b('x');", "b('y');"),
+        ("let a; ({ a } = b);", "let a; ({ c: a } = b);"),
+        ("let a; ({ a = 1 } = b);", "let a; ({ a = 2 } = b);"),
+        ("let a; ({ a = 1 } = b);", "let a; ({ a } = b);"),
         ("a = b - 1;", "a = b + 1;"),
         ("a ||= 1;", "a ??= 1;"),
         ("let a = 1; b(a);", "const a = 1; b(a);"),
