@@ -145,11 +145,12 @@ if (${JSON.stringify(atSpawn ?? null)}) {
   const browsers = () => lines("browser ").map((line) => line.split(" ")).map(([, pid, profile]) => ({ pid: Number(pid), profile }));
   /** End the probe and its browsers, by the pids that they wrote themselves. */
   const end = () => {
-    // In a terminal the probe is a child of `program`. While that runs, the pid
-    // of the probe is still its own.
-    if (!over) for (const line of lines("probe ")) kill(Number(line.split(" ")[1]));
+    const running = program.exitCode === null && program.signalCode === null;
+    // In a terminal the probe is a child of `program`, which ends right after
+    // it: only while `program` runs is the pid of the probe taken as its own.
+    if (terminal && running) for (const line of lines("probe ")) kill(Number(line.split(" ")[1]));
     for (const { pid } of browsers()) kill(pid);
-    if (program.exitCode === null && program.signalCode === null) program.kill("SIGKILL");
+    if (running) program.kill("SIGKILL");
   };
   /**
    * How the program ended. When it takes longer than `limit` ms, it and its

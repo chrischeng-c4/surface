@@ -611,9 +611,10 @@ process group of their own. A signal can still end one of them while it starts
 for 1 second at most. When `ps` does not succeed, `surface-e2e` does not take
 that as "no browser is left": it says that the folder is left.
 
-A signal also stops `surface-e2e` while it waits for another program, such as
-`surface-devtools` (issue 621). It does not block on that program, and it ends
-it by force.
+A signal also stops `surface-e2e` while it waits for `surface-devtools` to end
+(issue 621), and it ends that program by force. A read from the app under test
+over TCP is different: it has a limit of its own, 10 seconds at most, and a
+signal waits for it.
 
 After a hangup the terminal is gone, so each write to it fails. That does not
 stop the steps above. A failed write never changes how a run ends, also not when
@@ -631,10 +632,9 @@ none, but does not remove it. For `bridge-web`, where the `jet-bridge` program
 starts Chrome, `surface-e2e` gives that program its own folder as `TMPDIR`.
 
 A run that is not stopped removes the profile folder too, also when a check
-fails. The exception is a Node probe that breaks off: `elements-js-probe.mjs`
-and `material-style-probe.mjs` at their own time limit, and
-`small-assets-probe.mjs` on an error. It closes its browser but leaves the
-folder. The docs site probe catches the errors of its run and removes the folder.
+fails. The exception is a Node probe that breaks off, at its own time limit or
+on an error that it does not catch: it closes its browser but leaves the folder.
+The docs site probe catches the errors of its run and removes the folder.
 
 Not covered:
 
@@ -669,7 +669,7 @@ also close the Chrome that you work in.
 | Test | What it shows |
 | --- | --- |
 | `scripts/lib/stopped.test.mjs` | Each probe gets each signal while its browser starts and while it runs. Also a signal inside the launch, a helper process that writes after the end of the browser, a terminal that closes, and a launch after the signal or one that breaks off |
-| `e2e/tests/stopped.rs` | The same for `surface-e2e`, with and without the `jet-bridge` program, a closed output, further signals to the process group, a `ps` or `kill` that a signal ends (once or each time) or that fails, and a `surface-devtools` that does not end |
+| `e2e/tests/stopped.rs` | The same for `surface-e2e`, with and without the `jet-bridge` program, a closed output, further signals to the process group, a `ps` or `kill` that a signal ends once, a `ps` that it ends each time or that fails, and a `surface-devtools` that does not end |
 
 Both use a stand-in for Chrome, so they need no browser and run in CI.
 `scripts/lib/hangup.py` gives them a real terminal that closes.
