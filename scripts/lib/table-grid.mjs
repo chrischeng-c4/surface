@@ -243,6 +243,77 @@ export const tableGridChecks = async ({ check, js, css, send, evaluate, press, m
   await cell(1, 0);
   is("grid: the group is entered and keeps its arrows", await walk(["Enter", "ArrowRight", "Escape"]), ["s1", "s2", "cell 1,0"]);
 
+  // Review of item 11: what a widget writes inside a cell stays its own.
+  const tabIndexes = (...ids) => evaluate(`${JSON.stringify(ids)}.map((id) => document.getElementById(id).getAttribute("tabindex"))`);
+  await load(cases["grid-plain"].replace(">Report<", `>${inner}<`));
+  await cell(1, 0);
+  await walk(["Enter", "ArrowRight"]);
+  is("grid: a group that is entered keeps one stop after its arrow", await tabIndexes("s1", "s2"), ["-1", "0"]);
+  is("grid: so Shift+Tab leaves the table", await walk([["Tab", SHIFT]]), ["before"]);
+  await load(cases["grid-plain"].replace(">Report<", `>${inner}<`));
+  await clickOn("#s2");
+  is("grid: a click in a group moves its one stop", await tabIndexes("s1", "s2"), ["-1", "0"]);
+  await load(cases["grid-plain"].replace(">Report<", `>${inner}<`));
+  await evaluate(`document.getElementById("s2").click(); true`);
+  await sleep(30);
+  await cell(1, 0);
+  is("grid: Enter goes to the item that the application chose", await walk(["Enter"]), ["s2"]);
+  is("grid: and it is the one stop of the group", await tabIndexes("s1", "s2"), ["-1", "0"]);
+
+  // The element starts again on the same table: its own values are not the application's.
+  for (const [what, change] of [
+    ["the select-all box is replaced", `const old = document.getElementById("gr-select-all"); const box = old.cloneNode(); box.removeAttribute("tabindex"); old.replaceWith(box)`],
+    ["the element moves in the page", `document.getElementById("after").before(document.querySelector("surface-table"))`],
+  ]) {
+    await load(cases.grid);
+    await evaluate(`${change}; true`);
+    await sleep(30);
+    await cell(1, 5);
+    is(`grid: after ${what}, Tab still moves inside a cell`, await walk(["Enter", "Tab", "Tab"]), ["gr-x1", "gr-y1", "after"]);
+  }
+
+  // A native dialog or popover inside a cell takes its own Escape first.
+  const layer = (tag) => `<button type="button" id="open">Open</button><${tag}><button type="button" id="in">In</button><button type="button" id="in2">In 2</button></${tag.split(" ")[0]}>`;
+  for (const [what, tag, open] of [
+    ["dialog", `dialog id="ly"`, "showModal"],
+    ["popover", `div id="ly" popover`, "showPopover"],
+  ]) {
+    const shown = `document.getElementById("ly").matches(":modal, :popover-open")`;
+    for (const from of what === "popover" ? ["in", "open"] : ["in"]) {
+      await load(cases["grid-plain"].replace(">Report<", `>${layer(tag)}<`));
+      await focus("#open");
+      await evaluate(`document.getElementById("ly").${open}(); document.getElementById("${from}").focus(); true`);
+      await press("Escape");
+      await sleep(50);
+      is(`grid: Escape closes a native ${what} in a cell, from #${from}`, [await evaluate(shown), await at()], [false, "open"]);
+    }
+  }
+
+  // A menu in a cell.
+  const menu = `<surface-menu><div class="sm-menu"><span data-sm-menu-trigger><button type="button" id="mt">Menu</button></span><ul role="menu" id="ml" hidden><li role="menuitem" id="m1" tabindex="-1">Copy</li><li role="menuitem" id="m2" tabindex="-1">Move</li></ul></div></surface-menu>`;
+  await load(cases["grid-plain"].replace(">Report<", `>${menu}<`));
+  await cell(1, 0);
+  is("grid: a menu in a cell keeps its keys", await walk(["Enter", "ArrowDown", "ArrowDown", "Escape", "Escape", "ArrowDown"]), ["mt", "m1", "m2", "mt", "cell 1,0", "cell 2,0"]);
+
+  // A region that scrolls sideways is not a stop of its own.
+  await load(cases["grid-wide"]);
+  is("grid: a region that scrolls adds no stop", await tabStops(), ["cell 0,0", "after"]);
+
+  // A table that is shown later.
+  await load(`<div id="panel" hidden>${cases.grid}</div>`);
+  await evaluate(`document.getElementById("panel").hidden = false; true`);
+  await sleep(50);
+  is("grid: a table that is shown later has one stop", await tabStops(), ["gr-select-all", "after"]);
+
+  // In a shadow tree, a change of the table does not end the stay in a cell.
+  await load(`<div id="host"></div>`);
+  await evaluate(`window.shadow = document.getElementById("host").attachShadow({ mode: "open" }); shadow.innerHTML = ${JSON.stringify(cases.grid)}; true`);
+  await sleep(30);
+  await evaluate(`shadow.getElementById("gr-x1").focus(); shadow.getElementById("gr-a3").disabled = true; true`);
+  await sleep(30);
+  await press("Tab");
+  is("grid in a shadow tree: Tab moves inside a cell after a change", await evaluate("shadow.activeElement?.id"), "gr-y1");
+
   // Inside a dialog, the first Escape comes back to the cell.
   await load(`<surface-dialog data-sm-dialog-id="gd"><dialog class="sm-dialog" id="gd"><div class="sm-dialog__surface">${cases.grid}</div></dialog></surface-dialog>`);
   await evaluate(`document.getElementById("gd").showModal(); true`);
