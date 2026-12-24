@@ -311,10 +311,17 @@ let config = HostConfig::new(Options::default()).with_late_frames(
 ```
 
 - `presented` is `None` in the report after 1 s. One more report follows when the
-  frame is shown. Both have the same `wanted`.
+  frame is shown. Both have the same `wanted`. The second one does not come when
+  the window was hidden or the Mac slept in between, so do not wait for it.
+- The report after 1 s needs a free window's thread. A stall of that thread is not
+  a late frame: watch it in the application.
+- A thread that does not get the CPU makes each time longer. A long `gpu` or
+  `drawable` alone does not prove that the GPU or the display was late.
 - `gpu`, `drawable`, `drawable_call`, `configure` and `draw` are times. `skipped`
   and `configured` are counts.
-- The callback runs on the window's thread and must return quickly.
+- The callback runs on the window's thread and must return quickly. It must be
+  `Send`, so it cannot hold an `Rc`: `HostConfig` stays `Send` and `Sync` on Linux
+  and Windows.
 - `LateFrame` is `#[non_exhaustive]`: more fields can follow.
 - The method and the type do not exist on `wasm32`. The browser paces the frames
   there. Put the call behind `#[cfg(not(target_arch = "wasm32"))]` in code for
