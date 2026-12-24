@@ -301,9 +301,9 @@ Source of the name, read in the macOS 27.3 SDK on 2026-12-24:
 - AppKit (`NSAccessibilityConstants.h`) has no constant of its own for a
   button or a menu item. It has only `NSAccessibilityRowExpandedNotification`
   and `NSAccessibilityRowCollapsedNotification`. `AXNotificationConstants.h`
-  defines these two for a row in an outline, and macOS looks for their
-  observers on the parent of the row. They are wrong for a button or a menu
-  item. Surface has no row with an expanded state.
+  defines these two for a row in an outline. `NSAccessibility.h` says that
+  macOS looks for their observers on the parent of the row. They are wrong for
+  a button or a menu item. Surface has no row with an expanded state.
 - WebKit ([`handleAriaExpandedChange`](https://github.com/WebKit/WebKit/blob/61d2355bf73423ed87f75d1d1ba6375eb7939e5d/Source/WebCore/accessibility/AXObjectCache.cpp#L4463))
   and Chromium ([`browser_accessibility_manager_mac.mm`](https://github.com/chromium/chromium/blob/aeab66a5ae52180fed801f26fb2fd15d7b092373/ui/accessibility/platform/browser_accessibility_manager_mac.mm#L209))
   make the same choice: the row notifications for a row and a tree item,

@@ -1,6 +1,7 @@
-//! What the web adapter writes for the expanded state and the popup.
-//! These tests read the attribute values the adapter writes. They run
-//! natively. No browser runs, so they do not show what a screen reader says.
+//! The decisions of the web adapter for the expanded state and the popup.
+//! These tests read the values that the adapter gets to write. They run
+//! natively. No browser runs, so they do not show the attributes of a real
+//! element or what a screen reader says.
 #[path = "../src/web_accessibility/expansion.rs"]
 mod expansion;
 
