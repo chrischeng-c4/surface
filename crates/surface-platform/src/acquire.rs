@@ -129,8 +129,7 @@ impl<F: Send + 'static> Acquirer<F> {
     /// The part of `waited` inside `get`. The rest is the time until the
     /// thread ran.
     pub(crate) fn called(&self, now: Instant) -> Duration {
-        let _ = now;
-        Duration::ZERO
+        self.shared.waited().call.total(now)
     }
 
     #[cfg(test)]

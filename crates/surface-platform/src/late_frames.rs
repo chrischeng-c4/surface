@@ -201,11 +201,17 @@ impl Wanted {
             presented,
             gpu: now.gpu.saturating_sub(self.before.gpu),
             drawable: now.drawable.saturating_sub(self.before.drawable),
-            drawable_call: Duration::ZERO,
-            skipped: 0,
-            configured: 0,
-            configure: Duration::ZERO,
-            draw: Duration::ZERO,
+            drawable_call: now.drawable_call.saturating_sub(self.before.drawable_call),
+            skipped: now.work.skipped.wrapping_sub(self.before.work.skipped),
+            configured: now
+                .work
+                .configured
+                .wrapping_sub(self.before.work.configured),
+            configure: now
+                .work
+                .configure
+                .saturating_sub(self.before.work.configure),
+            draw: now.work.draw.saturating_sub(self.before.work.draw),
         }
     }
 }
