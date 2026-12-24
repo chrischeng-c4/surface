@@ -453,8 +453,9 @@ changes for an existing page:
 ## Close controls in nested overlays
 
 A close control of the HTML track now belongs to the nearest
-`<surface-dialog>`, `<surface-sheet>` or `<surface-drawer>` of its kind that
-holds it ([issue 617](https://github.com/chrischeng-c4/surface/issues/617)).
+`<surface-dialog>`, `<surface-sheet>` or `<surface-drawer>` of its kind whose
+overlay holds it, or, if none does, to the nearest one that has an overlay
+([issue 617](https://github.com/chrischeng-c4/surface/issues/617)).
 Take the script from this revision; the markup and the style sheet do not
 change. What changes for an existing page:
 

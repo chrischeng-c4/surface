@@ -1778,8 +1778,9 @@ function closeByControl(overlay, event, close) {
 
 /**
  * The close control of `host` that a click is on. It belongs to the nearest
- * host of its kind that holds it, so an overlay inside another one closes
- * alone (issue 617). The click goes on: applications listen for it.
+ * host of its kind whose overlay holds it, so an overlay inside another one
+ * closes alone (issue 617). If no overlay holds it, it belongs to the nearest
+ * host that has one. The click goes on: applications listen for it.
  * @param {Element} host
  * @param {Element} target
  * @param {string} attribute
@@ -1787,9 +1788,16 @@ function closeByControl(overlay, event, close) {
  */
 function ownCloser(host, target, attribute, Kind) {
   const closer = target.closest(`[${attribute}]`);
-  let owner = closer;
-  while (owner && !(owner instanceof Kind)) owner = owner.parentElement;
-  return owner === host ? closer : null;
+  let beside = null;
+  for (let el = closer; el; el = el.parentElement) {
+    if (!(el instanceof Kind)) continue;
+    // The first part is the overlay.
+    const overlay = el.querySelector(Kind.parts[0]);
+    if (!overlay) continue;
+    if (overlay.contains(closer)) return el === host ? closer : null;
+    beside ??= el;
+  }
+  return beside === host ? closer : null;
 }
 
 /**
