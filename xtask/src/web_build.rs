@@ -20,6 +20,10 @@ pub const RUSTC_TARGET: &str = "wasm32-unknown-unknown";
 /// Placeholder in `web/index.html` for the hashed JS module URL.
 pub const JS_PLACEHOLDER: &str = "%SURFACE_JS%";
 
+/// Stack of a dev build. rustc gives 1 MiB, and the unoptimized gallery needs
+/// more (issue 513). docs/web-build.md has the measurement.
+const DEV_STACK_BYTES: u32 = 4 * 1024 * 1024;
+
 /// Size-tuned wasm-opt passes. The feature list matches what the
 /// wasm32-unknown-unknown target enables by default in current Rust, so
 /// wasm-opt validates the input and does not lower it.
@@ -176,16 +180,23 @@ pub fn build(ws: &Workspace, options: &BuildOptions) -> Result<Report> {
 
 fn cargo_build(ws: &Workspace, options: &BuildOptions) -> Result<()> {
     let mut command = Command::new(ws.cargo());
-    command.current_dir(&ws.root).args(cargo_args(options));
+    let args = cargo_args(options);
+    command.current_dir(&ws.root).args(&args);
     if options.remap_paths {
         command.env("RUSTFLAGS", remapped_rustflags(ws)?);
         command.env_remove("CARGO_ENCODED_RUSTFLAGS");
     }
-    run(&mut command, "cargo build")
+    run(&mut command, &format!("cargo {}", args[0]))
 }
 
 fn cargo_args(options: &BuildOptions) -> Vec<String> {
-    let mut args: Vec<String> = ["build", "--locked", "--target", RUSTC_TARGET, "--lib"]
+    // `cargo rustc` passes the flags after `--` to the app crate only, so the
+    // dependencies stay as they are and `RUSTFLAGS` stays free.
+    let command = match options.profile {
+        Profile::Release => "build",
+        Profile::Dev => "rustc",
+    };
+    let mut args: Vec<String> = [command, "--locked", "--target", RUSTC_TARGET, "--lib"]
         .into_iter()
         .chain(["--package", options.app.package])
         .chain(["--profile", options.profile.cargo_profile()])
@@ -196,6 +207,10 @@ fn cargo_args(options: &BuildOptions) -> Vec<String> {
     }
     if !options.features.is_empty() {
         args.extend(["--features".into(), options.features.join(",")]);
+    }
+    if options.profile == Profile::Dev {
+        let stack = format!("link-arg=-zstack-size={DEV_STACK_BYTES}");
+        args.extend(["--".into(), "-C".into(), stack]);
     }
     args
 }
