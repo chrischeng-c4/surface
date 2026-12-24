@@ -135,7 +135,7 @@ export const tableGridChecks = async ({ check, js, css, send, evaluate, press, m
   is("grid: Tab leaves from any cell", await at(), "after");
   is("grid: and comes back to that cell", await walk([["Tab", SHIFT]]), ["cell 2,2"]);
   await clickOn("#gr-3 td:nth-child(2)");
-  is("grid: a click moves the stop", await evaluate(`[...document.querySelectorAll("th, td, input, button")].filter((e) => e.tabIndex >= 0 && !e.disabled).length`), 1);
+  is("grid: a click moves the stop", await evaluate(`[...document.querySelectorAll("th, td, input, .sm-table button")].filter((e) => e.tabIndex >= 0 && !e.disabled).map((e) => e.id || e.tagName)`), ["TD"]);
   is("grid: to the clicked cell", await tabStops(), ["cell 3,1", "after"]);
 
   // Enter and Escape.
