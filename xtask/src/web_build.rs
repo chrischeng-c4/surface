@@ -176,22 +176,28 @@ pub fn build(ws: &Workspace, options: &BuildOptions) -> Result<Report> {
 
 fn cargo_build(ws: &Workspace, options: &BuildOptions) -> Result<()> {
     let mut command = Command::new(ws.cargo());
-    command
-        .current_dir(&ws.root)
-        .args(["build", "--locked", "--target", RUSTC_TARGET, "--lib"])
-        .args(["--package", options.app.package])
-        .args(["--profile", options.profile.cargo_profile()]);
-    if options.no_default_features {
-        command.arg("--no-default-features");
-    }
-    if !options.features.is_empty() {
-        command.args(["--features", &options.features.join(",")]);
-    }
+    command.current_dir(&ws.root).args(cargo_args(options));
     if options.remap_paths {
         command.env("RUSTFLAGS", remapped_rustflags(ws)?);
         command.env_remove("CARGO_ENCODED_RUSTFLAGS");
     }
     run(&mut command, "cargo build")
+}
+
+fn cargo_args(options: &BuildOptions) -> Vec<String> {
+    let mut args: Vec<String> = ["build", "--locked", "--target", RUSTC_TARGET, "--lib"]
+        .into_iter()
+        .chain(["--package", options.app.package])
+        .chain(["--profile", options.profile.cargo_profile()])
+        .map(str::to_owned)
+        .collect();
+    if options.no_default_features {
+        args.push("--no-default-features".into());
+    }
+    if !options.features.is_empty() {
+        args.extend(["--features".into(), options.features.join(",")]);
+    }
+    args
 }
 
 /// The rustflags of this build, with the remap flags added at the end. The
@@ -578,5 +584,41 @@ mod tests {
         assert_eq!(Profile::Release.cargo_profile(), "wasm-release");
         assert_eq!(Profile::Release.cargo_dir(), "wasm-release");
         assert_eq!(Profile::Dev.cargo_dir(), "debug");
+    }
+
+    fn args(profile: Profile) -> Vec<String> {
+        cargo_args(&BuildOptions {
+            app: crate::apps::find("material-gallery").unwrap(),
+            profile,
+            features: vec!["devtools".into()],
+            no_default_features: true,
+            out: PathBuf::new(),
+            compress: false,
+            remap_paths: false,
+        })
+    }
+
+    /// Issue 513: the gallery needs 1184 KiB of stack without optimization.
+    #[test]
+    fn a_dev_build_links_the_app_with_a_larger_stack() {
+        let args = args(Profile::Dev);
+        // `cargo rustc` gives the flags after `--` to the app crate only.
+        assert_eq!(args[0], "rustc");
+        let split = args.iter().position(|arg| arg == "--").expect("rustc args");
+        assert_eq!(args[split + 1..], ["-C", "link-arg=-zstack-size=4194304"]);
+        let cargo = args[..split].join(" ");
+        assert!(cargo.contains("--package surface-material-gallery --profile dev"));
+        assert!(cargo.ends_with("--no-default-features --features devtools"));
+    }
+
+    #[test]
+    fn a_release_build_keeps_the_stack_of_rustc() {
+        let args = args(Profile::Release).join(" ");
+        assert_eq!(
+            args,
+            "build --locked --target wasm32-unknown-unknown --lib \
+             --package surface-material-gallery --profile wasm-release \
+             --no-default-features --features devtools"
+        );
     }
 }
