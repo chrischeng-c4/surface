@@ -167,8 +167,8 @@ export const hostSyncTasks = ({ task, js, MODALS, drawerMarkup }) => {
     await tab.frame();
     await is("found: it is modal", NOW, "true,true,a-ok");
 
-    await run(tab, `hostOpen("a", false); heardNow()`);
-    await run(tab, `hostOpen("a", true); setTimeout(() => { window.was = modal("a"); $("part").hidden = true; })`);
+    await run(tab, `hostOpen("a", false)`);
+    await run(tab, `heardNow(); hostOpen("a", true); setTimeout(() => { window.was = modal("a"); $("part").hidden = true; })`);
     await tab.frame();
     await is("hidden before the first frame: it closes", `[was, $("a").open, heardNow()].join()`, "true,false,close:a");
   });

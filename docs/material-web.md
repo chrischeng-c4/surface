@@ -342,7 +342,7 @@ confirmed it on 2026-12-24.
 | Two dialogs, sheets or modal drawers | Opens a second one | They stack. The one written last is on top, also in the same task. Escape closes only the top one |
 | Two dialogs, sheets or modal drawers | Closes the lower one first | When the upper one closes, the focus goes to the control that opened the lower one |
 | A dialog inside another one | Opens or closes the outer one | The inner one goes above it. It waits while the outer one is closed, and closes with it |
-| Dialog, modal sheet, modal drawer | Opens in a hidden place, such as a closed panel or tab | It waits, and the page stays free. It becomes modal when its place is shown |
+| Dialog, modal sheet, modal drawer | Opens in a hidden place, such as a closed panel, tab or `<details>` | It waits, and the page stays free. It becomes modal when its place is shown |
 | Dialog, modal sheet, modal drawer | Hides the place around an open one | It closes with one `close` event, and the page is free |
 | Standard drawer | Opens or closes | `aria-expanded` of the toggles. On close, the focus returns if it was inside |
 | Standard sheet | Closes | One `close` event. The focus returns if it was inside |
@@ -371,8 +371,12 @@ sheet and the user closes it, a focus outside stays where it is.
 - A framework may put its own `value` or `checked` on a control after the script
   started, as React does when it takes over the HTML of the server. The script
   watches that one once the attribute is written or the user comes to the
-  control. React writes the attribute at that moment.
-- A trigger or `showModal()` in a hidden place still opens at once, as before.
+  control. React writes the attribute of a text field at that moment, but not that
+  of a checkbox that is not checked. So the row of a table does not follow a
+  `checked` that React writes before the user came to it. Write `aria-selected` on
+  the row too.
+- A trigger of a dialog or modal sheet, or `showModal()`, still opens at once in a
+  hidden place, as before. A modal drawer waits there with a trigger too.
 
 ## Limits in Weave today
 

@@ -1302,11 +1302,12 @@ const isWaiting = (overlay) => waiting.has(overlay) && !overlay.matches(":modal"
 const inPlace = new WeakSet();
 
 /**
- * Hears when the place of an open overlay is shown or hidden: its box comes or
- * goes with it.
- * @type {ResizeObserver | null}
+ * They hear when the place of an open overlay is shown or hidden. Its box comes
+ * or goes with `display`. In closed details, or with `hidden="until-found"`, it
+ * keeps its box and only leaves the view.
+ * @type {(ResizeObserver | IntersectionObserver)[]}
  */
-let placeObserver = null;
+const placeObservers = [];
 
 /**
  * Not in a closed dialog, a hidden panel or another part without a box. A modal
@@ -1316,16 +1317,21 @@ let placeObserver = null;
 function placeIsShown(overlay) {
   const outer = overlay.parentElement?.closest("dialog");
   if (outer && !outer.open) return false;
-  for (let el = overlay.parentElement; el; el = el.parentElement) {
+  let child = overlay;
+  for (let el = overlay.parentElement; el; child = el, el = el.parentElement) {
     const style = getComputedStyle(el);
     if (style.display === "none" || style.contentVisibility === "hidden") return false;
+    // What hides the content of closed details is not in the page.
+    if (el instanceof HTMLDetailsElement && !el.open && child !== el.querySelector(":scope > summary")) {
+      return false;
+    }
   }
   return true;
 }
 
 /** @param {Element} overlay */
 function leavePlace(overlay) {
-  placeObserver?.unobserve(overlay);
+  for (const observer of placeObservers) observer.unobserve(overlay);
   inPlace.delete(overlay);
   waiting.delete(overlay);
 }
@@ -1337,16 +1343,21 @@ function followPlace(overlay) {
     return;
   }
   if (placeIsShown(overlay)) inPlace.add(overlay);
-  if (typeof ResizeObserver !== "function") return;
-  placeObserver ??= new ResizeObserver((entries) => {
-    // Later: an overlay that opens here would change sizes in the observer.
-    setTimeout(() => settlePlaces(entries.map(({ target }) => target)));
-  });
-  // Again at the end: the order of the entries is the order of the writes.
-  placeObserver.unobserve(overlay);
-  placeObserver.observe(overlay);
-  // Hidden again before the first frame: the observer never saw a box.
-  requestAnimationFrame(() => closeWithPlace(overlay));
+  if (!placeObservers.length) {
+    for (const Kind of [window.ResizeObserver, window.IntersectionObserver]) {
+      if (typeof Kind !== "function") continue;
+      const observer = new Kind((/** @type {{ target: Element }[]} */ entries) => {
+        // Later: an overlay that opens here would change sizes in the observer.
+        setTimeout(() => settlePlaces(entries.map(({ target }) => target)));
+      });
+      placeObservers.push(observer);
+    }
+  }
+  for (const observer of placeObservers) {
+    // Again at the end: the order of the entries is the order of the writes.
+    observer.unobserve(overlay);
+    observer.observe(overlay);
+  }
 }
 
 /**
@@ -2112,7 +2123,9 @@ export class SurfaceTabsElement extends SurfaceElement {
         .filter((tab) => tabs.includes(tab) && isSelected(tab));
       const selected = written.at(-1) || tabs.find(isSelected);
       const focused = document.activeElement;
-      const panel = focused?.closest('[role="tabpanel"]');
+      const panel = tabs
+        .map((tab) => document.getElementById(tab.getAttribute("aria-controls") || ""))
+        .find((el) => el?.contains(focused));
       for (const tab of tabs) {
         if (tab !== selected && isSelected(tab)) tab.setAttribute("aria-selected", "false");
         // Without a selected tab the Tab stop stays where it is.
@@ -2120,8 +2133,7 @@ export class SurfaceTabsElement extends SurfaceElement {
         showTab(tab, tab === selected);
       }
       // The browser would drop a focus in the panel that is hidden now.
-      const ours = panel?.id && tabs.some((tab) => tab.getAttribute("aria-controls") === panel.id);
-      if (ours && /** @type {HTMLElement} */ (panel).hidden && selected instanceof HTMLElement) {
+      if (panel?.hidden && selected instanceof HTMLElement) {
         selected.focus({ preventScroll: true });
       }
     });
@@ -2439,8 +2451,9 @@ export class SurfaceTableElement extends SurfaceElement {
         const box = boxOf(target);
         if (!box || !boxes.has(box) || written.has(box)) continue;
         const selected = target.getAttribute("aria-selected") === "true";
-        if (box.checked === selected) continue;
-        box.checked = selected;
+        const shown = target.classList.contains("sm-table__row--selected");
+        if (box.checked === selected && shown === selected) continue;
+        if (box.checked !== selected) box.checked = selected;
         written.add(box);
       }
       if (!written.size) return;
@@ -3814,8 +3827,11 @@ function attachScrollColumn(column, { signal, selected, isLocked, pick }) {
 /** The objects that `watchWrites` puts between an element and its prototype. */
 const watchLayers = new WeakSet();
 
-/** The setters that `watchWrites` puts on an element itself. */
-const watchSetters = new WeakSet();
+/**
+ * The setters that `watchWrites` puts on an element itself, with the one below.
+ * @type {WeakMap<Function, Function>}
+ */
+const watchSetters = new WeakMap();
 
 /**
  * A property that calls `after` after each write or call.
@@ -3830,7 +3846,7 @@ function watchedProperty(found, after) {
       set.call(this, value);
       after();
     };
-    watchSetters.add(watched);
+    watchSetters.set(watched, set);
     return {
       configurable: true,
       enumerable,
@@ -3859,8 +3875,8 @@ function watchedProperty(found, after) {
  *
  * The element itself gets no property, because React then leaves its own one
  * out and hears each change twice. React puts it there when it takes over the
- * HTML of the server, and also writes the attribute. From then on that one is
- * watched, at the latest when the user comes to the control.
+ * HTML of the server. That one is watched once the attribute is written or the
+ * user comes to the control.
  */
 function watchWrites(el, name, signal, after) {
   const run = () => {
@@ -3869,15 +3885,22 @@ function watchWrites(el, name, signal, after) {
   const watchable = (/** @type {PropertyDescriptor | undefined} */ found) =>
     found && (found.set || typeof found.value === "function");
 
+  /** @type {Function | undefined} */
+  let mine;
   const watchOwn = () => {
     const own = Object.getOwnPropertyDescriptor(el, name);
-    if (!own || !watchable(own) || (own.set && watchSetters.has(own.set))) return;
+    if (!own || !watchable(own)) return;
+    // Another watcher may have wrapped this one.
+    for (let set = own.set && /** @type {Function | undefined} */ (own.set); set; set = watchSetters.get(set)) {
+      if (set === mine) return;
+    }
     const watched = watchedProperty(own, run);
     try {
       Object.defineProperty(el, name, watched);
     } catch (_error) {
       return;
     }
+    mine = watched.set;
     signal.addEventListener(
       "abort",
       () => {
