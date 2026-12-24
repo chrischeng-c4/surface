@@ -383,6 +383,14 @@ fn text_that_is_no_script_stops_it() {
     }
 }
 
+/// oxc 0.152.0 writes the short form `{ __proto__ }` with another key.
+#[test]
+fn a_name_that_the_tool_gets_wrong_stops_it() {
+    let js = "export function f({ __proto__ }) { return { __proto__ }; }";
+    let error = small_js(js).unwrap_err().to_string();
+    assert!(error.contains("__proto__"), "{error}");
+}
+
 #[test]
 fn a_small_script_is_the_same_each_time() {
     let once = small(ELEMENTS_JS);
@@ -423,6 +431,14 @@ fn the_comparison_finds_other_code() {
         ("a(`x${b}`);", "a(`y${b}`);"),
         ("a(() => b);", "a(() => { b });"),
         ("a(() => b);", "a(async () => b);"),
+        ("function* a() { yield b; }", "function* a() { yield* b; }"),
+        ("a(1n);", "a(2n);"),
+        ("let [, a] = b; c(a);", "let [a] = b; c(a);"),
+        ("[, a] = b;", "[a] = b;"),
+        ("a`\\x41`;", "a`A`;"),
+        ("a`\\x41${b}`;", "a`A${b}`;"),
+        ("class A { accessor b }", "class A { static accessor b }"),
+        ("a('\\uD800');", "a('\\uFFFDd800');"),
     ] {
         assert!(!same(a, b), "{a} | {b}");
     }
