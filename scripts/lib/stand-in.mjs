@@ -1,0 +1,117 @@
+// A stand-in for Chrome, for the tests of the browser driver cdp.mjs and of the
+// probes that use it. A shell script takes the place of the program, and
+// `connect` the place of its protocol, so a test needs no browser and does not
+// depend on luck.
+import { execFile } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+// What Chrome 159 answers to a pending call when the page navigates.
+export const NAVIGATED = { code: -32000, message: "Inspected target navigated or closed" };
+// The same code: only the message tells the two apart.
+export const OTHER = { code: -32000, message: "Internal error" };
+
+/**
+ * Write the program that `launch` starts in place of Chrome, and return its
+ * path. It adds its pid and its profile folder to the file `STAND_IN_LOG`, if
+ * that is set. `slow` never writes the port file, so the start does not end.
+ * `stubborn` ignores SIGTERM.
+ */
+export const standInChrome = (dir, { slow = false, stubborn = false } = {}) => {
+  const path = join(dir, "chrome");
+  writeFileSync(
+    path,
+    `#!/bin/sh
+${stubborn ? "trap '' TERM" : ""}
+for arg; do
+  case "$arg" in --user-data-dir=*) profile="\${arg#*=}" ;; esac
+done
+[ -z "$STAND_IN_LOG" ] || echo "browser $$ $profile" >> "$STAND_IN_LOG"
+${slow ? "" : `echo 1 > "$profile/DevToolsActivePort"`}
+while :; do sleep 1; done
+`,
+    { mode: 0o755 }
+  );
+  return path;
+};
+
+/**
+ * Answer for the protocol. `page` returns the page behind the next connection:
+ * its `answer(method, params)` gives the answer to a call, or nothing for a
+ * call that stays open, and `events(method)` the events that come before it.
+ */
+export const connect = (page) => {
+  globalThis.fetch = async () => ({ json: async () => [{ type: "page", webSocketDebuggerUrl: "ws://stand-in" }] });
+  globalThis.WebSocket = class extends EventTarget {
+    page = page();
+    constructor() {
+      super();
+      queueMicrotask(() => this.dispatchEvent(new Event("open")));
+    }
+    tell(message) {
+      queueMicrotask(() => this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(message) })));
+    }
+    send(text) {
+      const { id, method, params } = JSON.parse(text);
+      const answer = this.page.answer(method, params);
+      for (const event of this.page.events?.(method) ?? []) this.tell(event);
+      if (answer) this.tell({ id, ...answer });
+    }
+    close() {}
+  };
+};
+
+const lib = new URL(".", import.meta.url);
+
+/**
+ * Start a probe as a program of its own, with the stand-in. `page` is the text
+ * of a JavaScript expression that makes the page. Its temporary folder is
+ * `tmp`, which is empty when the probe left nothing behind.
+ */
+export const startProbe = (dir, script, args, page, { env = {}, ...chrome } = {}) => {
+  const home = mkdtempSync(join(dir, "run-"));
+  const tmp = join(home, "tmp");
+  mkdirSync(tmp);
+  const log = join(home, "log");
+  writeFileSync(log, "");
+  const preload = join(home, "preload.mjs");
+  writeFileSync(
+    preload,
+    `import { appendFileSync } from "node:fs";
+import { connect, NAVIGATED, OTHER } from ${JSON.stringify(new URL("stand-in.mjs", lib).href)};
+const log = (line) => appendFileSync(${JSON.stringify(log)}, line + "\\n");
+connect(() => (${page}));
+`
+  );
+  let program;
+  const done = new Promise((resolve) => {
+    program = execFile(
+      process.execPath,
+      ["--import", pathToFileURL(preload).href, fileURLToPath(new URL(`../${script}`, lib)), ...args],
+      { env: { ...process.env, TMPDIR: tmp, CHROME: standInChrome(home, chrome), STAND_IN_LOG: log, ...env } },
+      (error, stdout, stderr) => resolve({ code: program.exitCode, signal: program.signalCode, out: stdout + stderr })
+    );
+  });
+  const lines = (word) => readFileSync(log, "utf8").split("\n").filter((line) => line.startsWith(word));
+  const browsers = () => lines("browser ").map((line) => line.split(" ")).map(([, pid, profile]) => ({ pid: Number(pid), profile }));
+  /** End what a failed test left, by the pids that its own stand-ins wrote. */
+  const clean = () => {
+    for (const { pid } of browsers()) if (isAlive(pid)) process.kill(pid, "SIGKILL");
+    if (program.exitCode === null && program.signalCode === null) program.kill("SIGKILL");
+    rmSync(home, { recursive: true, force: true });
+  };
+  return { program, done, lines, browsers, tmp, clean };
+};
+
+export const isAlive = (pid) => {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+};
+
+/** What is left of the browsers of a probe: living processes and folders. */
+export const leftovers = ({ browsers }) =>
+  browsers().flatMap(({ pid, profile }) => [...(isAlive(pid) ? [`process ${pid}`] : []), ...(existsSync(profile) ? [profile] : [])]);

@@ -1,0 +1,367 @@
+//! What `surface-e2e` leaves behind when a signal stops it (issue 603): no
+//! browser and no folder. A shell script stands in for Chrome and this test
+//! answers for its protocol, so no browser is needed.
+#![cfg(unix)]
+
+use serde_json::{json, Value};
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+use tungstenite::Message;
+
+/// Writes its pid and arguments to the log, then runs until a signal ends it.
+const CHROME: &str = r#"#!/bin/sh
+echo "browser $$ $*" >> "$STAND_IN_LOG"
+while :; do sleep 1; done
+"#;
+
+/// `CHROME` that ignores SIGTERM.
+const STUBBORN_CHROME: &str = r#"#!/bin/sh
+trap '' TERM
+echo "browser $$ $*" >> "$STAND_IN_LOG"
+while :; do sleep 1; done
+"#;
+
+/// Starts the browser as `jet-bridge bb launch` does: in a temporary profile,
+/// and it goes on without its parent. Each other command never ends.
+const JET_BRIDGE: &str = r#"#!/bin/sh
+case "$*" in
+  *"bb launch"*)
+    profile=$(mktemp -d "$TMPDIR/.tmpXXXXXX")
+    "$CHROME_PATH" --user-data-dir="$profile" --remote-debugging-port=0 >/dev/null 2>&1 &
+    echo "{\"pid\": $!}" ;;
+  *) echo "asked" >> "$STAND_IN_LOG"; exec sleep 60 ;;
+esac
+"#;
+
+/// `JET_BRIDGE` whose launch does not end.
+const SLOW_JET_BRIDGE: &str = r#"#!/bin/sh
+profile=$(mktemp -d "$TMPDIR/.tmpXXXXXX")
+"$CHROME_PATH" --user-data-dir="$profile" --remote-debugging-port=0 >/dev/null 2>&1 &
+exec sleep 60
+"#;
+
+/// A run of `surface-e2e` in a folder of its own.
+struct Run {
+    home: PathBuf,
+    child: Child,
+}
+
+impl Run {
+    fn start(name: &str, chrome: &str, jet_bridge: &str, suite: &str) -> Self {
+        let home =
+            std::env::temp_dir().join(format!("surface-stopped-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        for folder in ["tmp", "web/showcase", "bridge"] {
+            std::fs::create_dir_all(home.join(folder)).unwrap();
+        }
+        std::fs::write(home.join("web/showcase/index.html"), "").unwrap();
+        std::fs::write(home.join("bridge/index.html"), "").unwrap();
+        std::fs::write(home.join("log"), "").unwrap();
+        for (name, text) in [("chrome", chrome), ("jet-bridge", jet_bridge)] {
+            let path = home.join(name);
+            std::fs::write(&path, text).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let flag =
+            |name: &str, path: &str| [name.to_string(), home.join(path).display().to_string()];
+        let child = Command::new(env!("CARGO_BIN_EXE_surface-e2e"))
+            .args(flag("--chrome", "chrome"))
+            .args(flag("--jet-bridge", "jet-bridge"))
+            .args(flag("--web-root", "web"))
+            .args(flag("--bridge-web", "bridge"))
+            .args(flag("--artifacts", "artifacts"))
+            .arg(suite)
+            .env("TMPDIR", home.join("tmp"))
+            .env("STAND_IN_LOG", home.join("log"))
+            .env_remove("SURFACE_CHROME_ARGS")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        Self { home, child }
+    }
+
+    fn log(&self) -> Vec<String> {
+        let text = std::fs::read_to_string(self.home.join("log")).unwrap_or_default();
+        text.lines().map(String::from).collect()
+    }
+
+    /// Wait for a line of the log that starts with `word`.
+    fn wait_for(&self, word: &str) -> String {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            if let Some(line) = self.log().into_iter().find(|l| l.starts_with(word)) {
+                return line;
+            }
+            assert!(Instant::now() < deadline, "no {word:?} in the log");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// The pids that the browsers wrote themselves.
+    fn browsers(&self) -> Vec<u32> {
+        self.log()
+            .iter()
+            .filter_map(|line| line.strip_prefix("browser "))
+            .map(|line| line.split(' ').next().unwrap().parse().unwrap())
+            .collect()
+    }
+
+    /// Send the signal, then check the end.
+    fn stop(mut self, signal: &str, code: i32) {
+        kill(signal, self.child.id());
+        self.check_end(code);
+    }
+
+    /// Wait for the end of the run, and check its code and what it left.
+    fn check_end(&mut self, code: i32) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let status = loop {
+            if let Some(status) = self.child.try_wait().unwrap() {
+                break status;
+            }
+            assert!(Instant::now() < deadline, "the run did not end");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let browsers = self.browsers();
+        assert!(!browsers.is_empty(), "no browser started");
+        let alive: Vec<u32> = browsers.into_iter().filter(|pid| alive(*pid)).collect();
+        assert_eq!(alive, Vec::<u32>::new(), "a browser is left");
+        let left: Vec<_> = std::fs::read_dir(self.home.join("tmp"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert!(left.is_empty(), "a folder is left: {left:?}");
+        assert_eq!(status.code(), Some(code), "{status}");
+    }
+}
+
+impl Drop for Run {
+    /// End what a failed test left, by the pids that its own stand-ins wrote.
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        for pid in self.browsers() {
+            if alive(pid) {
+                kill("KILL", pid);
+            }
+        }
+        let _ = std::fs::remove_dir_all(&self.home);
+    }
+}
+
+fn kill(signal: &str, pid: u32) {
+    let status = Command::new("kill")
+        .args([format!("-{signal}"), pid.to_string()])
+        .status();
+    assert!(status.unwrap().success(), "kill -{signal} {pid}");
+}
+
+/// Whether the process runs. One that has ended but has no parent to take its
+/// status yet does not count.
+fn alive(pid: u32) -> bool {
+    let output = Command::new("ps")
+        .args(["-o", "stat=", "-p", &pid.to_string()])
+        .output()
+        .unwrap();
+    let state = String::from_utf8_lossy(&output.stdout);
+    !state.trim().is_empty() && !state.trim().starts_with('Z')
+}
+
+/// Answer for a browser on the port of `line`, a line of the log. Returns when
+/// a call comes that is not in `answers`: it stays open, so the run waits. Also
+/// returns when the run closes the connection.
+fn serve(
+    line: &str,
+    answers: &[(&str, Value)],
+) -> (TcpListener, Option<tungstenite::WebSocket<TcpStream>>) {
+    let port: u16 = line
+        .split("--remote-debugging-port=")
+        .nth(1)
+        .and_then(|rest| rest.split(' ').next())
+        .and_then(|port| port.parse().ok())
+        .expect("no port in the arguments");
+    let listener = TcpListener::bind(("127.0.0.1", port)).unwrap();
+    loop {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut start = [0; 14];
+        while stream.peek(&mut start).unwrap() < start.len() {}
+        if &start == b"GET /json/vers" {
+            let mut request = [0; 4096];
+            let _ = stream.read(&mut request).unwrap();
+            let body = json!({"webSocketDebuggerUrl": format!("ws://127.0.0.1:{port}/browser")});
+            let body = body.to_string();
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+            continue;
+        }
+        if answers.is_empty() {
+            // The connection stays without an answer.
+            std::mem::forget(stream);
+            return (listener, None);
+        }
+        let mut socket = tungstenite::accept(stream).unwrap();
+        loop {
+            let text = match socket.read() {
+                Ok(Message::Text(text)) => text,
+                Ok(_) => continue,
+                Err(_) => return (listener, None),
+            };
+            let call: Value = serde_json::from_str(&text).unwrap();
+            let Some((_, result)) = answers.iter().find(|(method, _)| call["method"] == *method)
+            else {
+                return (listener, Some(socket));
+            };
+            let answer = json!({"id": call["id"], "result": result}).to_string();
+            socket.send(Message::text(answer)).unwrap();
+        }
+    }
+}
+
+/// The browser has started, and the run waits for its first page.
+fn stopped_while_it_runs(name: &str, chrome: &str, signal: &str, code: i32) {
+    let run = Run::start(name, chrome, JET_BRIDGE, "smoke");
+    let _open = serve(
+        &run.wait_for("browser "),
+        &[
+            (
+                "Target.createBrowserContext",
+                json!({"browserContextId": "context"}),
+            ),
+            ("Browser.getVersion", json!({"product": "Stand-in"})),
+        ],
+    );
+    run.stop(signal, code);
+}
+
+/// `jet_bridge` has not given the browser to the run yet.
+fn stopped_while_it_starts(name: &str, signal: &str, code: i32) {
+    let run = Run::start(name, CHROME, JET_BRIDGE, "smoke");
+    run.wait_for("browser ");
+    run.stop(signal, code);
+}
+
+/// The browser belongs to the `jet-bridge` program.
+fn stopped_with_jet_bridge(name: &str, signal: &str, code: i32) {
+    let run = Run::start(name, CHROME, JET_BRIDGE, "bridge-web");
+    run.wait_for("browser ");
+    run.wait_for("asked");
+    run.stop(signal, code);
+}
+
+#[test]
+fn sigterm_while_the_browser_runs() {
+    stopped_while_it_runs("run-term", CHROME, "TERM", 143);
+}
+
+#[test]
+fn sigint_while_the_browser_runs() {
+    stopped_while_it_runs("run-int", CHROME, "INT", 130);
+}
+
+#[test]
+fn a_browser_that_ignores_sigterm_ends_too() {
+    stopped_while_it_runs("stubborn", STUBBORN_CHROME, "TERM", 143);
+}
+
+#[test]
+fn sigterm_while_the_browser_starts() {
+    stopped_while_it_starts("start-term", "TERM", 143);
+}
+
+#[test]
+fn sigint_while_the_browser_starts() {
+    stopped_while_it_starts("start-int", "INT", 130);
+}
+
+#[test]
+fn sigterm_after_the_browser_answered_once() {
+    let run = Run::start("connect-term", CHROME, JET_BRIDGE, "smoke");
+    let _open = serve(&run.wait_for("browser "), &[]);
+    run.stop("TERM", 143);
+}
+
+#[test]
+fn sigterm_with_the_browser_of_jet_bridge() {
+    stopped_with_jet_bridge("bridge-term", "TERM", 143);
+}
+
+#[test]
+fn sigint_with_the_browser_of_jet_bridge() {
+    stopped_with_jet_bridge("bridge-int", "INT", 130);
+}
+
+#[test]
+fn sigterm_while_jet_bridge_starts_the_browser() {
+    let run = Run::start("bridge-start", CHROME, SLOW_JET_BRIDGE, "bridge-web");
+    run.wait_for("browser ");
+    run.stop("TERM", 143);
+}
+
+/// A run that ends by itself leaves nothing either. Here the browser opens no
+/// page, so the suite fails with the usual code.
+#[test]
+fn a_run_that_fails_leaves_no_folder() {
+    let mut run = Run::start("fails", CHROME, JET_BRIDGE, "smoke");
+    let _open = serve(
+        &run.wait_for("browser "),
+        &[
+            (
+                "Target.createBrowserContext",
+                json!({"browserContextId": "context"}),
+            ),
+            ("Browser.getVersion", json!({"product": "Stand-in"})),
+            ("Target.createTarget", json!({})),
+            ("Browser.close", json!({})),
+        ],
+    );
+    run.check_end(1);
+}
+
+/// Another browser of the same program, with another profile folder whose name
+/// starts with that of the run's folder for temporary files.
+#[test]
+fn a_browser_that_the_run_did_not_start_stays() {
+    let run = Run::start("other", CHROME, JET_BRIDGE, "bridge-web");
+    run.wait_for("asked");
+    let folder = our_folder(&run.home.join("tmp"));
+    let mut other = Other(
+        Command::new("/bin/sh")
+            .args(["-c", CHROME, "chrome"])
+            .arg(format!("--user-data-dir={}-other", folder.display()))
+            .env("STAND_IN_LOG", "/dev/null")
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    run.stop("TERM", 143);
+    assert_eq!(
+        other.0.try_wait().unwrap(),
+        None,
+        "the other browser was closed"
+    );
+}
+
+/// A browser of this test. It ends with the test, also when that fails.
+struct Other(Child);
+
+impl Drop for Other {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// The one folder that the run made.
+fn our_folder(tmp: &Path) -> PathBuf {
+    let mut folders = std::fs::read_dir(tmp).unwrap();
+    folders.next().expect("no folder").unwrap().path()
+}

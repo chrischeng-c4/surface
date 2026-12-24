@@ -5,49 +5,22 @@
 //
 // Usage: node --test scripts/lib/cdp.test.mjs
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { launch } from "./cdp.mjs";
 import { linkTasks } from "./links.mjs";
-
-// What Chrome 159 answers to a pending call when the page navigates.
-const NAVIGATED = { code: -32000, message: "Inspected target navigated or closed" };
-// The same code: only the message tells the two apart.
-const OTHER = { code: -32000, message: "Internal error" };
+import { connect, NAVIGATED, OTHER, standInChrome } from "./stand-in.mjs";
 
 // `launch` starts this in place of Chrome. It only writes the port file.
 const dir = mkdtempSync(join(tmpdir(), "surface-cdp-test-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
-process.env.CHROME = join(dir, "chrome");
-writeFileSync(
-  process.env.CHROME,
-  `#!/bin/sh
-for arg; do
-  case "$arg" in --user-data-dir=*) echo 1 > "\${arg#*=}/DevToolsActivePort" ;; esac
-done
-exec sleep 60
-`,
-  { mode: 0o755 }
-);
-globalThis.fetch = async () => ({ json: async () => [{ type: "page", webSocketDebuggerUrl: "ws://stand-in" }] });
+process.env.CHROME = standInChrome(dir);
 
 /** The page behind the next connection: `click` is what a click does to it. */
 let nextPage;
-globalThis.WebSocket = class extends EventTarget {
-  page = nextPage;
-  constructor() {
-    super();
-    queueMicrotask(() => this.dispatchEvent(new Event("open")));
-  }
-  send(text) {
-    const { id, method, params } = JSON.parse(text);
-    const data = JSON.stringify({ id, ...this.page.answer(method, params) });
-    queueMicrotask(() => this.dispatchEvent(new MessageEvent("message", { data })));
-  }
-  close() {}
-};
+connect(() => nextPage);
 
 /**
  * A page that a click takes to `goesTo`, or leaves where it is. `sameDocument`
@@ -143,6 +116,27 @@ test("a call that is not the wait after a click fails when the page navigates", 
 
 test("an exception in the page still fails", async () => {
   await withPage(pageThat({}), (cdp) => assert.rejects(cdp.evaluate("throw"), /Uncaught/));
+});
+
+test("a call with a result fails with the method and the message", async () => {
+  const page = { answer: (method) => (method === "Page.captureScreenshot" ? { error: OTHER } : { result: { data: "x" } }) };
+  await withPage(page, async (cdp) => {
+    assert.deepEqual(await cdp.call("DOM.getDocument"), { data: "x" });
+    await assert.rejects(cdp.call("Page.captureScreenshot"), /Page.captureScreenshot: Internal error/);
+  });
+});
+
+test("an event of the protocol reaches its listener", async () => {
+  const page = {
+    answer: () => ({ result: {} }),
+    events: (method) => (method === "Runtime.enable" ? [{ method: "Runtime.consoleAPICalled", params: { type: "error" } }, { method: "Other.event", params: {} }] : []),
+  };
+  await withPage(page, async (cdp) => {
+    const seen = [];
+    cdp.on("Runtime.consoleAPICalled", (params) => seen.push(params));
+    await cdp.send("Runtime.enable");
+    assert.deepEqual(seen, [{ type: "error" }]);
+  });
 });
 
 /** The results of the "another page" checks of links.mjs, on such a page. */
