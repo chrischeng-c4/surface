@@ -162,6 +162,7 @@ impl<H: Host> Element<H> {
         self
     }
 
+    #[inline(never)]
     pub(crate) fn push_density(&mut self, density: Option<Density>) {
         if let Some(d) = density {
             self.push_attr(DENSITY_ATTR, d.as_str());
@@ -170,6 +171,7 @@ impl<H: Host> Element<H> {
 
     /// Push caller-supplied `data-*` attributes, rejecting any attribute whose
     /// name does not start with `data-` or contains invalid characters.
+    #[inline(never)]
     pub(crate) fn push_data_attrs(
         &mut self,
         attrs: impl IntoIterator<Item = (Cow<'static, str>, Cow<'static, str>)>,

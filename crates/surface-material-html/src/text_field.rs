@@ -577,26 +577,21 @@ pub fn text_field<H: Host>(options: TextFieldOptions<'_, H>) -> Option<Node<H>> 
         TextFieldLines::Multiline(rows) => Some(rows.to_string().into()),
         TextFieldLines::Grow => Some("1".into()),
     };
-    let tag = if rows.is_some() { "textarea" } else { "input" };
-    let mut control = Element::new(tag);
+    let mut control = new_element(if rows.is_some() { "textarea" } else { "input" });
     push_text(&mut control, "id", options.id.to_owned().into());
     push_text(&mut control, "class", "sm-text-field__input".into());
     if rows.is_none() {
         push_text(&mut control, "type", options.kind.input_type().into());
     }
     push_text(&mut control, "name", options.name.to_owned().into());
-    let is_textarea = rows.is_some();
-    let mut value = Some(rendered_value.into_owned());
-    match rows {
-        Some(rows) => push_text(&mut control, "rows", rows),
-        None => push_text(
-            &mut control,
-            "value",
-            value.take().unwrap_or_default().into(),
-        ),
-    }
+    let value = rendered_value.into_owned();
+    let (name, attribute, text) = match rows {
+        Some(rows) => ("rows", rows, Some(value)),
+        None => ("value", value.into(), None),
+    };
+    push_text(&mut control, name, attribute);
     push_text(&mut control, "placeholder", placeholder.to_owned().into());
-    if let Some(text) = value.filter(|text| is_textarea && !text.is_empty()) {
+    if let Some(text) = text.filter(|text| !text.is_empty()) {
         push_node(&mut control, Node::text(text));
     }
 
@@ -618,11 +613,13 @@ pub fn text_field<H: Host>(options: TextFieldOptions<'_, H>) -> Option<Node<H>> 
     if !described_by.is_empty() {
         push_text(&mut control, "aria-describedby", described_by.into());
     }
-    if let Some(handler) = options.on_input {
-        control.push_event(Event::Input, handler);
-    }
-    if let Some(handler) = options.on_change {
-        control.push_event(Event::Change, handler);
+    for (event, handler) in [
+        (Event::Input, options.on_input),
+        (Event::Change, options.on_change),
+    ] {
+        if let Some(handler) = handler {
+            control.push_event(event, handler);
+        }
     }
 
     let mut face = element("div", "sm-text-field__face".into());
@@ -641,7 +638,7 @@ pub fn text_field<H: Host>(options: TextFieldOptions<'_, H>) -> Option<Node<H>> 
     let mut label = element("label", "sm-text-field__label".into());
     push_text(&mut label, "for", options.id.to_owned().into());
     push_node(&mut label, Node::text(options.label.to_owned()));
-    push_node(&mut face, label.into_node());
+    push_element(&mut face, label);
 
     if let (Some(suffix), Some(id)) = (options.adornments.suffix, suffix_id) {
         push_node(&mut face, affix_node("sm-text-field__suffix", id, suffix));
@@ -656,15 +653,15 @@ pub fn text_field<H: Host>(options: TextFieldOptions<'_, H>) -> Option<Node<H>> 
         let mut notch = element("span", "sm-text-field__notch".into());
         push_node(&mut notch, Node::text(options.label.to_owned()));
         let mut outline = element("span", "sm-text-field__outline".into());
-        outline.push_flag("aria-hidden", true);
-        push_node(&mut outline, notch.into_node());
-        push_node(&mut face, outline.into_node());
+        hide_from_readers(&mut outline);
+        push_element(&mut outline, notch);
+        push_element(&mut face, outline);
     }
 
     let mut root = element("div", root_class.into());
     root.push_density(options.density);
     root.push_data_attrs(options.data_attrs)?;
-    push_node(&mut root, face.into_node());
+    push_element(&mut root, face);
 
     if support.has_line() || counted.is_some() {
         let mut below = element("div", "sm-text-field__below".into());
@@ -673,12 +670,12 @@ pub fn text_field<H: Host>(options: TextFieldOptions<'_, H>) -> Option<Node<H>> 
         }
         // The counter is always there. Without it an empty row takes no space.
         let below = if let (Some(counted), Some(id)) = (counted, count_id) {
-            let mut count = Element::new("p");
+            let mut count = new_element("p");
             push_text(&mut count, "id", id.into());
             push_text(&mut count, "class", counted.line_class.into());
             push_text(&mut count, "data-sm-counter", counted.limit.into());
             push_node(&mut count, Node::text(counted.text));
-            push_node(&mut below, count.into_node());
+            push_element(&mut below, count);
             below.into_node()
         } else {
             support.hide(below)
@@ -704,10 +701,25 @@ fn push_node<H: Host>(element: &mut Element<H>, child: Node<H>) {
     element.push_child(child);
 }
 
+#[inline(never)]
+fn push_element<H: Host>(parent: &mut Element<H>, child: Element<H>) {
+    push_node(parent, child.into_node());
+}
+
+#[inline(never)]
+fn new_element<H: Host>(tag: &'static str) -> Element<H> {
+    Element::new(tag)
+}
+
+#[inline(never)]
+fn hide_from_readers<H: Host>(element: &mut Element<H>) {
+    element.push_flag("aria-hidden", true);
+}
+
 /// An element with its class.
 #[inline(never)]
 fn element<H: Host>(tag: &'static str, class: Cow<'static, str>) -> Element<H> {
-    let mut element = Element::new(tag);
+    let mut element = new_element(tag);
     push_text(&mut element, "class", class);
     element
 }
@@ -759,13 +771,13 @@ fn live_field_error(
 }
 
 fn affix_node<H: Host>(class: &'static str, id: String, affix: TextFieldAffix<'_>) -> Node<H> {
-    let mut span = Element::new("span");
+    let mut span = new_element("span");
     push_text(&mut span, "id", id.into());
     push_text(&mut span, "class", class.into());
-    let mut visual = Element::new("span");
-    visual.push_flag("aria-hidden", true);
+    let mut visual = new_element("span");
+    hide_from_readers(&mut visual);
     push_node(&mut visual, Node::text(affix.visual.to_owned()));
-    push_node(&mut span, visual.into_node());
+    push_element(&mut span, visual);
     let spoken = if affix.spoken_name.trim().is_empty() {
         affix.visual
     } else {
@@ -773,6 +785,6 @@ fn affix_node<H: Host>(class: &'static str, id: String, affix: TextFieldAffix<'_
     };
     let mut hidden = element("span", "sm-visually-hidden".into());
     push_node(&mut hidden, Node::text(spoken.to_owned()));
-    push_node(&mut span, hidden.into_node());
+    push_element(&mut span, hidden);
     span.into_node()
 }
