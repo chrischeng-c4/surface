@@ -282,7 +282,10 @@ export const nestedCloseTasks = ({ task }) => {
     const name = `617 a button beside ${what}`;
     task(name, async (tab, check) => {
       const button = `<form action="/sent"><button id="btn" ${k.attr}>Cancel</button></form>`;
-      const inner = k.markup("b", "").replace(">", `>${button}`);
+      // The panel of a drawer covers what comes before it in a modal drawer.
+      const inner = kind.endsWith("drawer")
+        ? k.markup("b", "").replace("</surface-drawer>", `${button}</surface-drawer>`)
+        : k.markup("b", "").replace(">", `>${button}`);
       const content = `<button type="button" id="open-b" ${k.opener}="b">Open b</button>${inner}`;
       await tab.open("plain", `<div class="triggers"><button type="button" id="open-a" ${outer.opener}="a">Open a</button></div>${outer.markup("a", content)}`);
       await click(tab, "open-a");
@@ -290,11 +293,17 @@ export const nestedCloseTasks = ({ task }) => {
       else await click(tab, "open-b");
       await rest(tab);
       const state = () => tab.evaluate(`[location.pathname.endsWith("/sent") ? "sent" : "", ...["a", "b"].filter(${IS_OPEN})].join()`);
+      // The panel of a drawer covers the button: there the program clicks it.
+      const hit = async () => {
+        if (!kind.endsWith("drawer")) return click(tab, "btn");
+        await tab.evaluate(`document.getElementById("btn").click(); true`);
+        await rest(tab);
+      };
       const before = await state();
-      await click(tab, "btn");
+      await hit();
       const after = await state();
       check(`${name}: closes it alone`, before === ",a,b" && after === ",a", `${before} then ${after}`);
-      await click(tab, "btn");
+      await hit();
       const last = await state();
       check(`${name}, a second click: closes the outer one`, last === "", last);
     });
