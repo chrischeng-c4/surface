@@ -383,8 +383,8 @@ export const tableGridChecks = async ({ check, js, css, send, evaluate, press, m
   is("grid: a carousel in a cell keeps its slide when a button is new", await evaluate(`document.getElementById("cp").disabled`), false);
 
   // An arrow key inside a cell reads that cell, not the whole table.
-  const reads = async (rows) => {
-    await load(cases["grid-plain"].replace(">Report<", `>${inner}<`));
+  const reads = async (rows, group = inner) => {
+    await load(cases["grid-plain"].replace(">Report<", `>${group}<`));
     await evaluate(`const row = document.getElementById("pl-3"); for (let i = 0; i < ${rows}; i += 1) { const more = row.cloneNode(true); more.id = "more" + i; row.after(more); } true`);
     await sleep(50);
     await cell(1, 0);
@@ -394,6 +394,21 @@ export const tableGridChecks = async ({ check, js, css, send, evaluate, press, m
     return [await at(), await evaluate("reads")];
   };
   is("grid: an arrow in a cell costs the same in a long table", await reads(200), await reads(0));
+  // As the builder writes it: each choice also shows and hides the check marks.
+  const checked = inner.replace(/(<button[^>]*>)/g, `$1<span class="sm-segmented__check-wrap" hidden></span>`);
+  is("grid: also for a group with check marks", await reads(200, checked), await reads(0, checked));
+
+  // Two grids do not write against each other when the inner one loses its
+  // attribute. The page removes the table when they do, so that it can answer.
+  await load(cases["grid-plain"].replace(">Report<", `>${cases.grid}<`));
+  await evaluate(`window.writes = 0; const outer = document.querySelector("surface-table");
+    new MutationObserver((records) => { writes += records.length; if (writes > 2000) outer.remove(); }).observe(outer, { subtree: true, attributes: true, attributeFilter: ["tabindex"] });
+    document.getElementById("gr").removeAttribute("data-sm-grid"); document.getElementById("gr-c1").setAttribute("tabindex", "0"); true`);
+  await sleep(50);
+  const writes = await evaluate("writes");
+  check("509 table grid in a grid: no loop when the inner one loses its attribute", writes < 100, `writes=${writes}`);
+  await evaluate(`document.getElementById("gr-x1")?.focus(); true`);
+  is("grid in a grid: and the inner one keeps its keys", await walk(["Tab", "Escape", "ArrowUp"]), ["gr-y1", "cell 1,5", "cell 0,5"]);
 
   // Inside a dialog, the first Escape comes back to the cell.
   await load(`<surface-dialog data-sm-dialog-id="gd"><dialog class="sm-dialog" id="gd"><div class="sm-dialog__surface">${cases.grid}</div></dialog></surface-dialog>`);
