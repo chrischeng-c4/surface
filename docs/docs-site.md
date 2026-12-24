@@ -325,6 +325,10 @@ stylesheet and a script are needed.
 The browser probe is
 [`scripts/docs-site-probe.mjs`](../scripts/docs-site-probe.mjs). CI does not run
 it. The author runs it and writes its result into the pull request by hand.
+It drives Chrome through `scripts/lib/cdp.mjs`, as the other probes do. CI tests
+with a stand-in for Chrome how it shows an
+[error of the protocol](verification.md#a-page-that-navigates-during-a-wait) and
+how it ends when it [is stopped](verification.md#a-run-that-is-stopped).
 
 | Acceptance criterion | Rust test (CI) | Browser probe (local) |
 | --- | --- | --- |
