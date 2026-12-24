@@ -163,9 +163,9 @@ pub fn run(ws: &Workspace, args: Vec<String>) -> Result<()> {
 }
 
 /// The wasm module of the site, with its fonts, must be smaller than this many
-/// bytes (5.5 MB). Each reader of a page with a WebGPU preview downloads it.
-/// The owner set it on 2026-12-24, in place of the 4 MB of issue 490.
-pub const MODULE_LIMIT: u64 = 5_500_000;
+/// bytes (4 MB). Each reader of a page with a WebGPU preview downloads it. The
+/// owner set it on 2026-12-24, in place of 5.5 MB (issue 599).
+pub const MODULE_LIMIT: u64 = 4_000_000;
 
 /// Fails when the module `name` of `bytes` bytes is not below the limit.
 pub fn check_module_size(name: &str, bytes: u64) -> Result<()> {
