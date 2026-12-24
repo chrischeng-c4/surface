@@ -86,7 +86,7 @@ Measured on 2026-12-24 with rustc 1.100.0 and Chrome 159 on Apple M5 Ultra, at
 the demos, and the controls named `show`, `open` or `opener` in them, such as
 dialogs and menus. The stack was filled with a fixed byte, and the lowest changed
 byte gives the peak. A slot that a function reserves but does not write is not
-seen, so each peak is a lower bound: the real one can be some 10 KiB higher.
+seen, so each peak is a lower bound: the real one can be up to a few tens of KiB higher.
 Typing, other window sizes and longer use were not measured.
 
 | Build of the gallery | Largest frame, `Gallery::view` | Highest peak at the start | Highest peak | Of its stack |
