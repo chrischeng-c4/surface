@@ -60,7 +60,7 @@ These facts limit the design:
 - On `wasm32` a `Live` value is not `Send`, because signals there are not. The
   option structs with a live option are then not `Send` either. On native they
   stay `Send` and `Sync`.
-- `surface-elements.js` follows only a part of the changes of a host. The
-  [list](../material-web.md#limits-until-issue-577) is in the spec, and the rest
-  is #577. The counter of a text field has no binding, because the script owns
+- `surface-elements.js` followed only a part of the changes of a host. The rest
+  came with #577, see [decision 0007](0007-host-changes-in-surface-elements.md).
+  The counter of a text field has no binding, because the script owns
   its text and its classes.

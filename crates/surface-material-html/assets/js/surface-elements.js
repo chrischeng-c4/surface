@@ -672,6 +672,7 @@ function attachMenuController(cfg) {
 
   const setOpen = (next, focusIndex, restoreFocus) => {
     list.hidden = !next;
+    ownWrites();
     root.classList.toggle(openClass, next);
     trigger.setAttribute("aria-expanded", next ? "true" : "false");
     if (typeof onOpenChange === "function") {
@@ -700,6 +701,11 @@ function attachMenuController(cfg) {
     onOpenChange?.(isOpen());
   }
   followFocus(host, signal);
+  // The application shows or hides the list. The focus does not move into it.
+  const ownWrites = followHost(list, signal, { attributeFilter: ["hidden"] }, (records) => {
+    if (wasHidden(records) === list.hidden) return;
+    setOpen(isOpen(), undefined, list.contains(document.activeElement));
+  });
   // A menu that the server rendered open is placed too.
   place();
   placeLater();
@@ -810,10 +816,13 @@ function attachMenuController(cfg) {
     { signal }
   );
 
+  // A click elsewhere may be what shows the menu.
+  let openBefore = false;
+  document.addEventListener("click", () => (openBefore = isOpen()), { signal, capture: true });
   document.addEventListener(
     "click",
     (event) => {
-      if (!isOpen()) return;
+      if (!isOpen() || !openBefore) return;
       const target = event.target;
       if (target instanceof Node && !host.contains(target)) {
         setOpen(false, undefined, false);
@@ -957,6 +966,16 @@ export class SurfaceTextFieldElement extends SurfaceElement {
     // A new counter has the text of the server.
     if (again) syncCounter();
     syncGrowRows();
+
+    if (!counter && (!isGrow || supportsFieldSizing)) return;
+    const follow = () => {
+      syncCounter();
+      syncGrowRows();
+    };
+    watchWrites(input, "value", signal, follow);
+    // The first value of an input is an attribute, that of a textarea its text.
+    const parts = { attributeFilter: ["value", "disabled"], childList: true, characterData: true, subtree: true };
+    followHost(input, signal, parts, follow);
   }
 }
 
@@ -1033,9 +1052,15 @@ export class SurfaceCheckboxElement extends SurfaceElement {
     const input = this.querySelector("input.sm-checkbox__input");
     if (!root || !input) return;
 
-    if (input.getAttribute("data-sm-indeterminate") === "true") {
-      input.indeterminate = true;
-    }
+    const isMixed = () => input.getAttribute("data-sm-indeterminate") === "true";
+    if (isMixed()) input.indeterminate = true;
+    const ownWrites = followHost(input, signal, { attributeFilter: ["data-sm-indeterminate"] }, () => {
+      const mixed = isMixed();
+      input.indeterminate = mixed;
+      root.classList.toggle("sm-checkbox--indeterminate", mixed);
+      if (mixed) input.setAttribute("aria-checked", "mixed");
+      else if (input.getAttribute("aria-checked") === "mixed") input.removeAttribute("aria-checked");
+    });
 
     input.addEventListener(
       "change",
@@ -1046,6 +1071,8 @@ export class SurfaceCheckboxElement extends SurfaceElement {
           input.removeAttribute("aria-checked");
         }
         root.classList.remove("sm-checkbox--indeterminate");
+        // The application may set `indeterminate` after this.
+        ownWrites();
       },
       { signal }
     );
@@ -1150,46 +1177,399 @@ function readScrollLockAtUpgrade() {
   readScrollLock();
 }
 
+// A host that changes an element in place (issue 577). The last change wins,
+// and none of them fires `input` or `change`.
+
+/**
+ * Call `follow` for what changes on `el`. The function that comes back forgets
+ * the changes so far: call it after the script's own writes. A `follow` that
+ * writes what it watches must do that too, or change nothing the second time.
+ * @param {Element} el
+ * @param {AbortSignal} signal
+ * @param {MutationObserverInit} what
+ * @param {(records: MutationRecord[]) => void} follow
+ * @returns {() => void}
+ */
+function followHost(el, signal, what, follow) {
+  if (typeof MutationObserver !== "function") return () => {};
+  const observer = new MutationObserver(follow);
+  observer.observe(el, { attributeOldValue: true, ...what });
+  signal.addEventListener("abort", () => observer.disconnect(), { once: true });
+  return () => void observer.takeRecords();
+}
+
+/**
+ * Whether the element had `hidden` before these changes of it.
+ * @param {MutationRecord[]} records
+ */
+const wasHidden = (records) => records[0].oldValue !== null;
+
+/**
+ * Follow the open state of a standard drawer or sheet, which has several
+ * attributes for it. One that changed and no longer says `isOpen()` counts.
+ * @param {Element} overlay
+ * @param {AbortSignal} signal
+ * @param {string[]} names
+ * @param {string} openClass
+ * @param {(open: boolean) => void} setOpen
+ * @returns {(open: boolean) => void} Call it after the script's own writes.
+ */
+function followStandard(overlay, signal, names, openClass, setOpen) {
+  const says = (/** @type {string | null} */ name, /** @type {string | null} */ value) =>
+    name === "class"
+      ? (value || "").split(/\s+/).includes(openClass)
+      : name === "hidden"
+        ? value === null
+        : value === "true";
+  let known = overlay.classList.contains(openClass);
+  const ownWrites = followHost(overlay, signal, { attributeFilter: names }, (records) => {
+    const seen = new Set();
+    for (const { attributeName: name, oldValue } of records) {
+      // The first record of a name has the value before all of them.
+      if (seen.has(name)) continue;
+      seen.add(name);
+      const now = says(name, overlay.getAttribute(/** @type {string} */ (name)));
+      if (now === known || now === says(name, oldValue)) continue;
+      setOpen(now);
+      return;
+    }
+  });
+  return (open) => {
+    known = open;
+    ownWrites();
+  };
+}
+
+/** The control that has the focus, unless it is inside `overlay`. */
+function focusOutside(/** @type {Element} */ overlay) {
+  const now = document.activeElement;
+  return now instanceof HTMLElement && now !== document.body && !overlay.contains(now) ? now : null;
+}
+
+/**
+ * The control that had the focus before `overlay` opened. The application may
+ * put the focus inside before the script hears of the opening.
+ * @param {Element} overlay
+ * @param {AbortSignal} signal
+ * @returns {() => HTMLElement | null}
+ */
+function focusBefore(overlay, signal) {
+  /** @type {HTMLElement | null} */
+  let from = null;
+  overlay.addEventListener(
+    "focusin",
+    (event) => {
+      const last = /** @type {FocusEvent} */ (event).relatedTarget;
+      if (last instanceof Element && overlay.contains(last)) return;
+      from = last instanceof HTMLElement ? last : null;
+    },
+    { signal }
+  );
+  return () => (overlay.contains(document.activeElement) ? from : focusOutside(overlay));
+}
+
+/**
+ * Standard drawers and sheets that the application opened. When the user closes
+ * one, a focus outside stays where it is.
+ * @type {WeakSet<Element>}
+ */
+const openedByHost = new WeakSet();
+
+/**
+ * What to do when `open`, or the open state of a modal drawer, changed. No
+ * records: the overlay waited, and its place is shown now.
+ * @type {WeakMap<Element, (records: MutationRecord[]) => void>}
+ */
+const openFollowers = new WeakMap();
+
+/** Dialogs that a script opened with `show()`: they stay in place. */
+const shownInPlace = new WeakSet();
+
+/**
+ * One observer for all: its records come in the order of the writes, and the
+ * dialog that was written last goes on top.
+ * @type {MutationObserver | null}
+ */
+let openObserver = null;
+
+/** Overlays that should be modal, but their place in the page is hidden. */
+const waiting = new WeakSet();
+
+/** @param {Element} overlay */
+const isWaiting = (overlay) => waiting.has(overlay) && !overlay.matches(":modal");
+
+/** Open overlays whose place was shown. */
+const inPlace = new WeakSet();
+
+/**
+ * They hear when the place of an open overlay is shown or hidden. Its box comes
+ * or goes with `display`. In closed details, or with `hidden="until-found"`, it
+ * keeps its box and only leaves the view.
+ * @type {(ResizeObserver | IntersectionObserver)[]}
+ */
+const placeObservers = [];
+
+/**
+ * Not in a closed dialog, a hidden panel or another part without a box. A modal
+ * there would lock the page, and nobody would see it.
+ * @param {Element} overlay
+ */
+function placeIsShown(overlay) {
+  const outer = overlay.parentElement?.closest("dialog");
+  if (outer && !outer.open) return false;
+  let child = overlay;
+  for (let el = overlay.parentElement; el; child = el, el = el.parentElement) {
+    const style = getComputedStyle(el);
+    if (style.display === "none" || style.contentVisibility === "hidden") return false;
+    // What hides the content of closed details is not in the page.
+    if (el instanceof HTMLDetailsElement && !el.open && child !== el.querySelector(":scope > summary")) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** @param {Element} overlay */
+function leavePlace(overlay) {
+  for (const observer of placeObservers) observer.unobserve(overlay);
+  inPlace.delete(overlay);
+  waiting.delete(overlay);
+}
+
+/** @param {Element} overlay */
+function followPlace(overlay) {
+  if (!overlay.matches("[open]")) {
+    leavePlace(overlay);
+    return;
+  }
+  if (placeIsShown(overlay)) inPlace.add(overlay);
+  if (!placeObservers.length) {
+    for (const Kind of [window.ResizeObserver, window.IntersectionObserver]) {
+      if (typeof Kind !== "function") continue;
+      const observer = new Kind((/** @type {{ target: Element }[]} */ entries) => {
+        // Later: an overlay that opens here would change sizes in the observer.
+        setTimeout(() => settlePlaces(entries.map(({ target }) => target)));
+      });
+      placeObservers.push(observer);
+    }
+  }
+  for (const observer of placeObservers) {
+    // Again at the end: the order of the entries is the order of the writes.
+    observer.unobserve(overlay);
+    observer.observe(overlay);
+  }
+}
+
+/**
+ * Close a modal whose place was hidden after it opened.
+ * @param {Element} overlay
+ */
+function closeWithPlace(overlay) {
+  if (!inPlace.has(overlay) || !overlay.isConnected || !overlay.matches(":modal")) return;
+  if (placeIsShown(overlay)) return;
+  inPlace.delete(overlay);
+  /** @type {HTMLDialogElement} */ (overlay).close("");
+}
+
+/** @param {Element[]} overlays */
+function settlePlaces(overlays) {
+  // The top one first.
+  [...overlays].reverse().forEach(closeWithPlace);
+  /** @type {Map<Element, MutationRecord[]>} */
+  const shown = new Map();
+  for (const overlay of overlays) {
+    if (!overlay.isConnected || !placeIsShown(overlay)) continue;
+    inPlace.add(overlay);
+    if (isWaiting(overlay)) shown.set(overlay, []);
+  }
+  runInOrder(shown);
+}
+
+/**
+ * @param {Element} overlay
+ * @param {AbortSignal} signal
+ * @param {string[]} attributeFilter
+ * @param {(records: MutationRecord[]) => void} follow
+ */
+function followOpen(overlay, signal, attributeFilter, follow) {
+  if (typeof MutationObserver !== "function") return;
+  openObserver ??= new MutationObserver(settleOpen);
+  openObserver.observe(overlay, { attributeFilter, attributeOldValue: true });
+  openFollowers.set(overlay, follow);
+  if (overlay.matches("[open]")) followPlace(overlay);
+  signal.addEventListener(
+    "abort",
+    () => {
+      if (openFollowers.get(overlay) !== follow) return;
+      openFollowers.delete(overlay);
+      leavePlace(overlay);
+    },
+    { once: true }
+  );
+}
+
+/**
+ * Call the follower of one overlay, once.
+ * @param {Map<Element, MutationRecord[]>} changed
+ * @param {Element} overlay
+ */
+function runFollower(changed, overlay) {
+  const own = changed.get(overlay);
+  if (!own) return;
+  changed.delete(overlay);
+  if (!own.length) waiting.delete(overlay);
+  const follow = openFollowers.get(overlay);
+  if (!follow) return;
+  try {
+    follow(own);
+  } catch (error) {
+    // The others still follow.
+    reportError(error);
+  }
+  if (own.length) followPlace(overlay);
+}
+
+/** @param {Map<Element, MutationRecord[]>} changed */
+function runInOrder(changed) {
+  for (const overlay of [...changed.keys()]) {
+    // A dialog goes above the one around it.
+    const around = [];
+    for (let el = overlay.parentElement; el; el = el.parentElement) around.unshift(el);
+    for (const el of around) runFollower(changed, el);
+    runFollower(changed, overlay);
+    // It waited for this one.
+    for (const inner of overlay.querySelectorAll("dialog[open]")) {
+      if (isWaiting(inner) && !changed.has(inner) && placeIsShown(inner)) {
+        runFollower(new Map([[inner, []]]), inner);
+      }
+    }
+  }
+}
+
+/** @param {MutationRecord[]} records */
+function settleOpen(records) {
+  /** @type {Map<Element, MutationRecord[]>} */
+  const changed = new Map();
+  for (const record of records) {
+    const overlay = /** @type {Element} */ (record.target);
+    const own = changed.get(overlay) || [];
+    // Again at the end: the last write counts.
+    changed.delete(overlay);
+    changed.set(overlay, [...own, record]);
+  }
+  // What closes goes first, so that the focus is back in the page.
+  for (const overlay of [...changed.keys()]) {
+    if (overlay.matches("[open], .sm-drawer--open")) continue;
+    runFollower(changed, overlay);
+    // A modal inside it would lock the page, and nobody would see it.
+    for (const inner of overlay.querySelectorAll("dialog[open]")) {
+      if (openFollowers.has(inner) && inner.matches(":modal")) {
+        /** @type {HTMLDialogElement} */ (inner).close("");
+      }
+    }
+  }
+  runInOrder(changed);
+}
+
 /**
  * A re-render of the server may remove `open` from a modal. The browser then
  * hides it and keeps it modal: the page stays inert and `close()` does nothing.
  * Set `open` again and close it, so `close` fires and the focus returns once.
  * @param {HTMLDialogElement} dialog
- * @param {AbortSignal} signal
  */
-function closeWhenOpenIsRemoved(dialog, signal) {
-  if (typeof MutationObserver !== "function") return;
-  const observer = new MutationObserver(() => {
-    if (dialog.hasAttribute("open") || !dialog.matches(":modal")) return;
-    dialog.setAttribute("open", "");
-    // No value: an earlier one would say that the user chose it again.
-    dialog.close("");
+function closeIfOpenIsRemoved(dialog) {
+  if (dialog.hasAttribute("open")) return;
+  shownInPlace.delete(dialog);
+  if (!dialog.matches(":modal")) return;
+  dialog.setAttribute("open", "");
+  // No value: an earlier one would say that the user chose it again.
+  dialog.close("");
+}
+
+/**
+ * A dialog or modal sheet follows a written `open`: it becomes modal, as with a
+ * trigger. `show()` of the application keeps it in place.
+ * @param {{ _returnFocus: HTMLElement | null, _followed: FollowedLink | null }} host
+ * @param {HTMLDialogElement} dialog
+ * @param {AbortSignal} signal
+ * @param {() => void} show Calls `showModal()` and puts the focus.
+ */
+function followWrittenOpen(host, dialog, signal, show) {
+  watchWrites(dialog, "show", signal, () => shownInPlace.add(dialog));
+  watchWrites(dialog, "close", signal, () => shownInPlace.delete(dialog));
+  const before = focusBefore(dialog, signal);
+  followOpen(dialog, signal, ["open"], () => {
+    if (!dialog.hasAttribute("open")) {
+      closeIfOpenIsRemoved(dialog);
+    } else if (waitsForModal(dialog)) {
+      host._returnFocus = before();
+      host._followed = null;
+      showWrittenOpen(dialog, show);
+    }
   });
-  observer.observe(dialog, { attributeFilter: ["open"] });
-  signal.addEventListener("abort", () => observer.disconnect());
+}
+
+/**
+ * It has `open` and should become modal now. In a hidden place it waits.
+ * @param {HTMLDialogElement} dialog
+ */
+function waitsForModal(dialog) {
+  if (
+    !dialog.open ||
+    typeof dialog.showModal !== "function" ||
+    !dialog.isConnected ||
+    dialog.matches(":modal") ||
+    shownInPlace.has(dialog)
+  ) {
+    return false;
+  }
+  if (placeIsShown(dialog)) return true;
+  waiting.add(dialog);
+  return false;
+}
+
+/**
+ * Removing the attribute first fires no `close` event.
+ * @param {HTMLDialogElement} dialog
+ * @param {() => void} show
+ * @returns {boolean} Whether the focus still needs its first place.
+ */
+function showWrittenOpen(dialog, show) {
+  const before = document.activeElement;
+  dialog.removeAttribute("open");
+  try {
+    show();
+  } catch (error) {
+    // It stays as it was written, and is not tried again.
+    dialog.setAttribute("open", "");
+    shownInPlace.add(dialog);
+    console.warn(error);
+    return false;
+  }
+  if (before instanceof HTMLElement && dialog.contains(before)) {
+    // The application, or the user, put the focus there.
+    before.focus({ preventScroll: true });
+    return false;
+  }
+  return true;
 }
 
 /**
  * A dialog that the server rendered open becomes modal at once; only the focus
- * waits a microtask. Removing the attribute first fires no `close` event.
+ * waits a microtask.
  * @param {HTMLDialogElement} dialog
  * @param {AbortSignal} signal
  * @param {() => void} show Calls `showModal()`.
  * @param {() => void} focusStart Puts the first focus.
  */
 function makeServerOpenModal(dialog, signal, show, focusStart) {
-  const waits = () =>
-    dialog.open &&
-    typeof dialog.showModal === "function" &&
-    dialog.isConnected &&
-    !dialog.matches(":modal");
-  if (!waits()) return;
+  if (!waitsForModal(dialog)) return;
   // Inside another server-open dialog that is not modal yet: that one goes
   // first, or it would cover this one.
   const outer = dialog.parentElement?.closest("dialog[open]");
   if (outer && !outer.matches(":modal")) {
     queueMicrotask(() => {
-      if (!signal.aborted && waits()) showServerOpen(dialog, signal, show, focusStart);
+      if (!signal.aborted && waitsForModal(dialog)) showServerOpen(dialog, signal, show, focusStart);
     });
     return;
   }
@@ -1203,21 +1583,7 @@ function makeServerOpenModal(dialog, signal, show, focusStart) {
  * @param {() => void} focusStart
  */
 function showServerOpen(dialog, signal, show, focusStart) {
-  const before = document.activeElement;
-  dialog.removeAttribute("open");
-  try {
-    show();
-  } catch (error) {
-    // It stays as the server rendered it.
-    dialog.setAttribute("open", "");
-    console.warn(error);
-    return;
-  }
-  if (before instanceof HTMLElement && dialog.contains(before)) {
-    // The application, or the user, put the focus there.
-    before.focus({ preventScroll: true });
-    return;
-  }
+  if (!showWrittenOpen(dialog, show)) return;
   // The groups inside upgrade after this element, and would take a focused item
   // for their Tab stop. A focus on the dialog or on its scroll box stays.
   const first = document.activeElement;
@@ -1439,16 +1805,46 @@ function movesToTarget(link) {
 }
 
 /**
+ * The control that opened an overlay that closed.
+ * @type {WeakMap<Element, HTMLElement>}
+ */
+const openers = new WeakMap();
+
+/**
+ * The control that gets the focus back. One inside an overlay that closed
+ * meanwhile stands for the control that opened that overlay.
+ * @param {HTMLElement | null} opener
+ */
+function shownOpener(opener) {
+  const seen = new Set();
+  for (let el = opener; el; ) {
+    const closed = el.isConnected
+      ? el.closest("dialog:not([open]), .sm-sheet[hidden], .sm-drawer:not(.sm-drawer--open)")
+      : el;
+    if (!closed) return el;
+    let host = closed.parentElement;
+    const openerOf = () => (host ? /** @type {any} */ (host)._returnFocus || openers.get(host) : null);
+    while (host && !openerOf()) host = host.parentElement;
+    if (!host || seen.has(host)) return opener;
+    seen.add(host);
+    el = openerOf();
+  }
+  return null;
+}
+
+/**
  * Return the focus to the trigger of an overlay that closed. After a link it
  * does not undo what the browser or the application did meanwhile.
- * @param {{ _returnFocus: HTMLElement | null, _followed: FollowedLink | null }} overlay
+ * @param {Element & { _returnFocus: HTMLElement | null, _followed: FollowedLink | null }} overlay
+ * @param {boolean} [move] False only forgets the trigger.
  */
-function returnFocusOf(overlay) {
-  const trigger = overlay._returnFocus;
+function returnFocusOf(overlay, move = true) {
+  if (overlay._returnFocus) openers.set(overlay, overlay._returnFocus);
+  const trigger = shownOpener(overlay._returnFocus);
   const followed = overlay._followed;
   overlay._returnFocus = null;
   overlay._followed = null;
-  if (!trigger?.isConnected) return;
+  if (!move || !trigger?.isConnected) return;
   if (!followed) {
     trigger.focus();
     return;
@@ -1507,13 +1903,13 @@ export class SurfaceDialogElement extends SurfaceElement {
     }
 
     readScrollLockAtUpgrade();
-    closeWhenOpenIsRemoved(dialog, signal);
     const showModal = () => {
       readScrollLock();
       dialog.showModal();
       focusDialogStart(dialog);
       syncFits();
     };
+    followWrittenOpen(this, dialog, signal, showModal);
 
     const openDialog = (trigger) => {
       this._returnFocus = trigger instanceof HTMLElement ? trigger : null;
@@ -1610,7 +2006,14 @@ export class SurfaceDialogElement extends SurfaceElement {
       { signal }
     );
 
-    dialog.addEventListener("close", () => returnFocusOf(this), { signal });
+    dialog.addEventListener(
+      "close",
+      () => {
+        // Opened again before this event arrived.
+        if (!dialog.open) returnFocusOf(this);
+      },
+      { signal }
+    );
     // `close()` sends its event later; the dialog may be gone from the host then.
     this._settle = () => {
       if (!dialog.open) returnFocusOf(this);
@@ -1703,6 +2106,38 @@ export class SurfaceTabsElement extends SurfaceElement {
       }
     }
 
+    /** The class and the panel say the same as `aria-selected`. */
+    const showTab = (tab, selected) => {
+      tab.classList.toggle("sm-tabs__tab--active", selected);
+      const panel = document.getElementById(tab.getAttribute("aria-controls") || "");
+      if (panel) panel.hidden = !selected;
+    };
+
+    // The application selects a tab. It may write only the new one.
+    const what = { attributeFilter: ["aria-selected"], subtree: true };
+    const ownWrites = followHost(tablist, signal, what, (records) => {
+      const tabs = allTabs();
+      const isSelected = (tab) => tab.getAttribute("aria-selected") === "true";
+      const written = records
+        .map(({ target }) => /** @type {Element} */ (target))
+        .filter((tab) => tabs.includes(tab) && isSelected(tab));
+      const selected = written.at(-1) || tabs.find(isSelected);
+      const focused = document.activeElement;
+      const panel = tabs
+        .map((tab) => document.getElementById(tab.getAttribute("aria-controls") || ""))
+        .find((el) => el?.contains(focused));
+      for (const tab of tabs) {
+        if (tab !== selected && isSelected(tab)) tab.setAttribute("aria-selected", "false");
+        // Without a selected tab the Tab stop stays where it is.
+        if (selected && !isDisabledEl(selected)) tab.setAttribute("tabindex", tab === selected ? "0" : "-1");
+        showTab(tab, tab === selected);
+      }
+      // The browser would drop a focus in the panel that is hidden now.
+      if (panel?.hidden && selected instanceof HTMLElement) {
+        selected.focus({ preventScroll: true });
+      }
+    });
+
     const activateTab = (targetTab, shouldFocus) => {
       if (isDisabledEl(targetTab)) return;
       const tabs = allTabs();
@@ -1710,16 +2145,9 @@ export class SurfaceTabsElement extends SurfaceElement {
         const selected = tab === targetTab;
         tab.setAttribute("aria-selected", selected ? "true" : "false");
         tab.setAttribute("tabindex", selected ? "0" : "-1");
-        tab.classList.toggle("sm-tabs__tab--active", selected);
-
-        const panelId = tab.getAttribute("aria-controls");
-        if (panelId) {
-          const panel = document.getElementById(panelId);
-          if (panel) {
-            panel.hidden = !selected;
-          }
-        }
+        showTab(tab, selected);
       }
+      ownWrites();
       if (shouldFocus && targetTab instanceof HTMLElement) {
         targetTab.focus();
       }
@@ -1916,9 +2344,12 @@ export class SurfaceTableElement extends SurfaceElement {
     this._cell = null;
     /** @type {number | null} The column of the last move up or down. */
     this._column = null;
+    /** @type {(() => void) | null} Rows came or went. */
+    this._followRows = null;
   }
 
   mount(signal) {
+    this._followRows = null;
     this._bindSelection(signal);
     const table = this.querySelector("table");
     const wrapper = table?.closest(".sm-table");
@@ -2002,6 +2433,66 @@ export class SurfaceTableElement extends SurfaceElement {
     );
 
     syncSelectAll();
+
+    // The application writes `checked` of a row, or `aria-selected`. When both
+    // changed in one task, the checkbox wins.
+    /** @type {Set<HTMLInputElement>} */
+    const written = new Set();
+    const boxOf = (/** @type {Element} */ row) =>
+      /** @type {HTMLInputElement | null} */ (
+        row.querySelector(':scope > [data-sm-row-select] input[type="checkbox"]')
+      );
+    const settle = (/** @type {MutationRecord[]} */ records) => {
+      for (const { target, attributeName } of records) {
+        if (attributeName === "checked" && boxes.has(target)) written.add(/** @type {any} */ (target));
+      }
+      for (const { target, attributeName } of records) {
+        if (attributeName !== "aria-selected" || !(target instanceof HTMLTableRowElement)) continue;
+        const box = boxOf(target);
+        if (!box || !boxes.has(box) || written.has(box)) continue;
+        const selected = target.getAttribute("aria-selected") === "true";
+        const shown = target.classList.contains("sm-table__row--selected");
+        if (box.checked === selected && shown === selected) continue;
+        if (box.checked !== selected) box.checked = selected;
+        written.add(box);
+      }
+      if (!written.size) return;
+      for (const box of written) {
+        if (this.contains(box)) syncRowVisual(box);
+      }
+      written.clear();
+      syncSelectAll();
+    };
+    const what = { attributeFilter: ["checked", "aria-selected"], subtree: true };
+    followHost(this, signal, what, settle);
+
+    /** @type {Map<Node, AbortController>} The checkboxes whose writes are seen. */
+    const boxes = new Map();
+    this._followRows = () => {
+      const now = new Set(this.querySelectorAll('tbody [data-sm-row-select] input[type="checkbox"]'));
+      for (const [box, gone] of boxes) {
+        if (now.has(/** @type {Element} */ (box))) continue;
+        gone.abort();
+        boxes.delete(box);
+      }
+      for (const box of now) {
+        if (boxes.has(box)) continue;
+        const gone = new AbortController();
+        boxes.set(box, gone);
+        watchWrites(box, "checked", gone.signal, () => {
+          written.add(/** @type {HTMLInputElement} */ (box));
+          queueMicrotask(() => {
+            if (!signal.aborted) settle([]);
+          });
+        });
+      }
+    };
+    this._followRows();
+    signal.addEventListener("abort", () => boxes.forEach((gone) => gone.abort()), { once: true });
+  }
+
+  contentChanged() {
+    this._followRows?.();
   }
 
   /**
@@ -2353,9 +2844,26 @@ export class SurfaceDrawerElement extends SurfaceElement {
       drawer.classList.toggle("sm-drawer--open", open);
       drawer.setAttribute("data-sm-open", open ? "true" : "false");
       syncToggleAttrs(open);
+      ownWrites?.(open);
     };
 
-    const returnFocus = () => returnFocusOf(this);
+    // The application, or a re-render of the server, opens or closes a standard
+    // drawer. The focus moves only out of a drawer that closed.
+    const before = focusBefore(drawer, signal);
+    const ownWrites = modal
+      ? null
+      : followStandard(drawer, signal, ["class", "data-sm-open"], "sm-drawer--open", (open) => {
+          const inside = drawer.contains(document.activeElement);
+          if (open) {
+            this._returnFocus = before();
+            this._followed = null;
+            openedByHost.add(this);
+          }
+          mark(open);
+          if (!open) returnFocusOf(this, inside);
+        });
+
+    const returnFocus = (move = true) => returnFocusOf(this, move);
 
     const focusStart = () => {
       if (modal) focusDialogStart(modal, '[aria-current="page"][href]');
@@ -2383,6 +2891,10 @@ export class SurfaceDrawerElement extends SurfaceElement {
       } else if (modal.matches(":modal")) {
         // The application called showModal() on a drawer that was hidden.
         if (!modal.contains(document.activeElement)) focusStart();
+      } else if (!placeIsShown(modal)) {
+        // It waits. With `open` it gets a box when its place is shown.
+        if (!modal.open) modal.setAttribute("open", "");
+        waiting.add(modal);
       } else if (modal.open) {
         // The server rendered it open.
         makeServerOpenModal(modal, signal, show, focusStart);
@@ -2396,14 +2908,16 @@ export class SurfaceDrawerElement extends SurfaceElement {
       if (next && !isOpen()) {
         this._returnFocus = trigger instanceof HTMLElement ? trigger : null;
         this._followed = null;
+        openedByHost.delete(this);
       }
       if (modal) {
         follow(next);
         return;
       }
       const wasOpen = isOpen();
+      const move = !openedByHost.has(this) || !focusOutside(drawer);
       mark(next);
-      if (!next && wasOpen) returnFocus();
+      if (!next && wasOpen) returnFocus(move);
     };
 
     syncToggleAttrs(isOpen());
@@ -2466,7 +2980,6 @@ export class SurfaceDrawerElement extends SurfaceElement {
     if (!modal) return;
 
     readScrollLockAtUpgrade();
-    closeWhenOpenIsRemoved(modal, signal);
     modal.addEventListener(
       "cancel",
       (event) => closeInnerOverlayOnCancel(modal, event),
@@ -2496,32 +3009,32 @@ export class SurfaceDrawerElement extends SurfaceElement {
 
     // The application, or a re-render of the server, changes the class,
     // `data-sm-open` or `open`. Only a net change counts.
-    if (typeof MutationObserver === "function") {
-      const observer = new MutationObserver((records) => {
-        const before = new Map();
-        for (const { attributeName, oldValue } of records) {
-          if (!before.has(attributeName)) before.set(attributeName, oldValue);
-        }
-        let next = null;
-        if (before.has("open") && before.get("open") === null && modal.open) {
-          next = true;
-        }
-        const value = modal.getAttribute("data-sm-open");
-        if (before.has("data-sm-open") && before.get("data-sm-open") !== value) {
-          next = value === "true";
-        }
-        const classes = (before.get("class") || "").split(/\s+/);
-        if (before.has("class") && classes.includes("sm-drawer--open") !== isOpen()) {
-          next = isOpen();
-        }
-        if (next !== null) follow(next);
-      });
-      observer.observe(modal, {
-        attributeFilter: ["class", "data-sm-open", "open"],
-        attributeOldValue: true,
-      });
-      signal.addEventListener("abort", () => observer.disconnect());
-    }
+    followOpen(modal, signal, ["class", "data-sm-open", "open"], (records) => {
+      closeIfOpenIsRemoved(modal);
+      const old = new Map();
+      for (const { attributeName, oldValue } of records) {
+        if (!old.has(attributeName)) old.set(attributeName, oldValue);
+      }
+      // No records: it waited for its place.
+      let next = records.length ? null : modal.open || null;
+      if (old.has("open") && old.get("open") === null && modal.open) {
+        next = true;
+      }
+      const value = modal.getAttribute("data-sm-open");
+      if (old.has("data-sm-open") && old.get("data-sm-open") !== value) {
+        next = value === "true";
+      }
+      const classes = (old.get("class") || "").split(/\s+/);
+      if (old.has("class") && classes.includes("sm-drawer--open") !== isOpen()) {
+        next = isOpen();
+      }
+      if (next === null) return;
+      if (next && !modal.matches(":modal")) {
+        this._returnFocus = before();
+        this._followed = null;
+      }
+      follow(next);
+    });
 
     if (isOpen() || modal.open) follow(true);
   }
@@ -2564,6 +3077,7 @@ export class SurfaceSnackbarElement extends SurfaceElement {
       if (snackbar.hidden) return;
       snackbar.hidden = true;
       snackbar.classList.remove("sm-snackbar--open");
+      ownWrites();
       snackbar.dispatchEvent(new Event("close"));
     };
 
@@ -2594,6 +3108,15 @@ export class SurfaceSnackbarElement extends SurfaceElement {
     snackbar.addEventListener("focusin", clearTimer, { signal });
     snackbar.addEventListener("pointerleave", startTimer, { signal });
     snackbar.addEventListener("focusout", startTimer, { signal });
+
+    // The application shows it again, or hides it. That fires no `close`: a page
+    // that shows its next message there would skip one.
+    const ownWrites = followHost(snackbar, signal, { attributeFilter: ["hidden"] }, (records) => {
+      // Hidden and shown again in one task is a new message: its time starts.
+      if (snackbar.hidden ? wasHidden(records) : records.every(({ oldValue }) => oldValue === null)) return;
+      snackbar.classList.toggle("sm-snackbar--open", !snackbar.hidden);
+      startTimer();
+    });
 
     startTimer();
   }
@@ -3301,51 +3824,131 @@ function attachScrollColumn(column, { signal, selected, isLocked, pick }) {
   return { show, isScrolling };
 }
 
+/** The objects that `watchWrites` puts between an element and its prototype. */
+const watchLayers = new WeakSet();
+
+/**
+ * The setters that `watchWrites` puts on an element itself, with the one below.
+ * @type {WeakMap<Function, Function>}
+ */
+const watchSetters = new WeakMap();
+
+/**
+ * A property that calls `after` after each write or call.
+ * @param {PropertyDescriptor} found
+ * @param {() => void} after
+ * @returns {PropertyDescriptor}
+ */
+function watchedProperty(found, after) {
+  const { get, set, value: method, enumerable } = found;
+  if (set) {
+    const watched = function (/** @type {unknown} */ value) {
+      set.call(this, value);
+      after();
+    };
+    watchSetters.set(watched, set);
+    return {
+      configurable: true,
+      enumerable,
+      get() {
+        return get?.call(this);
+      },
+      set: watched,
+    };
+  }
+  return {
+    configurable: true,
+    enumerable,
+    writable: true,
+    value(/** @type {unknown[]} */ ...args) {
+      const result = method.apply(this, args);
+      after();
+      return result;
+    },
+  };
+}
+
 /**
  * Call `after` when a script writes the property or calls the method of this
  * one element: neither fires an event. A frozen element, or an own property
  * that cannot be redefined, stays as it is: its writes are not seen.
+ *
+ * The element itself gets no property, because React then leaves its own one
+ * out and hears each change twice. React puts it there when it takes over the
+ * HTML of the server. That one is watched once the attribute is written or the
+ * user comes to the control.
  */
 function watchWrites(el, name, signal, after) {
-  const own = Object.getOwnPropertyDescriptor(el, name);
-  let found = own;
-  for (let from = el; !found && (from = Object.getPrototypeOf(from)); ) {
+  const run = () => {
+    if (!signal.aborted) after();
+  };
+  const watchable = (/** @type {PropertyDescriptor | undefined} */ found) =>
+    found && (found.set || typeof found.value === "function");
+
+  /** @type {Function | undefined} */
+  let mine;
+  const watchOwn = () => {
+    const own = Object.getOwnPropertyDescriptor(el, name);
+    if (!own || !watchable(own)) return;
+    // Another watcher may have wrapped this one.
+    for (let set = own.set && /** @type {Function | undefined} */ (own.set); set; set = watchSetters.get(set)) {
+      if (set === mine) return;
+    }
+    const watched = watchedProperty(own, run);
+    try {
+      Object.defineProperty(el, name, watched);
+    } catch (_error) {
+      return;
+    }
+    mine = watched.set;
+    signal.addEventListener(
+      "abort",
+      () => {
+        const now = Object.getOwnPropertyDescriptor(el, name);
+        // Another script may have wrapped this one since.
+        if (now && now.set === watched.set && now.value === watched.value) Object.defineProperty(el, name, own);
+      },
+      { once: true }
+    );
+  };
+
+  if (Object.hasOwn(el, name)) {
+    watchOwn();
+    return;
+  }
+  const base = Object.getPrototypeOf(el);
+  let found;
+  for (let from = base; from && !found; from = Object.getPrototypeOf(from)) {
     found = Object.getOwnPropertyDescriptor(from, name);
   }
-  if (!found || !(found.set || typeof found.value === "function")) return;
-  const wrapped = { configurable: true, enumerable: found.enumerable };
-  if (found.set) {
-    wrapped.get = function () {
-      return found.get.call(this);
-    };
-    wrapped.set = function (value) {
-      found.set.call(this, value);
-      if (!signal.aborted) after();
-    };
-  } else {
-    wrapped.writable = true;
-    wrapped.value = function (...args) {
-      const result = found.value.apply(this, args);
-      if (!signal.aborted) after();
-      return result;
-    };
-  }
+  if (!found || !watchable(found)) return;
+  const layer = Object.create(base, { [name]: watchedProperty(found, run) });
   try {
-    Object.defineProperty(el, name, wrapped);
+    Object.setPrototypeOf(el, layer);
   } catch (_error) {
     return;
   }
+  watchLayers.add(layer);
   signal.addEventListener(
     "abort",
     () => {
-      const now = Object.getOwnPropertyDescriptor(el, name);
-      // Another script may have wrapped this one since.
-      if (now?.set !== wrapped.set || now?.value !== wrapped.value) return;
-      if (own) Object.defineProperty(el, name, own);
-      else delete el[name];
+      delete layer[name];
+      // One below another goes when that one goes.
+      for (
+        let top = Object.getPrototypeOf(el);
+        watchLayers.has(top) && !Reflect.ownKeys(top).length;
+        top = Object.getPrototypeOf(el)
+      ) {
+        Object.setPrototypeOf(el, Object.getPrototypeOf(top));
+      }
     },
     { once: true }
   );
+  if (!found.set) return;
+  for (const type of ["focusin", "pointerdown"]) {
+    el.addEventListener(type, watchOwn, { signal, capture: true });
+  }
+  followHost(el, signal, { attributeFilter: ["value", "checked"] }, watchOwn);
 }
 
 /**
@@ -4130,11 +4733,35 @@ export class SurfaceSheetElement extends SurfaceElement {
           dlg.setAttribute("open", "");
         }
       } else {
-        if (sheet instanceof HTMLElement) sheet.hidden = false;
-        sheet.classList.add("sm-sheet--open");
-        sheet.setAttribute("data-sm-open", "true");
+        openedByHost.delete(this);
+        markStandard(true);
       }
     };
+
+    const markStandard = (/** @type {boolean} */ open) => {
+      if (sheet instanceof HTMLElement) sheet.hidden = !open;
+      sheet.classList.toggle("sm-sheet--open", open);
+      sheet.setAttribute("data-sm-open", open ? "true" : "false");
+      ownWrites?.(open);
+    };
+
+    // The application opens or closes a standard sheet. The focus moves only out
+    // of a sheet that closed.
+    const before = isModal ? null : focusBefore(sheet, signal);
+    const ownWrites = !before
+      ? null
+      : followStandard(sheet, signal, ["class", "data-sm-open", "hidden"], "sm-sheet--open", (open) => {
+          const inside = sheet.contains(document.activeElement);
+          if (open) {
+            this._returnFocus = before();
+            this._followed = null;
+            openedByHost.add(this);
+          }
+          markStandard(open);
+          if (open) return;
+          sheet.dispatchEvent(new Event("close"));
+          returnFocusOf(this, inside);
+        });
 
     const closeSheet = (reason) => {
       if (isModal) {
@@ -4148,13 +4775,12 @@ export class SurfaceSheetElement extends SurfaceElement {
           dlg.dispatchEvent(new Event("close"));
         }
       } else {
-        sheet.classList.remove("sm-sheet--open");
-        sheet.setAttribute("data-sm-open", "false");
-        if (sheet instanceof HTMLElement) sheet.hidden = true;
+        const move = !openedByHost.has(this) || !focusOutside(sheet);
+        markStandard(false);
         sheet.dispatchEvent(new Event("close"));
         // After a link: once the click is done, as for a modal sheet.
-        if (this._followed) setTimeout(() => returnFocusOf(this));
-        else returnFocusOf(this);
+        if (this._followed) setTimeout(() => returnFocusOf(this, move));
+        else returnFocusOf(this, move);
       }
     };
 
@@ -4217,18 +4843,14 @@ export class SurfaceSheetElement extends SurfaceElement {
     if (isModal) {
       const dlg = /** @type {HTMLDialogElement} */ (sheet);
       readScrollLockAtUpgrade();
-      closeWhenOpenIsRemoved(dlg, signal);
-      makeServerOpenModal(
-        dlg,
-        signal,
-        () => {
-          sheet.classList.add("sm-sheet--open");
-          readScrollLock();
-          dlg.showModal();
-          focusDialogStart(dlg);
-        },
-        () => focusDialogStart(dlg)
-      );
+      const show = () => {
+        sheet.classList.add("sm-sheet--open");
+        readScrollLock();
+        dlg.showModal();
+        focusDialogStart(dlg);
+      };
+      followWrittenOpen(this, dlg, signal, show);
+      makeServerOpenModal(dlg, signal, show, () => focusDialogStart(dlg));
       sheet.addEventListener(
         "cancel",
         (event) => closeInnerOverlayOnCancel(sheet, event),
@@ -4250,6 +4872,8 @@ export class SurfaceSheetElement extends SurfaceElement {
         () => {
           // Closed in the middle of a drag: it opens again at its place.
           drag?.reset();
+          // Opened again before this event arrived.
+          if (dlg.open) return;
           sheet.classList.remove("sm-sheet--open");
           returnFocusOf(this);
         },
@@ -5741,7 +6365,11 @@ export class SurfaceDatePickerElement extends SurfaceElement {
     if (isModal) {
       const dlg = /** @type {HTMLDialogElement} */ (panel);
       readScrollLockAtUpgrade();
-      closeWhenOpenIsRemoved(dlg, signal);
+      // No records: the server rendered it open in a place that was hidden.
+      followOpen(dlg, signal, ["open"], (records) => {
+        if (records.length) closeIfOpenIsRemoved(dlg);
+        else openFromServer();
+      });
       // Opened without `setOpen`: by `showModal()` or `open` of the application.
       if (confirms && typeof MutationObserver === "function") {
         const opened = new MutationObserver(() => {
@@ -5766,13 +6394,15 @@ export class SurfaceDatePickerElement extends SurfaceElement {
         },
         { signal }
       );
-      makeServerOpenModal(dlg, signal, showModal, () => {
-        focusDay();
-        // Every day is out of range: the first control.
-        if (!dlg.contains(document.activeElement) || document.activeElement === dlg) {
-          focusDialogStart(dlg);
-        }
-      });
+      const openFromServer = () =>
+        makeServerOpenModal(dlg, signal, showModal, () => {
+          focusDay();
+          // Every day is out of range: the first control.
+          if (!dlg.contains(document.activeElement) || document.activeElement === dlg) {
+            focusDialogStart(dlg);
+          }
+        });
+      openFromServer();
     }
 
     toggle.addEventListener(
