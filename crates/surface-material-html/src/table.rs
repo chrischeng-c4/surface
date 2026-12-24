@@ -150,6 +150,8 @@ pub struct TableOptions<'a, H: Host> {
     pub show_caption: bool,
     pub density: TableDensity,
     pub selectable: bool,
+    /// Cell focus with arrow keys, see [`TableOptions::grid`].
+    pub grid: bool,
     pub select_all_label: &'a str,
     pub select_all: Option<H::Slot>,
     pub columns: Vec<TableColumn<'a, H>>,
@@ -168,6 +170,7 @@ impl<'a, H: Host> TableOptions<'a, H> {
             show_caption: false,
             density: TableDensity::Comfortable,
             selectable: false,
+            grid: false,
             select_all_label: "Select all rows",
             select_all: None,
             columns: Vec::new(),
@@ -191,6 +194,15 @@ impl<'a, H: Host> TableOptions<'a, H> {
 
     pub fn selectable(mut self, selectable: bool) -> Self {
         self.selectable = selectable;
+        self
+    }
+
+    /// Move the focus from cell to cell with the arrow keys, with one Tab stop
+    /// for the table. It writes `data-sm-grid` on the scroll region.
+    /// `<surface-table>` sets `role="grid"` when it upgrades, so without the
+    /// script the table stays a native one. The default is `false`.
+    pub fn grid(mut self, grid: bool) -> Self {
+        self.grid = grid;
         self
     }
 
@@ -420,6 +432,9 @@ pub fn table<H: Host>(options: TableOptions<'_, H>) -> Option<Node<H>> {
         .attr("role", "region")
         .attr("aria-label", options.caption.to_owned())
         .attr("tabindex", "0");
+    if options.grid {
+        wrapper = wrapper.flag("data-sm-grid", true);
+    }
     wrapper.push_density(options.scale_density);
     wrapper.push_data_attrs(options.data_attrs)?;
     wrapper.push_child(table_el.into_node());
