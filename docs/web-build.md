@@ -67,6 +67,40 @@ keeps the last good build and the page shows the error at the bottom. The
 reload client uses server-sent events on `/__surface/events`. It is only
 added to pages served by `web dev`, never to built files.
 
+## Stack of a dev build
+
+rustc gives a wasm module a stack of 1 MiB. Without optimization the functions
+that build a view keep each part of it in its own stack slot, so their frames
+are several times larger than in a release build. The gallery needs more than
+1 MiB then, and the browser reports `memory access out of bounds` (#513). The
+stack lies below the static data, so an overflow stops with that error. It does
+not overwrite data.
+
+Every `--dev` build, `web dev` too, therefore links with a stack of 4 MiB:
+`cargo rustc … -- -C link-arg=-zstack-size=4194304`. The flag goes only to
+the crate of the app, so the dependencies are not built again. A release build
+keeps 1 MiB.
+
+Measured on 2026-12-24 with rustc 1.100.0 and Chrome 159 on Apple M5 Ultra, at
+960 × 7000 CSS pixels. Each of the 137 pages was loaded fresh: the 4 sections,
+the demos, and the controls named `show`, `open` or `opener` in them, such as
+dialogs and menus. The stack was filled with a fixed byte, and the lowest changed
+byte gives the peak. A slot that a function reserves but does not write is not
+seen, so each peak is a lower bound: the real one can be up to a few tens of KiB higher.
+Typing, other window sizes and longer use were not measured.
+
+| Build of the gallery | Largest frame, `Gallery::view` | Highest peak at the start | Highest peak | Of its stack |
+| --- | ---: | ---: | ---: | ---: |
+| `--dev`, measured with 8 MiB | 467,440 bytes | 912 KiB | 1,184 KiB | 29% of 4 MiB |
+| `wasm-release`, without wasm-opt | 124,768 bytes | 281 KiB | 281 KiB | 27% of 1 MiB |
+
+14 of the 137 pages of the dev build need more than 1 MiB: the navigation
+drawer, the text fields, the typography families and the adaptive navigation.
+The release row did not go through wasm-opt.
+
+An app outside this repository that builds with the dev profile sets its own
+stack, see [web-embed.md](web-embed.md#what-the-page-must-do).
+
 ## Serving
 
 `cargo xtask web serve <app>` serves a built package. It uses the
