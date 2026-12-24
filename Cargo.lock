@@ -4054,6 +4054,7 @@ dependencies = [
  "surface-platform",
  "syn 2.0.119",
  "toml",
+ "ttf-parser 0.21.1",
  "wasm-bindgen",
  "web-sys",
 ]

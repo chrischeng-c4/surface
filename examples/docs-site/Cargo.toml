@@ -40,6 +40,8 @@ pulldown-cmark = { version = "0.13", default-features = false, features = ["html
 quote = "1"
 syn = { version = "2", features = ["full"] }
 toml = "0.8"
+# The version that the text stack uses.
+ttf-parser = "0.21.1"
 
 [lints]
 workspace = true
