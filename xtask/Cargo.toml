@@ -16,5 +16,14 @@ sha2 = "0.10"
 surface-material-html.workspace = true
 surface-material-tokens.workspace = true
 
+[dev-dependencies]
+# The tests of the small script read it as a syntax tree. Same version as above.
+oxc_allocator = "=0.152.0"
+oxc_ast = "=0.152.0"
+oxc_ast_visit = "=0.152.0"
+oxc_parser = { version = "=0.152.0", default-features = false }
+oxc_semantic = "=0.152.0"
+oxc_span = "=0.152.0"
+
 [lints]
 workspace = true

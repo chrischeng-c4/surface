@@ -16,6 +16,7 @@ mod material_css;
 mod material_tokens;
 mod provenance;
 mod serve;
+mod small_js;
 mod tools;
 mod web_build;
 mod workspace;

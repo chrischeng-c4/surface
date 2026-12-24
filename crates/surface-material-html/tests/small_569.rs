@@ -1,4 +1,6 @@
-//! The small copies of the style sheet and the script (issue 569).
+//! The small copies of the style sheet and the script (issue 569). The tests of
+//! the script itself are in `xtask/src/small_js/tests.rs` (issue 616), because
+//! its tool must not become a dependency of this crate.
 
 use surface_material_html::small::{small_css, small_js};
 use surface_material_html::{
@@ -19,15 +21,11 @@ fn js(cases: &[(&str, &str)]) {
 }
 
 #[test]
-fn the_small_files_match_the_full_files() {
+fn the_small_style_sheet_matches_the_full_one() {
     // `assert_eq!` would print both files.
     assert!(
         COMBINED_MIN_CSS == small_css(COMBINED_CSS),
         "surface-material.min.css is stale; run `cargo xtask material-css`"
-    );
-    assert!(
-        ELEMENTS_MIN_JS == small_js(ELEMENTS_JS),
-        "surface-elements.min.js is stale; run `cargo xtask material-css`"
     );
 }
 
@@ -47,18 +45,6 @@ fn the_first_line_of_the_small_style_sheet_names_the_version() {
         "{first}"
     );
     assert_eq!(COMBINED_MIN_CSS.matches("/*").count(), 1);
-}
-
-#[test]
-fn the_small_script_has_the_same_exports() {
-    let exports = |js: &str| -> Vec<String> {
-        js.lines()
-            .filter(|line| line.starts_with("export "))
-            .map(str::to_owned)
-            .collect()
-    };
-    assert!(!exports(ELEMENTS_JS).is_empty());
-    assert_eq!(exports(ELEMENTS_MIN_JS), exports(ELEMENTS_JS));
 }
 
 #[test]

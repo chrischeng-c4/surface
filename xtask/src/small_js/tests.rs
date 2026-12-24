@@ -1,0 +1,390 @@
+use std::collections::BTreeSet;
+
+use oxc_allocator::Allocator;
+use oxc_ast::{ast::*, AstKind};
+use oxc_ast_visit::Visit;
+use oxc_parser::{ParseOptions, Parser};
+use oxc_semantic::{Scoping, SemanticBuilder};
+use oxc_span::SourceType;
+use surface_material_html::{ELEMENTS_JS, ELEMENTS_MIN_JS};
+
+use super::*;
+use crate::workspace::Workspace;
+
+fn small(js: &str) -> String {
+    small_js(js).unwrap_or_else(|error| panic!("{js:?}: {error:#}"))
+}
+
+/// Reads `js` and gives its program and its scopes to `read`.
+fn parsed<T>(js: &str, read: impl FnOnce(&Program<'_>, &Scoping) -> T) -> T {
+    let allocator = Allocator::default();
+    let options = ParseOptions {
+        preserve_parens: false,
+        ..ParseOptions::default()
+    };
+    let parsed = Parser::new(&allocator, js, SourceType::mjs())
+        .with_options(options)
+        .parse();
+    assert!(parsed.diagnostics.is_empty(), "cannot read {js:?}");
+    let scoping = SemanticBuilder::new()
+        .build(&parsed.program)
+        .semantic
+        .into_scoping();
+    read(&parsed.program, &scoping)
+}
+
+/// All that a script does, in order, without its local names: each node with its
+/// names, texts, numbers and operators. A local name counts as the number of the
+/// variable that it stands for, and a global name as itself. Two scripts with the
+/// same list differ in local names, spaces, comments and quotes only.
+fn shape(js: &str) -> Vec<String> {
+    parsed(js, |program, scoping| {
+        let mut shape = Shape {
+            scoping,
+            plain_text: false,
+            list: Vec::new(),
+        };
+        shape.visit_program(program);
+        shape.list
+    })
+}
+
+struct Shape<'s> {
+    scoping: &'s Scoping,
+    /// Inside a template literal without `${}`, which counts as a string.
+    plain_text: bool,
+    list: Vec<String>,
+}
+
+impl<'a> Visit<'a> for Shape<'_> {
+    fn enter_node(&mut self, kind: AstKind<'a>) {
+        let detail = match kind {
+            AstKind::BindingIdentifier(it) => format!("variable {:?}", it.symbol_id()),
+            AstKind::IdentifierReference(it) => {
+                match self.scoping.get_reference(it.reference_id()).symbol_id() {
+                    Some(symbol) => format!("variable {symbol:?}"),
+                    None => format!("global {}", it.name),
+                }
+            }
+            AstKind::IdentifierName(it) => it.name.to_string(),
+            AstKind::PrivateIdentifier(it) => it.name.to_string(),
+            AstKind::LabelIdentifier(it) => it.name.to_string(),
+            AstKind::StringLiteral(it) => {
+                self.list.push(format!("text {:?}", it.value.as_str()));
+                return;
+            }
+            AstKind::TemplateLiteral(it) if it.expressions.is_empty() => {
+                self.plain_text = true;
+                let text = it.quasis[0].value.cooked.as_ref().unwrap();
+                self.list.push(format!("text {:?}", text.as_str()));
+                return;
+            }
+            AstKind::TemplateElement(_) if self.plain_text => return,
+            AstKind::TemplateElement(it) => format!("{:?}", it.value.cooked),
+            AstKind::NumericLiteral(it) => it.value.to_string(),
+            AstKind::BooleanLiteral(it) => it.value.to_string(),
+            AstKind::RegExpLiteral(it) => {
+                format!("{} {:?}", it.regex.pattern.text, it.regex.flags)
+            }
+            AstKind::BinaryExpression(it) => format!("{:?}", it.operator),
+            AstKind::LogicalExpression(it) => format!("{:?}", it.operator),
+            AstKind::AssignmentExpression(it) => format!("{:?}", it.operator),
+            AstKind::UnaryExpression(it) => format!("{:?}", it.operator),
+            AstKind::UpdateExpression(it) => format!("{:?} {}", it.operator, it.prefix),
+            AstKind::VariableDeclaration(it) => format!("{:?}", it.kind),
+            AstKind::StaticMemberExpression(it) => it.optional.to_string(),
+            AstKind::ComputedMemberExpression(it) => it.optional.to_string(),
+            AstKind::CallExpression(it) => it.optional.to_string(),
+            AstKind::Function(it) => format!("{:?} {} {}", it.r#type, it.r#async, it.generator),
+            AstKind::ArrowFunctionExpression(it) => it.r#async.to_string(),
+            AstKind::MethodDefinition(it) => {
+                format!("{:?} {} {}", it.kind, it.r#static, it.computed)
+            }
+            AstKind::PropertyDefinition(it) => format!("{} {}", it.r#static, it.computed),
+            AstKind::ObjectProperty(it) => {
+                format!("{:?} {} {}", it.kind, it.method, it.computed)
+            }
+            AstKind::ForOfStatement(it) => it.r#await.to_string(),
+            _ => String::new(),
+        };
+        self.list.push(format!("{:?} {detail}", kind.ty()));
+    }
+
+    fn leave_node(&mut self, kind: AstKind<'a>) {
+        if matches!(kind, AstKind::TemplateLiteral(_)) {
+            self.plain_text = false;
+        }
+    }
+}
+
+/// Fails with the first place where the two scripts do not do the same.
+fn assert_same_code(from: &str, to: &str) {
+    let (a, b) = (shape(from), shape(to));
+    let at = a.iter().zip(&b).take_while(|(a, b)| a == b).count();
+    let near = |list: &[String]| list[at.saturating_sub(3)..list.len().min(at + 3)].to_vec();
+    assert!(
+        at == a.len() && at == b.len(),
+        "not the same code at {at}:\n{:#?}\n{:#?}",
+        near(&a),
+        near(&b)
+    );
+}
+
+fn exports(js: &str) -> BTreeSet<String> {
+    let allocator = Allocator::default();
+    let parsed = Parser::new(&allocator, js, SourceType::mjs()).parse();
+    let module = parsed.module_record;
+    assert!(module.star_export_entries.is_empty());
+    module
+        .exported_bindings
+        .keys()
+        .map(|name| name.to_string())
+        .collect()
+}
+
+/// The names of the classes of `js`, in order.
+fn classes(js: &str) -> Vec<String> {
+    struct Classes(Vec<String>);
+    impl<'a> Visit<'a> for Classes {
+        fn enter_node(&mut self, kind: AstKind<'a>) {
+            if let AstKind::Class(it) = kind {
+                self.0.extend(it.name().map(|name| name.to_string()));
+            }
+        }
+    }
+    parsed(js, |program, _| {
+        let mut classes = Classes(Vec::new());
+        classes.visit_program(program);
+        classes.0
+    })
+}
+
+#[test]
+fn the_small_script_matches_the_full_script() {
+    // `assert_eq!` would print both files.
+    assert!(
+        ELEMENTS_MIN_JS == small(ELEMENTS_JS),
+        "surface-elements.min.js is stale; run `cargo xtask material-css`"
+    );
+}
+
+#[test]
+fn the_command_finds_no_old_file() {
+    let ws = Workspace::locate().unwrap();
+    crate::material_css::run(&ws, vec!["--check".to_owned()]).unwrap();
+}
+
+#[test]
+fn the_small_script_has_the_same_exports() {
+    let full = exports(ELEMENTS_JS);
+    assert!(full.len() > 20, "{full:?}");
+    assert!(full.contains("defineSurfaceElements"));
+    assert_eq!(exports(ELEMENTS_MIN_JS), full);
+}
+
+/// `constructor.name` shows the name of a class.
+#[test]
+fn the_small_script_has_the_same_class_names() {
+    let full = classes(ELEMENTS_JS);
+    assert!(full.len() > 20, "{full:?}");
+    assert_eq!(classes(ELEMENTS_MIN_JS), full);
+}
+
+/// So all names of properties, elements, attributes, classes and events stay, and
+/// there is no newer syntax, no `eval` and no `Function`.
+#[test]
+fn the_small_script_differs_in_local_names_only() {
+    assert!(shape(ELEMENTS_JS).len() > 10_000);
+    assert_same_code(ELEMENTS_JS, ELEMENTS_MIN_JS);
+}
+
+#[test]
+fn the_small_script_is_smaller_than_in_v0_20_0() {
+    assert!(
+        ELEMENTS_MIN_JS.len() < 139_216,
+        "{} bytes",
+        ELEMENTS_MIN_JS.len()
+    );
+}
+
+#[test]
+fn the_small_script_holds_no_comment_and_no_path_of_the_build_machine() {
+    let ws = Workspace::locate().unwrap();
+    let root = ws.root.display().to_string();
+    for path in ["/Users/", "/home/", "/private/", "/tmp/", "file:", &root] {
+        assert!(!ELEMENTS_MIN_JS.contains(path), "{path}");
+    }
+    for mark in ["sourceMappingURL", "@type", "@param"] {
+        assert!(!ELEMENTS_MIN_JS.contains(mark), "{mark}");
+    }
+}
+
+#[test]
+fn the_small_script_stays_below_the_limit() {
+    check_size(ELEMENTS_MIN_JS.len()).unwrap();
+}
+
+#[test]
+fn a_script_at_the_limit_fails_with_the_size_and_the_limit() {
+    assert!(check_size(SMALL_SCRIPT_LIMIT - 1).is_ok());
+    for bytes in [SMALL_SCRIPT_LIMIT, 171_882] {
+        let error = check_size(bytes).unwrap_err().to_string();
+        assert!(error.contains(&bytes.to_string()), "{error}");
+        assert!(error.contains(&SMALL_SCRIPT_LIMIT.to_string()), "{error}");
+        assert!(error.contains("SMALL_SCRIPT_LIMIT"), "{error}");
+        assert!(error.contains("web-components.md"), "{error}");
+    }
+}
+
+#[test]
+fn the_docs_name_the_limit() {
+    let ws = Workspace::locate().unwrap();
+    let page = ws.root.join("docs/material-web/web-components.md");
+    let text = std::fs::read_to_string(page).unwrap();
+    let limit = format!(
+        "stays below {},{:03} bytes",
+        SMALL_SCRIPT_LIMIT / 1000,
+        SMALL_SCRIPT_LIMIT % 1000
+    );
+    assert!(text.contains(&limit), "{limit}");
+}
+
+#[test]
+fn local_names_get_short_and_other_names_stay() {
+    let js = "
+        // A comment.
+        const localValue = 1;
+        export const EXPORTED = localValue;
+        class LocalClass { static parts = []; _hidden = localValue; }
+        export class Host extends LocalClass {
+          #secret = 2;
+          someMethod(parameterName) {
+            const { signalName } = parameterName;
+            this._hidden = signalName;
+            return { signalName, other: this.#secret, 'data-key': document.title };
+          }
+        }
+        function localFunction(anotherName) {
+          anotherName.dispatchEvent(new Event('some-event'));
+        }
+        localFunction(window);
+    ";
+    let small = small(js);
+    for gone in [
+        "comment",
+        "localValue",
+        "parameterName",
+        "localFunction",
+        "anotherName",
+    ] {
+        assert!(!small.contains(gone), "{gone}: {small}");
+    }
+    for kept in [
+        "EXPORTED",
+        "LocalClass",
+        "Host",
+        "parts",
+        "_hidden",
+        "#secret",
+        "someMethod",
+        "signalName",
+        "data-key",
+        "document.title",
+        "dispatchEvent",
+        "some-event",
+    ] {
+        assert!(small.contains(kept), "{kept}: {small}");
+    }
+    assert_eq!(small.trim_end().lines().count(), 1, "{small}");
+    assert_same_code(js, &small);
+}
+
+/// A local name must not hide a global one that the code uses.
+#[test]
+fn a_short_name_does_not_hide_a_global_name() {
+    let js = "export function f(first, second) { return e(first) + t.x + (() => second + n)(); }";
+    let small = small(js);
+    assert!(!small.contains("first"), "{small}");
+    assert_same_code(js, &small);
+}
+
+/// The cases of the scanner of issue 569, and those that it could not read.
+#[test]
+fn what_only_looks_like_a_comment_stays() {
+    for js in [
+        "a(\"http://x\"); // y",
+        "a('/* \\' // */');",
+        "a(`\n    x // y /* z */\n\n  `);",
+        "a(`${ b /* x */ }  //`);",
+        "a(`${{ c: `}  ${d}`, e: \"}\" }.c}  //`);",
+        "a(`\\`  \\${ //`);",
+        "a.replace(/[/*]\"/g, b); // x",
+        "const c = /\\/\\/ '/; a(c);",
+        "a = b / c; // '",
+        "a = (b) / 2 / c; // '",
+        "a = b[0] / 2; // '",
+        "let q = i++ / 2;\nlet t = `a/b\n    // c\n    d`; a(q, t);",
+        "a = o.in / 2; // '",
+        "a = 1. / 2; // '",
+        "if (a) /'/.test(b);\nlet t = '  // x'; a(t);",
+        "a = {} / 2;\nb = 3;",
+    ] {
+        assert_same_code(js, &small(js));
+    }
+}
+
+#[test]
+fn a_line_end_that_ends_a_statement_counts() {
+    for js in [
+        "a() /* x\n */ b()",
+        "function f() { return // x\n  b }\nf()",
+        "let a = 1\n  let b = 2\n  c(a, b)",
+        "a\n++b",
+    ] {
+        assert_same_code(js, &small(js));
+    }
+}
+
+#[test]
+fn text_that_is_no_script_stops_it() {
+    for js in ["a = \"b\nc\";", "a = `b", "a /* b", "class {", "let a; let a;"] {
+        let result = std::panic::catch_unwind(|| small_js(js));
+        assert!(matches!(result, Ok(Err(_))), "{js:?}");
+    }
+}
+
+#[test]
+fn a_small_script_is_the_same_each_time() {
+    let once = small(ELEMENTS_JS);
+    assert!(once == small(ELEMENTS_JS));
+    assert!(once.ends_with('\n') && !once.ends_with("\n\n"));
+}
+
+/// The comparison itself must see a real difference.
+#[test]
+fn the_comparison_finds_other_code() {
+    let same = |a: &str, b: &str| shape(a) == shape(b);
+    assert!(same("let a = 1; b(a);", "let x=1;b(x)"));
+    assert!(same("b('x');", "b(`x`)"));
+    assert!(same("b({ a });", "b({a:a})"));
+    for (a, b) in [
+        ("let a = 1, b = 2; c(a, b);", "let a = 1, b = 2; c(b, a);"),
+        ("b(a);", "b(c);"),
+        ("a.b;", "a.c;"),
+        ("a.b;", "a?.b;"),
+        ("b('x');", "b('y');"),
+        ("a = b - 1;", "a = b + 1;"),
+        ("a ||= 1;", "a ??= 1;"),
+        ("let a = 1; b(a);", "const a = 1; b(a);"),
+        ("a = 1;", "a = 2;"),
+        ("a(/x/g);", "a(/x/i);"),
+        ("a++;", "++a;"),
+        ("a(); b();", "a(), b();"),
+        ("class A { b() {} }", "class A { static b() {} }"),
+        ("a(`x${b}`);", "a(`y${b}`);"),
+        ("a(() => b);", "a(() => { b });"),
+        ("a(() => b);", "a(async () => b);"),
+    ] {
+        assert!(!same(a, b), "{a} | {b}");
+    }
+}
