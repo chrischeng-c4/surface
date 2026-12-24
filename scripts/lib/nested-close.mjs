@@ -266,6 +266,40 @@ export const nestedCloseTasks = ({ task }) => {
     });
   }
 
+  // A button beside an open overlay in its host closes that one, not the one
+  // around it. Once it is closed, the button belongs to the outer one.
+  const byId = `document.getElementById("b")`;
+  for (const [what, kind, open] of [
+    ["a dialog opened with show()", "dialog", `${byId}.show()`],
+    ["a standard sheet opened by its trigger", "standard sheet", null],
+    ["a standard sheet whose hidden the application removed", "standard sheet", `${byId}.removeAttribute("hidden")`],
+    ["a standard sheet whose class the application wrote", "standard sheet", `${byId}.classList.add("sm-sheet--open")`],
+    ["a standard drawer opened by its toggle", "standard drawer", null],
+    ["a standard drawer whose class the application wrote", "standard drawer", `${byId}.classList.add("sm-drawer--open")`],
+  ]) {
+    const k = KINDS[kind];
+    const outer = KINDS[kind.replace("standard ", "")];
+    const name = `617 a button beside ${what}`;
+    task(name, async (tab, check) => {
+      const button = `<form action="/sent"><button id="btn" ${k.attr}>Cancel</button></form>`;
+      const inner = k.markup("b", "").replace(">", `>${button}`);
+      const content = `<button type="button" id="open-b" ${k.opener}="b">Open b</button>${inner}`;
+      await tab.open("plain", `<div class="triggers"><button type="button" id="open-a" ${outer.opener}="a">Open a</button></div>${outer.markup("a", content)}`);
+      await click(tab, "open-a");
+      if (open) await tab.evaluate(`${open}; true`);
+      else await click(tab, "open-b");
+      await rest(tab);
+      const state = () => tab.evaluate(`[location.pathname.endsWith("/sent") ? "sent" : "", ...["a", "b"].filter(${IS_OPEN})].join()`);
+      const before = await state();
+      await click(tab, "btn");
+      const after = await state();
+      check(`${name}: closes it alone`, before === ",a,b" && after === ",a", `${before} then ${after}`);
+      await click(tab, "btn");
+      const last = await state();
+      check(`${name}, a second click: closes the outer one`, last === "", last);
+    });
+  }
+
   const link = (id, attrs) => `<a id="${id}" href="#/route" ${attrs}>${id}</a>`;
   for (const [what, outer, inner, attrs, left] of [
     ["a close link in a dialog in a drawer", "drawer", "dialog", "data-sm-dialog-close", "a"],
