@@ -3,7 +3,7 @@
 // page-lock.mjs, on its pages with a strict content security policy.
 import { sleep } from "./cdp.mjs";
 
-export const hostSyncTasks = ({ task, js, drawerMarkup }) => {
+export const hostSyncTasks = ({ task, js, MODALS, drawerMarkup }) => {
   const button = (id, attrs = "") => `<button type="button" id="${id}" ${attrs}>${id}</button>`;
   const bar = (...items) => `<div class="triggers">${items.join("")}</div>`;
   const dialog = (id, content = "") =>
@@ -140,6 +140,48 @@ export const hostSyncTasks = ({ task, js, drawerMarkup }) => {
     await run(tab, `hostOpen("a", false)`);
     await run(tab, `$("panel").hidden = false`);
     await is("closed while it waited: it stays closed", `[$("a").open, modal("nd")].join()`, "false,false");
+  });
+
+  task("host, a dialog in closed details", async (tab, check) => {
+    const is = reader(tab, check);
+    await setup(tab, bar(button("one")) + `<details id="more"><summary>More</summary><div id="part">${dialog("a")}</div></details>`);
+    const NOW = `[$("a").open, modal("a"), ${FOCUS}].join()`;
+    await run(tab, `$("one").focus(); hostOpen("a", true)`);
+    await is("closed details: the dialog waits", NOW, "true,false,one");
+    check("577 closed details: the page is not locked", !(await locked(tab)));
+    await run(tab, `$("more").open = true`);
+    await tab.frame();
+    await is("open details: the dialog is modal", NOW, "true,true,a-ok");
+    await run(tab, `heardNow(); $("more").open = false`);
+    await tab.frame();
+    await is("details closed around it: it closes, once", `${NOW} + "," + heardNow()`, "false,false,one,close:a");
+    check("577 details closed around it: the page is free", !(await locked(tab)));
+
+    await run(tab, `$("more").open = true; hostOpen("a", true)`);
+    await run(tab, `heardNow(); $("part").setAttribute("hidden", "until-found")`);
+    await tab.frame();
+    await is("hidden until found: it closes, once", `${NOW} + "," + heardNow()`, "false,false,one,close:a");
+    await run(tab, `hostOpen("a", true)`);
+    await is("hidden until found: it waits", NOW, "true,false,one");
+    await run(tab, `$("part").hidden = false`);
+    await tab.frame();
+    await is("found: it is modal", NOW, "true,true,a-ok");
+
+    await run(tab, `hostOpen("a", false); heardNow()`);
+    await run(tab, `hostOpen("a", true); setTimeout(() => { window.was = modal("a"); $("part").hidden = true; })`);
+    await tab.frame();
+    await is("hidden before the first frame: it closes", `[was, $("a").open, heardNow()].join()`, "true,false,close:a");
+  });
+
+  task("host, a date picker of the server in a hidden place", async (tab, check) => {
+    const is = reader(tab, check);
+    await setup(tab, bar(button("one")) + `<div id="panel" hidden>${MODALS["date-picker"].markup(true, 1)}</div>`);
+    const NOW = `(() => { const d = document.querySelector(".sm-date-picker__dialog"); return [d.open, d.matches(":modal"), d.contains(document.activeElement)].join(); })()`;
+    await is("date picker in a hidden place: it waits", NOW, "true,false,false");
+    check("577 date picker in a hidden place: the page is not locked", !(await locked(tab)));
+    await run(tab, `$("panel").hidden = false`);
+    await tab.frame();
+    await is("date picker: it is modal when its place is shown", NOW, "true,true,true");
   });
 
   task("host, a drawer in a closed dialog", async (tab, check) => {
@@ -294,6 +336,8 @@ export const hostSyncTasks = ({ task, js, drawerMarkup }) => {
     await tab.clickOn("#open");
     await run(tab, `$("one").focus(); hostOpen("st", false); heardNow()`);
     await is("standard sheet: a focus outside stays", FOCUS, "one");
+    await run(tab, `hostOpen("st", true); $("st-ok").click(); heardNow()`);
+    await is("standard sheet: the user closes what the host opened, and a focus outside stays", FOCUS, "one");
     await run(tab, `heardNow(); hostOpen("st", true)`);
     await is("standard sheet: opening moves no focus", FOCUS, "one");
     await run(tab, `$("st").hidden = true`);
@@ -363,11 +407,29 @@ export const hostSyncTasks = ({ task, js, drawerMarkup }) => {
       Object.defineProperty(el, name, { configurable: true, get() { return own.get.call(this); }, set(v) { el.seen.push(v); own.set.call(this, v); } }); return "tracker"; }`);
     await is("the script leaves the value to a framework", `[track($("tf"), "value"), track($("c1"), "checked")].join()`, "tracker,tracker");
     await is("the controls are still inputs", `[$("tf") instanceof HTMLInputElement, $("tf").constructor === HTMLInputElement].join()`, "true,true");
+    // It writes the attribute when it takes over.
+    await run(tab, `$("tf").setAttribute("value", ""); $("c2").setAttribute("checked", ""); $("c2").removeAttribute("checked")`);
+    await run(tab, `track($("c2"), "checked")`);
+    await run(tab, `$("tf").value = "ab"`);
+    await is("the framework wrote the attribute: its writes count", `[document.querySelector("[data-sm-counter]").textContent, $("tf").seen.splice(0)].join()`, "2/5,ab");
+    // A write that nobody sees, and the row beside it.
+    await run(tab, `Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "checked").set.call($("c1"), true); $("r1").setAttribute("aria-selected", "true")`);
+    await is("a row that is written after its checkbox follows", `[$("r1").matches(".sm-table__row--selected"), $("all").indeterminate].join()`, "true,true");
+    await run(tab, `Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "checked").set.call($("c1"), false); $("r1").setAttribute("aria-selected", "false"); $("tf").value = ""; $("tf").seen.length = 0`);
     await tab.evaluate(`$("tf").focus(); true`);
     await tab.press("d");
     await run(tab, `$("tf").value = "abc"; $("c1").focus(); $("c1").checked = true`);
     await is("after the user came, the writes of the framework count", `[document.querySelector("[data-sm-counter]").textContent, $("r1").getAttribute("aria-selected"), $("tf").seen, $("c1").seen].join()`, "3/5,true,abc,true");
     await run(tab, `document.querySelectorAll("surface-text-field, surface-table").forEach((e) => e.remove())`);
+  });
+
+  task("host, a table in a table", async (tab, check) => {
+    const is = reader(tab, check);
+    const inner = table.replaceAll(/id="(all|rows|[rc]\d)"/g, 'id="in-$1"');
+    await setup(tab, bar(table.replace("<td>2</td>", `<td>${inner}</td>`)));
+    await run(tab, `{ const el = $("in-c1"), own = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "checked"); Object.defineProperty(el, "checked", { configurable: true, get() { return own.get.call(this); }, set(v) { own.set.call(this, v); } }); el.focus(); el.checked = true; }`);
+    await is("a table in a table: both see a row of the inner one", `[$("in-r1").getAttribute("aria-selected"), $("in-all").indeterminate, $("all").indeterminate].join()`, "true,true,true");
+    check("577 a table in a table: nothing goes on changing", (await quiet(tab)) === 0);
   });
 
   task("host, a field that grows without field-sizing", async (tab, check) => {
@@ -394,6 +456,8 @@ export const hostSyncTasks = ({ task, js, drawerMarkup }) => {
     await is("tabs: Tab goes to the selected tab", FOCUS, "t3");
     await run(tab, `$("p3").tabIndex = 0; $("p3").focus(); $("t2").setAttribute("aria-selected", "true")`);
     await is("tabs: a focus in the panel that goes away moves to the tab", FOCUS, "t2");
+    await run(tab, `$("p2").innerHTML = '<div role="tabpanel" id="deep" tabindex="0">x</div>'; $("deep").focus(); $("t3").setAttribute("aria-selected", "true")`);
+    await is("tabs: also from a panel of tabs inside it", FOCUS, "t3");
     await run(tab, `$("t3").setAttribute("aria-selected", "true"); $("t3").focus()`);
     await tab.press("ArrowRight");
     await is("tabs: the arrow goes on from it", `${FOCUS} + ":" + ${STATE} + ":" + heardNow()`, "t1:1111,0000,0000:change:tb");

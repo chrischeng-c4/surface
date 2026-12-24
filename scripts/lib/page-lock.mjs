@@ -693,7 +693,7 @@ export const pageLockChecks = async ({ check, js, css }) => {
   pages.set("/other.html", ["text/html", "<!doctype html><title>Other</title>Other"]);
   linkTasks({ task, drawerMarkup });
   sheetTasks({ task });
-  hostSyncTasks({ task, js, drawerMarkup });
+  hostSyncTasks({ task, js, MODALS, drawerMarkup });
   tooltipTasks({ task, js, drawerMarkup });
   sliderTasks({ task });
   scrollFieldTasks({ task, js });
