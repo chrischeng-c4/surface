@@ -89,6 +89,11 @@ a page with two apps. After `cargo xtask web build showcase`, run
   and `'unsafe-inline'` in `style-src-attr`. Surface adds no `<style>` or
   `<script>` element and no inline event handler.
 - Use the same `wasm-bindgen` version as Surface, now 0.2.130.
+- A build without optimization can need more than the 1 MiB stack that rustc
+  gives a wasm module. The browser then reports `memory access out of bounds`.
+  Link that build with a larger stack, for example
+  `cargo rustc --lib --target wasm32-unknown-unknown -- -C link-arg=-zstack-size=4194304`.
+  See [the stack of a dev build](web-build.md#stack-of-a-dev-build).
 
 ## Input in a host page
 
