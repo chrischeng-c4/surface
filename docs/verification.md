@@ -1027,8 +1027,8 @@ them, but a change there does not start it.
 
 A release changes `Cargo.toml` and `Cargo.lock` only to set the version of our
 own packages. `scripts/macos-ci-needed.mjs` checks this. When nothing else in
-the list changed, and the two files differ only in that version, the job ends
-after the checkout. Any other change of the two files runs the tests, also for
+the list changed, and the two files differ only in that version, the job runs
+no Rust step: it ends after the checks of its own rules. Any other change of the two files runs the tests, also for
 a dependency that the adapter does not use.
 
 To start it by hand (the workflow file must be on `main`):

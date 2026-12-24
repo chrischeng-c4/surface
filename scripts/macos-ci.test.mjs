@@ -208,6 +208,9 @@ test("each step runs when it should, and a failure is not hidden", () => {
     // Also after a failed adapter test, but not without the toolchain.
     ["Test the macOS code of surface-platform", "${{ !cancelled() && steps.adapter.outcome != 'skipped' }}"],
   ]);
+  // The conditions read these two names. A lost name reads as empty.
+  assert.match(text, /\n        id: changes\n        if: github\.event_name/);
+  assert.match(text, /accesskit-macos\)\n        id: adapter\n/);
   assert.match(text, /fetch-depth: 2\n/);
   assert.doesNotMatch(text, /continue-on-error/);
 });
