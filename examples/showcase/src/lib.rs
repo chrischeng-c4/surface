@@ -1,6 +1,6 @@
 //! Exactly the same state and view are used on desktop and the web.
 use surface::{Insets, Length, Node, Role, Style};
-use surface_app::{Application, View};
+use surface_app::{Application, Composition, View};
 use surface_material::Theme;
 
 #[cfg(target_arch = "wasm32")]
@@ -21,6 +21,10 @@ pub struct Showcase {
     pub dark: bool,
     pub name: String,
     pub scroll_name: String,
+    /// What the field `scroll-name` told the app, in order: composed text with
+    /// its marked bytes, `end`, and `input` with the value. A browser test
+    /// reads it.
+    pub scroll_name_log: Vec<String>,
     /// Browser-test layers over the page: 1 is a modal dialog, 2 adds a
     /// second one on it, 3 is a layer that is not modal, 4 is an open menu.
     /// 0 shows none.
@@ -33,6 +37,7 @@ pub enum Message {
     ToggleTheme,
     Name(String),
     ScrollName(String),
+    ScrollNameComposed(Option<Composition>),
     Noop,
     CloseLayer,
 }
@@ -47,7 +52,17 @@ impl Application for Showcase {
             Message::Reset => self.count = 0,
             Message::ToggleTheme => self.dark = !self.dark,
             Message::Name(name) => self.name = name,
-            Message::ScrollName(name) => self.scroll_name = name,
+            Message::ScrollName(name) => {
+                self.scroll_name_log.push(format!("input {name}"));
+                self.scroll_name = name;
+            }
+            Message::ScrollNameComposed(now) => self.scroll_name_log.push(match now {
+                Some(now) => match now.selection {
+                    Some((start, end)) => format!("{} {start}..{end}", now.text),
+                    None => now.text,
+                },
+                None => "end".to_owned(),
+            }),
             Message::Noop => {}
             Message::CloseLayer => self.layers = self.layers.saturating_sub(1),
         }
@@ -118,12 +133,14 @@ impl Application for Showcase {
                     Node::new(Role::Group, "Scroll spacer")
                         .styled(Style::default().height(Length::Px(320.))),
                 ),
-                theme.text_field(
-                    "scroll-name",
-                    "Scroll name",
-                    &self.scroll_name,
-                    Message::ScrollName,
-                ),
+                theme
+                    .text_field(
+                        "scroll-name",
+                        "Scroll name",
+                        &self.scroll_name,
+                        Message::ScrollName,
+                    )
+                    .on_composition(Message::ScrollNameComposed),
             ]),
             theme.text(
                 "footer",
@@ -240,6 +257,11 @@ mod web {
     #[wasm_bindgen]
     pub fn editing_state() -> Vec<String> {
         page_app().editing_state()
+    }
+    /// [`Showcase::scroll_name_log`].
+    #[wasm_bindgen]
+    pub fn scroll_name_log() -> Vec<String> {
+        page_app().0.borrow().app().scroll_name_log.clone()
     }
     #[wasm_bindgen]
     pub fn input_caret() -> Vec<f32> {

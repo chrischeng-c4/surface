@@ -2,7 +2,8 @@
 
 use super::{PlaceholderPresentation, SingleLineVerticalPlacement, View};
 use crate::{
-    editor_paint, TextInputBoundaryMotion, TextInputLabelMotion, TextInputPaintState, TextOptions,
+    editor_paint, Composition, TextInputBoundaryMotion, TextInputLabelMotion, TextInputPaintState,
+    TextOptions,
 };
 use std::rc::Rc;
 use std::sync::Arc;
@@ -198,6 +199,11 @@ impl<M> View<M> {
 
     pub fn on_input(mut self, handler: impl Fn(String) -> M + 'static) -> Self {
         self.input = Some(Rc::new(handler));
+        self
+    }
+    /// Hear the text that an input method composes and its marked range.
+    pub fn on_composition(self, _handler: impl Fn(Option<Composition>) -> M + 'static) -> Self {
+        // The tests come first (issue #600). Nothing calls the handler yet.
         self
     }
     pub fn text_options(mut self, options: TextOptions) -> Self {

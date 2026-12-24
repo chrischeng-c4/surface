@@ -10,7 +10,7 @@ use crate::{check, check_eq, Env};
 
 pub const STEPS: &[&str] = &[
     "I1", "I2", "I3", "I4", "I5", "I6", "I7", "I8", "I9", "I10", "I11", "I12", "I13", "I14", "I15",
-    "I16", "I17", "I18", "I19", "I20",
+    "I16", "I17", "I18", "I19", "I20", "I21",
 ];
 
 const STATE: &str = "window.showcase.editing_state()";
@@ -430,7 +430,76 @@ pub async fn run(env: &Env, chrome: &Chrome) -> Result<()> {
         tab.errors().is_empty(),
         "line ending checks produced page errors"
     );
+
+    step(
+        "I21",
+        "the app hears the composed text, its marked range and one end",
+    );
+    env.write_json("browser-ime-composition.json", &heard_by_app(&tab).await?)?;
+    check!(
+        tab.errors().is_empty(),
+        "the composition messages produced page errors"
+    );
     Ok(())
+}
+
+/// `View::on_composition` on the field `scroll-name` (issue #600).
+async fn heard_by_app(tab: &Tab) -> Result<serde_json::Value> {
+    const LOG: &str = "Array.from(window.showcase.scroll_name_log())";
+    // From the field `name`: the checkbox, the first button, the field.
+    for _ in 0..3 {
+        tab.press("Tab").await?;
+    }
+    tab.wait_for("window.showcase.inspect().endsWith('focused=scroll-name')")
+        .await?;
+    tab.wait_for("document.activeElement?.id === 'surface-text-input'")
+        .await?;
+    let ends_with = |last: &str| format!("{LOG}.at(-1) === {}", js(last));
+    compose(tab, "ㄓ").await?;
+    tab.wait_for(&ends_with("ㄓ 3..3")).await?;
+    compose(tab, "ㄓㄨ").await?;
+    tab.wait_for(&ends_with("ㄓㄨ 6..6")).await?;
+    // The input method marks the first of two characters, and says it twice.
+    tab.ime_compose("中文", 0, 1).await?;
+    tab.wait_for(&ends_with("中文 0..3")).await?;
+    tab.ime_compose("中文", 0, 1).await?;
+    tab.settle().await?;
+    check_eq!(
+        tab.eval_f64s(&format!("[{LOG}.filter(e => e === '中文 0..3').length]"))
+            .await?,
+        vec![1.0],
+        "the same state twice gives one message"
+    );
+    tab.insert_text("中文").await?;
+    tab.wait_for(&ends_with("input 中文")).await?;
+    // The user deletes the text. Then the focus leaves during a composition.
+    compose(tab, "ㄅ").await?;
+    tab.wait_for(&ends_with("ㄅ 3..3")).await?;
+    tab.ime_compose("", 0, 0).await?;
+    tab.wait_for(&ends_with("end")).await?;
+    compose(tab, "ㄆ").await?;
+    tab.wait_for(&ends_with("ㄆ 3..3")).await?;
+    tab.eval("document.activeElement.blur()").await?;
+    tab.wait_for(&ends_with("end")).await?;
+    tab.settle().await?;
+    let log = tab.eval(LOG).await?;
+    let heard: Vec<&str> = log
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry.as_str())
+        .collect();
+    let marks: Vec<&str> = heard
+        .iter()
+        .copied()
+        .filter(|entry| *entry == "end" || entry.starts_with("input"))
+        .collect();
+    check_eq!(
+        marks,
+        ["end", "input 中文", "end", "end"],
+        format!("each composition ends once, and before its input: {heard:?}")
+    );
+    Ok(log)
 }
 
 async fn authored_line_endings(tab: &Tab) -> Result<serde_json::Value> {

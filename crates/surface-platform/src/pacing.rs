@@ -457,6 +457,7 @@ mod tests {
     #[derive(Clone)]
     enum Msg {
         Edit(String),
+        Composed(Option<surface_app::Composition>),
         Touch,
         Raw,
     }
@@ -469,6 +470,8 @@ mod tests {
         raws: u32,
         /// A wake asks for the focus of the button.
         ask: bool,
+        /// The composed text that the application heard of. `None` is the end.
+        composed: Vec<Option<String>>,
     }
     impl Application for Form {
         type Message = Msg;
@@ -478,6 +481,7 @@ mod tests {
         fn update(&mut self, message: Msg) {
             match message {
                 Msg::Edit(text) => self.text = text,
+                Msg::Composed(now) => self.composed.push(now.map(|now| now.text)),
                 Msg::Touch => self.touches += 1,
                 Msg::Raw => self.raws += 1,
             }
@@ -496,7 +500,9 @@ mod tests {
             let field = node(Role::TextInput, "field", 20.).text(&self.text);
             let list = Style::column().height(Length::Px(40.)).clip(true);
             View::new(Node::new(Role::Window, "form").styled(Style::column())).children([
-                View::new(field).on_input(Msg::Edit),
+                View::new(field)
+                    .on_input(Msg::Edit)
+                    .on_composition(Msg::Composed),
                 View::new(node(Role::Button, "button", 20.)).on_press(Msg::Touch),
                 View::new(node(Role::Button, "raw", 20.))
                     .on_pointer_input(|i| (i.phase == PointerPhase::Down).then_some(Msg::Raw)),
@@ -703,6 +709,8 @@ mod tests {
         send(&mut runtime, preedit(""));
         send(&mut runtime, ime(ImeEvent::Commit("你".into())));
         assert_eq!(runtime.app().text, "你");
+        // The messages built the view again, and the commit is still whole.
+        assert_eq!(runtime.app().composed, [Some("ni".to_owned()), None]);
     }
 
     /// Redraws are asked for every 0.2 ms, as for an app with much output.
