@@ -21,8 +21,9 @@ const [
   cssPath = new URL("css/surface-material.css", root),
 ] = process.argv.slice(2);
 const source = readFileSync(jsPath, "utf8");
-// Most checks run the module as a plain script. In the small file, `export` also
-// follows `;` or `}` on the same line (issue 616).
+// The pages of `load` import `source` as a module. The checks in scripts/lib and
+// some below run `js` as a plain script. In the small file, `export` also follows
+// `;` or `}` on the same line (issue 616).
 const js = source.replace(/(^|[;}])export (?=(?:const|class|function)\b)/gm, "$1");
 const css = readFileSync(cssPath, "utf8");
 const cdp = await launch({ name: "surface-elements-probe" });

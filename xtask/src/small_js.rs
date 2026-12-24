@@ -19,6 +19,10 @@ pub const SMALL_SCRIPT_LIMIT: usize = 115_000;
 /// The module `js` without comments and spaces, and with short local names. The
 /// code is not rewritten, and all other names stay.
 pub fn small_js(js: &str) -> Result<String> {
+    // oxc 0.152.0 writes `{ __proto__ }` with another key.
+    if js.contains("__proto__") {
+        bail!("cannot make a script with `__proto__` small: the tool can change its meaning");
+    }
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, js, SourceType::mjs()).parse();
     let checked = SemanticBuilder::new()

@@ -70,18 +70,47 @@ impl<'a> Visit<'a> for Shape<'_> {
             AstKind::PrivateIdentifier(it) => it.name.to_string(),
             AstKind::LabelIdentifier(it) => it.name.to_string(),
             AstKind::StringLiteral(it) => {
-                self.list.push(format!("text {:?}", it.value.as_str()));
+                let lone = it.lone_surrogates;
+                self.list
+                    .push(format!("text {:?} {lone}", it.value.as_str()));
                 return;
             }
             AstKind::TemplateLiteral(it) if it.expressions.is_empty() => {
                 self.plain_text = true;
                 let text = it.quasis[0].value.cooked.as_ref().unwrap();
-                self.list.push(format!("text {:?}", text.as_str()));
+                let lone = it.quasis[0].lone_surrogates;
+                self.list.push(format!("text {:?} {lone}", text.as_str()));
                 return;
             }
             AstKind::TemplateElement(_) if self.plain_text => return,
             AstKind::TemplateElement(it) => format!("{:?}", it.value.cooked),
             AstKind::NumericLiteral(it) => it.value.to_string(),
+            AstKind::BigIntLiteral(it) => it.value.to_string(),
+            // A tag function also sees the text as it was written.
+            AstKind::TaggedTemplateExpression(it) => {
+                let raw: Vec<&str> = it
+                    .quasi
+                    .quasis
+                    .iter()
+                    .map(|q| q.value.raw.as_str())
+                    .collect();
+                format!("{raw:?}")
+            }
+            AstKind::YieldExpression(it) => it.delegate.to_string(),
+            // A hole in a pattern is no node.
+            AstKind::ArrayPattern(it) => {
+                format!(
+                    "{:?}",
+                    it.elements.iter().map(Option::is_some).collect::<Vec<_>>()
+                )
+            }
+            AstKind::ArrayAssignmentTarget(it) => {
+                format!(
+                    "{:?}",
+                    it.elements.iter().map(Option::is_some).collect::<Vec<_>>()
+                )
+            }
+            AstKind::AccessorProperty(it) => format!("{} {}", it.r#static, it.computed),
             AstKind::BooleanLiteral(it) => it.value.to_string(),
             AstKind::RegExpLiteral(it) => {
                 format!("{} {:?}", it.regex.pattern.text, it.regex.flags)

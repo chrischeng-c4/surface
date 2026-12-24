@@ -4,10 +4,10 @@ Status: Proposed (the owner accepts it with the merge)
 Date: 2026-12-24
 Issue: #616
 
-`cargo xtask material-css` makes `surface-elements.min.js` with three crates of
-[oxc](https://github.com/oxc-project/oxc): its parser, its mangler and its
-printer. They remove comments and spaces and give local names a short form. They
-do not rewrite the code.
+`cargo xtask material-css` makes `surface-elements.min.js` with crates of
+[oxc](https://github.com/oxc-project/oxc): its parser, its semantic check, its
+mangler and its printer. They remove comments and spaces and give local names a
+short form. They do not rewrite the code.
 
 ## Context
 
@@ -67,6 +67,8 @@ Unicode-3.0, some as a choice. They are in no library and in no released file.
 
 ## Consequences
 
+- oxc 0.152.0 writes the short form `{ __proto__ }` with another key. The script
+  has no `__proto__`, and the command stops at a script that has it.
 - A first build of the oxc crates takes about 22 s with two jobs on an Apple
   Silicon Mac, without a compile cache. Each CI job that uses `cargo xtask` pays
   that once.
