@@ -68,6 +68,7 @@ const openOnes = (tab) => tab.evaluate(`["a", "b"].filter(${IS_OPEN}).join()`);
 const closes = (tab) => tab.evaluate("`${window.closes.a},${window.closes.b}`");
 const zero = (tab) => tab.evaluate("window.closes = { a: 0, b: 0 }; true");
 const hash = (tab) => tab.evaluate("location.hash");
+const locked = (tab) => tab.evaluate(`getComputedStyle(document.documentElement).overflow === "hidden"`);
 
 /** Open the page, then `a`, then `b` inside it. */
 const start = async (tab, outer, inner, content) => {
@@ -116,6 +117,7 @@ export const nestedCloseTasks = ({ task }) => {
       check(`${name}, close button: close events`, (await closes(tab)) === events, await closes(tab));
       check(`${name}, close button: the focus is back on the control that opened it`, (await tab.focused()) === "open-b", await tab.focused());
       check(`${name}, close button: the page still hears the click`, await tab.evaluate(`window.heard.includes("b-x")`));
+      check(`${name}, close button: the page stays locked`, await locked(tab));
       if (inner === "dialog") {
         const values = await tab.evaluate(`[document.getElementById("a").returnValue, document.getElementById("b").returnValue].join()`);
         check(`${name}, close button: the return value is the inner one's alone`, values === ",b-ok", values);
@@ -123,6 +125,8 @@ export const nestedCloseTasks = ({ task }) => {
       await zero(tab);
       await click(tab, "a-x");
       check(`${name}, then the outer button: closes the outer one`, (await openOnes(tab)) === "" && (await closes(tab)) === "1,0", `${await openOnes(tab)} ${await closes(tab)}`);
+      check(`${name}, then the outer button: the page is free`, !(await locked(tab)));
+      check(`${name}, then the outer button: the focus is back on the control that opened it`, (await tab.focused()) === "open-a", await tab.focused());
     });
 
     if (standard) continue;
@@ -223,6 +227,44 @@ export const nestedCloseTasks = ({ task }) => {
     check("617 a close link in a drawer in a standard drawer: closes the inner one alone", (await openOnes(tab)) === "a", await openOnes(tab));
     check("617 a close link in a drawer in a standard drawer: the browser follows it", (await hash(tab)) === "#/route", await hash(tab));
   });
+
+  // A close button that the nearest host cannot close belongs to a host that
+  // can: the nearest one whose overlay holds it. In a form it submits nothing.
+  for (const kind of ["dialog", "sheet", "drawer"]) {
+    const k = KINDS[kind];
+    const host = `surface-${kind}`;
+    const button = `<form action="/sent"><button id="btn" ${k.attr}>Cancel</button></form>`;
+    const around = (content) => `<${host} data-sm-${kind}-id="b">${content}</${host}>`;
+    const besides = (content) => k.markup("b", "").replace(">", `><button type="button" id="open-b" ${k.opener}="b">Edit</button>${content}`);
+    const unclassed = kind === "dialog" ? `<dialog open>${button}</dialog>` : `<div>${button}</div>`;
+    for (const [what, inner] of [
+      ["a host without an overlay", around(button)],
+      ["a host whose element lacks the class", around(unclassed)],
+      ["a host that wraps its opener and its closed overlay", besides(button)],
+    ]) {
+      const name = `617 a ${kind} close button in ${what}, in a ${kind}`;
+      task(name, async (tab, check) => {
+        await tab.open("plain", `<div class="triggers"><button type="button" id="open-a" ${k.opener}="a">Open a</button></div>${k.markup("a", inner)}`);
+        await click(tab, "open-a");
+        const before = await tab.evaluate(`[location.href, ${IS_OPEN}("a")].join()`);
+        await click(tab, "btn");
+        const after = await tab.evaluate(`[location.href, ${IS_OPEN}("a")].join()`);
+        check(`${name}: closes the outer one and submits nothing`, before.endsWith(",true") && after === before.replace(/true$/, "false"), `${before} then ${after}`);
+      });
+    }
+
+    const name = `617 a ${kind} close button beside the ${kind} in its host`;
+    task(name, async (tab, check) => {
+      await tab.open("plain", `<div class="triggers"><button type="button" id="open-b" ${k.opener}="b">Open b</button></div>${k.markup("b", "").replace(">", `>${button}`)}`);
+      await click(tab, "open-b");
+      const before = await tab.evaluate(`[location.href, ${IS_OPEN}("b")].join()`);
+      // The modal makes it inert for a pointer.
+      await tab.evaluate(`document.getElementById("btn").click(); true`);
+      await rest(tab);
+      const after = await tab.evaluate(`[location.href, ${IS_OPEN}("b")].join()`);
+      check(`${name}: closes it and submits nothing`, before.endsWith(",true") && after === before.replace(/true$/, "false"), `${before} then ${after}`);
+    });
+  }
 
   const link = (id, attrs) => `<a id="${id}" href="#/route" ${attrs}>${id}</a>`;
   for (const [what, outer, inner, attrs, left] of [
