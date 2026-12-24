@@ -272,8 +272,13 @@ fn forbidden_paths(ws: &Workspace) -> Result<Vec<String>> {
         .into();
     forbidden.push(ws.root.display().to_string());
     forbidden.push(cargo_home()?.display().to_string());
-    forbidden.push(ws.build_directory()?.display().to_string());
+    forbidden.extend(forbidden_build_directory(&ws.build_directory()?));
     Ok(forbidden)
+}
+
+/// The build directory as a string that must not occur in the site.
+fn forbidden_build_directory(dir: &Path) -> Option<String> {
+    Some(dir.display().to_string())
 }
 
 #[cfg(test)]
@@ -384,6 +389,16 @@ mod tests {
         let new = r#"{"target_directory":"/work/surface/target","build_directory":"/tmp/b/5e"}"#;
         assert_eq!(build_directory(new).unwrap(), Path::new("/tmp/b/5e"));
         assert!(build_directory("{}").is_err());
+    }
+
+    /// The site itself holds the fixed name `/build`.
+    #[test]
+    fn a_build_directory_with_the_fixed_name_is_not_forbidden() {
+        assert_eq!(forbidden_build_directory(Path::new("/build")), None);
+        assert_eq!(
+            forbidden_build_directory(Path::new("/tmp/b/5e")).as_deref(),
+            Some("/tmp/b/5e")
+        );
     }
 
     #[test]
