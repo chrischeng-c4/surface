@@ -336,8 +336,11 @@ export const hostSyncTasks = ({ task, js, MODALS, drawerMarkup }) => {
     await tab.clickOn("#open");
     await run(tab, `$("one").focus(); hostOpen("st", false); heardNow()`);
     await is("standard sheet: a focus outside stays", FOCUS, "one");
-    await run(tab, `hostOpen("st", true); $("st-ok").click(); heardNow()`);
-    await is("standard sheet: the user closes what the host opened, and a focus outside stays", FOCUS, "one");
+    await run(tab, `hostOpen("st", true)`);
+    await run(tab, `$("open").focus()`);
+    await run(tab, `$("st-ok").click()`);
+    await is("standard sheet: the user closes what the host opened, and a focus outside stays", FOCUS, "open");
+    await run(tab, `$("one").focus()`);
     await run(tab, `heardNow(); hostOpen("st", true)`);
     await is("standard sheet: opening moves no focus", FOCUS, "one");
     await run(tab, `$("st").hidden = true`);
