@@ -19,7 +19,8 @@ enum Msg {
 struct App {
     n: i32,
     name: String,
-    /// When set, `Bump` posts `Echo` through the runtime's queue.
+    /// When set, `Bump` and the composition messages post `Echo` through the
+    /// runtime's queue.
     echo: Rc<RefCell<Option<Queue<Msg>>>>,
     describe: bool,
 }
@@ -33,7 +34,12 @@ impl Application for App {
                     queue.post(Msg::Echo);
                 }
             }
-            Msg::Echo | Msg::Composing | Msg::Ended => {}
+            Msg::Composing | Msg::Ended => {
+                if let Some(queue) = &*self.echo.borrow() {
+                    queue.post(Msg::Echo);
+                }
+            }
+            Msg::Echo => {}
             Msg::Name(name) => self.name = name,
         }
     }
@@ -242,6 +248,54 @@ fn a_composition_message_does_not_take_the_source_of_the_next_message() {
             ("Composing", None),
             ("Ended", None),
             ("Bump", Some(("ok", Handler::Press))),
+        ]
+    );
+}
+
+/// A post from inside `update` has no source, also when `update` answers a
+/// composition message (issue #600).
+#[test]
+fn a_post_in_answer_to_a_composition_message_has_no_source() {
+    let app = App {
+        describe: true,
+        ..App::default()
+    };
+    let echo = app.echo.clone();
+    let mut runtime = runtime(app);
+    *echo.borrow_mut() = Some(runtime.queue());
+    runtime.activate("name").unwrap();
+    runtime.attach_trace(Recorder::new(step_clock()));
+    let preedit = || {
+        Event::Ime(ImeEvent::Preedit {
+            text: "ㄓ".into(),
+            selection: None,
+        })
+    };
+    runtime.dispatch(preedit()).unwrap();
+    runtime.dispatch(Event::Blur).unwrap();
+    runtime.activate("name").unwrap();
+    runtime.dispatch(preedit()).unwrap();
+    runtime
+        .dispatch(Event::Ime(ImeEvent::Commit("中".into())))
+        .unwrap();
+    let trace = runtime.trace().unwrap();
+    let messages: Vec<_> = trace
+        .records_after(None)
+        .filter(|r| r.kind() == RecordKind::Message)
+        .map(|r| (r.text().unwrap(), r.source()))
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            ("Composing", None),
+            ("Echo", None),
+            ("Ended", None),
+            ("Echo", None),
+            ("Composing", None),
+            ("Echo", None),
+            ("Ended", None),
+            ("Name(\"中\")", Some(("name", Handler::Input))),
+            ("Echo", None),
         ]
     );
 }
