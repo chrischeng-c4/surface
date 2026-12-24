@@ -5,17 +5,16 @@ Date: 2026-12-24
 Issue: #577
 
 A host may change an element in place after the script started. The script then
-brings the control to the same state that a user action gives. Nothing of this
-is implemented yet. The rules for each component are in
-[the spec](../material-web.md#changes-of-a-host-issue-577-planned).
+brings the control to the same state that a user action gives. The rules
+for each component are in
+[the spec](../material-web.md#changes-of-a-host-issue-577).
 
 ## Context
 
 - With [decision 0006](0006-live-bindings-in-html-components.md) a host writes
   attributes, single classes and the properties `value` and `checked`. Other
   applications write the same without the live options.
-- The script reads most of this only at the start and after a user action. The
-  [list of limits](../material-web.md#limits-until-issue-577) names the gaps.
+- Before, the script read most of this only at the start and after a user action.
 - A written `open` shows a `<dialog>`, but the browser does not make it modal.
   Only `showModal()` does.
 
@@ -59,10 +58,14 @@ confirmed it on 2026-12-24.
 
 ## Consequences
 
-- One observer for all dialogs must see the writes. The browser calls separate
+- One observer sees the writes to all dialogs. The browser calls separate
   observers in the order in which they were made, not in the order of the
   writes. The last one written would then not always be on top.
-- The script must know its own writes, or it would answer them and loop.
+- The script knows its own writes, so it does not answer them and loop.
+- A property write and `show()` send no record. The script sets a property of its
+  own on that one element and removes it when the element leaves the page.
+- A dialog in a dialog closes with it. Else the inner one would lock the page,
+  and nobody would see it.
 - HTML that never changes, and a host without live options, work as before.
 - An observer ends with its element. A removed element leaves no listener and no
   modal layer.

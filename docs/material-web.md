@@ -304,42 +304,24 @@ live options does not change.
 - **Icons of a filter chip.** With `live_selected`, the check icon and the icon
   of the chip are both there, and one of them is `hidden`.
 
-### Limits until issue 577
-
-`surface-elements.js` follows a part of the changes of a host today:
-
-| Change of the host | What the script does today |
-| --- | --- |
-| Modal drawer, opens or closes | It follows: modal layer, focus and toggles |
-| Dialog or modal sheet, closes | It closes the modal layer and the focus returns |
-| Dialog or modal sheet, opens after the start | Nothing. The dialog shows, but it is not modal and gets no focus |
-| Dialog or modal sheet, open at the start | It becomes modal |
-| Standard drawer, opens or closes | The toggles keep their old `aria-expanded`, and the focus does not return |
-| Standard sheet, closes | The focus does not return, and no `close` event fires |
-| Text field, new value | The counter and its color wait for the next input of the user. So does the height of a `Grow` field in a browser without `field-sizing` |
-| Text field, `disabled` | The color of the counter waits for the next input of the user |
-
-So a live value over the limit can show the `over_limit_error` next to an old
-count. The counter has no binding, because the script writes its text and its
-classes, and it knows what the user typed.
-
-Two more rules for the caller:
+### Rules for the caller
 
 - A field with an `over_limit_error` and a live error needs `live_value` too.
   Without it, the message comes from the first value, not from the typed one.
 - The `value_text` of a progress indicator does not follow `live_value`. Leave it
   out, or a screen reader hears an old text.
 
-### Changes of a host (issue 577, planned)
+### Changes of a host (issue 577)
 
-Nothing of this section is implemented. Until then, the limits above hold. The
-reasons are in
+`surface-elements.js` brings a control to the same state that a user action
+gives. The reasons are in
 [decision 0007](decisions/0007-host-changes-in-surface-elements.md).
 
 **General rules, decided by the owner on 2026-12-24:**
 
 - The last change wins, whoever made it. The host hears the user through
-  `close`, `input` and `change`, and updates its signal.
+  `close`, `input` and `change`, and updates its signal. A host that ignores
+  `close` must go to `false` and back to open the dialog again.
 - A host change never fires `input` or `change`.
 - The rules hold for each script that changes the element, also without the live
   options.
@@ -356,20 +338,33 @@ confirmed it on 2026-12-24.
 | Component | Change of the host | What follows |
 | --- | --- | --- |
 | Dialog, modal sheet | Opens | It becomes modal. The focus goes in, and later back to the control that had it |
-| Two dialogs | Opens a second one | They stack. The one written last is on top, also in the same task. A dialog inside another one goes above it. Escape closes only the top one |
-| Two dialogs | Closes the lower one first | When the upper one closes, the focus goes to the control that opened the lower one |
+| Dialog, modal sheet, modal drawer | Closes | The modal layer closes with one `close` event, and the focus returns |
+| Two dialogs, sheets or modal drawers | Opens a second one | They stack. The one written last is on top, also in the same task. Escape closes only the top one |
+| Two dialogs, sheets or modal drawers | Closes the lower one first | When the upper one closes, the focus goes to the control that opened the lower one |
+| A dialog inside another one | Opens or closes the outer one | The inner one goes above it. It waits while the outer one is closed, and closes with it |
 | Standard drawer | Opens or closes | `aria-expanded` of the toggles. On close, the focus returns if it was inside |
 | Standard sheet | Closes | One `close` event. The focus returns if it was inside |
-| Menu | Shows or hides the list | The class, `aria-expanded` and the position. The focus does not move into the menu |
+| Menu, split button, FAB menu | Shows or hides the list | The class, `aria-expanded` and the position. The focus does not move into the menu. It returns to the trigger if it was in a list that is hidden |
 | Text field | `value` or `disabled` | The label, the counter, its color and the height of a `Grow` field |
-| Tabs | `aria-selected` on a tab | The class, the Tab stop and the panel. The focus does not move |
+| Tabs | `aria-selected` on a tab | The class, the Tab stop and the panel. The focus does not move. Only the new tab needs a write |
 | Table | `checked` of a row | The row and "select all" |
 | Table | `aria-selected` on a row | The checkbox of the row, so also what a form sends. If both change in one task and disagree, the checkbox wins |
 | Checkbox | `data-sm-indeterminate` | The mixed state |
-| Snackbar | Shows it again, or hides it | The time starts again, or stops. No `close` event |
+| Snackbar | Shows it again, or hides it, with `hidden` | The time starts again, or stops. No `close` event |
 
-One limit stays: a host that writes only `aria-invalid` or `disabled` on a text
-field, without the class, gets no new color. The live options write both.
+A drawer or sheet returns the focus to the control that opened it, or to the one
+that had the focus when the host opened it.
+
+**Limits that stay:**
+
+- A host that writes only `aria-invalid` or `disabled` on a text field, without
+  the class, gets no new color. The live options write both.
+- `form.reset()` does not update the counter of a text field, as before.
+- The modal date picker does not follow a written `open`. It has no live option.
+- To see `value`, `checked` and `show()`, the script sets a property of its own
+  on that one element: the input of a field with a counter, the checkbox of a
+  table row, the dialog. A write through the prototype, such as
+  `HTMLDialogElement.prototype.show.call(dialog)`, is not seen.
 
 ## Limits in Weave today
 

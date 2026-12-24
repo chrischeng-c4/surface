@@ -101,9 +101,9 @@ It follows the
 - Each panel uses `role="tabpanel"`, `aria-labelledby="{id}-tab-{item.id}"`, `tabindex="0"`, and `hidden` when inactive.
 - With `<surface-tabs>`, an arrow key moves the focus and selects the tab at
   once. Disabled tabs are skipped.
-- Planned: when the application writes `aria-selected`, the class, the Tab stop
+- When the application writes `aria-selected`, the class, the Tab stop
   and the panel follow. The focus does not move. See
-  [changes of a host](../material-web.md#changes-of-a-host-issue-577-planned).
+  [changes of a host](../material-web.md#changes-of-a-host-issue-577).
 
 ## Material rules
 

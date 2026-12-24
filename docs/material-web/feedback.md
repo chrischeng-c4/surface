@@ -138,6 +138,6 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | JavaScript off | Chips (link/submit/remove-submit), badges, open snackbars, and banners render and submit natively with full ARIA live-region semantics. |
 | JavaScript on (`<surface-snackbar>`) | Clicking `[data-sm-snackbar-dismiss]` or letting `data-sm-timeout-ms` elapse sets `hidden`, removes `.sm-snackbar--open`, and dispatches `close` on `.sm-snackbar`. The auto-dismiss timer pauses on `pointerenter`/`focusin` and restarts on `pointerleave`/`focusout`. |
 
-Planned: a snackbar that the application shows again starts its time again. One
+A snackbar that the application shows again starts its time again. One
 that the application hides stops its time and fires no `close` event. See
-[changes of a host](../material-web.md#changes-of-a-host-issue-577-planned).
+[changes of a host](../material-web.md#changes-of-a-host-issue-577).

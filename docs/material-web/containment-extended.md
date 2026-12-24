@@ -85,8 +85,8 @@ apply. A standard bottom sheet sits in the flow of the page.
 | Forced colors | The handle keeps its `CanvasText` fill and gets a `CanvasText` focus ring. The hover, press and drag layers are the browser's | Platform | Met |
 | Right-to-left | The handle is centered; nothing mirrors | Surface rule | Met |
 | Links | A close link closes the sheet, modal or standard, and the browser follows it. A click that opens somewhere else leaves it open | [Links in overlays](../md3-ux-contract.md#links-in-overlays-issue-553) | Met |
-| Modal sheet opened by the application | A written `open` becomes modal, as with a trigger. `show()` stays in place | [Changes of a host](../material-web.md#changes-of-a-host-issue-577-planned); owner, 2026-12-24 | Planned |
-| Standard sheet closed by the application | One `close` event. The focus returns if it was inside | [Changes of a host](../material-web.md#changes-of-a-host-issue-577-planned); owner, 2026-12-24 | Planned |
+| Modal sheet opened by the application | A written `open` becomes modal, as with a trigger. `show()` stays in place | [Changes of a host](../material-web.md#changes-of-a-host-issue-577); owner, 2026-12-24 | Met |
+| Standard sheet closed by the application | One `close` event. The focus returns if it was inside | [Changes of a host](../material-web.md#changes-of-a-host-issue-577); owner, 2026-12-24 | Met |
 
 The script writes the distance of a drag to the property `--sm-sheet-drag` of
 the surface through CSSOM, which a strict `style-src` policy allows; the markup

@@ -94,8 +94,8 @@ apply.
 | Layers | The scrim covers the other layers of the page, also a snackbar | [Modals cover the page layers](../consuming.md#modals-cover-the-page-layers) | Met |
 | Trigger | No `aria-haspopup` is added to the application's trigger | ARIA `aria-haspopup` | Met |
 | Links | A close link closes the dialog and the browser follows it. A click that opens somewhere else leaves it open | [Links in overlays](../md3-ux-contract.md#links-in-overlays-issue-553) | Met |
-| Opened by the application | A written `open` becomes modal, as with a trigger. `show()` stays in place | [Changes of a host](../material-web.md#changes-of-a-host-issue-577-planned); owner, 2026-12-24 | Planned |
-| Two dialogs | They stack. The one opened last is on top, and Escape closes only that one | [Changes of a host](../material-web.md#changes-of-a-host-issue-577-planned); owner, 2026-12-24 | Planned for a written `open`. Met with triggers |
+| Opened by the application | A written `open` becomes modal, as with a trigger. `show()` stays in place | [Changes of a host](../material-web.md#changes-of-a-host-issue-577); owner, 2026-12-24 | Met |
+| Two dialogs | They stack. The one opened last is on top, and Escape closes only that one | [Changes of a host](../material-web.md#changes-of-a-host-issue-577); owner, 2026-12-24 | Met |
 
 ## Material rules
 

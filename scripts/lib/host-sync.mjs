@@ -168,6 +168,26 @@ export const hostSyncTasks = ({ task, js, drawerMarkup }) => {
     await setup(tab, bar(button("one")) + dialog("a"));
     await run(tab, `window.tries = 0; $("a").showModal = () => { if (++tries > 20) return; throw new DOMException("no", "InvalidStateError"); }; hostOpen("a", true)`);
     await is("showModal() throws: tried once, and it stays shown", `[tries, $("a").open].join()`, "1,true");
+    await run(tab, `delete $("a").showModal; $("a").close()`);
+    await run(tab, `hostOpen("a", true)`);
+    await is("showModal() works again: the next open is modal", `modal("a")`, true);
+  });
+
+  task("host, showModal() of a drawer throws", async (tab, check) => {
+    const is = reader(tab, check);
+    await setup(tab, bar(button("one")) + drawerMarkup(false, button("nd-in")));
+    await run(tab, `$("nd").showModal = () => { throw new DOMException("no", "InvalidStateError"); }; hostOpen("nd", true)`);
+    await run(tab, `delete $("nd").showModal; hostOpen("nd", false)`);
+    await run(tab, `hostOpen("nd", true)`);
+    await is("a drawer that failed once is modal the next time", `modal("nd")`, true);
+  });
+
+  task("host, an error of one overlay", async (tab, check) => {
+    const is = reader(tab, check);
+    await setup(tab, bar(button("one")) + dialog("a") + drawerMarkup(false, button("nd-in")));
+    // The error is wanted: keep it from the list of problems of the page.
+    await run(tab, `addEventListener("error", () => problems.splice(0)); $("nd").showModal = () => { throw new DOMException("no", "InvalidStateError"); }; $("nd").classList.add("sm-drawer--open"); hostOpen("a", true)`);
+    await is("an error of one overlay does not stop the next one", `modal("a")`, true);
   });
 
   task("host, a modal drawer and a dialog", async (tab, check) => {
@@ -202,6 +222,9 @@ export const hostSyncTasks = ({ task, js, drawerMarkup }) => {
     await tab.clickOn("#toggle");
     await run(tab, `$("one").focus(); hostOpen("sd", false)`);
     await is("standard drawer: a focus outside stays", FOCUS, "one");
+    await run(tab, `$("sd").hidden = true`);
+    await run(tab, `$("sd").hidden = false`);
+    await is("standard drawer: a closed one stays closed when the page hides and shows it", STATE, "false,false,false");
     await is("standard drawer: no event", "heardNow()", "");
     check("577 standard drawer: nothing goes on changing", (await quiet(tab)) === 0);
   });
@@ -217,6 +240,11 @@ export const hostSyncTasks = ({ task, js, drawerMarkup }) => {
     await is("standard sheet: opening moves no focus", FOCUS, "one");
     await run(tab, `$("st").hidden = true`);
     await is("standard sheet: only hidden changed", `[$("st").matches(".sm-sheet--open"), $("st").dataset.smOpen, ${FOCUS}, heardNow()].join()`, "false,false,one,close:st");
+    await run(tab, `hostOpen("st", true)`);
+    await run(tab, `$("st").addEventListener("close", () => hostOpen("st", true), { once: true }); hostOpen("st", false)`);
+    await is("standard sheet: opened again in close", `[$("st").hidden, $("st").matches(".sm-sheet--open"), $("st").dataset.smOpen, heardNow()].join()`, "false,true,true,close:st");
+    await run(tab, `hostOpen("st", false)`);
+    await is("standard sheet: and the next close of the host counts", "heardNow()", "close:st");
     await run(tab, `hostOpen("st", true); $("st").addEventListener("close", () => hostOpen("st", false))`);
     await run(tab, `$("st-ok").click()`);
     await is("standard sheet: the host that answers close gets no second one", "heardNow()", "close:st");
