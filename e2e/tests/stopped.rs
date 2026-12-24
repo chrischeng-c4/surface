@@ -347,6 +347,99 @@ fn a_second_sigterm_to_the_group() {
     stopped_again_while_it_stops("again-term", "TERM", 143);
 }
 
+/// Programs that stand in for those the run starts to close its browser. They
+/// come first in its `PATH`. Removed when the test ends.
+struct Programs(PathBuf);
+
+impl Programs {
+    fn new(name: &str, programs: &[(&str, &str)]) -> Self {
+        let folder =
+            std::env::temp_dir().join(format!("surface-programs-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        for (name, text) in programs {
+            let path = folder.join(name);
+            std::fs::write(&path, text).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        Self(folder)
+    }
+
+    /// `surface-e2e` with these programs.
+    fn run_program(&self) -> Command {
+        let mut program = Command::new(env!("CARGO_BIN_EXE_surface-e2e"));
+        let path = std::env::var("PATH").unwrap();
+        program.env("PATH", format!("{}:{path}", self.0.display()));
+        program
+    }
+}
+
+impl Drop for Programs {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A signal ends the program the first time, then it works. `$1` is part of
+/// the name of the mark, so `kill -TERM` and `kill -KILL` are each ended once.
+const PS_ENDED_ONCE: &str = r#"#!/bin/sh
+mark="$STAND_IN_LOG.ps"
+[ -e "$mark" ] || { : > "$mark"; kill -INT $$; }
+exec /bin/ps "$@"
+"#;
+
+const KILL_ENDED_ONCE: &str = r#"#!/bin/sh
+mark="$STAND_IN_LOG.kill$1"
+[ -e "$mark" ] || { : > "$mark"; kill -INT $$; }
+exec /bin/kill "$@"
+"#;
+
+/// A further signal can reach `ps` or `kill` while they start, before they are
+/// out of the process group of the run. Then they run again.
+#[test]
+fn a_signal_that_ends_ps_or_kill_does_not_keep_the_browser() {
+    let programs = Programs::new("ended", &[("ps", PS_ENDED_ONCE), ("kill", KILL_ENDED_ONCE)]);
+    let run = Run::start_with(
+        programs.run_program(),
+        "ended",
+        STUBBORN_CHROME,
+        JET_BRIDGE,
+        "smoke",
+    );
+    run.wait_for("browser ");
+    let marks = ["log.ps", "log.kill-TERM", "log.kill-KILL"].map(|mark| run.home.join(mark));
+    let mut run = run;
+    kill("TERM", run.child.id());
+    let deadline = Instant::now() + LIMIT;
+    while run.child.try_wait().unwrap().is_none() {
+        assert!(Instant::now() < deadline, "the run did not end");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    for mark in marks {
+        assert!(mark.exists(), "{} was not ended", mark.display());
+    }
+    run.check_end(143);
+}
+
+/// Without the list of processes, the run cannot say that no browser is left.
+#[test]
+fn a_ps_that_fails_is_reported() {
+    let programs = Programs::new("no-ps", &[("ps", "#!/bin/sh\nexit 1\n")]);
+    let mut run = Run::start_with(programs.run_program(), "no-ps", CHROME, JET_BRIDGE, "smoke");
+    run.wait_for("browser ");
+    kill("TERM", run.child.id());
+    let mut errors = String::new();
+    let mut stderr = run.child.stderr.take().unwrap();
+    // The browser holds stderr too, so read only what the run itself writes.
+    let mut buffer = [0; 4096];
+    while !errors.contains("ps failed") {
+        let count = stderr.read(&mut buffer).unwrap();
+        assert!(count > 0, "no error: {errors}");
+        errors.push_str(&String::from_utf8_lossy(&buffer[..count]));
+    }
+    assert!(errors.contains(" is left: ps failed"), "{errors}");
+    assert!(our_folder(&run.home.join("tmp")).is_dir());
+}
+
 /// `jet_bridge` has not given the browser to the run yet.
 fn stopped_while_it_starts(name: &str, signal: &str, code: i32) {
     let run = Run::start(name, CHROME, JET_BRIDGE, "smoke");
