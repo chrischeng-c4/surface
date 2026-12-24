@@ -129,7 +129,7 @@ pub mod slider {
     pub const VALUE_INDICATOR_MIN_WIDTH: f32 = 48.;
     pub const VALUE_INDICATOR_CORNER_RADIUS: f32 = shape::RADIUS_FULL_CSS;
 
-    pub const VALUE_TYPE_ROLE: TypeRole = TypeRole::LabelMedium;
+    pub const VALUE_TYPE_ROLE: TypeRole = TypeRole::LabelLarge;
 }
 
 /// Shared measurements for Material 3 Chips (`chips`).

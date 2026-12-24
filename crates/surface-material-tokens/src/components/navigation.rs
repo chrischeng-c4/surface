@@ -20,7 +20,12 @@ pub mod app_bar {
 
     pub const PADDING_INLINE: f32 = 4.;
     pub const TITLE_PADDING_INLINE: f32 = 16.;
-    pub const ACTION_GAP: f32 = 4.;
+    /// Space between the 48 dp touch targets of two actions
+    /// (`AppBarTokens.IconButtonSpace`), not between their 40 dp buttons:
+    /// targets side by side show the buttons
+    /// `CONTROL_SIZE - icon_button::HEIGHT + ACTION_GAP` apart, which is 8.
+    /// The meaning is inferred from the layout of Compose.
+    pub const ACTION_GAP: f32 = 0.;
     pub const ICON_SIZE: f32 = 24.;
     pub const CONTROL_SIZE: f32 = 48.;
 
@@ -60,7 +65,7 @@ pub mod nav_rail {
     /// Rail item height per density step (MD3 UX contract #29).
     pub const ITEM_DENSITY_HEIGHT: crate::DensityCurve =
         crate::DensityCurve::new(56., 52., 48., 40.);
-    pub const ITEM_GAP: f32 = 12.;
+    pub const ITEM_GAP: f32 = 4.;
     pub const PADDING_BLOCK: f32 = 12.;
 
     pub const INDICATOR_WIDTH: f32 = 56.;
