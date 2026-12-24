@@ -223,7 +223,7 @@ preview: typed text, a selected tab and an open menu do not change it.
 indents added in two places only.
 
 1. **Between the children of an element**, when the element is `div`, `dialog`,
-   `svg` or a `surface-*` element, has at least one child element, and has no
+   `svg`, `ul`, `fieldset`, `article`, `section` or a `surface-*` element, has at least one child element, and has no
    text child. Each child then has its own line, two spaces further in. Every
    other element is written on one line with everything inside it. So
    `button`, `label`, `span`, `p`, `h2`, `a`, `option`, `pre` and `textarea`
@@ -898,6 +898,113 @@ than seven parameters under Clippy.
 | Sizes | Fixed: height 48, indicator 3 and 2. With icon and label: 64 for Primary; Secondary stays 48 |
 | Canvas | The live tabs and panel, then an enabled tab bar and one with a disabled tab |
 | Missing | HTML arrow keys always select at once. The canvas draws badges only with `tab_bar_with_badges`. The Scrollable layout is canvas only and not shown. A Fixed canvas tab bar wraps a label that does not fit its cell, such as "General" with Secondary and an icon at 390 |
+
+### Batch 2 pages
+
+Status: **planned**. Tracked in
+[issue 610](https://github.com/chrischeng-c4/surface/issues/610). The owner chose
+this batch on 2026-12-24. The pages use the shared template and need no new
+board. Each page also has the Density and Theme controls. A control with no mark
+changes both forms.
+
+**Decision:** a page puts the values that one reader is likely to compare in its
+controls, at most 100 HTML previews. An option that does not fit is in the option
+table and, when it matters, in a note.
+Alternative: more than one story for a family. The template makes one page for
+one story, and the reader would have two places to look.
+
+A control change puts the HTML preview back to the values of the controls. So a
+radio button, a list row or an icon toggle that the reader changed in the HTML
+preview does not stay, as for Checkbox and Switch. The canvas keeps the choice.
+
+#### Icon button
+
+| Part | Content |
+| --- | --- |
+| Example | A "Favorite" button with a heart, outlined when off and filled when on |
+| Builders | `icon_button`, `icon_button_with_options` |
+| Controls | Appearance: Standard, Filled, Tonal, Outlined. Type: Command, Toggle off, Toggle on. Size: Extra small, Small, Medium, Large. Disabled: off, on |
+| HTML previews | 4 × 3 × 4 × 2 = 96 |
+| States | Enabled, Toggle off, Toggle on, Disabled, Toggle on and disabled |
+| Sizes | A row for each size, up to Extra large. The current size is marked |
+| Canvas | The live button, then an enabled and a disabled one. The application keeps the value of a toggle |
+| Missing | The controls have no Extra large, width or shape: they pass the preview limit. The canvas has no link or submit action. The HTML version has no `description`. A toggle in the HTML version needs `surface-elements.js` and the `data-sm-toggle` attribute. The two forms differ in some colors, widths and outlines |
+
+#### Radio button
+
+| Part | Content |
+| --- | --- |
+| Example | A "Delivery" group with Standard, Express and Store pickup |
+| Builders | `radio_group` and `radio_group_with_options` with `radio_with_options` |
+| Controls | Selected: Standard, Express, None. Orientation: Vertical, Horizontal. Disabled option: off, on. Disabled: off, on. Supporting text (HTML only): off, on. Error (HTML only): off, on |
+| HTML previews | 3 × 2 × 2 × 2 × 2 × 2 = 96 |
+| States | Selected, Unselected, Disabled option, Disabled, Error |
+| Sizes | Fixed: ring 20, dot 10, state layer 40, row 40 |
+| Canvas | The live group, then an enabled and a disabled one. The page draws the visible "Delivery" text, because the canvas group has only an accessible name |
+| Missing | The canvas has no legend, supporting text, error, required or form value |
+
+#### Select
+
+| Part | Content |
+| --- | --- |
+| Example | A "Report period" select with Daily, Weekly and Monthly |
+| Builders | `select`, `Theme::select` |
+| Controls | Appearance: Outlined, Filled. Value: None, Weekly. Supporting line: None, Supporting text, Error. Disabled: off, on. Disabled option: off, on. Leading icon (HTML only): off, on |
+| HTML previews | 2 × 2 × 3 × 2 × 2 × 2 = 96 |
+| States | Enabled, Selected, Error, Disabled |
+| Sizes | Fixed: face height 56, width 280, side padding 16, icon 24 |
+| Canvas | The live field, then an enabled and a disabled one. The popup opens inside the canvas, which keeps room for it |
+| Missing | The HTML list is the list of the browser, not a Material menu. The canvas has no leading icon, option groups, required or form value |
+
+#### List
+
+| Part | Content |
+| --- | --- |
+| Example | An "Account" list with Profile, Messages (with "3" at the end) and Preferences |
+| Builders | `list`, `Theme::list`; `multi_select_list` for Multi select |
+| Controls | Style: Standard, Segmented. Mode: Passive, Action, Single select, Multi select. Lines: One, Two, Three. Icons: off, on. Disabled row: off, on |
+| HTML previews | 2 × 4 × 3 × 2 × 2 = 96 |
+| States | Action rows, Selected, Multiple selected, Disabled row |
+| Sizes | Fixed row heights 56, 72 and 88, and the sizes that the two forms do not share |
+| Canvas | The live list, then an enabled one and one with a disabled row |
+| Missing | The HTML version draws no radio or checkbox mark, and selection needs `surface-elements.js`. The canvas has no link or submit rows. No control for dividers, expandable, media or reorderable lists |
+
+#### Card
+
+| Part | Content |
+| --- | --- |
+| Example | A "Two days in Tainan" card with a subtitle |
+| Builders | `card`; `material_card`, `material_action_card` |
+| Controls | Kind: Elevated, Filled, Outlined. Use: Passive, With actions, Link, Press, Toggle, Selected. Supporting text: off, on. Disabled: off, on |
+| HTML previews | 3 × 6 × 2 × 2 = 72 |
+| States | Not selected, Selected, Disabled press, Disabled selected |
+| Sizes | Fixed: corner 12, padding 16, gap 8, selection mark 24 |
+| Canvas | The live card, then an enabled and a disabled one |
+| Missing | The canvas has no link card, heading level or container tag. It ignores density. A toggle card in the HTML version changes only when the server writes it again. A passive HTML card ignores Disabled. No control for media |
+
+#### Progress indicator
+
+| Part | Content |
+| --- | --- |
+| Example | "Uploading photos" |
+| Builders | `progress_indicator`; `linear_progress_indicator`, `circular_progress_indicator` for Circular |
+| Controls | Type: Linear, Circular. Shape: Flat, Wavy. Progress: 25%, 65%, 100%, Indeterminate |
+| HTML previews | 2 × 2 × 4 = 16 |
+| States | Indeterminate, Determinate, Complete |
+| Sizes | Fixed. A number that only one form uses says so |
+| Canvas | The live indicator, then a determinate and an indeterminate one. It draws new frames while the page is open, and it stops under reduced motion |
+| Missing | The HTML version has no gap, stop dot, thickness or color option. The canvas ignores density and draws a wavy indicator flat at 10% or less and at 95% or more. The two forms differ in the circular size and in the wave |
+
+#### Shared changes for batch 2
+
+The template still names no component.
+
+| Change | Why |
+| --- | --- |
+| In a state card, the `name` of a radio input also gets the name of the card | Radio inputs with one name outside a form are one group, so only one card could be checked |
+| The page code names every builder that the base file calls, not only the first of its form | The radio canvas calls a group builder and an item builder |
+| The site style for headings does not reach the titles inside a preview | A card title is an `h3` |
+| The HTML output view also breaks between the children of `ul`, `fieldset`, `article` and `section` | A list, a radio group and a card were each one long line. The browser probe compares the boxes, as for the other elements |
 
 ### Source of each part
 

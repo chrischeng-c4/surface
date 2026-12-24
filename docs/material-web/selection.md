@@ -115,6 +115,42 @@ Markup does not change. The state layer is a pseudo element of `.sm-switch__thum
 - `radio_group` emits `<fieldset id class="sm-radio-group">` with `<legend class="sm-radio-group__legend">`, `<div class="sm-radio-group__items">`, and optional `<p id="{id}-support" class="sm-radio-group__support">`.
 - Active error adds `.sm-radio-group--error` and `aria-invalid="true"` on `<fieldset>`, with `aria-describedby="{id}-support"`.
 
+### Usage
+
+Radio buttons let the user pick one option from a short list.
+
+- **Use a group.** `radio_group` draws the `legend` and gives all radios one
+  `name`. With single `radio` controls, the application gives them the same
+  `name` and writes the group heading.
+- **Names and IDs.** Give each group its own `name` in a form. Give each option
+  a unique `id` and `value`. The builder does not check that they are unique.
+- **Selection.** `selected_value` checks the option with that `value`. Without
+  it, no radio is checked. The form then sends nothing for the group.
+- **Required.** `required(true)` on the group makes the browser ask for a choice
+  when the form is sent. No required mark is drawn.
+- **Errors.** The application validates and passes `error`. The text replaces
+  the supporting text. A disabled group shows no error. `radio` has no `error`.
+- **Without JavaScript** selection and form submission work. These are native
+  radio inputs. `on_change` needs a host that runs it.
+- **Not supported.** The group options have no live values. To change the
+  selection, the error or the disabled state from the application, render the
+  group again.
+
+### Accessibility
+
+- Each radio is a native `<input type="radio">`. Its name comes from its
+  `<label for="{id}">`.
+- `radio_group` is a `<fieldset>`. Its `<legend>` names the group.
+- `Tab` enters the group once. The arrow keys move to another radio and check
+  it. `Space` checks the focused radio. The browser gives these keys.
+- A disabled radio cannot be checked, and the keys skip it.
+- The supporting text of an option is linked to its input with
+  `aria-describedby`.
+- The supporting or error text of the group is linked to the `<fieldset>`, not
+  to each radio. An error also sets `aria-invalid="true"` on the `<fieldset>`.
+  Write an error text that makes sense when read by itself.
+- The drawn circle and dot are `aria-hidden="true"`.
+
 ### Material rules
 
 See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
@@ -161,6 +197,41 @@ label, blank option label, or invalid `data-*` attributes.
 
 - Emits `<surface-select class="sm-select-host">` -> `.sm-select` (`.sm-select--outlined` / `--filled`, `--error`, `--disabled`) -> `.sm-select__face` containing optional `.sm-select__icon`, `<select id class="sm-select__control" name>`, `<label class="sm-select__label" for="{id}">`, `.sm-select__arrow` (`MaterialSymbol::ArrowDropDown`, `aria-hidden="true"`), and optional `.sm-select__outline` / `.sm-select__notch` (`aria-hidden="true"`).
 - Active error sets `aria-invalid="true"` on `<select>`; supporting or error text sets `aria-describedby="{id}-support"`.
+
+### Usage
+
+A select lets the user pick one value from a list that opens on press.
+
+- **Items.** Add them with `.option(value, label)` or
+  `.select_option(..)`. Use `.group(label, options)` to put options under a
+  heading.
+- **Selection.** `selected_value` must match the `value` of an option. Without a
+  match and without a `placeholder`, the browser shows the first enabled option.
+- **Placeholder.** Set `placeholder` when the user must make a choice. It is a
+  disabled option with an empty value. With `required(true)`, the browser does
+  not send the form while it is selected.
+- **Errors.** The application validates and passes `error`. The text replaces
+  the supporting text. A disabled select shows no error.
+- **Changes.** `on_change` runs on the native `change` event. `live_disabled`
+  and `live_error` follow values of the host. The selected value has no live
+  option.
+- **Without JavaScript** it works: it is a native `<select>`, and the form sends
+  its value. `on_change` and live values need a host that runs them.
+- **Not supported.** There is no multiple selection, no search field and no
+  Material menu. The browser draws the open list. `density` does not change the
+  height of the field.
+
+### Accessibility
+
+- The control is a native `<select>`. Its name comes from
+  `<label for="{id}">`, so write a `label` that says what to choose.
+- The browser gives the list, the arrow keys and typing to find an option. The
+  details differ between browsers and systems.
+- A disabled option or group cannot be picked.
+- Supporting or error text is linked with `aria-describedby="{id}-support"`. An
+  error also sets `aria-invalid="true"`.
+- Keyboard focus draws a focus ring around the field.
+- The arrow and the outline are `aria-hidden="true"`.
 
 ### Material rules
 

@@ -59,6 +59,46 @@ state layers, `:focus-visible` 3px rings, and `TargetMode::Auto` hit targets.
 | JavaScript off | Native `<button>` / `<a>` submit and navigation; `aria-pressed` reflects SSR toggle state. |
 | JavaScript on (`<surface-icon-button>`) | Toggles `.sm-icon-button--pressing` on pointer press and `Enter`/`Space` for Expressive corner morph; for client-managed toggles (`data-sm-toggle="client"`), flips `aria-pressed`, swaps selected/unselected icon visibility, and dispatches `change`. |
 
+### Usage
+
+An icon button runs one action, or turns one option on or off. It shows an
+icon and no visible label.
+
+- **When to use it.** Use it for a common action that its icon makes clear.
+  If people need words to understand it, use a [button](button.md).
+- **Action.** Pick one: `Submit`, `Link`, `Command` or `Script`. A `Script`
+  button does nothing until your page gives it an action.
+- **Toggle.** Call `.selected(..)` to make a toggle. Add `.selected_icon(..)`
+  if the icon changes too. A `Link` cannot be a toggle.
+- **Who keeps the state.** By default, your application changes `selected`
+  and renders the button again. To let the script flip it, add
+  `.data("data-sm-toggle", "client")` and listen for `change`. Your
+  application must still save the new value.
+- **Forms.** A `Submit` button sends its form. A client toggle does not add
+  its on or off state to a form.
+- **Without JavaScript**, submit buttons and links still work. A toggle shows
+  the state that the server rendered. A client toggle does not flip.
+- **Not supported.** There is no description or tooltip option. The builder
+  returns `None` for an invalid ID, a blank name, or `selected` on a link. It
+  also does so for an invalid `form` ID or `data-*` name.
+
+### Accessibility
+
+- **Role.** The control is a native `<button>`. With a `Link` action it is a
+  native `<a>`.
+- **Name.** `accessible_name` becomes `aria-label`. Say what the button does,
+  for example "Pin workspace". The icon is `aria-hidden="true"`.
+- **Toggle.** A toggle has `aria-pressed`. Keep the same name in both states.
+  `aria-pressed` already says whether it is on.
+- **Keyboard.** `Tab` moves to the control. `Enter` and `Space` press a
+  button. `Enter` follows a link.
+- **Disabled.** A disabled button has the native `disabled` attribute. A
+  disabled link has `role="link"`, `aria-disabled="true"` and no `href`.
+  Neither one is a Tab stop.
+- **Focus.** Keyboard focus shows a 3px ring.
+- **Target size.** With a touch pointer, the hit area is at least 48px, even
+  when the button looks smaller.
+
 ### Material rules
 
 See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508) for the target, the source names and the states.
