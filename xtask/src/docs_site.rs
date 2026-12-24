@@ -339,14 +339,14 @@ mod tests {
     }
 
     #[test]
-    fn a_module_of_5_5_mb_or_more_is_refused_with_its_size() {
-        assert_eq!(MODULE_LIMIT, 5_500_000);
+    fn a_module_of_4_mb_or_more_is_refused_with_its_size() {
+        assert_eq!(MODULE_LIMIT, 4_000_000);
         check_module_size("app_bg.wasm", MODULE_LIMIT - 1).unwrap();
         for bytes in [MODULE_LIMIT, 14_100_000] {
             let error = check_module_size("app_bg.wasm", bytes)
                 .expect_err("too large")
                 .to_string();
-            for part in ["app_bg.wasm", &bytes.to_string(), "5500000"] {
+            for part in ["app_bg.wasm", &bytes.to_string(), "4000000"] {
                 assert!(error.contains(part), "{part}: {error}");
             }
         }
