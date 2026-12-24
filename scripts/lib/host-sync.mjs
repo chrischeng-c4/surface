@@ -87,6 +87,8 @@ export const hostSyncTasks = ({ task, js, drawerMarkup }) => {
       await run(tab, `$("${id}").close()`);
       await run(tab, `$("${id}").open = true`);
       await is(`${name}: a written open after show() and close() is modal`, `modal("${id}")`, true);
+      await run(tab, `$("${id}").close(); $("${id}").show(); $("${id}").close(); $("${id}").open = true`);
+      await is(`${name}: also in one task`, `modal("${id}")`, true);
     });
   }
 
@@ -97,6 +99,56 @@ export const hostSyncTasks = ({ task, js, drawerMarkup }) => {
     await is("the focus of the host inside a dialog stays", FOCUS, "a-late");
     await tab.press("Escape");
     await is("then it returns to the control before", FOCUS, "one");
+  });
+
+  task("host, focus put inside a sheet or drawer in the same task", async (tab, check) => {
+    const is = reader(tab, check);
+    await setup(tab, bar(button("one")) + standardSheet(false) + standardDrawer + drawerMarkup(false, button("nd-in")));
+    for (const [id, inside] of [["st", "st-name"], ["sd", "sd-in"], ["nd", "nd-in"]]) {
+      await run(tab, `$("one").focus(); hostOpen("${id}", true); $("${inside}").focus()`);
+      await is(`${id}: the focus of the host stays`, FOCUS, inside);
+      await run(tab, `hostOpen("${id}", false)`);
+      await is(`${id}: then it returns to the control before`, FOCUS, "one");
+    }
+  });
+
+  task("host, a dialog in a hidden place", async (tab, check) => {
+    const is = reader(tab, check);
+    await setup(tab, bar(button("one"), button("two")) + `<div id="panel" hidden>${dialog("a")}${dialog("b")}${drawerMarkup(false, button("nd-in"))}</div>`);
+    const PAGE = `[modal("a"), modal("b"), modal("nd"), clicks, ${FOCUS}].join()`;
+    await run(tab, `window.clicks = 0; $("two").onclick = () => clicks++; $("one").focus(); hostOpen("b", true); hostOpen("a", true)`);
+    await tab.clickOn("#two");
+    check("577 hidden place: the page is not locked", !(await locked(tab)));
+    await is("hidden place: the page goes on working", PAGE, "false,false,false,1,two");
+    await run(tab, `$("panel").hidden = false`);
+    await is("shown place: the dialogs are modal, in the order of the writes", `[modal("a"), modal("b"), top_(), ${FOCUS}].join()`, "true,true,a,a-ok");
+    await tab.press("Escape");
+    await tab.press("Escape");
+    await is("shown place: the focus returns", `[$("a").open, $("b").open, ${FOCUS}].join()`, "false,false,two");
+
+    await run(tab, `heardNow(); hostOpen("a", true)`);
+    await run(tab, `$("panel").hidden = true`);
+    await is("the place is hidden: the dialog closes, once", `[$("a").open, heardNow(), ${FOCUS}].join()`, "false,close:a,two");
+    check("577 the place is hidden: the page is free", !(await locked(tab)));
+
+    await run(tab, `$("nd").classList.add("sm-drawer--open")`);
+    check("577 hidden place: a drawer does not lock the page", !(await locked(tab)));
+    await run(tab, `$("panel").hidden = false`);
+    await is("shown place: the drawer is modal", `[modal("nd"), ${FOCUS}].join()`, "true,nd-in");
+    await run(tab, `hostOpen("nd", false); $("panel").hidden = true`);
+    await run(tab, `hostOpen("a", true)`);
+    await run(tab, `hostOpen("a", false)`);
+    await run(tab, `$("panel").hidden = false`);
+    await is("closed while it waited: it stays closed", `[$("a").open, modal("nd")].join()`, "false,false");
+  });
+
+  task("host, a drawer in a closed dialog", async (tab, check) => {
+    const is = reader(tab, check);
+    await setup(tab, bar(button("one")) + dialog("a", drawerMarkup(false, button("nd-in"))));
+    await run(tab, `$("one").focus(); hostOpen("nd", true)`);
+    check("577 a drawer in a closed dialog does not lock the page", !(await locked(tab)));
+    await run(tab, `hostOpen("a", true)`);
+    await is("a drawer in a closed dialog opens with it", `[modal("a"), modal("nd"), ${FOCUS}].join()`, "true,true,nd-in");
   });
 
   task("host, two dialogs", async (tab, check) => {
@@ -222,6 +274,9 @@ export const hostSyncTasks = ({ task, js, drawerMarkup }) => {
     await tab.clickOn("#toggle");
     await run(tab, `$("one").focus(); hostOpen("sd", false)`);
     await is("standard drawer: a focus outside stays", FOCUS, "one");
+    await run(tab, `hostOpen("sd", true)`);
+    await tab.clickOn("#toggle");
+    await is("standard drawer: the toggle closes what the host opened and keeps the focus", FOCUS, "toggle");
     await run(tab, `$("sd").hidden = true`);
     await run(tab, `$("sd").hidden = false`);
     await is("standard drawer: a closed one stays closed when the page hides and shows it", STATE, "false,false,false");
@@ -236,7 +291,10 @@ export const hostSyncTasks = ({ task, js, drawerMarkup }) => {
     await run(tab, `$("st-name").focus(); hostOpen("st", false)`);
     await is("standard sheet: one close event from the host", "heardNow()", "close:st");
     await is("standard sheet: the focus inside returns", FOCUS, "open");
-    await run(tab, `$("one").focus(); hostOpen("st", true)`);
+    await tab.clickOn("#open");
+    await run(tab, `$("one").focus(); hostOpen("st", false); heardNow()`);
+    await is("standard sheet: a focus outside stays", FOCUS, "one");
+    await run(tab, `heardNow(); hostOpen("st", true)`);
     await is("standard sheet: opening moves no focus", FOCUS, "one");
     await run(tab, `$("st").hidden = true`);
     await is("standard sheet: only hidden changed", `[$("st").matches(".sm-sheet--open"), $("st").dataset.smOpen, ${FOCUS}, heardNow()].join()`, "false,false,one,close:st");
@@ -277,7 +335,39 @@ export const hostSyncTasks = ({ task, js, drawerMarkup }) => {
     await is("text field: the user goes on typing", `${STATE} + "," + heardNow()`, "1/5,false,false,input:tf");
     await run(tab, `$("area").defaultValue = "abc"`);
     await is("text field: a default text counts", `$("area").closest(".sm-text-field").querySelector("[data-sm-counter]").textContent`, "3/5");
+    // The error state, as the bindings of `live_error` write it.
+    const COLOR = `getComputedStyle(document.querySelector("label[for=tf]")).color`;
+    const plain = await tab.evaluate(COLOR);
+    const error = (on) => `$("tf").closest(".sm-text-field").classList.toggle("sm-text-field--error", ${on}); $("tf").toggleAttribute("aria-invalid", ${on}); if (${on}) $("tf").setAttribute("aria-invalid", "true"); $("tf").value = "${on ? "wrong" : "right"}"`;
+    await run(tab, `heardNow(); $("tf").blur()`);
+    await run(tab, `heardNow(); ${error(true)}`);
+    await tab.evaluate("Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))).then(() => true)");
+    const wrong = await tab.evaluate(COLOR);
+    check("577 text field: the error state shows", wrong !== plain, `${plain} -> ${wrong}`);
+    await is("text field: the counter is right in the error state", `${STATE} + "," + $("tf").getAttribute("aria-invalid")`, "5/5,false,false,true");
+    await run(tab, error(false));
+    await tab.evaluate("Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))).then(() => true)");
+    const now = await tab.evaluate(COLOR);
+    check("577 text field: the error state goes away", now !== wrong, `${wrong} -> ${now}`);
+    await is("text field: the error state fires no event", "heardNow()", "");
     check("577 text field: nothing goes on changing", (await quiet(tab)) === 0);
+  });
+
+  // React puts its own `value` or `checked` on a control when it takes over the
+  // HTML of the server, unless there is one already. Then it hears a change twice.
+  task("host, a framework that tracks a value", async (tab, check) => {
+    const is = reader(tab, check);
+    await setup(tab, bar(field("tf"), table));
+    await run(tab, `window.track = (el, name) => { if (Object.hasOwn(el, name)) return "no tracker";
+      const own = Object.getOwnPropertyDescriptor(el.constructor.prototype, name); el.seen = [];
+      Object.defineProperty(el, name, { configurable: true, get() { return own.get.call(this); }, set(v) { el.seen.push(v); own.set.call(this, v); } }); return "tracker"; }`);
+    await is("the script leaves the value to a framework", `[track($("tf"), "value"), track($("c1"), "checked")].join()`, "tracker,tracker");
+    await is("the controls are still inputs", `[$("tf") instanceof HTMLInputElement, $("tf").constructor === HTMLInputElement].join()`, "true,true");
+    await tab.evaluate(`$("tf").focus(); true`);
+    await tab.press("d");
+    await run(tab, `$("tf").value = "abc"; $("c1").focus(); $("c1").checked = true`);
+    await is("after the user came, the writes of the framework count", `[document.querySelector("[data-sm-counter]").textContent, $("r1").getAttribute("aria-selected"), $("tf").seen, $("c1").seen].join()`, "3/5,true,abc,true");
+    await run(tab, `document.querySelectorAll("surface-text-field, surface-table").forEach((e) => e.remove())`);
   });
 
   task("host, a field that grows without field-sizing", async (tab, check) => {
@@ -302,6 +392,9 @@ export const hostSyncTasks = ({ task, js, drawerMarkup }) => {
     check("577 tabs: nothing goes on changing", (await quiet(tab)) === 0);
     await tab.press("Tab");
     await is("tabs: Tab goes to the selected tab", FOCUS, "t3");
+    await run(tab, `$("p3").tabIndex = 0; $("p3").focus(); $("t2").setAttribute("aria-selected", "true")`);
+    await is("tabs: a focus in the panel that goes away moves to the tab", FOCUS, "t2");
+    await run(tab, `$("t3").setAttribute("aria-selected", "true"); $("t3").focus()`);
     await tab.press("ArrowRight");
     await is("tabs: the arrow goes on from it", `${FOCUS} + ":" + ${STATE} + ":" + heardNow()`, "t1:1111,0000,0000:change:tb");
   });
@@ -329,7 +422,7 @@ export const hostSyncTasks = ({ task, js, drawerMarkup }) => {
     await is("table: the keys go on, with one change", `${FOCUS} + ":" + ${STATE} + ":" + heardNow()`, "c2:000,000,111 01:input:c2,change:c2");
     await is("table: a row that left is free", `(() => { window.old = $("c3"); $("r3").remove(); return true; })()`, true);
     await tab.frame();
-    await is("table: its checkbox is the browser's again", `Object.hasOwn(old, "checked")`, false);
+    await is("table: its checkbox is the browser's again", `Object.hasOwn(old, "checked") || Object.getPrototypeOf(old) !== HTMLInputElement.prototype`, false);
   });
 
   const checkbox = `<surface-checkbox><div class="sm-checkbox sm-checkbox--indeterminate"><input id="cb" class="sm-checkbox__input" type="checkbox" aria-checked="mixed" data-sm-indeterminate="true"><label for="cb">All</label></div></surface-checkbox>`;
@@ -359,6 +452,11 @@ export const hostSyncTasks = ({ task, js, drawerMarkup }) => {
     await is("snackbar: shown again", `!$("sb").hidden && $("sb").matches(".sm-snackbar--open")`, true);
     await sleep(250);
     await is("snackbar: its time ran again", `$("sb").hidden + "," + heardNow()`, "true,close:sb");
+    await run(tab, `$("sb").setAttribute("data-sm-timeout-ms", "300"); $("sb").hidden = false`);
+    await sleep(200);
+    await tab.evaluate(`$("sb").hidden = true; $("sb").hidden = false; true`);
+    await sleep(180);
+    await is("snackbar: hidden and shown in one task starts its time again", `$("sb").hidden`, false);
   });
 
   const menu = `<surface-menu><div id="mn" class="sm-menu sm-menu--bottom-start"><div class="sm-menu__trigger" data-sm-menu-trigger="true">${button("mt")}</div><div id="ml" class="sm-menu__list" role="menu" hidden><button type="button" class="sm-menu__item" role="menuitem" id="m1">Edit</button><button type="button" class="sm-menu__item" role="menuitem" id="m2">Share</button></div></div></surface-menu>`;
@@ -381,6 +479,19 @@ export const hostSyncTasks = ({ task, js, drawerMarkup }) => {
     check("577 menu: nothing goes on changing", (await quiet(tab)) === 0);
   });
 
+  const items = (id) => `<div id="${id}-list" role="menu" class="MENU" hidden><button type="button" role="menuitem" id="${id}-1">Edit</button></div>`;
+  const split = `<surface-split-button><div id="sp" class="sm-split-button">${button("sp-lead")}<button type="button" id="sp-trigger" data-sm-split-trigger="true">v</button>${items("sp").replace("MENU", "sm-split-button__menu")}</div></surface-split-button>`;
+  const fab = `<surface-fab-menu><div id="fm" class="sm-fab-menu"><button type="button" id="fm-trigger" data-sm-fab-toggle="true" data-sm-open-label="Create" data-sm-close-label="Close"><span class="sm-fab-menu__icon-open">+</span><span class="sm-fab-menu__icon-close" hidden>x</span></button>${items("fm").replace("MENU", "sm-fab-menu__list")}</div></surface-fab-menu>`;
+  task("host, split button and FAB menu", async (tab, check) => {
+    const is = reader(tab, check);
+    await setup(tab, bar(button("one")) + `<div class="page">${split}${fab}</div>`);
+    await run(tab, `$("one").focus(); $("sp-list").hidden = false; $("fm-list").hidden = false`);
+    const STATE = `[$("sp").matches(".sm-split-button--open"), $("sp-trigger").getAttribute("aria-expanded"), $("fm").matches(".sm-fab-menu--open"), $("fm-trigger").getAttribute("aria-expanded"), $("fm-trigger").getAttribute("aria-label"), !document.querySelector(".sm-fab-menu__icon-close").hidden, ${FOCUS}].join()`;
+    await is("split button and FAB menu shown", STATE, "true,true,true,true,Close,true,one");
+    await run(tab, `$("sp-list").hidden = true; $("fm-list").hidden = true`);
+    await is("split button and FAB menu hidden", STATE, "false,false,false,false,Create,false,one");
+  });
+
   // --- Nothing is left ---
 
   task("host, removed elements", async (tab, check) => {
@@ -389,7 +500,7 @@ export const hostSyncTasks = ({ task, js, drawerMarkup }) => {
     await run(tab, `$("one").focus(); hostOpen("a", true)`);
     await run(tab, `window.kept = ["a", "tf", "c1", "st"].map($); document.querySelectorAll("surface-dialog, surface-text-field, surface-table, surface-sheet").forEach((e) => e.remove())`);
     check("577 a removed modal leaves the page free", !(await locked(tab)));
-    await is("removed: the nodes have the properties of the browser", `kept.map((e) => ["show", "value", "checked"].filter((n) => Object.hasOwn(e, n)).join("+")).join()`, ",,,");
+    await is("removed: the nodes have the properties of the browser", `kept.map((e) => ["show", "close", "value", "checked"].filter((n) => Object.hasOwn(e, n)).join("+") + (Object.getPrototypeOf(e) === e.constructor.prototype)).join()`, "true,true,true,true");
     await run(tab, `kept[1].value = "too long"; kept[2].checked = true; kept[3].hidden = true; document.body.append(kept[0]); kept[0].removeAttribute("open")`);
     await run(tab, `kept[0].setAttribute("open", "")`);
     await is("removed: nothing follows any more", `[kept[0].matches(":modal"), kept[1].closest(".sm-text-field").querySelector("[data-sm-counter]").textContent, kept[2].closest("tr").getAttribute("aria-selected"), kept[3].matches(".sm-sheet--open")].join()`, "false,0/5,false,true");
