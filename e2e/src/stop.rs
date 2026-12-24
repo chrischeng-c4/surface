@@ -5,7 +5,6 @@
 //! at the normal end. See `docs/verification.md`.
 
 use anyhow::{Context, Result};
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -15,16 +14,18 @@ use std::time::{Duration, Instant};
 const LIMIT: Duration = Duration::from_secs(1);
 const POLL: Duration = Duration::from_millis(50);
 
-/// From now on, SIGINT and SIGTERM do not end the program at once. The future
+/// From now on, SIGHUP, SIGINT and SIGTERM do not end the program at once. The future
 /// waits for one of them and gives the usual exit code for it. Call this before
 /// the run starts: a signal that comes earlier ends the program without a drop.
 #[cfg(unix)]
 pub fn signals() -> Result<impl std::future::Future<Output = i32>> {
     use tokio::signal::unix::{signal, SignalKind};
+    let mut hangup = signal(SignalKind::hangup())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut terminate = signal(SignalKind::terminate())?;
     Ok(async move {
         let kind = tokio::select! {
+            _ = hangup.recv() => SignalKind::hangup(),
             _ = interrupt.recv() => SignalKind::interrupt(),
             _ = terminate.recv() => SignalKind::terminate(),
         };
@@ -35,12 +36,6 @@ pub fn signals() -> Result<impl std::future::Future<Output = i32>> {
 #[cfg(not(unix))]
 pub fn signals() -> Result<impl std::future::Future<Output = i32>> {
     Ok(std::future::pending())
-}
-
-/// Write a line to stderr. Unlike `eprintln!` it does not panic when nobody
-/// reads stderr any more, for example after Ctrl-C on `... 2>&1 | tee log`.
-pub fn note(line: &str) {
-    let _ = writeln!(std::io::stderr(), "{line}");
 }
 
 /// A temporary folder of this run. When it is dropped, the browsers that have
@@ -75,7 +70,7 @@ impl Drop for Folder {
         let result = close_browsers(&self.0)
             .and_then(|()| std::fs::remove_dir_all(&self.0).context("removing the folder"));
         if let Err(error) = result {
-            note(&format!("error: {} is left: {error:#}", self.0.display()));
+            eprintln!("error: {} is left: {error:#}", self.0.display());
         }
     }
 }

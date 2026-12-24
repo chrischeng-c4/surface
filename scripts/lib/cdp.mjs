@@ -111,8 +111,10 @@ const stop = async (signal) => {
 /** On the first launch: a program that starts no browser needs none of this. */
 const closeWithProgram = () => {
   if (process.listeners("SIGTERM").includes(stop)) return;
-  process.on("SIGINT", stop);
-  process.on("SIGTERM", stop);
+  for (const signal of ["SIGHUP", "SIGINT", "SIGTERM"]) process.on(signal, stop);
+  // A write fails after the terminal has closed or the reader of a pipe has
+  // ended. Without a listener that ends the program before it has closed all.
+  for (const output of [process.stdout, process.stderr]) output.on("error", () => {});
   process.on("exit", () => running.forEach(({ chrome }) => chrome.kill()));
 };
 

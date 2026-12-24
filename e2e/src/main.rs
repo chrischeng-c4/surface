@@ -8,6 +8,22 @@
 //! Every case prints its step IDs. The run fails when a case fails, when a
 //! case skips a step, or when no case ran. There is no skip path.
 
+// These take the place of the macros of std in this program. Those panic when a
+// write fails, as it does after the terminal has closed or the reader of a pipe
+// has ended. That must not change how a run ends.
+macro_rules! println {
+    ($($text:tt)*) => {{
+        use std::io::Write;
+        let _ = writeln!(std::io::stdout(), $($text)*);
+    }};
+}
+macro_rules! eprintln {
+    ($($text:tt)*) => {{
+        use std::io::Write;
+        let _ = writeln!(std::io::stderr(), $($text)*);
+    }};
+}
+
 mod bridge;
 mod browser;
 mod check;
@@ -296,7 +312,7 @@ async fn run_or_stop() -> Result<i32> {
         passed = real_main() => passed.map(|passed| if passed { 0 } else { 1 }),
         // The run is dropped, which closes what it started.
         code = stopped => {
-            stop::note("stopped by a signal");
+            eprintln!("stopped by a signal");
             Ok(code)
         }
     }

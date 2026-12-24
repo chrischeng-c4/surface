@@ -603,7 +603,8 @@ start their own headless Chrome. When one of them gets `SIGINT`, `SIGTERM` or
    for `SIGHUP`.
 
 After a hangup the terminal is gone, so each write to it fails. That does not
-stop the steps above. `nohup` does not keep such a run alive: the program sets
+stop the steps above. A failed write never changes how a run ends, also not when
+the reader of a pipe has ended: the run goes on, without its output. `nohup` does not keep such a run alive: the program sets
 its own handler for `SIGHUP`.
 
 It never closes another Chrome. A Node probe knows its browser by the pid.
