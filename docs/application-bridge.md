@@ -313,8 +313,9 @@ let config = HostConfig::new(Options::default()).with_late_frames(
 - `presented` is `None` in the report after 1 s. One more report follows when the
   frame is shown. Both have the same `wanted`. The second one does not come when
   the window was hidden or the Mac slept in between, so do not wait for it.
-- The report after 1 s needs a free window's thread. A stall of that thread is not
-  a late frame: watch it in the application.
+- The report after 1 s needs a free window's thread. While that thread is blocked,
+  nothing is reported. A frame that was wanted meanwhile is reported when it is
+  shown. Watch the thread itself in the application.
 - A thread that does not get the CPU makes each time longer. A long `gpu` or
   `drawable` alone does not prove that the GPU or the display was late.
 - `gpu`, `drawable`, `drawable_call`, `configure` and `draw` are times. `skipped`
