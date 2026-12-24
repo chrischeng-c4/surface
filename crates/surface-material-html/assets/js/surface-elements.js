@@ -1824,6 +1824,10 @@ const gridOwned = new WeakMap();
 /** @type {WeakMap<Element, string | null>} */
 const gridWritten = new WeakMap();
 
+// The regions that are a grid now, also when they lost `data-sm-grid`.
+/** @type {WeakSet<Element>} */
+const boundGrids = new WeakSet();
+
 /** @param {Element} el The `tabindex` that its owner wants, also outside a grid. */
 function ownTabIndex(el) {
   const have = el.getAttribute("tabindex");
@@ -2042,9 +2046,15 @@ export class SurfaceTableElement extends SurfaceElement {
 
     /** Whether `el` belongs to a grid inside a cell of this one. */
     const inInnerGrid = (el) => {
-      const grid = el.closest(".sm-table[data-sm-grid]");
-      return grid !== null && grid !== wrapper && wrapper.contains(grid);
+      let region = el.closest(".sm-table");
+      while (region && region !== wrapper) {
+        // The attribute counts before the inner one upgrades.
+        if (boundGrids.has(region) || region.hasAttribute("data-sm-grid")) return wrapper.contains(region);
+        region = region.parentElement?.closest(".sm-table") ?? null;
+      }
+      return false;
     };
+    boundGrids.add(wrapper);
 
     /** The controls of the cell, without those of a grid inside it. */
     const controlsOf = (cell) =>
@@ -2070,7 +2080,7 @@ export class SurfaceTableElement extends SurfaceElement {
 
     /** Whether the table changed, so that `sync` has to write each cell. */
     let changed = false;
-    /** @type {Set<HTMLTableCellElement>} The cells where another script wrote a `tabindex`. */
+    /** @type {Set<HTMLTableCellElement>} The cells where an attribute changed. */
     const noted = new Set();
 
     /**
@@ -2082,12 +2092,15 @@ export class SurfaceTableElement extends SurfaceElement {
     const note = (records) => {
       for (const { attributeName, target } of records) {
         const el = /** @type {Element} */ (target);
-        if (attributeName !== "tabindex") {
-          changed = true;
-        } else if (!inInnerGrid(el)) {
+        const cell = cellOf(el, table);
+        if (attributeName === "tabindex") {
+          if (inInnerGrid(el)) continue;
           gridOwned.set(el, el.getAttribute("tabindex"));
-          const cell = cellOf(el, table);
           if (cell) noted.add(cell);
+        } else if (attributeName && cell && cell !== el) {
+          noted.add(cell);
+        } else {
+          changed = true;
         }
       }
     };
@@ -2286,6 +2299,7 @@ export class SurfaceTableElement extends SurfaceElement {
       "abort",
       () => {
         note(changes.takeRecords());
+        boundGrids.delete(wrapper);
         changes.disconnect();
         sizes?.disconnect();
       },

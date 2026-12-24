@@ -160,6 +160,8 @@ What the grid does not do:
 - The option is read when the element upgrades, and again when the region or
   the table is replaced. An application that only adds or removes
   `data-sm-grid` sees no change.
+- A native modal in a closed shadow tree inside a cell does not close with
+  Escape. The grid cannot see it.
 - A control that the script of the application adds with a `tabindex` of its
   own gets `-1`. The value comes back while the focus is inside its cell.
 - When the application removes the cell that has the focus, the focus is lost,
