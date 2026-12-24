@@ -119,6 +119,7 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
+| Bubble type | Label Large: 14/20, weight 500, letter spacing 0.1 ([issue 581](https://github.com/chrischeng-c4/surface/issues/581); it was Label Medium). The canvas slider follows in [issue 630](https://github.com/chrischeng-c4/surface/issues/630) | `SliderTokens.ValueIndicatorLabelLabelTextFont` | Met |
 | Right-to-left, track | The active part starts at the right and ends at the handle; the stop colors follow it | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Right-to-left, input | Handle, end icons and native arrow keys mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Active part, forced colors | `Highlight`; the inactive part keeps a `CanvasText` edge | Platform | Met |
