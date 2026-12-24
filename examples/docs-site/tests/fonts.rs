@@ -78,6 +78,10 @@ fn each_font_carries_its_copyright_and_license() {
         let license = names(&face, name_id::LICENSE).join(" ");
         assert!(license.contains("SIL Open Font License"), "{license}");
     }
+    let fallback = all().pop().expect("a font");
+    assert!(names(&fallback, name_id::LICENSE)
+        .join(" ")
+        .contains("Public Domain"));
 }
 
 /// A reader can type into the canvas text field. These letters worked with the
@@ -100,6 +104,25 @@ fn typed_text_of_europe_has_a_glyph_in_one_of_the_fonts() {
             .filter(|c| faces.iter().all(|face| face.glyph_index(*c).is_none()))
             .collect();
         assert_eq!(missing, "", "{text}");
+    }
+}
+
+/// No font has a glyph for `ế` or `ἀ`. The shaper then draws the letter and its
+/// marks one by one, all from one font, so the fallback needs the plain letters
+/// too.
+#[test]
+fn the_fallback_font_has_the_letters_and_marks_of_composed_text() {
+    let faces = all();
+    let fallback = faces.last().expect("a font");
+    for (text, parts) in [
+        ("Tiếng Việt", "Tie\u{302}\u{301}ng Vie\u{323}\u{302}t"),
+        ("ἀρχή", "α\u{313}ρχη\u{301}"),
+    ] {
+        let missing: Vec<char> = parts
+            .chars()
+            .filter(|c| *c != ' ' && fallback.glyph_index(*c).is_none())
+            .collect();
+        assert!(missing.is_empty(), "{text}: {missing:?}");
     }
 }
 

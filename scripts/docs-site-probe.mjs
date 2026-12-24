@@ -72,7 +72,7 @@ const TEXT = {
   dialogs: [76, 12],
   menus: [50, 11],
   headline: [136, 20],
-  typed: [93, 17],
+  typed: [125, 16],
 };
 const CODE = {};
 for (const v of [0, 1]) for (const d of [0, 1, 2, 3]) for (const t of [0, 1]) CODE[`${v}|${d}|${t}`] = {};
@@ -275,13 +275,13 @@ async function main() {
   await click("#gpu-canvas");
   await sleep(600);
   await drawsText("dialogs: the headline of the open dialog", "#gpu-canvas", { middle: -64, top: 144, width: 160, height: 34 }, TEXT.headline);
-  // Typed letters that only the fallback font has. An empty box is wider.
+  // Typed letters that need the fallback font. An empty box is wider.
   await open("components/text-fields.html");
   await started();
   const field = await js(`(() => { const c = document.querySelector('#gpu-canvas'); c.scrollIntoView({block:'center'}); const r = c.getBoundingClientRect(); return [r.x + r.width / 2, r.y + 45]; })()`);
   for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: field[0], y: field[1], button: "left", clickCount: 1 });
   await sleep(400);
-  await send("Input.insertText", { text: "Łódź Привет" });
+  await send("Input.insertText", { text: "Łódź Việt Привет" });
   await js(`document.activeElement.blur(); true`); // no caret
   await sleep(600);
   await drawsText("text-fields: typed letters", "#gpu-canvas", { middle: -40, top: 33, width: 180, height: 26 }, TEXT.typed);
