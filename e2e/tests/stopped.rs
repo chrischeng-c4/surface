@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -22,9 +23,9 @@ echo "browser $$ $*" >> "$STAND_IN_LOG"
 i=0; while [ $i -lt 300 ]; do sleep 1; i=$((i+1)); done
 "#;
 
-/// `CHROME` that ignores SIGTERM and SIGHUP.
+/// `CHROME` that ignores SIGTERM, SIGHUP and SIGINT.
 const STUBBORN_CHROME: &str = r#"#!/bin/sh
-trap '' TERM HUP
+trap '' TERM HUP INT
 echo "browser $$ $*" >> "$STAND_IN_LOG"
 i=0; while [ $i -lt 300 ]; do sleep 1; i=$((i+1)); done
 "#;
@@ -143,6 +144,29 @@ impl Run {
     /// Send the signal, then check the end.
     fn stop(mut self, signal: &str, code: i32) {
         kill(signal, self.child.id());
+        self.check_end(code);
+    }
+
+    /// Send the signal to the process group of the run, then again and again
+    /// until the run ends, then check the end. The run must have started with
+    /// `process_group(0)`.
+    fn stop_group_again_and_again(mut self, signal: &str, code: i32) {
+        let group = format!("-{}", self.child.id());
+        let send = || {
+            Command::new("kill")
+                .args([&format!("-{signal}"), "--", &group])
+                .stderr(Stdio::null())
+                .status()
+                .unwrap()
+        };
+        assert!(send().success(), "kill -{signal} -- {group}");
+        let deadline = Instant::now() + LIMIT;
+        while self.child.try_wait().unwrap().is_none() {
+            assert!(Instant::now() < deadline, "the run did not end");
+            std::thread::sleep(Duration::from_millis(20));
+            // It can fail: then the run has just ended.
+            send();
+        }
         self.check_end(code);
     }
 
@@ -296,6 +320,31 @@ fn stopped_while_it_runs(name: &str, chrome: &str, signal: &str, code: i32) {
         ],
     );
     run.stop(signal, code);
+}
+
+/// As with Ctrl-C pressed twice: each further signal reaches the whole process
+/// group, so also the programs that the run starts to close its browser.
+fn stopped_again_while_it_stops(name: &str, signal: &str, code: i32) {
+    let mut program = Command::new(env!("CARGO_BIN_EXE_surface-e2e"));
+    program.process_group(0);
+    let run = Run::start_with(program, name, STUBBORN_CHROME, JET_BRIDGE, "smoke");
+    run.wait_for("browser ");
+    run.stop_group_again_and_again(signal, code);
+}
+
+#[test]
+fn a_second_sigint_to_the_group() {
+    stopped_again_while_it_stops("again-int", "INT", 130);
+}
+
+#[test]
+fn a_second_sighup_to_the_group() {
+    stopped_again_while_it_stops("again-hup", "HUP", 129);
+}
+
+#[test]
+fn a_second_sigterm_to_the_group() {
+    stopped_again_while_it_stops("again-term", "TERM", 143);
 }
 
 /// `jet_bridge` has not given the browser to the run yet.
