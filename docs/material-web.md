@@ -342,18 +342,21 @@ confirmed it on 2026-12-24.
 | Two dialogs, sheets or modal drawers | Opens a second one | They stack. The one written last is on top, also in the same task. Escape closes only the top one |
 | Two dialogs, sheets or modal drawers | Closes the lower one first | When the upper one closes, the focus goes to the control that opened the lower one |
 | A dialog inside another one | Opens or closes the outer one | The inner one goes above it. It waits while the outer one is closed, and closes with it |
+| Dialog, modal sheet, modal drawer | Opens in a hidden place, such as a closed panel or tab | It waits, and the page stays free. It becomes modal when its place is shown |
+| Dialog, modal sheet, modal drawer | Hides the place around an open one | It closes with one `close` event, and the page is free |
 | Standard drawer | Opens or closes | `aria-expanded` of the toggles. On close, the focus returns if it was inside |
 | Standard sheet | Closes | One `close` event. The focus returns if it was inside |
 | Menu, split button, FAB menu | Shows or hides the list | The class, `aria-expanded` and the position. The focus does not move into the menu. It returns to the trigger if it was in a list that is hidden |
 | Text field | `value` or `disabled` | The label, the counter, its color and the height of a `Grow` field |
-| Tabs | `aria-selected` on a tab | The class, the Tab stop and the panel. The focus does not move. Only the new tab needs a write |
+| Tabs | `aria-selected` on a tab | The class, the Tab stop and the panel. The focus moves only out of a panel that is hidden, to the new tab. Only the new tab needs a write |
 | Table | `checked` of a row | The row and "select all" |
 | Table | `aria-selected` on a row | The checkbox of the row, so also what a form sends. If both change in one task and disagree, the checkbox wins |
 | Checkbox | `data-sm-indeterminate` | The mixed state |
-| Snackbar | Shows it again, or hides it, with `hidden` | The time starts again, or stops. No `close` event |
+| Snackbar | Shows it again, or hides it, with `hidden` | The time starts again, also when both happen in one task, or stops. No `close` event |
 
 A drawer or sheet returns the focus to the control that opened it, or to the one
-that had the focus when the host opened it.
+that had the focus when the host opened it. If the host opened a standard drawer or
+sheet and the user closes it, a focus outside stays where it is.
 
 **Limits that stay:**
 
@@ -361,10 +364,15 @@ that had the focus when the host opened it.
   the class, gets no new color. The live options write both.
 - `form.reset()` does not update the counter of a text field, as before.
 - The modal date picker does not follow a written `open`. It has no live option.
-- To see `value`, `checked` and `show()`, the script sets a property of its own
-  on that one element: the input of a field with a counter, the checkbox of a
-  table row, the dialog. A write through the prototype, such as
-  `HTMLDialogElement.prototype.show.call(dialog)`, is not seen.
+- To see `value`, `checked`, `show()` and `close()`, the script puts an object
+  between that one element and its prototype: the input of a field with a counter,
+  the checkbox of a table row, the dialog. A write through the prototype of the
+  browser, such as `HTMLDialogElement.prototype.show.call(dialog)`, is not seen.
+- A framework may put its own `value` or `checked` on a control after the script
+  started, as React does when it takes over the HTML of the server. The script
+  watches that one once the attribute is written or the user comes to the
+  control. React writes the attribute at that moment.
+- A trigger or `showModal()` in a hidden place still opens at once, as before.
 
 ## Limits in Weave today
 

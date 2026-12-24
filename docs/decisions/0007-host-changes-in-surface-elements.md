@@ -62,8 +62,14 @@ confirmed it on 2026-12-24.
   observers in the order in which they were made, not in the order of the
   writes. The last one written would then not always be on top.
 - The script knows its own writes, so it does not answer them and loop.
-- A property write and `show()` send no record. The script sets a property of its
-  own on that one element and removes it when the element leaves the page.
+- A property write, `show()` and `close()` send no record. The script puts an
+  object between that one element and its prototype, and removes it when the
+  element leaves the page. It sets no property on the element itself: React leaves
+  its own one out then, and hears each change of the user twice.
+- A modal in a hidden place would lock the page, and nobody would see it. So it
+  waits for its place, and closes when its place is hidden. This also holds for a
+  dialog that the server rendered open in a hidden place. Before, it locked the
+  page at the start.
 - A dialog in a dialog closes with it. Else the inner one would lock the page,
   and nobody would see it.
 - HTML that never changes, and a host without live options, work as before.
