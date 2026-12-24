@@ -16,16 +16,17 @@ use tungstenite::Message;
 const LIMIT: Duration = Duration::from_secs(60);
 
 /// Writes its pid and arguments to the log, then runs until a signal ends it.
+/// Not for ever: a test that is ended by force cannot stop it.
 const CHROME: &str = r#"#!/bin/sh
 echo "browser $$ $*" >> "$STAND_IN_LOG"
-while :; do sleep 1; done
+i=0; while [ $i -lt 300 ]; do sleep 1; i=$((i+1)); done
 "#;
 
 /// `CHROME` that ignores SIGTERM.
 const STUBBORN_CHROME: &str = r#"#!/bin/sh
 trap '' TERM
 echo "browser $$ $*" >> "$STAND_IN_LOG"
-while :; do sleep 1; done
+i=0; while [ $i -lt 300 ]; do sleep 1; i=$((i+1)); done
 "#;
 
 /// Starts the browser as `jet-bridge bb launch` does: in a temporary profile,
@@ -82,7 +83,7 @@ impl Run {
             .env("STAND_IN_LOG", home.join("log"))
             .env_remove("SURFACE_CHROME_ARGS")
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .unwrap();
         Self { home, child }
@@ -190,7 +191,7 @@ fn serve(
         .expect("no port in the arguments");
     let listener = TcpListener::bind(("127.0.0.1", port)).unwrap();
     loop {
-        let (mut stream, _) = listener.accept().unwrap();
+        let mut stream = accept(&listener);
         let mut start = [0; 14];
         while stream.peek(&mut start).unwrap() < start.len() {}
         if &start == b"GET /json/vers" {
@@ -225,6 +226,27 @@ fn serve(
             };
             let answer = json!({"id": call["id"], "result": result}).to_string();
             socket.send(Message::text(answer)).unwrap();
+        }
+    }
+}
+
+/// The next connection. It fails when none comes, or when a read takes too long.
+fn accept(listener: &TcpListener) -> TcpStream {
+    listener.set_nonblocking(true).unwrap();
+    let deadline = Instant::now() + LIMIT;
+    loop {
+        match listener.accept() {
+            Ok((stream, _)) => {
+                // On macOS the stream takes this over from the listener.
+                stream.set_nonblocking(false).unwrap();
+                stream.set_read_timeout(Some(LIMIT)).unwrap();
+                return stream;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                assert!(Instant::now() < deadline, "the run did not connect");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err(error) => panic!("{error}"),
         }
     }
 }
@@ -273,6 +295,15 @@ fn sigint_while_the_browser_runs() {
 #[test]
 fn a_browser_that_ignores_sigterm_ends_too() {
     stopped_while_it_runs("stubborn", STUBBORN_CHROME, "TERM", 143);
+}
+
+/// As with `2>&1 | tee log`, where Ctrl-C ends `tee` too.
+#[test]
+fn a_closed_stderr_does_not_change_the_code() {
+    let mut run = Run::start("stderr", CHROME, JET_BRIDGE, "smoke");
+    run.wait_for("browser ");
+    drop(run.child.stderr.take());
+    run.stop("TERM", 143);
 }
 
 #[test]

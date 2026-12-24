@@ -31,7 +31,8 @@ for arg; do
 done
 [ -z "$STAND_IN_LOG" ] || echo "browser $$ $profile" >> "$STAND_IN_LOG"
 ${slow ? "" : `echo 1 > "$profile/DevToolsActivePort"`}
-while :; do sleep 1; done
+# Not for ever: a test that is ended by force cannot stop it.
+i=0; while [ $i -lt 300 ]; do sleep 1; i=$((i+1)); done
 `,
     { mode: 0o755 }
   );
@@ -69,9 +70,10 @@ const lib = new URL(".", import.meta.url);
 /**
  * Start a probe as a program of its own, with the stand-in. `page` is the text
  * of a JavaScript expression that makes the page. Its temporary folder is
- * `tmp`, which is empty when the probe left nothing behind.
+ * `tmp`, which is empty when the probe left nothing behind. `atSpawn` is a
+ * signal that the probe gets before `spawn` has returned its first browser.
  */
-export const startProbe = (dir, script, args, page, { env = {}, ...chrome } = {}) => {
+export const startProbe = (dir, script, args, page, { env = {}, atSpawn, ...chrome } = {}) => {
   const home = mkdtempSync(join(dir, "run-"));
   const tmp = join(home, "tmp");
   mkdirSync(tmp);
@@ -81,9 +83,22 @@ export const startProbe = (dir, script, args, page, { env = {}, ...chrome } = {}
   writeFileSync(
     preload,
     `import { appendFileSync } from "node:fs";
+import childProcess from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
 import { connect, NAVIGATED, OTHER } from ${JSON.stringify(new URL("stand-in.mjs", lib).href)};
 const log = (line) => appendFileSync(${JSON.stringify(log)}, line + "\\n");
 connect(() => (${page}));
+const { spawn } = childProcess;
+if (${JSON.stringify(atSpawn ?? null)}) {
+  childProcess.spawn = (...args) => {
+    const child = spawn(...args);
+    // Time for the stand-in to write its pid.
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+    process.kill(process.pid, ${JSON.stringify(atSpawn ?? null)});
+    return child;
+  };
+  syncBuiltinESMExports();
+}
 `
   );
   let program;

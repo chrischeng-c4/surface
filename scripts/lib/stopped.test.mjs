@@ -42,7 +42,9 @@ const SILENT = `{
 const stop = async ([script, args], ready, signals, chrome) => {
   const probe = startProbe(dir, script, args, SILENT, chrome);
   try {
-    await until(`${script} to have its browser`, () => ready(probe), 60_000);
+    const early = probe.done.then(({ code, out }) => assert.fail(`${script} ended with ${code}: ${out}`));
+    await Promise.race([early, until(`${script} to have its browser`, () => ready(probe), 60_000)]);
+    early.catch(() => {});
     for (const signal of signals) {
       probe.program.kill(signal);
       await new Promise((r) => setTimeout(r, 100));
@@ -69,6 +71,20 @@ describe("a stopped probe leaves no browser and no folder", { concurrency: 4 }, 
 
   test("a browser that ignores SIGTERM ends too, and a second signal changes nothing", () =>
     stop(PROBES[1], ({ lines }) => lines("asked").length === 1, ["SIGTERM", "SIGINT"], { stubborn: true }));
+
+  for (const signal of Object.keys(CODES)) {
+    test(`${signal} before the start of the browser has returned`, async () => {
+      const probe = startProbe(dir, "small-assets-probe.mjs", [], SILENT, { atSpawn: signal });
+      try {
+        const { code, out } = await probe.done;
+        assert.equal(probe.browsers().length, 1, out);
+        assert.deepEqual(leftovers(probe), [], "a browser or its folder is left");
+        assert.equal(code, CODES[signal], out);
+      } finally {
+        probe.clean();
+      }
+    });
+  }
 
   test("a browser that cannot start leaves no folder", async () => {
     const probe = startProbe(dir, "small-assets-probe.mjs", [], SILENT, { env: { CHROME: join(dir, "no-chrome") } });
