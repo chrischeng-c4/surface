@@ -19,6 +19,12 @@ cap cargo check --locked --target wasm32-unknown-unknown -p surface-docs-site --
 cap cargo check --locked --target wasm32-unknown-unknown -p ui-runtime --all-features --lib --test consumer_contract
 cap cargo check --locked --target wasm32-unknown-unknown -p ui-runtime --no-default-features --lib --test consumer_contract
 cap cargo check --locked --target wasm32-unknown-unknown -p surface-element --lib
+# The browser driver of the probes, with a stand-in for Chrome (issue #595).
+if command -v node >/dev/null; then
+  node --test scripts/lib/cdp.test.mjs
+else
+  echo "cdp.test: did not run (no node)"
+fi
 # Browser checks for surface-elements.js and the HTML slider, wavy progress and
 # time input (issue #446), and the HTML computed style check (issue #505).
 # Needs Chrome: set CHROME, or install the macOS app.
