@@ -3,6 +3,7 @@
 
 use anyhow::{bail, Result};
 use oxc_allocator::Allocator;
+use oxc_ast::AstKind;
 use oxc_codegen::{Codegen, CodegenOptions};
 use oxc_mangler::{MangleOptions, MangleOptionsKeepNames, Mangler};
 use oxc_parser::Parser;
@@ -19,10 +20,6 @@ pub const SMALL_SCRIPT_LIMIT: usize = 115_000;
 /// The module `js` without comments and spaces, and with short local names. The
 /// code is not rewritten, and all other names stay.
 pub fn small_js(js: &str) -> Result<String> {
-    // oxc 0.152.0 writes `{ __proto__ }` with another key.
-    if js.contains("__proto__") {
-        bail!("cannot make a script with `__proto__` small: the tool can change its meaning");
-    }
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, js, SourceType::mjs()).parse();
     let checked = SemanticBuilder::new()
@@ -41,6 +38,9 @@ pub fn small_js(js: &str) -> Result<String> {
     }
 
     let mut semantic = checked.semantic;
+    if semantic.nodes().iter().any(|node| is_proto(node.kind())) {
+        bail!("cannot make a script with `__proto__` small: the tool can change its meaning");
+    }
     // The result holds short names for `#private` members. The printer does not
     // get them, so those names stay too.
     let _ = Mangler::new()
@@ -59,6 +59,24 @@ pub fn small_js(js: &str) -> Result<String> {
         .code;
     small.push('\n');
     Ok(small)
+}
+
+/// True for the name `__proto__`, as a name or as the text of a key. oxc 0.152.0
+/// writes `{ __proto__ }` with another key. The parsed values count, because the
+/// name can be written with escapes.
+fn is_proto(kind: AstKind<'_>) -> bool {
+    let name = match kind {
+        AstKind::IdentifierName(it) => it.name.as_str(),
+        AstKind::IdentifierReference(it) => it.name.as_str(),
+        AstKind::BindingIdentifier(it) => it.name.as_str(),
+        AstKind::StringLiteral(it) => it.value.as_str(),
+        AstKind::TemplateElement(it) => match &it.value.cooked {
+            Some(text) => text.as_str(),
+            None => return false,
+        },
+        _ => return false,
+    };
+    name == "__proto__"
 }
 
 /// Fails when a small script of `bytes` bytes is not below the limit.

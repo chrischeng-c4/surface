@@ -68,7 +68,8 @@ Unicode-3.0, some as a choice. They are in no library and in no released file.
 ## Consequences
 
 - oxc 0.152.0 writes the short form `{ __proto__ }` with another key. The script
-  has no `__proto__`, and the command stops at a script that has it.
+  has no `__proto__`, and the command stops at a script that has it as a name or
+  as a string, also in an escaped spelling.
 - A first build of the oxc crates takes about 22 s with two jobs on an Apple
   Silicon Mac, without a compile cache. Each CI job that uses `cargo xtask` pays
   that once.
