@@ -194,6 +194,8 @@ struct Gpu {
     /// How long this thread waited for drawables.
     #[cfg(not(any(target_os = "macos", target_arch = "wasm32")))]
     waited: late_frames::Stopwatch,
+    #[cfg(not(target_arch = "wasm32"))]
+    work: late_frames::Work,
 }
 
 #[cfg(all(feature = "devtools", not(target_arch = "wasm32")))]
@@ -301,6 +303,8 @@ impl Gpu {
             composition,
             #[cfg(not(any(target_os = "macos", target_arch = "wasm32")))]
             waited: late_frames::Stopwatch::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            work: late_frames::Work::default(),
         })
     }
 
@@ -311,8 +315,13 @@ impl Gpu {
             gpu: self.gate.held(now),
             #[cfg(target_os = "macos")]
             drawable: self.drawables.waited(now),
+            #[cfg(target_os = "macos")]
+            drawable_call: self.drawables.called(now),
             #[cfg(not(target_os = "macos"))]
             drawable: self.waited.total(now),
+            #[cfg(not(target_os = "macos"))]
+            drawable_call: self.waited.total(now),
+            work: self.work.done(now),
         }
     }
 }
@@ -341,7 +350,11 @@ impl pacing::Screen for Gpu {
         self.config.width = width;
         self.config.height = height;
         self.outdated = false;
-        self.surface.configure(&self.renderer.device, &self.config);
+        let configure = || self.surface.configure(&self.renderer.device, &self.config);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.work.configure(std::time::Instant::now, configure);
+        #[cfg(target_arch = "wasm32")]
+        configure();
     }
     #[cfg(not(target_arch = "wasm32"))]
     fn display(&mut self) -> pacing::Wait {
@@ -1786,7 +1799,10 @@ impl<A: Application> Host<A> {
         let frame = pacing::next_frame(gpu, (size.width, size.height));
         let Some(frame) = frame else {
             #[cfg(not(target_arch = "wasm32"))]
-            self.redraw_put_off.skipped(std::time::Instant::now());
+            {
+                self.redraw_put_off.skipped(std::time::Instant::now());
+                gpu.work.skipped();
+            }
             #[cfg(all(feature = "devtools", not(target_arch = "wasm32")))]
             {
                 self.redraw_pending = true;
@@ -1826,6 +1842,10 @@ impl<A: Application> Host<A> {
                 return;
             }
         };
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.config.late_frames.is_some() {
+            gpu.work.draw_starts(std::time::Instant::now());
+        }
         let view = frame.texture.create_view(&Default::default());
         #[cfg(all(feature = "devtools", not(target_arch = "wasm32")))]
         let present_start = self
@@ -1860,6 +1880,10 @@ impl<A: Application> Host<A> {
             .late_frames
             .is_some()
             .then(late_frames::Moment::now);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(now) = presented_at {
+            gpu.work.draw_ends(now.at);
+        }
         #[cfg(not(target_arch = "wasm32"))]
         gpu.gate.submitted(&mut gpu.renderer);
         #[cfg(all(feature = "devtools", not(target_arch = "wasm32")))]

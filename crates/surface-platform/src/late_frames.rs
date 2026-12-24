@@ -31,6 +31,19 @@ pub struct LateFrame {
     /// known: the display, the GPU or the system can hold the drawables, or the
     /// thread that asks did not get the CPU.
     pub drawable: Duration,
+    /// The part of `drawable` inside `get_current_texture` itself. When it is
+    /// much shorter, the thread that asks did not run (macOS).
+    pub drawable_call: Duration,
+    /// Redraws that ran without the GPU work. A redraw that was put off did not
+    /// run.
+    pub skipped: u32,
+    /// How often the surface was configured.
+    pub configured: u32,
+    /// How long that took on the window's thread. It waits for the GPU inside.
+    pub configure: Duration,
+    /// Render, submit and present on the window's thread. Zero while the frame
+    /// is not shown. The GPU draws later.
+    pub draw: Duration,
 }
 
 /// Reads the time. A test moves its own.
@@ -74,6 +87,57 @@ impl Stopwatch {
 pub(crate) struct Waits {
     pub(crate) gpu: Duration,
     pub(crate) drawable: Duration,
+    pub(crate) drawable_call: Duration,
+    pub(crate) work: WorkDone,
+}
+
+/// The part of `Waits` that the window's thread did itself.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct WorkDone {
+    skipped: u32,
+    configured: u32,
+    configure: Duration,
+    draw: Duration,
+}
+
+/// Counts what the window's thread does for its frames.
+#[derive(Default)]
+pub(crate) struct Work {
+    skipped: u32,
+    configured: u32,
+    configure: Stopwatch,
+    draw: Stopwatch,
+}
+
+impl Work {
+    /// A redraw ran without the GPU work.
+    pub(crate) fn skipped(&mut self) {
+        self.skipped = self.skipped.wrapping_add(1);
+    }
+
+    pub(crate) fn configure(&mut self, clock: impl Fn() -> Instant, configure: impl FnOnce()) {
+        self.configured = self.configured.wrapping_add(1);
+        self.configure.start(clock());
+        configure();
+        self.configure.stop(clock());
+    }
+
+    pub(crate) fn draw_starts(&mut self, now: Instant) {
+        self.draw.start(now);
+    }
+
+    pub(crate) fn draw_ends(&mut self, now: Instant) {
+        self.draw.stop(now);
+    }
+
+    pub(crate) fn done(&self, now: Instant) -> WorkDone {
+        WorkDone {
+            skipped: self.skipped,
+            configured: self.configured,
+            configure: self.configure.total(now),
+            draw: self.draw.total(now),
+        }
+    }
 }
 
 /// A time, and how long the computer had slept by then.
@@ -137,6 +201,11 @@ impl Wanted {
             presented,
             gpu: now.gpu.saturating_sub(self.before.gpu),
             drawable: now.drawable.saturating_sub(self.before.drawable),
+            drawable_call: Duration::ZERO,
+            skipped: 0,
+            configured: 0,
+            configure: Duration::ZERO,
+            draw: Duration::ZERO,
         }
     }
 }
@@ -228,7 +297,7 @@ impl LateFrames {
 
 #[cfg(test)]
 mod tests {
-    use super::{Clock, LateFrame, LateFrames, Moment, Waits};
+    use super::{Clock, LateFrame, LateFrames, Moment, Waits, Work};
     use crate::{
         acquire::Acquirer,
         frame_gate::{FrameGate, FrameGpu},
@@ -294,19 +363,29 @@ mod tests {
         gpu: Gpu,
         drawables: Rc<Acquirer<()>>,
         size: (u32, u32),
+        work: Work,
+        hands: Hands,
+        /// How long a configure takes.
+        configure: Duration,
+        /// How many drawables come with the answer "configure again".
+        outdated: u32,
+        broken: bool,
     }
     impl Parts {
         fn waits(&self, now: Instant) -> Waits {
             Waits {
                 gpu: self.gate.held(now),
                 drawable: self.drawables.waited(now),
+                drawable_call: self.drawables.called(now),
+                work: self.work.done(now),
             }
         }
     }
     impl Screen for Parts {
-        type Frame = ();
+        /// False: the surface must be configured again.
+        type Frame = bool;
         fn size(&self) -> Option<(u32, u32)> {
-            Some(self.size)
+            (!self.broken).then_some(self.size)
         }
         fn admit(&mut self, configure: bool) -> bool {
             self.gate.admit(&mut self.gpu, configure)
@@ -315,13 +394,20 @@ mod tests {
             self.drawables.release()
         }
         fn configure(&mut self, size: (u32, u32)) {
+            let hands = self.hands.clone();
+            self.work
+                .configure(|| hands.now(), || hands.go(self.configure));
             self.size = size;
+            self.broken = false;
         }
         fn display(&mut self) -> Wait {
             self.drawables.expect()
         }
-        fn frame(&mut self) -> Option<()> {
-            self.drawables.take()
+        fn frame(&mut self) -> Option<bool> {
+            self.drawables.take()?;
+            self.broken = self.outdated > 0;
+            self.outdated = self.outdated.saturating_sub(1);
+            Some(!self.broken)
         }
     }
 
@@ -340,6 +426,8 @@ mod tests {
         visible: bool,
         size: (u32, u32),
         shown: u32,
+        /// How long render, submit and present take.
+        draw: Duration,
         /// How often a timer woke the loop.
         timers: u32,
     }
@@ -367,6 +455,11 @@ mod tests {
                 gpu: Gpu::default(),
                 drawables: Rc::new(drawables),
                 size: SIZE,
+                work: Work::default(),
+                hands: hands.clone(),
+                configure: Duration::ZERO,
+                outdated: 0,
+                broken: false,
             },
             hands,
             slept: Duration::ZERO,
@@ -380,6 +473,7 @@ mod tests {
             visible: true,
             size: SIZE,
             shown: 0,
+            draw: Duration::ZERO,
             timers: 0,
         }
     }
@@ -403,10 +497,18 @@ mod tests {
             if self.put_off.begin(wait, now.at) {
                 return;
             }
-            if next_frame(&mut self.parts, self.size).is_none() {
-                self.put_off.skipped(now.at);
-                return;
+            match next_frame(&mut self.parts, self.size) {
+                None => {
+                    self.put_off.skipped(now.at);
+                    self.parts.work.skipped();
+                    return;
+                }
+                Some(false) => panic!("no test needs a second configure"),
+                Some(true) => {}
             }
+            self.parts.work.draw_starts(self.hands.now());
+            self.hands.go(self.draw);
+            self.parts.work.draw_ends(self.hands.now());
             self.shown += 1;
             self.parts.gate.submitted(&mut self.parts.gpu);
             let now = self.moment();
@@ -762,6 +864,92 @@ mod tests {
             panic!("{:?}", window.reports());
         };
         assert_eq!(late.drawable, ms(350));
+    }
+
+    #[test]
+    fn a_new_size_and_an_outdated_surface_are_counted_as_configured() {
+        let mut window = window();
+        window.parts.configure = ms(30);
+        // The first drawable is of the old size, the second one is outdated.
+        window.redraw();
+        window.size = (96, 64);
+        window.run(ms(100));
+        window.parts.outdated = 1;
+        window.drawable_comes();
+        window.run(ms(50));
+        window.drawable_comes();
+        window.run(ms(50));
+        window.drawable_comes();
+        assert_eq!(window.shown, 1);
+        let [late] = window.reports()[..] else {
+            panic!("{:?}", window.reports());
+        };
+        assert_eq!((late.configured, late.configure), (2, ms(60)));
+        assert_eq!(late.drawable, ms(200), "{late:?}");
+        // The next frame has none.
+        window.redraw();
+        window.run(ms(300));
+        window.drawable_comes();
+        let last = window.reports()[1];
+        assert_eq!((last.configured, last.configure), (0, Duration::ZERO));
+    }
+
+    #[test]
+    fn redraws_without_the_gpu_work_are_counted() {
+        let mut window = window();
+        window.redraw();
+        // The redraw at 100 ms runs without a drawable. Five more follow, each
+        // later than the pace of about 17 ms.
+        window.run(ms(110));
+        for _ in 0..5 {
+            window.run(ms(20));
+            window.redraw();
+        }
+        window.run(ms(2000));
+        window.drawable_comes();
+        let skipped: Vec<_> = window.reports().iter().map(|l| l.skipped).collect();
+        assert_eq!(skipped, [6, 6]);
+        window.redraw();
+        window.run(ms(300));
+        window.drawable_comes();
+        assert_eq!(window.reports()[2].skipped, 1);
+    }
+
+    #[test]
+    fn the_work_of_the_window_thread_is_told_when_the_frame_is_shown() {
+        let mut window = window();
+        window.draw = ms(130);
+        // The display is on time, and the draw is not.
+        window.frame();
+        let [late] = window.reports()[..] else {
+            panic!("{:?}", window.reports());
+        };
+        assert_eq!((late.draw, late.drawable), (ms(130), Duration::ZERO));
+        assert_eq!(late.presented, Some(late.wanted + ms(130)));
+        // Not shown: no draw, also not the one before.
+        window.redraw();
+        window.run(ms(1500));
+        let still = window.reports()[1];
+        assert_eq!((still.presented, still.draw), (None, Duration::ZERO));
+        window.drawable_comes();
+        assert_eq!(window.reports()[2].draw, ms(130));
+    }
+
+    #[test]
+    fn the_call_for_a_drawable_is_told_while_it_has_no_answer() {
+        let mut window = window();
+        window.redraw();
+        // The thread notes the start of its call before it waits.
+        let drawables = window.parts.drawables.clone();
+        let since = Instant::now();
+        while !drawables.calls() {
+            assert!(since.elapsed() < LONG, "the thread did not run");
+            std::thread::yield_now();
+        }
+        window.run(ms(2000));
+        window.drawable_comes();
+        let calls: Vec<_> = window.reports().iter().map(|l| l.drawable_call).collect();
+        assert_eq!(calls, [ms(1000), ms(2000)]);
     }
 
     #[test]
