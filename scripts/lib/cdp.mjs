@@ -1,8 +1,8 @@
 // A headless Chrome driven over the DevTools Protocol, with trusted key and
 // mouse input (no npm dependencies). Used by all probes in scripts/.
 //
-// SIGINT and SIGTERM close the browsers that this program started, remove their
-// profiles and end the program (issue 603, docs/verification.md).
+// SIGHUP, SIGINT and SIGTERM close the browsers that this program started,
+// remove their profiles and end the program (issue 603, docs/verification.md).
 //
 // Set CHROME to the Chrome or Chromium binary (default: the macOS Google Chrome
 // app) and CHROME_NO_SANDBOX where the sandbox cannot start. Each launch uses a

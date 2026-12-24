@@ -6,7 +6,7 @@
 
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
@@ -75,6 +75,30 @@ impl Drop for Folder {
     }
 }
 
+/// Run a program that helps to close the browsers, `ps` or `kill`.
+///
+/// A further signal to the run, as when Ctrl-C is pressed twice, must not end
+/// it: the run catches the signal, but a program that it starts does not. So it
+/// runs in a process group of its own. A signal can still reach it while it
+/// starts (on macOS `posix_spawn` sets the group only once the program is
+/// loaded), and then it runs again.
+fn helper(program: &str, args: &[&str]) -> Result<Output> {
+    let deadline = Instant::now() + LIMIT;
+    loop {
+        let mut command = Command::new(program);
+        command.args(args).stderr(Stdio::null());
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        let output = command
+            .output()
+            .with_context(|| format!("running {program}"))?;
+        // Without an exit code, a signal ended it.
+        if output.status.code().is_some() || Instant::now() > deadline {
+            return Ok(output);
+        }
+    }
+}
+
 /// Close each browser with its profile in `folder`, and wait for its end.
 fn close_browsers(folder: &Path) -> Result<()> {
     let mut pids = browsers(folder)?;
@@ -83,11 +107,11 @@ fn close_browsers(folder: &Path) -> Result<()> {
             break;
         }
         // One of them may have ended since: then `kill` fails, which is fine.
-        let _ = Command::new("kill")
-            .arg(signal)
-            .args(pids.iter().map(u32::to_string))
-            .stderr(Stdio::null())
-            .status();
+        let list: Vec<String> = pids.iter().map(u32::to_string).collect();
+        let args: Vec<&str> = std::iter::once(signal)
+            .chain(list.iter().map(String::as_str))
+            .collect();
+        let _ = helper("kill", &args);
         let deadline = Instant::now() + LIMIT;
         loop {
             pids = browsers(folder)?;
@@ -103,11 +127,9 @@ fn close_browsers(folder: &Path) -> Result<()> {
 
 /// The processes of the browsers with their profile in `folder`.
 fn browsers(folder: &Path) -> Result<Vec<u32>> {
-    let output = Command::new("ps")
-        .args(["-axww", "-o", "pid=,args="])
-        .stderr(Stdio::null())
-        .output()
-        .context("running ps")?;
+    let output = helper("ps", &["-axww", "-o", "pid=,args="])?;
+    // Without the list, "no browser is left" would be a guess.
+    anyhow::ensure!(output.status.success(), "ps failed: {}", output.status);
     Ok(with_profile_in(
         &String::from_utf8_lossy(&output.stdout),
         folder,

@@ -602,6 +602,13 @@ start their own headless Chrome. When one of them gets `SIGINT`, `SIGTERM` or
 3. It ends with the usual exit code: 130 for `SIGINT`, 143 for `SIGTERM`, 129
    for `SIGHUP`.
 
+A further signal during these steps, as when Ctrl-C is pressed twice, does not
+stop them. `surface-e2e` runs `ps` and `kill` for step 1, so it starts them in a
+process group of their own. A signal can still end one of them while it starts
+(on macOS the group is set only once the program is loaded); then it runs again,
+for 1 second at most. When `ps` does not succeed, `surface-e2e` does not take
+that as "no browser is left": it says that the folder is left.
+
 After a hangup the terminal is gone, so each write to it fails. That does not
 stop the steps above. A failed write never changes how a run ends, also not when
 the reader of a pipe has ended: the run goes on, without its output. `nohup` does not keep such a run alive: the program sets
@@ -652,7 +659,7 @@ also close the Chrome that you work in.
 | Test | What it shows |
 | --- | --- |
 | `scripts/lib/stopped.test.mjs` | Each probe gets each signal while its browser starts and while it runs. Also a signal inside the launch, a helper process that writes after the end of the browser, and a terminal that closes |
-| `e2e/tests/stopped.rs` | The same for `surface-e2e`, with and without the `jet-bridge` program, and a closed output |
+| `e2e/tests/stopped.rs` | The same for `surface-e2e`, with and without the `jet-bridge` program, a closed output, further signals to the process group, and a `ps` or `kill` that a signal ends or that fails |
 
 Both use a stand-in for Chrome, so they need no browser and run in CI.
 `scripts/lib/hangup.py` gives them a real terminal that closes.
