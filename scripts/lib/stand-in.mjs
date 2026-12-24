@@ -4,7 +4,7 @@
 // depend on luck.
 import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 // What Chrome 159 answers to a pending call when the page navigates.
@@ -100,6 +100,7 @@ import childProcess from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
 import { connect, NAVIGATED, OTHER } from ${JSON.stringify(new URL("stand-in.mjs", lib).href)};
 const log = (line) => appendFileSync(${JSON.stringify(log)}, line + "\\n");
+log("probe " + process.pid);
 connect(() => (${page}));
 if (${terminal}) {
   setInterval(() => {
@@ -114,7 +115,7 @@ if (${JSON.stringify(atSpawn ?? null)}) {
     const child = spawn(...args);
     // Until the stand-in has written its pid, 60 s at most.
     const pause = new Int32Array(new SharedArrayBuffer(4));
-    for (let i = 0; i < 6000 && !readFileSync(${JSON.stringify(log)}, "utf8").includes("\\n"); i += 1) Atomics.wait(pause, 0, 0, 10);
+    for (let i = 0; i < 6000 && !readFileSync(${JSON.stringify(log)}, "utf8").includes("browser "); i += 1) Atomics.wait(pause, 0, 0, 10);
     process.kill(process.pid, ${JSON.stringify(atSpawn ?? null)});
     return child;
   };
@@ -123,14 +124,15 @@ if (${JSON.stringify(atSpawn ?? null)}) {
 `
   );
   let program;
-  const done = new Promise((resolve) => {
-    const command = [process.execPath, "--import", pathToFileURL(preload).href, fileURLToPath(new URL(`../${script}`, lib)), ...args];
+  let over;
+  const done = new Promise((settle) => {
+    const command = [process.execPath, "--import", pathToFileURL(preload).href, resolve(fileURLToPath(lib), "..", script), ...args];
     if (terminal) command.unshift("python3", fileURLToPath(new URL("hangup.py", lib)));
     program = execFile(
       command[0],
       command.slice(1),
       { env: { ...process.env, TMPDIR: tmp, CHROME: standInChrome(dir, chrome), STAND_IN_LOG: log, ...env } },
-      (error, stdout, stderr) => resolve({ code: program.exitCode, signal: program.signalCode, out: stdout + stderr })
+      (error, stdout, stderr) => settle((over = { code: program.exitCode, signal: program.signalCode, out: stdout + stderr }))
     );
   });
   const lines = (word) => readFileSync(log, "utf8").split("\n").filter((line) => line.startsWith(word));
@@ -141,7 +143,7 @@ if (${JSON.stringify(atSpawn ?? null)}) {
     if (program.exitCode === null && program.signalCode === null) program.kill("SIGKILL");
     rmSync(home, { recursive: true, force: true });
   };
-  return { program, done, lines, browsers, tmp, clean };
+  return { program, done, over: () => over, lines, browsers, tmp, clean };
 };
 
 export const isAlive = (pid) => {
