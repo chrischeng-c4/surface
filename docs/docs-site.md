@@ -1085,6 +1085,48 @@ answers these questions on the Surface Design canvas:
 - What does a page with one form only, or with no optional part, look like?
 - How does the navigation list the families with a story?
 
+## Font of the WebGPU previews
+
+Tracked in [issue 490](https://github.com/chrischeng-c4/surface/issues/490).
+
+**Decision:** the site builds `surface-platform` without its `bundled-fonts`
+feature and registers four small fonts with `HostConfig::with_font`: the Latin
+part of Noto Sans CJK TC in Regular, Medium and Bold, and then letters of Tuffy
+that Noto Sans CJK TC lacks. The default of `surface-platform` does not change
+for other users.
+
+Reason: the text of the previews is English. The bundled fonts add about 11 MB
+to a module that each reader downloads, most of it Chinese characters. The four
+fonts are parts of the bundled fonts, so the previews look the same. The full
+files are already in the repository, with their licenses.
+Alternative: another Latin font, such as Roboto. It needs a new pinned file and
+license, and the text of the previews then changes its look and width.
+
+The files are `NotoSansCJKtc-{Regular,Medium,Bold}-Latin.otf` and
+`Tuffy-Letters.ttf`, next to the full fonts in
+[`crates/surface-wgpu/assets`](../crates/surface-wgpu/assets).
+[Browser font](web-font.md#small-fonts-of-the-docs-site) has the character
+sets, the sizes and the command that makes them.
+
+**Limit:** a character that is in none of the fonts shows as an empty box on the
+canvas. This concerns only text that a reader types into the canvas text field.
+Most Latin, Greek and Cyrillic letters work; those that the Noto files lack are
+drawn with Tuffy. Vietnamese works only in part: letters with a hook or a horn,
+such as `ả` and `ơ`, show as boxes, as they did with the bundled fonts. Other
+scripts do not work. Chinese did with the bundled fonts. The HTML version uses
+the fonts of the reader's system.
+
+**Size limit** (owner, 2026-12-24): the wasm module, with its fonts, stays below
+5.5 MB (5,500,000 bytes, before compression). `cargo xtask docs-site build`
+fails at that size and keeps the previous site. `build --dev` does not check it,
+because that module is not optimized.
+
+The first plan was 4 MB. That limit is not met. The module has about 5.3 MB,
+where it had 16.1 MB with the bundled fonts. The rest is code: all families
+share one module, and each new family adds to it.
+[Issue 599](https://github.com/chrischeng-c4/surface/issues/599) is about the
+size of the code.
+
 ## Without JavaScript and without WebGPU
 
 | Case | What the reader gets |
@@ -1104,9 +1146,9 @@ and dark themes.
 
 | When | What runs |
 | --- | --- |
-| On a pull request ([CI](../.github/workflows/ci.yml)) | The story checks of the build script; the tests of the site, which render the pages in memory; `cargo check` of the site for `wasm32-unknown-unknown`; fmt and clippy |
-| Only after the merge ([`docs-site.yml`](../.github/workflows/docs-site.yml)) | The wasm bundle, and the check for paths of the build machine |
-| Only locally | The browser probe, `node scripts/docs-site-probe.mjs` |
+| On a pull request ([CI](../.github/workflows/ci.yml)) | The story checks of the build script; the tests of the site, which render the pages in memory; `cargo check` of the site for `wasm32-unknown-unknown`; fmt and clippy; the release build of the site, with its [size limit](#font-of-the-webgpu-previews) and the check for paths of the build machine |
+| After the merge ([`docs-site.yml`](../.github/workflows/docs-site.yml)) | The same release build, and the deployment |
+| Only locally | The browser probe, `node scripts/docs-site-probe.mjs`. It also checks that the canvas of each page shows text |
 
 ## Run it locally
 
@@ -1146,8 +1188,9 @@ Node build, and Surface's web build needs none ([web build](web-build.md)).
 The site is published on GitHub Pages at
 <https://chrischeng-c4.github.io/surface/>. The workflow
 [`docs-site.yml`](../.github/workflows/docs-site.yml) builds it and deploys it
-on each push to `main` and by hand. It does not run for pull requests, and
-[CI](../.github/workflows/ci.yml) and its required checks do not change.
+on each push to `main` and by hand. It does not run for pull requests.
+[CI](../.github/workflows/ci.yml) builds the site for each pull request and
+does not deploy it.
 
 - **Build.** The workflow runs `cargo xtask docs-site build` as a release
   build, with the tool versions of CI: Rust 1.96.1, `wasm-bindgen` 0.2.130 and

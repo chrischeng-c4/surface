@@ -78,6 +78,15 @@ pub fn run(ws: &Workspace, args: Vec<String>) -> Result<()> {
                     remap_paths: true,
                 },
             )?;
+            // A dev build is not optimized, so its size says nothing.
+            if profile == Profile::Release {
+                let wasm = &report.manifest.wasm;
+                let bytes = std::fs::metadata(report.out.join(wasm))
+                    .with_context(|| format!("reading {wasm}"))?
+                    .len();
+                println!("{wasm}: {bytes} bytes");
+                check_module_size(wasm, bytes)?;
+            }
             // The site is written beside `out` and replaces it only when every
             // step, the path check included, has passed.
             let staging = web_build::sibling(&out, "staging")?;
@@ -148,6 +157,22 @@ pub fn run(ws: &Workspace, args: Vec<String>) -> Result<()> {
             )
         }
     }
+}
+
+/// The wasm module of the site, with its fonts, must be smaller than this many
+/// bytes (5.5 MB). Each reader of a page with a WebGPU preview downloads it.
+/// The owner set it on 2026-12-24, in place of the 4 MB of issue 490.
+pub const MODULE_LIMIT: u64 = 5_500_000;
+
+/// Fails when the module `name` of `bytes` bytes is not below the limit.
+pub fn check_module_size(name: &str, bytes: u64) -> Result<()> {
+    if bytes >= MODULE_LIMIT {
+        bail!(
+            "{name} has {bytes} bytes; the limit is below {MODULE_LIMIT}. \
+             Keeping the previous site. See docs/docs-site.md"
+        );
+    }
+    Ok(())
 }
 
 /// Paths of the build machine that were found in `dir`, as `(file, path)`.
@@ -276,6 +301,20 @@ mod tests {
         let forbidden = ["/Users/".to_owned()];
         assert!(find_build_paths(&dir, &forbidden).unwrap().is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_module_of_5_5_mb_or_more_is_refused_with_its_size() {
+        assert_eq!(MODULE_LIMIT, 5_500_000);
+        check_module_size("app_bg.wasm", MODULE_LIMIT - 1).unwrap();
+        for bytes in [MODULE_LIMIT, 14_100_000] {
+            let error = check_module_size("app_bg.wasm", bytes)
+                .expect_err("too large")
+                .to_string();
+            for part in ["app_bg.wasm", &bytes.to_string(), "5500000"] {
+                assert!(error.contains(part), "{part}: {error}");
+            }
+        }
     }
 
     #[test]

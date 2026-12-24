@@ -3,7 +3,8 @@
 //
 // Usage: cargo xtask docs-site build && node scripts/docs-site-probe.mjs [site-dir]
 // Set CHROME to the Chrome or Chromium binary (default: the macOS app), and
-// SHOTS to a directory to write screenshots. It starts its own file server
+// SHOTS to a directory to write screenshots, and ONLY=text to run only the
+// checks that the canvas draws text (issue 490). It starts its own file server
 // and a headless Chrome with a temporary profile, and stops both. The site is
 // served below /surface/.
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -54,6 +55,24 @@ export function mount_story(family, canvas, onStart) {
 }
 export const set_story = () => 300;
 `,
+};
+// Width and height of a text on the canvas, in pixels, as Noto Sans draws it.
+// After a change of a layout or a text, take the size from the failed check and
+// look at the screenshot. The part of the canvas that is measured is at the call.
+const TEXT = {
+  home: [37, 12],
+  small: [31, 11],
+  medium: [36, 12],
+  large: [52, 18],
+  extraLarge: [69, 24],
+  checkbox: [102, 16],
+  switch: [38, 13],
+  tabs: [286, 17],
+  "text-fields": [43, 13],
+  dialogs: [76, 12],
+  menus: [50, 11],
+  headline: [136, 20],
+  typed: [125, 16],
 };
 const CODE = {};
 for (const v of [0, 1]) for (const d of [0, 1, 2, 3]) for (const t of [0, 1]) CODE[`${v}|${d}|${t}`] = {};
@@ -192,6 +211,85 @@ async function main() {
     return (await send("Page.captureScreenshot", { format: "png", clip })).result.data;
   };
   const noScroll = () => js(`document.documentElement.scrollWidth <= document.documentElement.clientWidth`);
+
+  // Text on the canvas (issue 490): a build without a usable font draws every
+  // component without its text, and no other check fails. `ink` gives the width
+  // and height of what is drawn on the plain background of a part of the canvas.
+  // The part is given from the middle of the canvas, or from its left edge.
+  const ink = async (selector, { left, middle, top, width, height }) => {
+    const data = await shot(selector);
+    return js(`(async () => {
+      const image = await createImageBitmap(await (await fetch('data:image/png;base64,${data}')).blob());
+      const canvas = new OffscreenCanvas(${width}, ${height});
+      const context = canvas.getContext('2d');
+      const x = ${middle === undefined} ? ${left ?? 0} : Math.round(image.width / 2 + ${middle ?? 0} - ${width} / 2);
+      context.drawImage(image, -x, -${top});
+      const { data } = context.getImageData(0, 0, ${width}, ${height});
+      const at = (i) => [data[4 * i], data[4 * i + 1], data[4 * i + 2]];
+      const counts = new Map();
+      for (let i = 0; i < ${width * height}; i += 1) counts.set(at(i).join(), (counts.get(at(i).join()) ?? 0) + 1);
+      const plain = [...counts].sort((a, b) => b[1] - a[1])[0][0].split(',').map(Number);
+      const drawn = [];
+      for (let i = 0; i < ${width * height}; i += 1) if (at(i).some((c, k) => Math.abs(c - plain[k]) > 48)) drawn.push([i % ${width}, Math.floor(i / ${width})]);
+      if (!drawn.length) return [0, 0];
+      const span = (k) => Math.max(...drawn.map((p) => p[k])) - Math.min(...drawn.map((p) => p[k])) + 1;
+      return [span(0), span(1)];
+    })()`);
+  };
+  const drawsText = async (name, selector, part, [width, height]) => {
+    const [w, h] = await ink(selector, part);
+    check(`text: ${name}`, Math.abs(w - width) <= 3 && Math.abs(h - height) <= 2, `drawn ${w} x ${h}, expected ${width} x ${height}`);
+  };
+  const started = () => until(`document.querySelector('[data-gpu]').dataset.gpu === 'ready'`);
+  await size(1280);
+  await open("index.html");
+  await started();
+  await drawsText("home: Tonal", "[data-gpu] canvas", { middle: -10, top: 36, width: 50, height: 24 }, TEXT.home);
+  await open("components/buttons.html");
+  await started();
+  // "Save" in the top button, 16 px from the top of the canvas, which keeps
+  // 48 px for a lower button. The largest one sits a little higher.
+  for (const [value, high, box] of [["extra-small", 48, TEXT.small], ["small", 48, TEXT.small], ["medium", 56, TEXT.medium], ["large", 96, TEXT.large], ["extra-large", 136, TEXT.extraLarge]]) {
+    await click(`[data-control="size"][data-value="${value}"]`);
+    for (const variant of ["filled", "elevated", "tonal", "outlined", "text"]) {
+      await click(`[data-control="variant"][data-value="${variant}"]`);
+      const [width, height] = [box[0] + 8, box[1] + (value === "extra-large" ? 20 : 6)];
+      await drawsText(`button: ${value} ${variant}`, "#gpu-canvas", { middle: 0, top: 16 + high / 2 - Math.round(height / 2), width, height }, box);
+    }
+  }
+  for (const [family, what, part] of [
+    ["checkbox", "the label", { middle: 26, top: 28, width: 120, height: 24 }],
+    ["switch", "the label", { middle: -37, top: 28, width: 50, height: 24 }],
+    ["tabs", "the panel text", { middle: -16, top: 88, width: 310, height: 26 }],
+    ["text-fields", "the label", { middle: -100, top: 33, width: 60, height: 24 }],
+    ["dialogs", "the trigger", { middle: 0, top: 198, width: 88, height: 24 }],
+    ["menus", "the trigger", { left: 28, top: 208, width: 60, height: 24 }],
+  ]) {
+    await open(`components/${family}.html`);
+    await started();
+    await drawsText(`${family}: ${what}`, "#gpu-canvas", part, TEXT[family]);
+  }
+  // Both open inside the canvas.
+  await open("components/dialogs.html");
+  await started();
+  await click("#gpu-canvas");
+  await sleep(600);
+  await drawsText("dialogs: the headline of the open dialog", "#gpu-canvas", { middle: -64, top: 144, width: 160, height: 34 }, TEXT.headline);
+  // Typed letters that need the fallback font. An empty box is wider.
+  await open("components/text-fields.html");
+  await started();
+  const field = await js(`(() => { const c = document.querySelector('#gpu-canvas'); c.scrollIntoView({block:'center'}); const r = c.getBoundingClientRect(); return [r.x + r.width / 2, r.y + 45]; })()`);
+  for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: field[0], y: field[1], button: "left", clickCount: 1 });
+  await sleep(400);
+  await send("Input.insertText", { text: "Łódź Việt Привет" });
+  await js(`document.activeElement.blur(); true`); // no caret
+  await sleep(600);
+  await drawsText("text-fields: typed letters", "#gpu-canvas", { middle: -40, top: 33, width: 180, height: 26 }, TEXT.typed);
+  if (process.env.ONLY === "text") {
+    console.log("ONLY=text: the other checks did not run");
+    ws.close();
+    return;
+  }
 
   // Every page, both widths.
   const paths = ["index.html", "components/index.html", "components/buttons.html", "components/checkbox.html", "components/dialogs.html", "components/menus.html", "components/switch.html", "components/tabs.html", "components/text-fields.html", "components/progress-indicators.html"];

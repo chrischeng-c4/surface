@@ -157,11 +157,42 @@ jobs:
           path: artifacts/
           if-no-files-found: warn
 
+  # The release build of the docs site (issue 490). It fails when the wasm
+  # module reaches its size limit or a file holds a path of the build machine.
+  # `docs-site.yml` publishes the site after the merge; this job does not.
+  docs-site:
+    runs-on: ubuntu-latest
+    env:
+      WASM_BINDGEN_VERSION: 0.2.130
+      BINARYEN_VERSION: "133"
+      # As in `docs-site.yml`. Change it together with BINARYEN_VERSION.
+      BINARYEN_SHA256: 2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.96.1
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Install wasm-bindgen CLI
+        run: cargo install wasm-bindgen-cli --version "$WASM_BINDGEN_VERSION" --locked
+      - name: Install wasm-opt
+        run: |
+          curl -fsSL -o binaryen.tar.gz "https://github.com/WebAssembly/binaryen/releases/download/version_${BINARYEN_VERSION}/binaryen-version_${BINARYEN_VERSION}-x86_64-linux.tar.gz"
+          echo "${BINARYEN_SHA256}  binaryen.tar.gz" | sha256sum --check --strict
+          tar -xzf binaryen.tar.gz
+          echo "$PWD/binaryen-version_${BINARYEN_VERSION}/bin" >> "$GITHUB_PATH"
+      - run: cargo xtask docs-site build
+      # The package stays when the size check above fails.
+      - name: Size of the module, and with gzip
+        if: ${{ !cancelled() }}
+        run: |
+          wc -c target/web/release/docs-site/*.wasm
+          gzip -9c target/web/release/docs-site/*.wasm | wc -c
+
   # The required check `browser-e2e`: the gate of every job above. It always
   # runs, because a skipped required check counts as passed, and it passes only
   # when each result is `success` (not `failure`, `cancelled` or `skipped`).
   browser-e2e:
-    needs: [build-and-behavior, html-checks, e2e-shard]
+    needs: [build-and-behavior, docs-site, html-checks, e2e-shard]
     if: always()
     runs-on: ubuntu-latest
     steps:

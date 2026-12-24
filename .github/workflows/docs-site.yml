@@ -42,8 +42,9 @@ jobs:
           echo "${BINARYEN_SHA256}  binaryen.tar.gz" | sha256sum --check --strict
           tar -xzf binaryen.tar.gz
           echo "$PWD/binaryen-version_${BINARYEN_VERSION}/bin" >> "$GITHUB_PATH"
-      # Release build. The step fails when a file of the site holds a path of
-      # the build machine, so nothing is uploaded and the published site stays.
+      # Release build. The step fails when the wasm module reaches its size
+      # limit or a file of the site holds a path of the build machine. Then
+      # nothing is uploaded and the published site stays.
       - name: Build the docs site
         run: cargo xtask docs-site build
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4

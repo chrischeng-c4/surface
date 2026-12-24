@@ -79,6 +79,24 @@
         "tool": "scripts/subset-font.py --medium with fontTools 4.66.1",
         "sha256": "8fceb72c9482671dc0fb331337dcaae089ed93ec2c7a8e71426353bc1a63a566",
         "bytes": 3625004
+      },
+      "NotoSansCJKtc-Regular-Latin.otf": {
+        "source": "NotoSansCJKtc-Regular.otf",
+        "tool": "scripts/subset-font.py --latin with fontTools 4.66.1",
+        "sha256": "2affd0224fae1f8b01c0d2b2722279f24109120932f2cf48430b7aff6eefef90",
+        "bytes": 74620
+      },
+      "NotoSansCJKtc-Medium-Latin.otf": {
+        "source": "NotoSansCJKtc-Medium.otf",
+        "tool": "scripts/subset-font.py --latin with fontTools 4.66.1",
+        "sha256": "da6fafd4914ab66bf8faaff24ce9bda33325546a7c784fde3ba3c6a37107f567",
+        "bytes": 75448
+      },
+      "NotoSansCJKtc-Bold-Latin.otf": {
+        "source": "NotoSansCJKtc-Bold.otf",
+        "tool": "scripts/subset-font.py --latin with fontTools 4.66.1",
+        "sha256": "b0238d0a8d54a8482e3fea3605468c89afdbcf99918b010068bd6c23fe47c200",
+        "bytes": 76452
       }
     }
   },

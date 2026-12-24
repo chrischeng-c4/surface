@@ -7,7 +7,7 @@ use surface_platform::{mount, HostConfig, HostError, MountedApp, WakeHandle};
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
-use crate::{demos, home::HomeApp, scene, template::Selection};
+use crate::{demos, fonts::FONTS, home::HomeApp, scene, template::Selection};
 
 thread_local! {
     static APP: RefCell<Option<MountedApp>> = const { RefCell::new(None) };
@@ -32,6 +32,9 @@ pub(crate) fn start<A: Application>(
             };
             let _ = on_start.call1(&JsValue::NULL, &error);
         });
+    let config = FONTS
+        .iter()
+        .fold(config, |config, font| config.with_font(font.to_vec()));
     let mounted = mount(config, |wake| {
         WAKE.with(|slot| *slot.borrow_mut() = Some(wake));
         let runtime = Runtime::new(app).map_err(|e| HostError::new(e.to_string()))?;
