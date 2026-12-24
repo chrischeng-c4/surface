@@ -48,11 +48,13 @@ The HTML components:
 - A dialog or modal sheet whose `open` your code writes after the start is now
   modal. The page gets dark and is locked, as after a click on a button. Before,
   it stayed bright and usable. To keep that, call `show()` on the `<dialog>`.
-- When your code or framework closes an open dialog, modal sheet or modal
-  drawer, one `close` event now fires and the focus returns. This also happens
-  when your code hides the place around an open one. A standard sheet that your
-  code closes fires `close` once too. So a `close` or `on_close` handler now runs
-  after your own write.
+- Up to `v0.20.0`, a modal that a button or the server had opened already fired
+  one `close` event when your code removed its `open`. Three cases are new in
+  `v0.21.0`: a dialog or modal sheet that your code opens by writing `open` and
+  then closes; a standard sheet that your code closes; and an open modal whose
+  place on the page your code hides. Each of them fires one `close` event, and
+  the focus returns. So a `close` or `on_close` handler now runs after your own
+  write in these cases too.
 - The script now follows the other changes that your code or framework makes
   to the elements, too. Two examples: a dialog in a hidden place waits and
   opens when the place is shown, also when the server wrote it open there, and
@@ -68,7 +70,8 @@ The HTML components:
   `TableOptions::grid(true)` adds cell focus and is off by default. See
   [table row keys and the grid](#table-row-keys-and-the-grid).
 - The exported base class `SurfaceElement` has new members: `static parts`, a
-  second argument `again` of `mount`, `contentChanged()` and `_replaced()`. If a
+  second argument `again` of `mount`, `contentChanged()`, `_replaced()`,
+  `_start()` and `_watchParts()`. If a
   subclass of yours uses one of these names, rename it. See
   [module exports](material-web/web-components.md#module-exports-surface-elementsjs).
 - `surface-elements.min.js` now has short local names and very long lines. It is
@@ -98,7 +101,8 @@ The canvas side:
   [a menu item that folds a part of its menu](#a-menu-item-that-folds-a-part-of-its-menu).
 - On macOS, assistive technology gets `AXExpandedChanged` when an expanded state
   changes. This is new for disclosure buttons, menu triggers, submenu rows and
-  selects too.
+  selects too. It needs the feature `macos-accessibility` of `surface-platform`,
+  which is off by default.
 
 The `wasm-bindgen` pin does not change: it stays `=0.2.130`.
 

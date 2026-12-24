@@ -286,8 +286,10 @@ role. `submenu_expanded` leaves another role as it is.
 The browser host writes `aria-expanded`, and `aria-haspopup="menu"` only for
 a node that opens a menu.
 
-The macOS bridge (`third-party/accesskit-macos`) answers `AXExpanded`. When
-the state of a node changes, it posts `AXExpandedChanged` once, on that node.
+The macOS bridge (`third-party/accesskit-macos`) answers `AXExpanded`. It is
+built only with the feature `macos-accessibility` of `surface-platform`, which is
+off by default. When the state of a node changes, it posts `AXExpandedChanged`
+once, on that node.
 A button and a menu item get the same notification. A state that is added or
 removed counts as a change. An update without a change posts nothing, and
 neither does a node that appears with a state.
