@@ -7,7 +7,7 @@ mod vertical;
 
 use std::rc::Rc;
 
-use surface::{Align, Color, Insets, Length, Node, Rect, Role, Style, TextAlignment};
+use surface::{Align, Color, Edges, Insets, Length, Node, Rect, Role, Style, TextAlignment};
 use surface_app::{
     AnimationFrame, AnimationUpdate, CursorStyle, DisplayContrast, Key, Modifiers, Roving,
     SystemContrastColors, View,
@@ -270,7 +270,6 @@ impl Theme {
             forced,
             first_enabled.as_deref(),
             last_enabled.as_deref(),
-            |node| node,
         );
         scope
             .children([trigger.menu_expanded(true), menu])
@@ -409,7 +408,6 @@ impl Theme {
             None,
             first_enabled.as_deref(),
             last_enabled.as_deref(),
-            |node| node,
         );
         scope
             .children([trigger.menu_expanded(true), menu])
@@ -495,7 +493,7 @@ impl Theme {
         let rows = entries.into_iter().map(|entry| match entry {
             CommandMenuEntry::Item(item) => {
                 let item_id = item.id.to_owned();
-                let row = themed.command_menu_item(item, options.direction, None);
+                let row = themed.command_menu_item_at(item, options.direction);
                 row.on_key_focus(typeahead::make_item_focus_handler(
                     Rc::clone(&state),
                     Rc::clone(&owned_items),
@@ -513,15 +511,10 @@ impl Theme {
             preferred_width: options.preferred_width,
             restore_focus_to: options.restore_focus_to,
         };
-        let mut panel = themed.command_menu_panel_with_shortcuts(
-            &cmd_opts,
-            rows,
-            bounds,
-            None,
-            first.as_deref(),
-            last.as_deref(),
-            |node| themed.size_from_rows(node, &options, None, bounds),
-        );
+        let panel = themed.command_menu_panel_from(&cmd_opts, rows, bounds, None, |node| {
+            themed.size_from_rows(node, &options, None, bounds)
+        });
+        let mut panel = Self::home_end_shortcuts(panel, first.as_deref(), last.as_deref());
         panel = panel.modal(dismiss).dismiss_modal_on_tab();
         if let Some(first_id) = first {
             panel = panel.modal_initial_focus(first_id);
@@ -648,7 +641,7 @@ impl Theme {
         let rows = entries.into_iter().map(|entry| match entry {
             CommandMenuEntry::Item(item) => {
                 let item_id = item.id.to_owned();
-                let row = themed.command_menu_item(item, options.direction, None);
+                let row = themed.command_menu_item_at(item, options.direction);
                 row.on_key_focus_navigation(typeahead::make_item_typeahead_handler(
                     Rc::clone(&state),
                     Rc::clone(&owned_items),
@@ -667,15 +660,10 @@ impl Theme {
             preferred_width: options.preferred_width,
             restore_focus_to: options.restore_focus_to,
         };
-        let mut panel = themed.command_menu_panel_with_shortcuts(
-            &cmd_opts,
-            rows,
-            bounds,
-            None,
-            first.as_deref(),
-            last.as_deref(),
-            |node| themed.size_from_rows(node, &options, anchor, bounds),
-        );
+        let panel = themed.command_menu_panel_from(&cmd_opts, rows, bounds, None, |node| {
+            themed.size_from_rows(node, &options, anchor, bounds)
+        });
+        let mut panel = Self::home_end_shortcuts(panel, first.as_deref(), last.as_deref());
         panel = panel.modal(dismiss).dismiss_modal_on_tab();
         if let Some(first_id) = first {
             panel = panel.modal_initial_focus(first_id);
@@ -751,9 +739,16 @@ impl Theme {
         forced: Option<SystemContrastColors>,
         first_enabled: Option<&str>,
         last_enabled: Option<&str>,
-        size: impl FnOnce(Node) -> Node,
     ) -> View<M> {
-        let mut panel = self.command_menu_panel_from(options, rows, bounds, forced, size);
+        let panel = self.command_menu_panel(options, rows, bounds, forced);
+        Self::home_end_shortcuts(panel, first_enabled, last_enabled)
+    }
+
+    fn home_end_shortcuts<M>(
+        mut panel: View<M>,
+        first_enabled: Option<&str>,
+        last_enabled: Option<&str>,
+    ) -> View<M> {
         if let Some(first) = first_enabled {
             panel = panel.focus_shortcut_within(Key::Home, Modifiers::default(), first);
         }
@@ -841,12 +836,35 @@ impl Theme {
         bind_command_item(row, item.disabled, item.on_press)
     }
 
+    /// A row of a menu at a point. Its menu can show a persistent scrollbar
+    /// over the right edge, so its content ends before the bar.
+    fn command_menu_item_at<M>(
+        &self,
+        item: CommandMenuItem<'_, M>,
+        direction: LayoutDirection,
+    ) -> View<M> {
+        let bar = surface::ScrollbarMetrics::default().thickness;
+        let row = self.command_menu_row_view(&item, direction, None, None, bar);
+        bind_command_item(row, item.disabled, item.on_press)
+    }
+
     fn command_menu_item_view<M>(
         &self,
         item: &CommandMenuItem<'_, M>,
         direction: LayoutDirection,
         submenu_expanded: Option<bool>,
         forced: Option<SystemContrastColors>,
+    ) -> View<M> {
+        self.command_menu_row_view(item, direction, submenu_expanded, forced, 0.)
+    }
+
+    fn command_menu_row_view<M>(
+        &self,
+        item: &CommandMenuItem<'_, M>,
+        direction: LayoutDirection,
+        submenu_expanded: Option<bool>,
+        forced: Option<SystemContrastColors>,
+        min_right_padding: f32,
     ) -> View<M> {
         let label_ink = forced.map_or(self.colors.on_surface, |c| c.canvas.foreground);
         let (label_ink, icon_ink) = if item.disabled {
@@ -868,6 +886,14 @@ impl Theme {
             .align(Align::Center)
             .state_layer(forced.map_or(self.colors.on_surface, |c| c.canvas.foreground));
         style.min_height = self.menu_item_height();
+        if style.padding < min_right_padding {
+            style.padding_edges = Some(Edges {
+                left: style.padding,
+                top: style.padding,
+                right: min_right_padding,
+                bottom: style.padding,
+            });
+        }
         let control = Node::new(Role::MenuItem, item.label)
             .id(item.id)
             .disabled(item.disabled)

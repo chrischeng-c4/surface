@@ -2754,8 +2754,10 @@ see [Context menu](context-menu.md).
   `ScrollbarVisibility::Never` still hides it.
 - The scrollbar is the one that the runtime draws
   ([`scrolling.md`](scrolling.md)): 10 dp wide on the right edge, over the
-  rows, in the On Surface color of the menu. A label ends 12 dp inside the
-  menu, so no label is under it. A row can be pressed beside it.
+  rows, in the On Surface color of the menu. The content of a row ends at
+  least 10 dp inside the menu, so no label or icon is under it. For this,
+  the right padding of a row at `Density::Compact` and `Dense` is 10 dp and
+  not 8. A row can be pressed beside the bar.
 - A menu with one line for each entry is as high as the sum of its item
   heights, with one exception. At `Density::Dense` a row is 40 dp (8 dp of
   padding around a 24 dp line) and not 36 dp.

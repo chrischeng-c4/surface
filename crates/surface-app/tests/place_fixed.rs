@@ -16,12 +16,14 @@ impl TextMeasurer for NoText {
     }
 }
 
+type Place = fn((f32, f32), Rect) -> Rect;
+
 #[derive(Clone, Copy)]
 struct App {
     fixed: bool,
     rows: usize,
     persistent: bool,
-    place: Option<fn((f32, f32), Rect) -> Rect>,
+    place: Option<Place>,
 }
 
 impl Application for App {
