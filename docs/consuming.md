@@ -36,8 +36,8 @@ Code that can stop compiling:
   pattern in `match` or `if let`, for example a constant of the type or a `Some`
   of it. A `None` constant still can. Compare with `==`. See
   [the text field](material-web/text-field.md).
-- On `wasm32`, the option structs that now hold a live value are no longer
-  `Send` or `Sync`: those of the button, baseline button, text field, checkbox,
+- On `wasm32`, the option structs that can now hold a live value are no longer
+  `Send` or `Sync`, also when you set none: those of the button, baseline button, text field, checkbox,
   switch, radio, select, chip, dialog, navigation drawer, bottom sheet, side
   sheet and progress indicator. On native they are still both.
 
@@ -48,20 +48,29 @@ The HTML components:
 - A dialog or modal sheet whose `open` your code writes after the start is now
   modal. The page gets dark and is locked, as after a click on a button. Before,
   it stayed bright and usable. To keep that, call `show()` on the `<dialog>`.
+- When your code or framework closes an open dialog, modal sheet or modal
+  drawer, one `close` event now fires and the focus returns. This also happens
+  when your code hides the place around an open one. A standard sheet that your
+  code closes fires `close` once too. So a `close` or `on_close` handler now runs
+  after your own write.
 - The script now follows the other changes that your code or framework makes
   to the elements, too. Two examples: a dialog in a hidden place waits and
   opens when the place is shown, also when the server wrote it open there, and
   a dialog inside another one closes with it. Check the
   [changes of a host](material-web.md#changes-of-a-host-issue-577) and their
   limits, and remove code that did this work for the script.
-- You can now replace a part inside an element, as htmx does. An element that
-  got new content did nothing before. A dialog that is replaced by an open one
+- You can now replace a part inside an element, as htmx does. Before, most
+  elements did nothing with new content. A dialog that is replaced by an open one
   becomes modal, and the replaced one sends no `close` event. See
   [replacing a part of the page](#replacing-a-part-of-the-page).
 - In a selectable table, ArrowUp, ArrowDown, Home and End on a row's selection
   checkbox now go to another row. Before, they scrolled the page. The new
   `TableOptions::grid(true)` adds cell focus and is off by default. See
   [table row keys and the grid](#table-row-keys-and-the-grid).
+- The exported base class `SurfaceElement` has new members: `static parts`, a
+  second argument `again` of `mount`, `contentChanged()` and `_replaced()`. If a
+  subclass of yours uses one of these names, rename it. See
+  [module exports](material-web/web-components.md#module-exports-surface-elementsjs).
 - `surface-elements.min.js` now has short local names and very long lines. It is
   still an ES module: load it with `type="module"`. If your build removes the
   `export` words and runs it as a classic script, its short names at the top
