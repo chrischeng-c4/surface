@@ -1777,6 +1777,22 @@ function closeByControl(overlay, event, close) {
 }
 
 /**
+ * The close control of `host` that a click is on. It belongs to the nearest
+ * host of its kind that holds it, so an overlay inside another one closes
+ * alone (issue 617). The click goes on: applications listen for it.
+ * @param {Element} host
+ * @param {Element} target
+ * @param {string} attribute
+ * @param {typeof SurfaceElement} Kind Not the tag: an application may register its own.
+ */
+function ownCloser(host, target, attribute, Kind) {
+  const closer = target.closest(`[${attribute}]`);
+  let owner = closer;
+  while (owner && !(owner instanceof Kind)) owner = owner.parentElement;
+  return owner === host ? closer : null;
+}
+
+/**
  * True when the link moves the browser to a shown part of this page.
  * @param {Element} link
  */
@@ -1955,8 +1971,8 @@ export class SurfaceDialogElement extends SurfaceElement {
         const target = event.target;
         if (!(target instanceof Element)) return;
 
-        const closer = target.closest("[data-sm-dialog-close]");
-        if (closer && this.contains(closer)) {
+        const closer = ownCloser(this, target, "data-sm-dialog-close", SurfaceDialogElement);
+        if (closer) {
           const val = closer.getAttribute("data-sm-dialog-close") || "dismiss";
           closeByControl(this, event, () => closeDialog(val));
           return;
@@ -2955,8 +2971,8 @@ export class SurfaceDrawerElement extends SurfaceElement {
         const target = event.target;
         if (!(target instanceof Element)) return;
         const close = () => setOpen(false, null);
-        const closer = target.closest("[data-sm-drawer-close]");
-        if (closer && this.contains(closer)) {
+        const closer = ownCloser(this, target, "data-sm-drawer-close", SurfaceDrawerElement);
+        if (closer) {
           // A standard drawer keeps a close link as it was: no navigation.
           if (!modal) {
             event.preventDefault();
@@ -4815,8 +4831,7 @@ export class SurfaceSheetElement extends SurfaceElement {
           if (!drag.takeClick(event)) closeSheet("dismiss");
           return;
         }
-        const closer = target.closest("[data-sm-sheet-close]");
-        if (closer && this.contains(closer)) {
+        if (ownCloser(this, target, "data-sm-sheet-close", SurfaceSheetElement)) {
           closeByControl(this, event, () => closeSheet("dismiss"));
           return;
         }
