@@ -452,10 +452,10 @@ changes for an existing page:
 
 ## Close controls in nested overlays
 
-A close control of the HTML track now belongs to the nearest
+After v0.21.0, a close control of the HTML track belongs to the nearest
 `<surface-dialog>`, `<surface-sheet>` or `<surface-drawer>` of its kind whose
-overlay holds it, or, if none does, to the nearest one that has an overlay
-([issue 617](https://github.com/chrischeng-c4/surface/issues/617)).
+overlay holds it or is open, or, if none does, to the nearest one that has an
+overlay ([issue 617](https://github.com/chrischeng-c4/surface/issues/617)).
 Take the script from this revision; the markup and the style sheet do not
 change. What changes for an existing page:
 
@@ -465,6 +465,8 @@ change. What changes for an existing page:
   your code, for example with `close()` on its dialog.
 - A close link in a modal drawer inside a standard drawer now navigates. Before,
   the standard drawer prevented that.
+- A button beside an open overlay in its host closes that overlay alone. Once it
+  is closed, the button closes the one around the host, if any.
 
 ## Bottom sheet handle
 

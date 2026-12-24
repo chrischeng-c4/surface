@@ -1776,28 +1776,46 @@ function closeByControl(overlay, event, close) {
   }
 }
 
+/** An overlay that is open: a dialog, a drawer or a standard sheet. */
+const OPEN_OVERLAY = "[open], .sm-drawer--open, .sm-sheet:not(dialog, [hidden])";
+
+/**
+ * The close attributes of a click that a host took.
+ * @type {WeakMap<Event, string[]>}
+ */
+const takenCloses = new WeakMap();
+
 /**
  * The close control of `host` that a click is on. It belongs to the nearest
- * host of its kind whose overlay holds it, so an overlay inside another one
- * closes alone (issue 617). If no overlay holds it, it belongs to the nearest
- * host that has one. The click goes on: applications listen for it.
+ * host of its kind whose overlay holds it or is open, so an overlay inside
+ * another one closes alone (issue 617). If there is none, it belongs to the
+ * nearest host that has an overlay. The click goes on: applications listen for
+ * it.
  * @param {Element} host
- * @param {Element} target
+ * @param {Event} event
  * @param {string} attribute
  * @param {typeof SurfaceElement} Kind Not the tag: an application may register its own.
  */
-function ownCloser(host, target, attribute, Kind) {
-  const closer = target.closest(`[${attribute}]`);
-  let beside = null;
+function ownCloser(host, event, attribute, Kind) {
+  const closer = /** @type {Element} */ (event.target).closest(`[${attribute}]`);
+  // The owner is first to hear the click and may close its overlay: a host
+  // around it must not ask again.
+  if (takenCloses.get(event)?.includes(attribute)) return null;
+  let owner = null;
   for (let el = closer; el; el = el.parentElement) {
     if (!(el instanceof Kind)) continue;
     // The first part is the overlay.
     const overlay = el.querySelector(Kind.parts[0]);
     if (!overlay) continue;
-    if (overlay.contains(closer)) return el === host ? closer : null;
-    beside ??= el;
+    if (overlay.contains(closer) || overlay.matches(OPEN_OVERLAY)) {
+      owner = el;
+      break;
+    }
+    owner ??= el;
   }
-  return beside === host ? closer : null;
+  if (owner !== host) return null;
+  takenCloses.set(event, [...(takenCloses.get(event) ?? []), attribute]);
+  return closer;
 }
 
 /**
@@ -1979,7 +1997,7 @@ export class SurfaceDialogElement extends SurfaceElement {
         const target = event.target;
         if (!(target instanceof Element)) return;
 
-        const closer = ownCloser(this, target, "data-sm-dialog-close", SurfaceDialogElement);
+        const closer = ownCloser(this, event, "data-sm-dialog-close", SurfaceDialogElement);
         if (closer) {
           const val = closer.getAttribute("data-sm-dialog-close") || "dismiss";
           closeByControl(this, event, () => closeDialog(val));
@@ -2979,7 +2997,7 @@ export class SurfaceDrawerElement extends SurfaceElement {
         const target = event.target;
         if (!(target instanceof Element)) return;
         const close = () => setOpen(false, null);
-        const closer = ownCloser(this, target, "data-sm-drawer-close", SurfaceDrawerElement);
+        const closer = ownCloser(this, event, "data-sm-drawer-close", SurfaceDrawerElement);
         if (closer) {
           // A standard drawer keeps a close link as it was: no navigation.
           if (!modal) {
@@ -4839,7 +4857,7 @@ export class SurfaceSheetElement extends SurfaceElement {
           if (!drag.takeClick(event)) closeSheet("dismiss");
           return;
         }
-        if (ownCloser(this, target, "data-sm-sheet-close", SurfaceSheetElement)) {
+        if (ownCloser(this, event, "data-sm-sheet-close", SurfaceSheetElement)) {
           closeByControl(this, event, () => closeSheet("dismiss"));
           return;
         }

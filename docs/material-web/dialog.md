@@ -54,7 +54,7 @@ attributes.
 
 - **Open trigger:** any enabled control on the page with `data-sm-dialog-open="{id}"`.
 - **Close trigger:** any element inside `<surface-dialog>` with `data-sm-dialog-close` (optional attribute value becomes the dialog `returnValue`, defaulting to `"dismiss"`). On an `<a href>` the browser also follows the link.
-- **Nested hosts (issue 617):** a close control belongs to the nearest `<surface-dialog>` whose `<dialog class="sm-dialog">` holds it. In a dialog written inside another one it closes only the inner dialog. A control that no dialog holds, such as a button beside the dialog in its host, belongs to the nearest host that has one. The name of the attribute says the kind: `data-sm-dialog-close` in a sheet or drawer inside a dialog closes that dialog, and a modal sheet or drawer with it. A standard sheet or drawer stays as it was. The other kinds do not answer it.
+- **Nested hosts (issue 617):** after v0.21.0, a close control belongs to the nearest `<surface-dialog>` whose `<dialog class="sm-dialog">` holds it or is open. In a dialog written inside another one it closes only the inner dialog. So a button beside the dialog in its host closes that dialog while it is open (also after `show()`). Once it is closed, the button belongs to the host around it, if any. If no host qualifies, it belongs to the nearest one that has a dialog. The name of the attribute says the kind: `data-sm-dialog-close` in a sheet or drawer inside a dialog closes that dialog, and a modal sheet or drawer with it. A standard sheet or drawer stays as it was. The other kinds do not answer it.
 - **Disable backdrop close:** `close_on_backdrop(false)` writes `data-sm-close-on-backdrop="false"`.
 
 ## Classes
