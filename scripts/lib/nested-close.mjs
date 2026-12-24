@@ -62,7 +62,7 @@ const press = async (tab, key) => {
   await rest(tab);
 };
 
-const IS_OPEN = `((id) => { const e = document.getElementById(id); return e.matches("dialog") ? e.open : e.matches(".sm-drawer") ? e.classList.contains("sm-drawer--open") : !e.hidden; })`;
+const IS_OPEN = `((id) => { const e = document.getElementById(id); if (!e) return false; return e.matches("dialog") ? e.open : e.matches(".sm-drawer") ? e.classList.contains("sm-drawer--open") : !e.hidden; })`;
 /** Which of the two are open, as "a,b". */
 const openOnes = (tab) => tab.evaluate(`["a", "b"].filter(${IS_OPEN}).join()`);
 const closes = (tab) => tab.evaluate("`${window.closes.a},${window.closes.b}`");
