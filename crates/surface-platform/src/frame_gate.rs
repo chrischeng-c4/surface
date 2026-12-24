@@ -1,9 +1,10 @@
 //! Frames in flight. The window thread skips a frame instead of waiting for a
 //! late GPU (issue 585). See "When the GPU is late" in
 //! `docs/architecture.md`.
+use crate::late_frames::{system_clock, Clock, Stopwatch};
 use std::{
     sync::{Arc, Mutex, MutexGuard},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 /// What the gate needs from the GPU. Neither call may wait for it.
@@ -24,11 +25,14 @@ const POLL: Duration = Duration::from_millis(4);
 struct State {
     in_flight: u8,
     skipped: bool,
+    /// How long frames were held.
+    held: Stopwatch,
 }
 
 pub(crate) struct FrameGate {
     state: Arc<Mutex<State>>,
     wake: Arc<dyn Fn() + Send + Sync>,
+    clock: Clock,
 }
 
 /// The state stays correct when a callback panicked.
@@ -40,10 +44,21 @@ impl FrameGate {
     /// `wake` asks for a redraw. It runs when a frame finishes after one was
     /// skipped.
     pub(crate) fn new(wake: impl Fn() + Send + Sync + 'static) -> Self {
+        Self::with_clock(wake, system_clock())
+    }
+
+    pub(crate) fn with_clock(wake: impl Fn() + Send + Sync + 'static, clock: Clock) -> Self {
         Self {
             state: Arc::default(),
             wake: Arc::new(wake),
+            clock,
         }
+    }
+
+    /// How long frames were held until `now`, since the start. It ends when a
+    /// poll finds a frame done.
+    pub(crate) fn held(&self, now: Instant) -> Duration {
+        lock(&self.state).held.total(now)
     }
 
     /// True when a frame may be drawn now. `configure` says that the surface
@@ -56,6 +71,12 @@ impl FrameGate {
         let mut state = lock(&self.state);
         let limit = if configure { 1 } else { LIMIT };
         state.skipped = state.in_flight >= limit;
+        // A frame that is not held reads no clock.
+        if state.skipped && !state.held.runs() {
+            state.held.start((self.clock)());
+        } else if !state.skipped && state.held.runs() {
+            state.held.stop((self.clock)());
+        }
         !state.skipped
     }
 
@@ -64,10 +85,14 @@ impl FrameGate {
         lock(&self.state).in_flight += 1;
         let state = self.state.clone();
         let wake = self.wake.clone();
+        let clock = self.clock.clone();
         gpu.on_work_done(Box::new(move || {
             let skipped = {
                 let mut state = lock(&state);
                 state.in_flight = state.in_flight.saturating_sub(1);
+                if state.skipped {
+                    state.held.stop(clock());
+                }
                 std::mem::take(&mut state.skipped)
             };
             if skipped {

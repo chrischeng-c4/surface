@@ -1,0 +1,797 @@
+//! Tells the application when a frame was shown late, or is still not shown
+//! (issue 614). See "When a frame is late" in `docs/architecture.md`.
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+/// A frame that is still not shown after this time is reported.
+const STILL: Duration = Duration::from_secs(1);
+
+/// A frame that was shown late, or is still not shown, and what it waited for.
+/// See [`HostConfig::with_late_frames`](crate::HostConfig::with_late_frames).
+///
+/// The times count from `wanted` on. A time that belongs to no field is not
+/// known here, for example because the window's thread was busy.
+#[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
+pub struct LateFrame {
+    /// The start of the first redraw that the picture on screen does not have
+    /// yet.
+    pub wanted: Instant,
+    /// After `present()` returned. The display shows the frame later. `None`:
+    /// the frame is still not shown.
+    pub presented: Option<Instant>,
+    /// How long the frame was held because earlier frames were not done: 2 of
+    /// them, or 1 before the surface is configured. It ends when the host sees
+    /// that one is done. The host looks every 4 ms, but not while the window's
+    /// thread is busy, so that time can be in here too.
+    pub gpu: Duration,
+    /// How long a request for a drawable had no answer. The reason is not
+    /// known: the display, the GPU or the system can hold the drawables, or the
+    /// thread that asks did not get the CPU.
+    pub drawable: Duration,
+}
+
+/// Reads the time. A test moves its own.
+pub(crate) type Clock = Arc<dyn Fn() -> Instant + Send + Sync>;
+
+pub(crate) fn system_clock() -> Clock {
+    Arc::new(Instant::now)
+}
+
+/// Adds up the time of something that starts and ends again and again.
+#[derive(Default)]
+pub(crate) struct Stopwatch {
+    total: Duration,
+    since: Option<Instant>,
+}
+
+impl Stopwatch {
+    /// Goes on when it already runs.
+    pub(crate) fn start(&mut self, now: Instant) {
+        self.since.get_or_insert(now);
+    }
+
+    pub(crate) fn stop(&mut self, now: Instant) {
+        self.total = self.total(now);
+        self.since = None;
+    }
+
+    pub(crate) fn runs(&self) -> bool {
+        self.since.is_some()
+    }
+
+    /// The time so far, with the part that still runs.
+    pub(crate) fn total(&self, now: Instant) -> Duration {
+        let open = self.since.map(|at| now.saturating_duration_since(at));
+        self.total + open.unwrap_or_default()
+    }
+}
+
+/// How long the frames of a window have waited since its start.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Waits {
+    pub(crate) gpu: Duration,
+    pub(crate) drawable: Duration,
+}
+
+/// A time, and how long the computer had slept by then.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Moment {
+    pub(crate) at: Instant,
+    /// The least and the most that it can be, in nanoseconds from any start.
+    /// The clocks are read one after the other, so it is not known exactly.
+    slept: (i64, i64),
+}
+
+impl Moment {
+    pub(crate) fn now() -> Self {
+        Self {
+            at: Instant::now(),
+            slept: slept(),
+        }
+    }
+
+    /// `Instant` stands still while a Mac sleeps, so it does not show this.
+    fn slept_since(&self, earlier: &Self) -> bool {
+        // The clocks round in their own way. No sleep is this short.
+        const ROUNDING: i64 = 1_000_000;
+        self.slept.0 > earlier.slept.1 + ROUNDING
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn slept() -> (i64, i64) {
+    const CLOCK_MONOTONIC_RAW: u32 = 4;
+    const CLOCK_UPTIME_RAW: u32 = 8;
+    extern "C" {
+        fn clock_gettime_nsec_np(clock: u32) -> u64;
+    }
+    // SAFETY: the function takes a number and reads a clock (macOS 10.12).
+    let read = |clock| unsafe { clock_gettime_nsec_np(clock) } as i64;
+    let before = read(CLOCK_UPTIME_RAW);
+    let with_sleep = read(CLOCK_MONOTONIC_RAW);
+    let after = read(CLOCK_UPTIME_RAW);
+    (with_sleep - after, with_sleep - before)
+}
+
+/// Not known on other systems.
+#[cfg(not(target_os = "macos"))]
+fn slept() -> (i64, i64) {
+    (0, 0)
+}
+
+/// The frame that the picture on screen does not have yet.
+struct Wanted {
+    since: Moment,
+    before: Waits,
+    /// The report after `STILL` was made.
+    told: bool,
+}
+
+impl Wanted {
+    fn report(&self, presented: Option<Instant>, now: Waits) -> LateFrame {
+        LateFrame {
+            wanted: self.since.at,
+            presented,
+            gpu: now.gpu.saturating_sub(self.before.gpu),
+            drawable: now.drawable.saturating_sub(self.before.drawable),
+        }
+    }
+}
+
+/// Follows the frame that is wanted and reports it when it is late. The host
+/// holds no lock and borrows no runtime when it calls this.
+pub(crate) struct LateFrames {
+    limit: Duration,
+    report: Box<dyn Fn(LateFrame)>,
+    frame: Option<Wanted>,
+}
+
+impl LateFrames {
+    pub(crate) fn new(limit: Duration, report: impl Fn(LateFrame) + 'static) -> Self {
+        Self {
+            limit,
+            report: Box::new(report),
+            frame: None,
+        }
+    }
+
+    /// A redraw starts. `visible`: the window can show a frame.
+    pub(crate) fn wanted(&mut self, _now: Moment, _visible: bool, _waits: Waits) {}
+
+    /// The window was hidden or covered. The next redraw starts a new frame.
+    pub(crate) fn forget(&mut self) {}
+
+    /// `present()` returned at `now`.
+    pub(crate) fn presented(
+        &mut self,
+        _now: Moment,
+        _visible: impl FnOnce() -> bool,
+        _waits: impl FnOnce() -> Waits,
+    ) {
+    }
+
+    /// The event loop is about to sleep. Returns how long it may sleep until
+    /// the report for a frame that is still not shown.
+    pub(crate) fn poll(
+        &mut self,
+        _now: Moment,
+        _visible: impl FnOnce() -> bool,
+        _waits: impl FnOnce() -> Waits,
+    ) -> Option<Duration> {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Clock, LateFrame, LateFrames, Moment, Waits};
+    use crate::{
+        acquire::Acquirer,
+        frame_gate::{FrameGate, FrameGpu},
+        pacing::{next_frame, next_wait, PutOff, Screen, Wait},
+    };
+    use std::{
+        cell::{Cell, RefCell},
+        panic::{catch_unwind, AssertUnwindSafe},
+        rc::Rc,
+        sync::{
+            mpsc::{channel, Receiver, Sender},
+            Arc, Mutex,
+        },
+        time::{Duration, Instant},
+    };
+
+    const fn ms(ms: u64) -> Duration {
+        Duration::from_millis(ms)
+    }
+    const LIMIT: Duration = ms(100);
+    const SIZE: (u32, u32) = (64, 64);
+    /// For the answer of a thread. It is not a time that a test measures.
+    const LONG: Duration = Duration::from_secs(20);
+
+    /// A clock that only the test moves.
+    #[derive(Clone)]
+    struct Hands(Arc<Mutex<Instant>>);
+    impl Hands {
+        fn now(&self) -> Instant {
+            *self.0.lock().unwrap()
+        }
+        fn go(&self, time: Duration) {
+            *self.0.lock().unwrap() += time;
+        }
+        fn clock(&self) -> Clock {
+            let hands = self.clone();
+            Arc::new(move || hands.now())
+        }
+    }
+
+    /// A GPU that finishes frames only when the test says so.
+    #[derive(Default)]
+    struct Gpu {
+        pending: Vec<Box<dyn FnOnce() + Send>>,
+        finished: usize,
+    }
+    impl FrameGpu for Gpu {
+        fn poll(&mut self) {
+            let ready = self.finished.min(self.pending.len());
+            self.finished -= ready;
+            for done in self.pending.drain(..ready) {
+                done();
+            }
+        }
+        fn on_work_done(&mut self, done: Box<dyn FnOnce() + Send>) {
+            self.pending.push(done);
+        }
+    }
+
+    /// The parts of the host that wait, as `Gpu` in `lib.rs` puts them together.
+    struct Parts {
+        gate: Rc<FrameGate>,
+        gpu: Gpu,
+        drawables: Rc<Acquirer<()>>,
+        size: (u32, u32),
+    }
+    impl Parts {
+        fn waits(&self, now: Instant) -> Waits {
+            Waits {
+                gpu: self.gate.held(now),
+                drawable: self.drawables.waited(now),
+            }
+        }
+    }
+    impl Screen for Parts {
+        type Frame = ();
+        fn size(&self) -> Option<(u32, u32)> {
+            Some(self.size)
+        }
+        fn admit(&mut self, configure: bool) -> bool {
+            self.gate.admit(&mut self.gpu, configure)
+        }
+        fn release(&mut self) -> bool {
+            self.drawables.release()
+        }
+        fn configure(&mut self, size: (u32, u32)) {
+            self.size = size;
+        }
+        fn display(&mut self) -> Wait {
+            self.drawables.expect()
+        }
+        fn frame(&mut self) -> Option<()> {
+            self.drawables.take()
+        }
+    }
+
+    /// An event loop without a window. Its steps are those of the host.
+    struct Window {
+        hands: Hands,
+        slept: Duration,
+        parts: Parts,
+        /// Gives one drawable.
+        display: Sender<()>,
+        /// A redraw that a drawable or a finished frame asked for.
+        redraws: Receiver<()>,
+        put_off: PutOff,
+        late: Option<LateFrames>,
+        reports: Rc<RefCell<Vec<LateFrame>>>,
+        visible: bool,
+        size: (u32, u32),
+        shown: u32,
+        /// How often a timer woke the loop.
+        timers: u32,
+    }
+
+    fn window() -> Window {
+        let hands = Hands(Arc::new(Mutex::new(Instant::now())));
+        let (display, next) = channel();
+        let next = Mutex::new(next);
+        let (redraw, redraws) = channel();
+        let ask = move || {
+            let _ = redraw.send(());
+        };
+        let drawables = Acquirer::with_clock(
+            // It ends with the window, which drops the display.
+            move || next.lock().unwrap().recv().unwrap_or(()),
+            ask.clone(),
+            hands.clock(),
+        )
+        .unwrap();
+        let reports = Rc::new(RefCell::new(Vec::new()));
+        let seen = reports.clone();
+        Window {
+            parts: Parts {
+                gate: Rc::new(FrameGate::with_clock(ask, hands.clock())),
+                gpu: Gpu::default(),
+                drawables: Rc::new(drawables),
+                size: SIZE,
+            },
+            hands,
+            slept: Duration::ZERO,
+            display,
+            redraws,
+            put_off: PutOff::default(),
+            late: Some(LateFrames::new(LIMIT, move |late| {
+                seen.borrow_mut().push(late);
+            })),
+            reports,
+            visible: true,
+            size: SIZE,
+            shown: 0,
+            timers: 0,
+        }
+    }
+
+    impl Window {
+        fn moment(&self) -> Moment {
+            let slept = self.slept.as_nanos() as i64;
+            Moment {
+                at: self.hands.now(),
+                slept: (slept, slept),
+            }
+        }
+
+        /// `Host::redraw_requested` and `Host::draw_frame`.
+        fn redraw(&mut self) {
+            let now = self.moment();
+            if let Some(late) = &mut self.late {
+                late.wanted(now, self.visible, self.parts.waits(now.at));
+            }
+            let wait = next_wait(&mut self.parts, self.size);
+            if self.put_off.begin(wait, now.at) {
+                return;
+            }
+            if next_frame(&mut self.parts, self.size).is_none() {
+                self.put_off.skipped(now.at);
+                return;
+            }
+            self.shown += 1;
+            self.parts.gate.submitted(&mut self.parts.gpu);
+            let now = self.moment();
+            if let Some(late) = &mut self.late {
+                late.presented(now, || self.visible, || self.parts.waits(now.at));
+            }
+        }
+
+        /// `Host::about_to_wait`. True when a redraw is asked for.
+        fn about_to_wait(&mut self) -> (bool, Option<Duration>) {
+            let mut asked = false;
+            let skipped = self.parts.gate.poll_skipped(&mut self.parts.gpu);
+            let now = self.moment();
+            let put_off = self.put_off.poll(now.at, || asked = true);
+            let late = self
+                .late
+                .as_mut()
+                .and_then(|late| late.poll(now, || self.visible, || self.parts.waits(now.at)));
+            let sleep = [skipped, put_off, late].into_iter().flatten().min();
+            (asked, sleep)
+        }
+
+        /// Run the loop for this time without an event from outside.
+        fn run(&mut self, time: Duration) {
+            let end = self.hands.now() + time;
+            loop {
+                while self.redraws.try_recv().is_ok() {
+                    self.redraw();
+                }
+                let (asked, sleep) = self.about_to_wait();
+                if asked {
+                    self.redraw();
+                    continue;
+                }
+                if self.redraws.try_recv().is_ok() {
+                    self.redraw();
+                    continue;
+                }
+                let left = end - self.hands.now();
+                match sleep {
+                    Some(sleep) if sleep <= left => {
+                        self.hands.go(sleep);
+                        self.timers += 1;
+                    }
+                    _ => {
+                        self.hands.go(left);
+                        return;
+                    }
+                }
+            }
+        }
+
+        /// The display gives the drawable that a redraw waits for, and the loop
+        /// does what it was asked to do. No time passes.
+        fn drawable_comes(&mut self) {
+            self.display.send(()).unwrap();
+            self.redraws.recv_timeout(LONG).expect("a wake");
+            self.redraw();
+        }
+
+        /// A frame on time: its drawable is there.
+        fn frame(&mut self) {
+            let shown = self.shown;
+            self.display.send(()).unwrap();
+            self.redraw();
+            if self.shown == shown {
+                // The thread needed more than 2 ms on a busy machine.
+                self.redraws.recv_timeout(LONG).expect("a wake");
+                self.redraw();
+            }
+            assert_eq!(self.shown, shown + 1);
+        }
+
+        fn reports(&self) -> Vec<LateFrame> {
+            self.reports.borrow().clone()
+        }
+    }
+
+    #[test]
+    fn a_late_display_is_reported_once_as_the_wait_for_a_drawable() {
+        let mut window = window();
+        let start = window.hands.now();
+        window.redraw();
+        window.run(ms(300));
+        assert!(window.reports().is_empty());
+        window.drawable_comes();
+        window.run(ms(5000));
+        let [late] = window.reports()[..] else {
+            panic!("{:?}", window.reports());
+        };
+        assert_eq!(late.wanted, start);
+        assert_eq!(late.presented, Some(start + ms(300)));
+        assert_eq!(late.drawable, ms(300));
+        assert_eq!(late.gpu, Duration::ZERO);
+    }
+
+    #[test]
+    fn a_late_gpu_is_reported_as_the_wait_for_the_gpu() {
+        let mut window = window();
+        window.frame();
+        window.frame();
+        window.hands.go(ms(50));
+        let start = window.hands.now();
+        window.redraw();
+        window.run(ms(300));
+        assert_eq!(window.shown, 2, "2 frames are in flight");
+        window.parts.gpu.finished = 2;
+        window.display.send(()).unwrap();
+        // The poll finds the frames done, and the drawable may need a wake.
+        window.run(Duration::ZERO);
+        if window.shown == 2 {
+            window.redraws.recv_timeout(LONG).expect("a wake");
+            window.redraw();
+        }
+        let [late] = window.reports()[..] else {
+            panic!("{:?}", window.reports());
+        };
+        assert_eq!(late.wanted, start);
+        assert!(late.presented.is_some());
+        assert!(late.gpu >= ms(296) && late.gpu <= ms(304), "{late:?}");
+        assert_eq!(late.drawable, Duration::ZERO);
+    }
+
+    #[test]
+    fn a_frame_that_never_comes_is_reported_after_a_second_without_an_event() {
+        let mut window = window();
+        let start = window.hands.now();
+        window.redraw();
+        window.run(ms(999));
+        assert!(window.reports().is_empty());
+        let timers = window.timers;
+        window.run(ms(60_000));
+        assert_eq!(window.timers, timers + 1, "the loop is woken once");
+        assert_eq!(window.about_to_wait(), (false, None), "no timer is left");
+        let [still] = window.reports()[..] else {
+            panic!("{:?}", window.reports());
+        };
+        assert_eq!((still.wanted, still.presented), (start, None));
+        assert_eq!((still.drawable, still.gpu), (ms(1000), Duration::ZERO));
+        window.drawable_comes();
+        window.run(ms(5000));
+        let [_, shown] = window.reports()[..] else {
+            panic!("{:?}", window.reports());
+        };
+        let end = start + ms(60_999);
+        assert_eq!((shown.wanted, shown.presented), (start, Some(end)));
+        assert_eq!(shown.drawable, ms(60_999));
+    }
+
+    #[test]
+    fn a_gpu_that_never_finishes_is_reported_once_after_a_second() {
+        let mut window = window();
+        window.frame();
+        window.frame();
+        window.redraw();
+        window.run(ms(3000));
+        let [still] = window.reports()[..] else {
+            panic!("{:?}", window.reports());
+        };
+        assert_eq!(still.presented, None);
+        assert_eq!((still.gpu, still.drawable), (ms(1000), Duration::ZERO));
+    }
+
+    #[test]
+    fn a_frame_that_was_told_is_reported_again_also_below_the_limit() {
+        let mut window = window();
+        let reports = window.reports.clone();
+        window.late = Some(LateFrames::new(ms(5000), move |late| {
+            reports.borrow_mut().push(late);
+        }));
+        window.redraw();
+        window.run(ms(1500));
+        window.drawable_comes();
+        let shown: Vec<_> = window.reports().iter().map(|l| l.presented).collect();
+        assert!(matches!(shown[..], [None, Some(_)]), "{shown:?}");
+        // Without the first report, the limit alone decides.
+        window.redraw();
+        window.run(ms(900));
+        window.drawable_comes();
+        assert_eq!(window.reports().len(), 2);
+    }
+
+    #[test]
+    fn frames_on_time_give_no_report_and_leave_no_timer() {
+        let mut window = window();
+        for _ in 0..200 {
+            window.frame();
+            window.parts.gpu.finished = 1;
+            assert_eq!(window.about_to_wait(), (false, None));
+            window.hands.go(ms(16));
+        }
+        // Exactly at the limit is not late.
+        window.redraw();
+        window.run(LIMIT);
+        window.drawable_comes();
+        // A quiet window waits for nothing.
+        window.run(ms(60_000));
+        assert!(window.reports().is_empty(), "{:?}", window.reports());
+    }
+
+    #[test]
+    fn a_hidden_window_gives_no_report_and_has_no_timer() {
+        // Hidden from the start: the display gives it no drawable.
+        let mut window = window();
+        window.visible = false;
+        window.redraw();
+        window.run(ms(200));
+        assert_eq!(window.about_to_wait(), (false, None));
+        window.run(ms(5000));
+        window.drawable_comes();
+        assert!(window.reports().is_empty(), "{:?}", window.reports());
+    }
+
+    #[test]
+    fn a_window_that_was_covered_for_a_moment_gives_no_report() {
+        // Seen by an event, by a look of the loop, or right before the report.
+        for (event, second) in [(true, false), (true, true), (false, false), (false, true)] {
+            let mut window = window();
+            window.redraw();
+            window.run(if second { ms(1200) } else { ms(300) });
+            window.reports.borrow_mut().clear();
+            if event {
+                window.late.as_mut().unwrap().forget();
+            } else {
+                window.visible = false;
+                window.about_to_wait();
+                window.visible = true;
+            }
+            window.run(ms(5000));
+            window.drawable_comes();
+            let reports = window.reports();
+            assert!(reports.is_empty(), "{event} {second}: {reports:?}");
+        }
+        let mut window = window();
+        window.redraw();
+        window.run(ms(300));
+        window.visible = false;
+        window.drawable_comes();
+        assert!(window.reports().is_empty(), "{:?}", window.reports());
+    }
+
+    #[test]
+    fn a_window_that_is_shown_again_starts_a_new_frame() {
+        let mut window = window();
+        window.redraw();
+        window.run(ms(700));
+        window.late.as_mut().unwrap().forget();
+        window.run(ms(700));
+        // `Occluded(false)` asks for a redraw. The old request is still open.
+        let again = window.hands.now();
+        window.redraw();
+        window.run(ms(300));
+        window.drawable_comes();
+        let [late] = window.reports()[..] else {
+            panic!("{:?}", window.reports());
+        };
+        assert_eq!(late.wanted, again);
+        assert_eq!(late.drawable, ms(300), "only the part since `wanted`");
+    }
+
+    #[test]
+    fn a_frame_during_which_the_computer_slept_gives_no_report() {
+        for before in [ms(10), ms(300), ms(999)] {
+            let mut window = window();
+            window.redraw();
+            window.run(before);
+            // `Instant` stands still meanwhile.
+            window.slept += Duration::from_secs(3600);
+            window.run(ms(5000));
+            window.drawable_comes();
+            assert!(window.reports().is_empty(), "{:?}", window.reports());
+        }
+        // The loop did not turn between the sleep and the frame.
+        let mut window = window();
+        window.redraw();
+        window.run(ms(300));
+        window.slept += Duration::from_secs(5);
+        window.display.send(()).unwrap();
+        window.redraws.recv_timeout(LONG).expect("a wake");
+        window.redraw();
+        assert!(window.reports().is_empty(), "{:?}", window.reports());
+        // The next frame is measured again.
+        window.redraw();
+        window.run(ms(300));
+        window.drawable_comes();
+        assert_eq!(window.reports().len(), 1);
+    }
+
+    #[test]
+    fn a_busy_window_thread_does_not_make_the_wait_for_a_drawable_longer() {
+        let mut window = window();
+        window.redraw();
+        window.hands.go(ms(10));
+        window.display.send(()).unwrap();
+        // The thread has answered. The window's thread is busy until 500 ms.
+        window.redraws.recv_timeout(LONG).expect("a wake");
+        window.hands.go(ms(490));
+        window.redraw();
+        let [late] = window.reports()[..] else {
+            panic!("{:?}", window.reports());
+        };
+        assert_eq!(late.presented, Some(late.wanted + ms(500)));
+        assert_eq!((late.drawable, late.gpu), (ms(10), Duration::ZERO));
+    }
+
+    #[test]
+    fn each_frame_counts_only_its_own_waits() {
+        let mut window = window();
+        for wait in [200, 400, 300] {
+            window.redraw();
+            window.run(ms(wait));
+            window.drawable_comes();
+            window.parts.gpu.finished = 1;
+            window.run(ms(50));
+        }
+        let waits: Vec<_> = window.reports().iter().map(|l| l.drawable).collect();
+        assert_eq!(waits, [ms(200), ms(400), ms(300)]);
+    }
+
+    #[test]
+    fn a_new_size_adds_the_waits_of_both_drawables() {
+        let mut window = window();
+        window.redraw();
+        window.run(ms(50));
+        window.size = (96, 64);
+        window.redraw();
+        window.run(ms(100));
+        // The drawable of the old size is dropped, and a new one is asked for.
+        window.drawable_comes();
+        assert_eq!(window.shown, 0);
+        window.run(ms(200));
+        window.drawable_comes();
+        assert_eq!((window.shown, window.parts.size), (1, (96, 64)));
+        let [late] = window.reports()[..] else {
+            panic!("{:?}", window.reports());
+        };
+        assert_eq!(late.drawable, ms(350));
+    }
+
+    #[test]
+    fn without_the_callback_the_loop_wakes_as_before() {
+        let mut quiet = window();
+        quiet.late = None;
+        quiet.redraw();
+        quiet.run(ms(60_000));
+        assert_eq!(quiet.about_to_wait(), (false, None));
+        let mut told = window();
+        told.redraw();
+        told.run(ms(60_000));
+        // The redraw after 100 ms is there in both.
+        assert_eq!((quiet.timers, told.timers), (1, 2));
+        assert_eq!(told.reports().len(), 1);
+        quiet.drawable_comes();
+        assert_eq!(quiet.shown, 1);
+    }
+
+    /// A lock that is held would block here for ever.
+    #[test]
+    fn the_callback_runs_without_a_lock() {
+        let mut window = window();
+        let (gate, drawables) = (window.parts.gate.clone(), window.parts.drawables.clone());
+        let hands = window.hands.clone();
+        let calls = Rc::new(Cell::new(0));
+        let count = calls.clone();
+        window.late = Some(LateFrames::new(LIMIT, move |_| {
+            gate.held(hands.now());
+            drawables.waited(hands.now());
+            drawables.release();
+            count.set(count.get() + 1);
+        }));
+        window.redraw();
+        window.run(ms(2000));
+        window.drawable_comes();
+        assert_eq!(calls.get(), 2);
+    }
+
+    #[test]
+    fn a_panic_in_the_callback_is_not_hidden() {
+        let mut window = window();
+        window.late = Some(LateFrames::new(LIMIT, |_| panic!("the app failed")));
+        window.redraw();
+        assert!(catch_unwind(AssertUnwindSafe(|| window.run(ms(2000)))).is_err());
+        assert!(catch_unwind(AssertUnwindSafe(|| window.drawable_comes())).is_err());
+    }
+
+    #[test]
+    fn the_clock_of_this_computer_sees_no_sleep_without_one() {
+        let first = Moment::now();
+        for _ in 0..1000 {
+            let now = Moment::now();
+            assert!(now.at >= first.at);
+            assert!(now.slept.0 <= now.slept.1);
+            // Not the other way round: that would be a sleep in this loop.
+            assert!(!now.slept_since(&first), "{first:?} {now:?}");
+        }
+        let second = 1_000_000_000;
+        let later = Moment {
+            slept: (first.slept.0 + second, first.slept.1 + second),
+            ..first
+        };
+        let late_read = Moment {
+            slept: (first.slept.0 - second, first.slept.1),
+            ..first
+        };
+        assert!(!late_read.slept_since(&first), "the thread lost the CPU");
+        // The reading is as wide as the time between the two clocks.
+        if first.slept.1 - first.slept.0 < second / 2 {
+            assert!(later.slept_since(&first));
+        }
+    }
+
+    #[test]
+    fn the_config_keeps_the_callback() {
+        let config = crate::HostConfig::<()>::new(crate::Options::default());
+        assert!(config.late_frames.is_none());
+        let seen = Rc::new(Cell::new(None));
+        let set = seen.clone();
+        let config = config.with_late_frames(LIMIT, move |late| set.set(late.presented));
+        let mut late = config.late_frames.expect("the callback");
+        let start = Moment::now();
+        let end = Moment {
+            at: start.at + ms(101),
+            ..start
+        };
+        late.wanted(start, true, Waits::default());
+        late.presented(end, || true, Waits::default);
+        assert_eq!(seen.get(), Some(end.at));
+    }
+}

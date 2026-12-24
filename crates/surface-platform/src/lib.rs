@@ -24,6 +24,8 @@ mod ime_session;
 mod key_order;
 mod key_route;
 mod keyboard;
+#[cfg(not(target_arch = "wasm32"))]
+mod late_frames;
 #[cfg(all(target_os = "macos", feature = "macos-accessibility"))]
 mod macos_accessibility;
 #[cfg(target_os = "macos")]
@@ -65,6 +67,8 @@ pub use headless::{run_headless_runtime, run_headless_runtime_with_fonts};
 #[cfg(target_os = "macos")]
 pub use host_config::{FileOpenRequest, NativeMenu, NativeMenuItem, TitlebarStyle};
 pub use host_config::{HostConfig, RasterCacheLimits};
+#[cfg(not(target_arch = "wasm32"))]
+pub use late_frames::LateFrame;
 #[cfg(target_os = "macos")]
 pub use macos_layer::NativeLayerSlot;
 use std::{cell::RefCell, rc::Rc, sync::Arc};
