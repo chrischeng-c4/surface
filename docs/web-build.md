@@ -39,7 +39,9 @@ cargo xtask web e2e                      # build inputs, run browser and bridge 
    `codegen-units = 1`, `panic = "abort"`. Native `release` is unchanged.
 2. `wasm-bindgen --target web --no-typescript`.
 3. `wasm-opt -Oz` with the WASM features that current Rust enables by
-   default. The exact arguments are recorded in the manifest.
+   default. The exact arguments are recorded in the manifest. Only the
+   [docs site](docs-site.md#code-of-the-webgpu-previews) merges similar
+   functions first.
 4. Content-hashed names: `<lib>-<16 hex>.js` and `<lib>_bg-<16 hex>.wasm`.
    The JS glue is rewritten to load the hashed WASM. The build fails if
    the glue does not reference the WASM exactly once.
