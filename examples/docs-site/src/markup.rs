@@ -8,7 +8,9 @@ use surface_material_html::{render_node, Node, Plain};
 /// A start tag longer than this, with the indent of its line, is split.
 const WIDTH: usize = 80;
 /// Besides these, each `surface-*` element is a block.
-const BLOCKS: [&str; 3] = ["div", "dialog", "svg"];
+const BLOCKS: [&str; 7] = [
+    "div", "dialog", "svg", "ul", "fieldset", "article", "section",
+];
 const VOID: [&str; 13] = [
     "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track",
     "wbr",

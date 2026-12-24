@@ -173,6 +173,8 @@ if (demo) {
           node.setAttribute(name, node.getAttribute(name).split(" ").map((id) => `${id}-${card.dataset.state}`).join(" "));
         }
       }
+      // Radio inputs with one name outside a form are one group.
+      for (const node of copy.querySelectorAll('input[type="radio"][name]')) node.name += `-${card.dataset.state}`;
       const controls = copy.querySelectorAll("button, input, a, select, textarea, [tabindex]");
       for (const node of controls) node.tabIndex = -1;
       if (card.dataset.class) controls[0]?.classList.add(card.dataset.class);
