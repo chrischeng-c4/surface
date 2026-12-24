@@ -611,8 +611,9 @@ that as "no browser is left": it says that the folder is left.
 
 After a hangup the terminal is gone, so each write to it fails. That does not
 stop the steps above. A failed write never changes how a run ends, also not when
-the reader of a pipe has ended: the run goes on, without its output. `nohup` does not keep such a run alive: the program sets
-its own handler for `SIGHUP`.
+the reader of a pipe has ended: the run goes on, without its output. `nohup`
+does not keep such a run alive: `surface-e2e` sets its own handler for
+`SIGHUP`, and Node sets `SIGHUP` back to its default when it starts.
 
 It never closes another Chrome. A Node probe knows its browser by the pid.
 `surface-e2e` gets no pid while `jet_bridge` starts the browser, so it looks
@@ -630,6 +631,7 @@ limit, closes its browser but leaves the folder.
 Not covered:
 
 - `SIGKILL`: no program can handle it. A crash of the machine is the same.
+- `SIGQUIT`, which `Ctrl-\` sends: it is not handled.
 - A signal to `cargo xtask web e2e` or to `node --test` alone. The program that
   they started goes on, and closes its browser at its own end. Ctrl-C in a
   terminal, and closing the terminal, reach all of them.

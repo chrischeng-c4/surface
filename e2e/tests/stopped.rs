@@ -427,15 +427,16 @@ fn a_ps_that_fails_is_reported() {
     let mut run = Run::start_with(programs.run_program(), "no-ps", CHROME, JET_BRIDGE, "smoke");
     run.wait_for("browser ");
     kill("TERM", run.child.id());
-    let mut errors = String::new();
-    let mut stderr = run.child.stderr.take().unwrap();
-    // The browser holds stderr too, so read only what the run itself writes.
-    let mut buffer = [0; 4096];
-    while !errors.contains("ps failed") {
-        let count = stderr.read(&mut buffer).unwrap();
-        assert!(count > 0, "no error: {errors}");
-        errors.push_str(&String::from_utf8_lossy(&buffer[..count]));
+    // Wait for the end first, with a limit. The browser is left and holds stderr
+    // open, so read only once: what the run wrote is there, and it is short.
+    let deadline = Instant::now() + LIMIT;
+    while run.child.try_wait().unwrap().is_none() {
+        assert!(Instant::now() < deadline, "the run did not end");
+        std::thread::sleep(Duration::from_millis(20));
     }
+    let mut buffer = [0; 4096];
+    let count = run.child.stderr.take().unwrap().read(&mut buffer).unwrap();
+    let errors = String::from_utf8_lossy(&buffer[..count]);
     assert!(errors.contains(" is left: ps failed"), "{errors}");
     assert!(our_folder(&run.home.join("tmp")).is_dir());
 }
