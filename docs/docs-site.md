@@ -1175,6 +1175,7 @@ check for paths of the build machine looks for it.
 | Before | 5,296,383 | 1,635,318 |
 | One app type | 3,917,024 | 1,397,628 |
 | And merged functions | 3,471,664 | 1,389,585 |
+| And short build paths | 3,400,841 | 1,389,281 |
 
 Measured on 2026-12-24 with rustc 1.100.0 and wasm-opt 133.
 
