@@ -218,7 +218,10 @@ test("each action is pinned to a commit, and Rust is that of the other jobs", ()
   assert.equal(uses.length, 3);
   for (const action of uses) assert.match(action, /@[0-9a-f]{40}$/);
   const version = read(".github/workflows/ci.yml").match(/dtolnay\/rust-toolchain@([\d.]+)/)[1];
-  assert.match(text, new RegExp(`toolchain: ${version.replaceAll(".", "\\.")}\\n`));
+  // The pin is a commit of the branch of that version. The action there takes
+  // no `toolchain` input: the branch names the version.
+  assert.match(text, new RegExp(`dtolnay/rust-toolchain@[0-9a-f]{40} # ${version.replaceAll(".", "\\.")}\\n`));
+  assert.doesNotMatch(text, /^ +toolchain:/m);
 });
 
 test("the workflow runs both test commands of the docs, and no ignored test", () => {
