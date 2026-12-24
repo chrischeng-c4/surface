@@ -104,6 +104,11 @@
     color: inherit;
   }
 
+  /* The browser hides only HTML elements by `hidden`, not an `svg`. */
+  .sm-chip__icon[hidden] {
+    display: none;
+  }
+
   .sm-chip__remove {
     display: inline-flex;
     align-items: center;

@@ -1390,6 +1390,9 @@ line-height: var(--md-sys-typescale-body-small-line-height);
 letter-spacing: var(--md-sys-typescale-body-small-tracking);
 font-weight: var(--md-sys-typescale-body-small-weight);
 }
+.sm-text-field__below[hidden] {
+display: none;
+}
 .sm-text-field__support {
 margin: 0;
 color: var(--sm-text-field-support-color);
@@ -3814,6 +3817,9 @@ color: var(--md-sys-color-primary);
 }
 .sm-chip--selected .sm-chip__icon {
 color: inherit;
+}
+.sm-chip__icon[hidden] {
+display: none;
 }
 .sm-chip__remove {
 display: inline-flex;

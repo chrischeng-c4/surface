@@ -8,6 +8,7 @@ use surface_material_tokens::Density;
 use crate::host::Host;
 use crate::href::Href;
 use crate::icon::{icon_node, IconSource};
+use crate::live::{first, Bindings, Live};
 use crate::node::{is_valid_id, Element, Node};
 
 // ---------------------------------------------------------------------------
@@ -462,6 +463,8 @@ pub struct NavDrawerOptions<'a, H: Host> {
     pub footer: Option<H::Slot>,
     pub density: Option<Density>,
     pub data_attrs: Vec<(Cow<'static, str>, Cow<'static, str>)>,
+    /// An `open` that follows a value of the host. It wins over the fixed one.
+    pub live_open: Option<Live<bool>>,
 }
 
 impl<'a, H: Host> NavDrawerOptions<'a, H> {
@@ -477,6 +480,7 @@ impl<'a, H: Host> NavDrawerOptions<'a, H> {
             footer: None,
             density: None,
             data_attrs: Vec::new(),
+            live_open: None,
         }
     }
 
@@ -492,6 +496,7 @@ impl<'a, H: Host> NavDrawerOptions<'a, H> {
             footer: None,
             density: None,
             data_attrs: Vec::new(),
+            live_open: None,
         }
     }
 
@@ -525,6 +530,12 @@ impl<'a, H: Host> NavDrawerOptions<'a, H> {
         self
     }
 
+    /// An `open` that follows a value of the host. It wins over the fixed one.
+    pub fn live_open(mut self, open: Live<bool>) -> Self {
+        self.live_open = Some(open);
+        self
+    }
+
     pub fn density(mut self, density: Density) -> Self {
         self.density = Some(density);
         self
@@ -555,8 +566,14 @@ pub fn nav_drawer<H: Host>(options: NavDrawerOptions<'_, H>) -> Option<Node<H>> 
         return None;
     }
 
+    let live_open = options.live_open.as_ref();
+    let open = first(live_open, options.open);
+    let mut bindings = Bindings::new();
+    bindings.class("sm-drawer--open", live_open);
+    bindings.flag("data-sm-open", live_open);
+
     let mut classes = vec!["sm-drawer", options.kind.class_name()];
-    if options.open {
+    if open {
         classes.push("sm-drawer--open");
     }
 
@@ -565,15 +582,16 @@ pub fn nav_drawer<H: Host>(options: NavDrawerOptions<'_, H>) -> Option<Node<H>> 
     let mut root = Element::new(if modal { "dialog" } else { "div" })
         .attr("id", options.id.to_owned())
         .attr("class", classes.join(" "))
-        .flag("data-sm-open", options.open);
+        .flag("data-sm-open", open);
     root.push_density(options.density);
     root.push_data_attrs(options.data_attrs)?;
 
     if modal {
         root.push_attr("aria-label", options.label.to_owned());
-        if options.open {
+        if open {
             root.push_flag("open", true);
         }
+        bindings.flag("open", live_open);
         root.push_child(
             Element::new("div")
                 .attr("class", "sm-drawer__scrim")
@@ -697,7 +715,7 @@ pub fn nav_drawer<H: Host>(options: NavDrawerOptions<'_, H>) -> Option<Node<H>> 
         Element::new("surface-drawer")
             .attr("class", "sm-drawer-host")
             .attr("data-sm-drawer-id", options.id.to_owned())
-            .child(root.into_node())
+            .child(bindings.bind(root))
             .into_node(),
     )
 }

@@ -6,6 +6,7 @@ use std::borrow::Cow;
 use surface_material_tokens::Density;
 
 use crate::host::Host;
+use crate::live::{Bindings, Live};
 use crate::node::{is_valid_id, Element, Node};
 
 /// Geometry kind of a Material 3 progress indicator.
@@ -57,6 +58,10 @@ pub struct ProgressIndicatorOptions<'a> {
     pub value_text: Option<&'a str>,
     pub density: Option<Density>,
     pub data_attrs: Vec<(Cow<'static, str>, Cow<'static, str>)>,
+    /// A `value` that follows a value of the host. It wins over the fixed one,
+    /// and the indicator stays determinate. A later value is clamped to
+    /// `0.0..=1.0`; one that is not finite counts as 0.
+    pub live_value: Option<Live<f32>>,
 }
 
 impl<'a> ProgressIndicatorOptions<'a> {
@@ -70,6 +75,7 @@ impl<'a> ProgressIndicatorOptions<'a> {
             value_text: None,
             density: None,
             data_attrs: Vec::new(),
+            live_value: None,
         }
     }
 
@@ -102,6 +108,14 @@ impl<'a> ProgressIndicatorOptions<'a> {
         self
     }
 
+    /// A `value` that follows a value of the host. It wins over the fixed one,
+    /// and the indicator stays determinate. A later value is clamped to
+    /// `0.0..=1.0`; one that is not finite counts as 0.
+    pub fn live_value(mut self, value: Live<f32>) -> Self {
+        self.live_value = Some(value);
+        self
+    }
+
     pub fn density(mut self, density: Density) -> Self {
         self.density = Some(density);
         self
@@ -126,15 +140,24 @@ pub fn progress_indicator<H: Host>(options: ProgressIndicatorOptions<'_>) -> Opt
         return None;
     }
 
-    let pct: Option<u32> = match options.value {
+    let live_value = options.live_value.as_ref();
+    let value = live_value.map(Live::get).or(options.value);
+    let pct: Option<u32> = match value {
         None => None,
         Some(v) => {
             if !v.is_finite() || !(0.0..=1.0).contains(&v) {
                 return None;
             }
-            Some((v * 100.0).round() as u32)
+            Some(percent(v))
         }
     };
+    let live_pct = live_value.map(|live| live.map(percent));
+    let number = |live: &Live<u32>| live.map(|p| Some(p.to_string()));
+    let mut root_bindings = Bindings::new();
+    if let Some(live) = &live_pct {
+        root_bindings.attribute("aria-valuenow", number(live));
+        root_bindings.attribute("data-sm-progress", number(live));
+    }
 
     let mut classes = vec![
         "sm-progress",
@@ -173,9 +196,16 @@ pub fn progress_indicator<H: Host>(options: ProgressIndicatorOptions<'_>) -> Opt
                 .flag("aria-hidden", true);
             if let Some(p) = pct {
                 native.push_attr("value", p.to_string());
-                native.push_child(Node::Text(Cow::Owned(format!("{p}%"))));
+                native.push_child(match &live_pct {
+                    Some(live) => H::bind_text(live.map(|p| format!("{p}%"))),
+                    None => Node::text(format!("{p}%")),
+                });
             }
-            root.push_child(native.into_node());
+            let mut bindings = Bindings::new();
+            if let Some(live) = &live_pct {
+                bindings.attribute("value", number(live));
+            }
+            root.push_child(bindings.bind(native));
             if pct.is_none() {
                 root.push_child(
                     Element::new("span")
@@ -200,9 +230,13 @@ pub fn progress_indicator<H: Host>(options: ProgressIndicatorOptions<'_>) -> Opt
             }
             .attr("pathLength", "100");
             if let Some(p) = pct {
-                let offset = 100u32.saturating_sub(p);
                 indicator.push_attr("stroke-dasharray", "100");
-                indicator.push_attr("stroke-dashoffset", offset.to_string());
+                indicator.push_attr("stroke-dashoffset", (100 - p).to_string());
+            }
+            let mut bindings = Bindings::new();
+            if let Some(live) = &live_pct {
+                let offset = live.map(|p| Some((100 - p).to_string()));
+                bindings.attribute("stroke-dashoffset", offset);
             }
             let svg = Element::new("svg")
                 .attr("class", "sm-progress__svg")
@@ -223,12 +257,17 @@ pub fn progress_indicator<H: Host>(options: ProgressIndicatorOptions<'_>) -> Opt
                     }
                     .into_node(),
                 )
-                .child(indicator.into_node());
+                .child(bindings.bind(indicator));
             root.push_child(svg.into_node());
         }
     }
 
-    Some(root.into_node())
+    Some(root_bindings.bind(root))
+}
+
+/// Whole percent of a fraction, between 0 and 100. `NaN` gives 0.
+fn percent(value: f32) -> u32 {
+    (value.clamp(0.0, 1.0) * 100.0).round() as u32
 }
 
 /// Closed wave around the 48x48 viewBox: radius 20 plus a 1.5 sine ripple with

@@ -19,6 +19,7 @@ pub mod href;
 pub mod icon;
 pub mod icon_button;
 pub mod list;
+pub mod live;
 pub mod menu;
 pub mod nav_bar;
 pub mod navigation;
@@ -91,6 +92,7 @@ pub use icon_button::{
     IconButtonWidth,
 };
 pub use list::{list, ListItem, ListItemAction, ListOptions, ListSelection, ListStyle};
+pub use live::{ElementBinding, Live};
 pub use menu::{menu, MenuEntry, MenuItem, MenuItemAction, MenuOptions, MenuPlacement};
 pub use nav_bar::{nav_bar, NavBarLayout, NavBarOptions};
 pub use navigation::{

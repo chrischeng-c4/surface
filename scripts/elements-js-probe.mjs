@@ -20,7 +20,11 @@ const [
   jsPath = new URL("js/surface-elements.js", root),
   cssPath = new URL("css/surface-material.css", root),
 ] = process.argv.slice(2);
-const js = readFileSync(jsPath, "utf8").replace(/^export /gm, "");
+const source = readFileSync(jsPath, "utf8");
+// The pages of `load` import `source` as a module. The checks in scripts/lib and
+// some below run `js` as a plain script. In the small file, `export` also follows
+// `;` or `}` on the same line (issue 616).
+const js = source.replace(/(^|[;}])export (?=(?:const|class|function)\b)/gm, "$1");
 const css = readFileSync(cssPath, "utf8");
 const cdp = await launch({ name: "surface-elements-probe" });
 const { send, evaluate, press, mouse, center, clickAt, clickOn, close } = cdp;
@@ -30,7 +34,15 @@ const load = async (body) => {
   await evaluate(`document.open(); document.write(${JSON.stringify(
     `<!doctype html><html><head><style>${css}</style></head><body>${body}</body></html>`
   )}); document.close(); true`);
-  await evaluate(`${js}\n;defineSurfaceElements(); true`);
+  // A module, as in a page: its local names are not global, so the short ones of
+  // the small file do not clash with the names of a check. Some checks use the
+  // exports as globals.
+  await evaluate(`(async () => {
+    const url = URL.createObjectURL(new Blob([${JSON.stringify(source)}], { type: "text/javascript" }));
+    Object.assign(window, await import(url));
+    defineSurfaceElements();
+    return true;
+  })()`);
   await sleep(50);
 };
 

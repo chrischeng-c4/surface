@@ -278,8 +278,15 @@ From `v0.18.0` on, each file also has a small copy in the same folder of the
 tag: `surface-material.min.css` and `surface-elements.min.js`
 ([issue 569](https://github.com/chrischeng-c4/surface/issues/569)). The docs
 site has the full files only. A small copy has no indentation and no comments,
-but for the line with the version. Names, rules and code are the same, so the look and
-the behavior are the same too.
+but for the line with the version in the style sheet. The look and the behavior
+are the same.
+
+After `v0.20.0` the small script also has short local names and very long lines
+([issue 616](https://github.com/chrischeng-c4/surface/issues/616)). Its exports
+and all names that a page can use stay: elements, attributes, classes, events,
+properties and methods. To debug, use "Pretty print" in the browser tools, or
+serve `surface-elements.js` of the same tag for that time. See
+[the small script](material-web/web-components.md#the-small-script).
 
 - Serve the small copies to users. Read the full files.
 - A small file can take the place of its full file with no other change. Take
@@ -287,7 +294,8 @@ the behavior are the same too.
 - In Rust the small copies are `COMBINED_MIN_CSS` and `ELEMENTS_MIN_JS`, each
   with its `_HASH`. `COMBINED_CSS` and `ELEMENTS_JS` do not change.
 - Do not edit a small copy. `cargo xtask material-css` writes it from the full
-  file, and `cargo test -p surface-material-html` fails when it is old.
+  file. `cargo test -p surface-material-html` fails when the small style sheet
+  is old, and `cargo test -p xtask` when the small script is.
 
 Use a tag: download the two files and serve them from your own host. Do not
 link the raw links in a page. GitHub sends them as `text/plain` with `nosniff`,
@@ -725,6 +733,28 @@ Before, only the first and the last one worked.
   above it.
 - A part of the page outside the host is not watched. When you replace a button
   that opens a drawer, write its `aria-expanded` yourself.
+
+## A menu item that folds a part of its menu
+
+A row such as "Quiet, 44 tabs" shows or hides other rows of the same menu
+([issue 604](https://github.com/chrischeng-c4/surface/issues/604)). Give it
+`disclosure_expanded`:
+
+```rust
+View::new(Node::new(Role::MenuItem, "Quiet, 44 tabs").id("quiet-fold"))
+    .disclosure_expanded(self.quiet_open)
+    .on_press(Message::ToggleQuiet)
+```
+
+- The application keeps the state and adds or removes the rows. Surface has
+  no ready component for this.
+- Assistive technology gets "open" or "closed" and each change of it, and no
+  menu popup. Use `submenu_expanded` only for a row that opens a child menu.
+- The arrow keys, Home, End and the first letter reach the row like any other
+  row. Left and Right do not open or close it. Add `View::on_key` for that.
+- Up to v0.20.0 `disclosure_expanded` cleared the state of a menu item.
+
+See [expanded state](architecture.md#expanded-state) for the browser and macOS.
 
 ## Modals cover the page layers
 

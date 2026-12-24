@@ -1693,9 +1693,13 @@ impl Node {
             .map(|(tablist, tab)| (tablist.as_str(), tab.as_str()))
     }
 
-    /// Set the open or closed state of a button that controls a disclosure.
+    /// Set the open or closed state of a button that controls a disclosure,
+    /// or of a menu item that folds a part of its own menu.
+    ///
+    /// The node opens no menu popup. Use [Self::submenu_expanded] for a menu
+    /// item that opens a child menu. Other roles get no state.
     pub fn disclosure_expanded(mut self, value: bool) -> Self {
-        self.expanded = (self.role == Role::Button).then_some(value);
+        self.expanded = matches!(self.role, Role::Button | Role::MenuItem).then_some(value);
         self.disclosure = self.expanded.is_some();
         self
     }
@@ -1713,7 +1717,7 @@ impl Node {
         }
         self
     }
-    /// The authored expansion state of a button or submenu item.
+    /// The authored expansion state of a button or menu item.
     pub fn expanded_state(&self) -> Option<bool> {
         if matches!(self.role, Role::Button | Role::MenuItem) {
             self.expanded

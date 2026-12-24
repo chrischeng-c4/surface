@@ -10,11 +10,24 @@ description = "Repository tasks for Surface: web build, dev watch and local serv
 anyhow = "1"
 brotli = "8"
 flate2 = "1"
+# The tool of the small script (docs/decisions/0008). 0.152.0 is the newest
+# version that supports Rust 1.96.
+oxc_allocator = "=0.152.0"
+oxc_ast = "=0.152.0"
+oxc_codegen = { version = "=0.152.0", default-features = false }
+oxc_mangler = "=0.152.0"
+oxc_parser = { version = "=0.152.0", default-features = false }
+oxc_semantic = "=0.152.0"
+oxc_span = "=0.152.0"
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
 surface-material-html.workspace = true
 surface-material-tokens.workspace = true
+
+[dev-dependencies]
+# The tests of the small script read it as a syntax tree. Same version as above.
+oxc_ast_visit = "=0.152.0"
 
 [lints]
 workspace = true

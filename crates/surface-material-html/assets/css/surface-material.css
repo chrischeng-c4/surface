@@ -1596,6 +1596,10 @@
     font-weight: var(--md-sys-typescale-body-small-weight);
   }
 
+  .sm-text-field__below[hidden] {
+    display: none;
+  }
+
   .sm-text-field__support {
     margin: 0;
     color: var(--sm-text-field-support-color);
@@ -4486,6 +4490,11 @@
 
   .sm-chip--selected .sm-chip__icon {
     color: inherit;
+  }
+
+  /* The browser hides only HTML elements by `hidden`, not an `svg`. */
+  .sm-chip__icon[hidden] {
+    display: none;
   }
 
   .sm-chip__remove {

@@ -7,6 +7,7 @@ use surface_material_tokens::Density;
 use crate::host::Host;
 use crate::href::Href;
 use crate::icon::{icon_node, IconSource};
+use crate::live::{first, Bindings, Live};
 use crate::node::{is_valid_id, Element, Event, Node};
 
 /// Visual container style of a Material 3 button.
@@ -144,6 +145,8 @@ pub struct ButtonOptions<'a, H: Host> {
     pub action: ButtonAction<H>,
     pub density: Option<Density>,
     pub data_attrs: Vec<(Cow<'static, str>, Cow<'static, str>)>,
+    /// A `disabled` that follows a value of the host. It wins over the fixed one.
+    pub live_disabled: Option<Live<bool>>,
 }
 
 impl<'a, H: Host> ButtonOptions<'a, H> {
@@ -161,6 +164,7 @@ impl<'a, H: Host> ButtonOptions<'a, H> {
             action,
             density: None,
             data_attrs: Vec::new(),
+            live_disabled: None,
         }
     }
 
@@ -214,6 +218,12 @@ impl<'a, H: Host> ButtonOptions<'a, H> {
         self
     }
 
+    /// A `disabled` that follows a value of the host. It wins over the fixed one.
+    pub fn live_disabled(mut self, disabled: Live<bool>) -> Self {
+        self.live_disabled = Some(disabled);
+        self
+    }
+
     pub fn density(mut self, density: Density) -> Self {
         self.density = Some(density);
         self
@@ -241,6 +251,8 @@ pub struct BaselineButtonOptions<'a, H: Host> {
     pub action: ButtonAction<H>,
     pub density: Option<Density>,
     pub data_attrs: Vec<(Cow<'static, str>, Cow<'static, str>)>,
+    /// A `disabled` that follows a value of the host. It wins over the fixed one.
+    pub live_disabled: Option<Live<bool>>,
 }
 
 impl<'a, H: Host> BaselineButtonOptions<'a, H> {
@@ -255,6 +267,7 @@ impl<'a, H: Host> BaselineButtonOptions<'a, H> {
             action,
             density: None,
             data_attrs: Vec::new(),
+            live_disabled: None,
         }
     }
 
@@ -285,6 +298,12 @@ impl<'a, H: Host> BaselineButtonOptions<'a, H> {
 
     pub fn trailing_icon(mut self, icon: impl Into<IconSource>) -> Self {
         self.icon = Some(ButtonIcon::Trailing(icon.into()));
+        self
+    }
+
+    /// A `disabled` that follows a value of the host. It wins over the fixed one.
+    pub fn live_disabled(mut self, disabled: Live<bool>) -> Self {
+        self.live_disabled = Some(disabled);
         self
     }
 
@@ -328,6 +347,7 @@ pub fn button<H: Host>(options: ButtonOptions<'_, H>) -> Option<Node<H>> {
         options.accessible_name,
         class,
         options.disabled,
+        options.live_disabled,
         options.checked,
         options.icon,
         options.action,
@@ -352,6 +372,7 @@ pub fn baseline_button<H: Host>(options: BaselineButtonOptions<'_, H>) -> Option
         options.accessible_name,
         class,
         options.disabled,
+        options.live_disabled,
         None,
         options.icon,
         options.action,
@@ -367,6 +388,7 @@ fn build_button<H: Host>(
     accessible_name: Option<&str>,
     class: String,
     disabled: bool,
+    live_disabled: Option<Live<bool>>,
     checked: Option<bool>,
     icon: Option<ButtonIcon>,
     action: ButtonAction<H>,
@@ -377,6 +399,9 @@ fn build_button<H: Host>(
         return None;
     }
 
+    let live_disabled = live_disabled.as_ref();
+    let disabled = first(live_disabled, disabled);
+    let mut bindings = Bindings::new();
     let is_link = matches!(action, ButtonAction::Link(_));
     let mut el = Element::new(if is_link { "a" } else { "button" });
 
@@ -403,8 +428,10 @@ fn build_button<H: Host>(
             }
         }
         ButtonAction::Link(href) => {
+            let href = href.into_string();
+            bindings.link(&href, live_disabled);
             if !disabled {
-                el.push_attr("href", href.into_string());
+                el.push_attr("href", href);
             }
         }
         ButtonAction::Command(handler) => {
@@ -434,8 +461,11 @@ fn build_button<H: Host>(
         el.push_flag("aria-disabled", true);
     }
 
-    if !is_link && disabled {
-        el.push_flag("disabled", true);
+    if !is_link {
+        if disabled {
+            el.push_flag("disabled", true);
+        }
+        bindings.flag("disabled", live_disabled);
     }
 
     el.push_density(density);
@@ -463,7 +493,7 @@ fn build_button<H: Host>(
     Some(
         Element::new("surface-button")
             .attr("class", "sm-button-host")
-            .child(el.into_node())
+            .child(bindings.bind(el))
             .into_node(),
     )
 }
