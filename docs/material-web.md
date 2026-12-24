@@ -297,9 +297,10 @@ A part that a live option can show later is in the HTML from the start, with
 live options does not change.
 
 - **Support line.** A live error, a live supporting text, an error that a live
-  `disabled` can hide, or an `over_limit_error` with a live value. `aria-describedby` names the line at all times. In a text
-  field without a counter and in a select, the row around the line is `hidden`
-  too, so that it takes no space.
+  `disabled` can hide, or an `over_limit_error` with a live value.
+  `aria-describedby` names the line at all times. In a text field without a
+  counter and in a select, the row around the line is `hidden` too, so that it
+  takes no space.
 - **Icons of a filter chip.** With `live_selected`, the check icon and the icon
   of the chip are both there, and one of them is `hidden`.
 
@@ -313,8 +314,9 @@ live options does not change.
 | Dialog or modal sheet, closes | It closes the modal layer and the focus returns |
 | Dialog or modal sheet, opens after the start | Nothing. The dialog shows, but it is not modal and gets no focus |
 | Dialog or modal sheet, open at the start | It becomes modal |
-| Standard drawer, opens or closes | The toggles keep their old `aria-expanded` |
-| Text field, new value | The counter, its color and the height of a `Grow` field wait for the next input of the user |
+| Standard drawer, opens or closes | The toggles keep their old `aria-expanded`, and the focus does not return |
+| Standard sheet, closes | The focus does not return, and no `close` event fires |
+| Text field, new value | The counter and its color wait for the next input of the user. So does the height of a `Grow` field in a browser without `field-sizing` |
 | Text field, `disabled` | The color of the counter waits for the next input of the user |
 
 So a live value over the limit can show the `over_limit_error` next to an old
