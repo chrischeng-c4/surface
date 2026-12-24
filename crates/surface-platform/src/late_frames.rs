@@ -11,13 +11,15 @@ const STILL: Duration = Duration::from_secs(1);
 /// A frame that was shown late, or is still not shown, and what it waited for.
 /// See [`HostConfig::with_late_frames`](crate::HostConfig::with_late_frames).
 ///
-/// The times count from `wanted` on. A time that belongs to no field is not
-/// known here, for example because the window's thread was busy.
+/// The times count from `wanted` on. A thread that does not get the CPU makes
+/// each of them longer, so a long time alone does not prove what was late. A
+/// time that belongs to no field is not known here, for example because the
+/// window's thread was busy.
 #[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
 pub struct LateFrame {
     /// The start of the first redraw that the picture on screen does not have
-    /// yet.
+    /// yet. When a Mac slept since then: the first look after the sleep.
     pub wanted: Instant,
     /// After `present()` returned. The display shows the frame later. `None`:
     /// the frame is still not shown.
@@ -25,21 +27,22 @@ pub struct LateFrame {
     /// How long the frame was held because earlier frames were not done: 2 of
     /// them, or 1 before the surface is configured. It ends when the host sees
     /// that one is done. The host looks every 4 ms, but not while the window's
-    /// thread is busy, so that time can be in here too.
+    /// thread is busy or without the CPU, so that time can be in here too.
     pub gpu: Duration,
     /// How long a request for a drawable had no answer. The reason is not
     /// known: the display, the GPU or the system can hold the drawables, or the
     /// thread that asks did not get the CPU.
     pub drawable: Duration,
-    /// The part of `drawable` inside `get_current_texture` itself. When it is
-    /// much shorter, the thread that asks did not run (macOS).
+    /// The part of `drawable` inside `get_current_texture` itself. The rest is
+    /// the time until the call started (macOS), and is not the display.
     pub drawable_call: Duration,
-    /// Redraws that ran without the GPU work. A redraw that was put off did not
-    /// run.
+    /// Redraws that ran without the GPU work, also after an error of the
+    /// surface. A redraw that was put off did not run.
     pub skipped: u32,
     /// How often the surface was configured.
     pub configured: u32,
-    /// How long that took on the window's thread. It waits for the GPU inside.
+    /// How long that took on the window's thread. On Windows a late GPU can be
+    /// in it. On other systems no frame is in flight then.
     pub configure: Duration,
     /// Render, submit and present on the window's thread. Zero while the frame
     /// is not shown. The GPU draws later.
@@ -268,7 +271,9 @@ impl LateFrames {
         let Some(frame) = self.frame.take() else {
             return;
         };
-        let late = frame.told || now.at.saturating_duration_since(frame.since.at) > self.limit;
+        let took = now.at.saturating_duration_since(frame.since.at);
+        // The loop has no turn at `STILL` while this thread is blocked.
+        let late = took >= STILL || took > self.limit;
         if late && !now.slept_since(&frame.since) && visible() {
             (self.report)(frame.report(Some(now.at), waits()));
         }
@@ -283,9 +288,18 @@ impl LateFrames {
         waits: impl FnOnce() -> Waits,
     ) -> Option<Duration> {
         let frame = self.frame.as_mut()?;
-        if now.slept_since(&frame.since) || !visible() {
+        if !visible() {
             self.frame = None;
             return None;
+        }
+        if now.slept_since(&frame.since) {
+            // Nobody may ask for a redraw, and the picture may still not move.
+            *frame = Wanted {
+                since: now,
+                before: waits(),
+                told: false,
+            };
+            return Some(STILL);
         }
         if frame.told {
             return None;

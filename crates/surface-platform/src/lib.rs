@@ -1834,6 +1834,8 @@ impl<A: Application> Host<A> {
                 | wgpu::SurfaceError::Outdated
                 | wgpu::SurfaceError::Timeout,
             ) => {
+                #[cfg(not(target_arch = "wasm32"))]
+                gpu.work.skipped();
                 window.request_redraw();
                 return;
             }

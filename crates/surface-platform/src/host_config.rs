@@ -198,13 +198,15 @@ impl<M> HostConfig<M> {
 
     /// Call `report` when a frame is shown later than `limit` after it was
     /// first wanted, and once while it is still not shown after 1 s. The report
-    /// after 1 s needs no event. When that frame comes, one more report
-    /// follows, also when `limit` is longer.
+    /// after 1 s needs no event, but a free window's thread. When that frame
+    /// comes, one more report follows. A frame that needed 1 s or more is always
+    /// reported when it is shown, also when `limit` is longer.
     ///
     /// A frame is not reported when the window was hidden, minimized or covered
-    /// at any time since it was wanted, or when a Mac slept. See "When a frame
-    /// is late" in `docs/architecture.md` for what the times say, and for what
-    /// Windows and Linux cannot tell.
+    /// at any time since it was wanted. No report reaches back over a sleep of
+    /// a Mac. See "When a frame is late" in `docs/architecture.md` for what the
+    /// times say, and for what Windows and Wayland do not tell about a window
+    /// that nobody sees.
     ///
     /// `report` runs on the window's thread and holds up the window, so it must
     /// return quickly: send the values to another thread. A panic in it ends
