@@ -459,45 +459,47 @@ async fn heard_by_app(tab: &Tab) -> Result<serde_json::Value> {
     tab.wait_for(&ends_with("ㄓ 3..3")).await?;
     compose(tab, "ㄓㄨ").await?;
     tab.wait_for(&ends_with("ㄓㄨ 6..6")).await?;
-    // The input method marks the first of two characters, and says it twice.
-    tab.ime_compose("中文", 0, 1).await?;
-    tab.wait_for(&ends_with("中文 0..3")).await?;
-    tab.ime_compose("中文", 0, 1).await?;
-    tab.settle().await?;
-    check_eq!(
-        tab.eval_f64s(&format!("[{LOG}.filter(e => e === '中文 0..3').length]"))
-            .await?,
-        vec![1.0],
-        "the same state twice gives one message"
-    );
+    // The input method marks the first of two characters, says it again, and
+    // moves the mark. Chrome sends `compositionupdate` each time.
+    for (start, end, heard) in [(0, 1, "0..3"), (0, 1, "0..3"), (1, 2, "3..6")] {
+        tab.ime_compose("中文", start, end).await?;
+        tab.wait_for(&ends_with(&format!("中文 {heard}"))).await?;
+        tab.settle().await?;
+    }
     tab.insert_text("中文").await?;
     tab.wait_for(&ends_with("input 中文")).await?;
-    // The user deletes the text. Then the focus leaves during a composition.
+    // The user deletes the text. Then a press on a button ends a composition.
     compose(tab, "ㄅ").await?;
     tab.wait_for(&ends_with("ㄅ 3..3")).await?;
     tab.ime_compose("", 0, 0).await?;
     tab.wait_for(&ends_with("end")).await?;
     compose(tab, "ㄆ").await?;
     tab.wait_for(&ends_with("ㄆ 3..3")).await?;
-    tab.eval("document.activeElement.blur()").await?;
+    let canvas = tab.canvas_box().await?;
+    tab.wait_for("window.showcase.control_bounds('increment').length === 4")
+        .await?;
+    let increment = tab
+        .eval_f64s("window.showcase.control_bounds('increment')")
+        .await?;
+    click_at(tab, canvas, &increment).await?;
     tab.wait_for(&ends_with("end")).await?;
     tab.settle().await?;
     let log = tab.eval(LOG).await?;
-    let heard: Vec<&str> = log
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| entry.as_str())
-        .collect();
-    let marks: Vec<&str> = heard
-        .iter()
-        .copied()
-        .filter(|entry| *entry == "end" || entry.starts_with("input"))
-        .collect();
     check_eq!(
-        marks,
-        ["end", "input 中文", "end", "end"],
-        format!("each composition ends once, and before its input: {heard:?}")
+        log,
+        json!([
+            "ㄓ 3..3",
+            "ㄓㄨ 6..6",
+            "中文 0..3",
+            "中文 3..6",
+            "end",
+            "input 中文",
+            "ㄅ 3..3",
+            "end",
+            "ㄆ 3..3",
+            "end",
+        ]),
+        "one message for each state, one end, and the end before the input"
     );
     Ok(log)
 }

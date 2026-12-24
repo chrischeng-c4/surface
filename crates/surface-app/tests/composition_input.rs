@@ -348,29 +348,26 @@ fn a_confirmation_ends_the_composition_before_the_input() {
     assert_eq!((editor.value(), editor.selection().cursor), ("中", 3));
 }
 
-/// The events of `web_input.rs` for one Zhuyin composition in Chrome:
-/// `compositionupdate` puts the cursor at the end, and the `input` after it
-/// brings the caret of the text area.
+/// The events that `web_input.rs` sends for one Zhuyin composition: a preedit
+/// for each DOM `input`, with the selection of the text area. Chrome repeats a
+/// state. Step I21 of the browser journey runs the bridge itself.
 #[test]
 fn the_events_of_the_browser_bridge_send_one_message_for_each_state() {
     let mut runtime = start(App::default());
     ime(&mut runtime, ImeEvent::Begin);
     assert_eq!(heard(&mut runtime), [], "no text yet");
-    for text in ["ㄓ", "ㄓㄨ", "ㄓㄨㄥ", "中"] {
-        let end = Some((text.len(), text.len()));
-        preedit(&mut runtime, text, end);
-        preedit(&mut runtime, text, end);
-        assert_eq!(heard(&mut runtime), [composed(text, end)]);
+    for (text, selection) in [
+        ("ㄓ", (3, 3)),
+        ("ㄓㄨ", (6, 6)),
+        ("ㄓㄨㄥ", (9, 9)),
+        ("中文", (0, 3)),
+        ("中文", (3, 6)),
+        ("中文", (6, 6)),
+    ] {
+        preedit(&mut runtime, text, Some(selection));
+        preedit(&mut runtime, text, Some(selection));
+        assert_eq!(heard(&mut runtime), [composed(text, Some(selection))]);
     }
-    preedit(&mut runtime, "中文", Some((6, 6)));
-    preedit(&mut runtime, "中文", Some((3, 3)));
-    assert_eq!(
-        heard(&mut runtime),
-        [
-            composed("中文", Some((6, 6))),
-            composed("中文", Some((3, 3)))
-        ]
-    );
     ime(&mut runtime, ImeEvent::Commit("中文".into()));
     // The `input` after `compositionend` brings the same value.
     runtime

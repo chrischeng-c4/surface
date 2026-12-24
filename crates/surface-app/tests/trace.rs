@@ -4,13 +4,14 @@
 use std::{cell::RefCell, rc::Rc};
 use surface::{Length, Node, Role, Style, TextMeasurer};
 use surface_app::trace::{Data, Handler, RecordKind, Recorder};
-use surface_app::{Application, Event, Queue, Runtime, View};
+use surface_app::{Application, Event, ImeEvent, Queue, Runtime, View};
 
 #[derive(Clone, Debug)]
 enum Msg {
     Bump,
     Echo,
     Name(String),
+    Composed(bool),
 }
 
 #[derive(Default)]
@@ -31,7 +32,7 @@ impl Application for App {
                     queue.post(Msg::Echo);
                 }
             }
-            Msg::Echo => {}
+            Msg::Echo | Msg::Composed(_) => {}
             Msg::Name(name) => self.name = name,
         }
     }
@@ -52,7 +53,8 @@ impl Application for App {
                     .text(&self.name)
                     .styled(Style::default().height(Length::Px(40.))),
             )
-            .on_input(Msg::Name),
+            .on_input(Msg::Name)
+            .on_composition(|now| Msg::Composed(now.is_some())),
         ])
     }
 }
@@ -201,6 +203,46 @@ fn message_records_carry_ordinal_describe_and_source() {
     assert_eq!(messages[3].text(), Some("Name(\"a\")"));
     assert_eq!(messages[3].source(), Some(("name", Handler::Input)));
     assert_eq!((messages[3].frame(), ordinal(3)), (2, 0));
+}
+
+/// `View::on_composition` is no source. Its message can come before the one of
+/// the binding, and does not take its source (issue #600).
+#[test]
+fn a_composition_message_does_not_take_the_source_of_the_next_message() {
+    let mut runtime = runtime(App {
+        describe: true,
+        ..App::default()
+    });
+    runtime.activate("name").unwrap();
+    runtime.attach_trace(Recorder::new(step_clock()));
+    let ime = |runtime: &mut Runtime<App>, event| {
+        runtime.dispatch(Event::Ime(event)).unwrap();
+    };
+    let preedit = || ImeEvent::Preedit {
+        text: "ㄓ".into(),
+        selection: None,
+    };
+    ime(&mut runtime, preedit());
+    ime(&mut runtime, ImeEvent::Commit("中".into()));
+    ime(&mut runtime, preedit());
+    runtime.activate("ok").unwrap();
+    let trace = runtime.trace().unwrap();
+    let messages: Vec<_> = trace
+        .records_after(None)
+        .filter(|r| r.kind() == RecordKind::Message)
+        .map(|r| (r.text().unwrap(), r.source()))
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            ("Composed(true)", None),
+            ("Composed(false)", None),
+            ("Name(\"中\")", Some(("name", Handler::Input))),
+            ("Composed(true)", None),
+            ("Composed(false)", None),
+            ("Bump", Some(("ok", Handler::Press))),
+        ]
+    );
 }
 
 #[test]
