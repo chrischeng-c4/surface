@@ -254,6 +254,13 @@ if model.hot {
 
 The leave call sets `hot` to `false`.
 
+### Text that is being composed (`View::on_composition`)
+
+`on_input` has confirmed text only. A text input with `on_composition` also
+tells the application the text that an input method composes and its marked
+range, and `None` when the composition ends. See
+[Composed text](text-input.md#composed-text-viewon_composition).
+
 ### Programmatic caret and selection (`Queue`)
 
 Controlled `TextInput` fields can request caret or selection updates through
