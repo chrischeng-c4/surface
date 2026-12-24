@@ -12,9 +12,9 @@ use surface_material_html::{
     BaselineButtonOptions, BottomSheetOptions, ButtonAction, ButtonOptions, CheckboxOptions,
     CheckboxState, ChipAction, ChipKind, ChipOptions, ChipRemoveAction, DialogOptions, Element,
     ElementBinding, Host, Href, Live, NavDestination, NavDrawerOptions, NavDrawerSection, Node,
-    Plain, ProgressIndicatorOptions, RadioOptions, SelectOptions, SheetKind, SideSheetOptions,
-    SubmitAction, SwitchOptions, TextFieldCounterOptions, TextFieldEditability, TextFieldKind,
-    TextFieldLines, TextFieldOptions, Value,
+    Plain, ProgressIndicatorOptions, ProgressShape, RadioOptions, SelectOptions, SheetKind,
+    SideSheetOptions, SubmitAction, SwitchOptions, TextFieldCounterOptions, TextFieldEditability,
+    TextFieldKind, TextFieldLines, TextFieldOptions, Value,
 };
 use surface_material_tokens::MaterialSymbol;
 
@@ -156,6 +156,22 @@ const LATE_PARTS: [&str; 7] = [
     "sm-chip__icon",
 ];
 
+/// Whether an absent flag means the same as `false`.
+fn is_off_when_absent(name: &str) -> bool {
+    matches!(
+        name,
+        "aria-invalid" | "aria-disabled" | "checked" | "disabled" | "hidden" | "open"
+    )
+}
+
+fn has_text(element: &Element<Plain>) -> bool {
+    element.children.iter().any(|child| match child {
+        Node::Element(element) => has_text(element),
+        Node::Text(text) => !text.is_empty(),
+        Node::Slot(_) => true,
+    })
+}
+
 fn is_hidden(element: &Element<Plain>) -> bool {
     element
         .attributes
@@ -164,8 +180,8 @@ fn is_hidden(element: &Element<Plain>) -> bool {
 }
 
 /// The HTML without what a user cannot notice: the late parts that are hidden,
-/// flags that are off, references to a hidden part, and the order of the
-/// attributes and classes.
+/// a state that is off, references to a hidden part, and the order of the
+/// attributes and classes. A hidden line must be empty.
 fn meaning(root: &Node<Plain>) -> String {
     fn hidden_ids(node: &Node<Plain>, out: &mut Vec<String>) {
         if let Node::Element(element) = node {
@@ -185,12 +201,17 @@ fn meaning(root: &Node<Plain>) -> String {
         };
         let class = tokens(element, "class");
         if is_hidden(element) && class.iter().any(|c| LATE_PARTS.contains(&c.as_str())) {
+            assert!(
+                element.tag == "svg" || !has_text(element),
+                "a hidden line with a text"
+            );
             return None;
         }
         let mut out = Element::new(element.tag);
         for (name, value) in &element.attributes {
             let value = match value {
-                Value::Flag(false) => continue,
+                // `aria-pressed` and `data-*` keep their `false`: it has a meaning.
+                Value::Flag(false) if is_off_when_absent(name) => continue,
                 Value::Text(_) if name == "class" || name == "aria-describedby" => {
                     let mut list = tokens(element, name);
                     list.retain(|token| !gone.contains(token));
@@ -583,6 +604,7 @@ fn the_error_of_the_counter_waits_while_the_field_is_disabled() {
 
 #[test]
 fn the_script_keeps_its_classes_and_the_counter() {
+    // Issue 577 lets the counter follow the host. Until then it can be old.
     // The script writes `--over-limit` and the text of the counter, so no
     // binding may name them, and no binding may write the whole `class`.
     let live = text_field(
@@ -843,6 +865,8 @@ fn progress_value() {
     let forms = [
         ProgressIndicatorOptions::linear("p", "Load"),
         ProgressIndicatorOptions::circular("p", "Load"),
+        ProgressIndicatorOptions::linear("p", "Load").shape(ProgressShape::Wavy),
+        ProgressIndicatorOptions::circular("p", "Load").shape(ProgressShape::Wavy),
     ];
     for form in forms {
         let (set, value) = signal(0.0_f32);

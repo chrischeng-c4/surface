@@ -173,6 +173,7 @@ pub struct TextFieldOptions<'a, H: Host> {
     /// The value of a password field never gets into the HTML.
     pub live_value: Option<Live<String>>,
     /// An `error` that follows a value of the host. It wins over the fixed one.
+    /// With an `over_limit_error`, set [`Self::live_value`] too.
     pub live_error: Option<Live<Option<String>>>,
     /// A `supporting_text` that follows a value of the host. It wins over the fixed one.
     pub live_supporting_text: Option<Live<Option<String>>>,
@@ -341,6 +342,7 @@ impl<'a, H: Host> TextFieldOptions<'a, H> {
     }
 
     /// An `error` that follows a value of the host. It wins over the fixed one.
+    /// With an `over_limit_error`, set [`Self::live_value`] too.
     pub fn live_error(mut self, error: Live<Option<String>>) -> Self {
         self.live_error = Some(error);
         self
@@ -490,7 +492,8 @@ pub fn text_field<H: Host>(options: TextFieldOptions<'_, H>) -> Option<Node<H>> 
         root_classes.push("sm-text-field--over-limit");
     }
 
-    // The classes of the counter belong to the script.
+    // The text and the classes of the counter belong to the script: it knows what
+    // the user typed. It follows the host with issue 577.
     let mut root_bindings = Bindings::new();
     root_bindings.class("sm-text-field--error", support.live_error.as_ref());
     root_bindings.class("sm-text-field--disabled", live_disabled);

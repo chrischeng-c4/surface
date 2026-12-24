@@ -296,8 +296,8 @@ A part that a live option can show later is in the HTML from the start, with
 `hidden`. Only a component with live options writes such a part. HTML without
 live options does not change.
 
-- **Support line.** A live error, a live supporting text, or an error that a live
-  `disabled` can hide. `aria-describedby` names the line at all times. In a text
+- **Support line.** A live error, a live supporting text, an error that a live
+  `disabled` can hide, or an `over_limit_error` with a live value. `aria-describedby` names the line at all times. In a text
   field without a counter and in a select, the row around the line is `hidden`
   too, so that it takes no space.
 - **Icons of a filter chip.** With `live_selected`, the check icon and the icon
@@ -305,12 +305,28 @@ live options does not change.
 
 ### Limits until issue 577
 
-`surface-elements.js` does not follow a change of the host yet:
+`surface-elements.js` follows a part of the changes of a host today:
 
-- `open` on a dialog, a modal drawer or a modal sheet changes only the attribute
-  and the class. It opens no modal layer, and it does not move the focus.
-- The counter of a text field counts when the user types, not when the host
-  writes a value.
+| Change of the host | What the script does today |
+| --- | --- |
+| Modal drawer, opens or closes | It follows: modal layer, focus and toggles |
+| Dialog or modal sheet, closes | It closes the modal layer and the focus returns |
+| Dialog or modal sheet, opens after the start | Nothing. The dialog shows, but it is not modal and gets no focus |
+| Dialog or modal sheet, open at the start | It becomes modal |
+| Standard drawer, opens or closes | The toggles keep their old `aria-expanded` |
+| Text field, new value | The counter, its color and the height of a `Grow` field wait for the next input of the user |
+| Text field, `disabled` | The color of the counter waits for the next input of the user |
+
+So a live value over the limit can show the `over_limit_error` next to an old
+count. The counter has no binding, because the script writes its text and its
+classes, and it knows what the user typed.
+
+Two more rules for the caller:
+
+- A field with an `over_limit_error` and a live error needs `live_value` too.
+  Without it, the message comes from the first value, not from the typed one.
+- The `value_text` of a progress indicator does not follow `live_value`. Leave it
+  out, or a screen reader hears an old text.
 
 ## Limits in Weave today
 
@@ -319,7 +335,7 @@ These were checked in the Weave code.
 | Limit | Effect on Surface |
 | --- | --- |
 | An island empties its element and builds it again at start | Text typed before that is lost. Keep forms outside islands until v0.4. |
-| A signal cannot remove an attribute | Done in Weave: a signal of type `bool` adds and removes the attribute. |
+| A signal cannot remove an attribute | Done in Weave for a signal of type `bool`. A signal of text still cannot remove its attribute. |
 | There are no reactive conditions | An error line cannot appear in an island. |
 | `Event::target_value` reads only `<input>` | A `<textarea>` gives no value. |
 | Islands create elements without the SVG namespace | An inline icon does not draw inside an island. Server HTML is fine. |
