@@ -96,6 +96,33 @@ The expected sizes are 3,615,900 bytes for Regular and 3,721,984 bytes for
 Bold. When a generated asset changes, update its `sha256` and `bytes` in
 `docs/provenance.json` in the same change.
 
+## Latin subsets of the docs site
+
+The [docs site](docs-site.md#font-of-the-webgpu-previews) builds without the
+bundled fonts and registers three Latin subsets of the same pinned files. They
+are not part of `surface-wgpu`: no crate of the library embeds them.
+
+| File | Source | Weight | Bytes |
+| --- | --- | ---: | ---: |
+| `NotoSansCJKtc-Regular-Latin.otf` | `NotoSansCJKtc-Regular.otf` | 400 | TBD |
+| `NotoSansCJKtc-Medium-Latin.otf` | `NotoSansCJKtc-Medium.otf` | 500 | TBD |
+| `NotoSansCJKtc-Bold-Latin.otf` | `NotoSansCJKtc-Bold.otf` | 700 | TBD |
+
+They keep the characters that the source has in these ranges: printable ASCII,
+Latin-1 and Latin Extended-A (`U+00A0` to `U+017F`), dashes, quotes, bullets
+and the ellipsis (`U+2010` to `U+2027`), per mille, primes and angle quotes
+(`U+2030` to `U+203A`), `€`, `™`, the four arrows and `−`. The outlines and
+widths are those of the source. The copyright and license entries stay in the
+name table of each file.
+
+```sh
+python3 -m pip install fonttools==4.66.1
+python3 scripts/subset-font.py --latin
+```
+
+This writes all three files. A test of the docs site compares each glyph with
+the pinned source.
+
 ## Limit
 
 Characters outside the set draw as missing glyphs, but only in the browser
