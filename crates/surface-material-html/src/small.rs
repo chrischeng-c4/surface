@@ -1,14 +1,14 @@
-//! Small copies of the style sheet and the script (issue 569): the same text
-//! without comments, indentation, blank lines and spaces at line ends.
+//! The small copy of the style sheet (issue 569): the same text without
+//! comments, indentation, blank lines and spaces at line ends.
 //!
-//! `cargo xtask material-css` writes them. This is no minifier: it does not
-//! rename or join anything, and it keeps the line ends, because a line end can
-//! end a statement. It knows the CSS and JavaScript that this crate has, and is
-//! not meant for other files.
+//! `cargo xtask material-css` writes it. This is no minifier: it does not rename
+//! or join anything, and it keeps the line ends. It knows the CSS that this crate
+//! has, and is not meant for other files. The small copy of the script is made
+//! in `xtask/src/small_js.rs` (issue 616).
 //!
-//! It stops with a panic when a string, a regular expression, a comment or a
-//! template literal does not end where it must. Text that it reads wrongly
-//! mostly ends that way, so a wrong file is not written.
+//! It stops with a panic when a string or a comment does not end where it must.
+//! Text that it reads wrongly mostly ends that way, so a wrong file is not
+//! written.
 
 /// The start of the one comment that stays: it names the version.
 const BANNER: &str = "/* surface-material-html v";
@@ -35,51 +35,6 @@ pub fn small_css(css: &str) -> String {
         } else if c == '\\' {
             text.copy_escape();
         } else {
-            text.copy_code(c);
-        }
-    }
-    text.finish()
-}
-
-/// `js` without comments and indentation.
-///
-/// A `/` after a value is a division, and starts a regular expression anywhere
-/// else. Two cases need the whole grammar, and this does not know them: after
-/// `)` a `/` is always a division, also after `if (…)`, and after `}` it always
-/// starts a regular expression.
-pub fn small_js(js: &str) -> String {
-    let mut text = Text::new(js);
-    // The open braces of each `${` around this place.
-    let mut templates: Vec<usize> = Vec::new();
-    while let Some(c) = text.peek() {
-        if text.rest.starts_with("//") {
-            text.skip(text.rest.find('\n').unwrap_or(text.rest.len()));
-        } else if text.rest.starts_with("/*") {
-            let len = comment_len(text.rest);
-            let ends_line = text.rest[..len].contains('\n');
-            text.skip(len);
-            if ends_line {
-                text.end_line();
-            } else if text.touches_both_sides() {
-                text.out.push(' ');
-            }
-        } else if c == '"' || c == '\'' {
-            text.copy(quoted_len(text.rest, c));
-        } else if c == '/' && !text.ends_with_value() {
-            text.copy(regex_len(text.rest));
-        } else if c == '`' {
-            text.copy(1);
-            text.copy_template(&mut templates);
-        } else if c == '}' && templates.last() == Some(&0) {
-            templates.pop();
-            text.copy(1);
-            text.copy_template(&mut templates);
-        } else {
-            match (c, templates.last_mut()) {
-                ('{', Some(open)) => *open += 1,
-                ('}', Some(open)) => *open -= 1,
-                _ => {}
-            }
             text.copy_code(c);
         }
     }
@@ -155,57 +110,10 @@ impl<'a> Text<'a> {
             && !self.rest[4..].trim_start().starts_with(['"', '\''])
     }
 
-    /// Copy a template literal up to its end, or up to the code of a `${`.
-    fn copy_template(&mut self, templates: &mut Vec<usize>) {
-        let mut chars = self.rest.char_indices();
-        while let Some((at, c)) = chars.next() {
-            if c == '\\' {
-                chars.next();
-            } else if c == '`' {
-                return self.copy(at + 1);
-            } else if c == '$' && self.rest[at + 1..].starts_with('{') {
-                templates.push(0);
-                return self.copy(at + 2);
-            }
-        }
-        panic!("a template literal does not end: {}", start_of(self.rest));
-    }
-
     /// Copy a backslash and the character that it escapes.
     fn copy_escape(&mut self) {
         let len = self.rest.chars().take(2).map(char::len_utf8).sum();
         self.copy(len);
-    }
-
-    /// True when the code so far ends with a value, so a `/` divides it.
-    fn ends_with_value(&self) -> bool {
-        const BEFORE_A_VALUE: [&str; 14] = [
-            "return",
-            "typeof",
-            "case",
-            "in",
-            "of",
-            "delete",
-            "void",
-            "throw",
-            "new",
-            "else",
-            "do",
-            "yield",
-            "await",
-            "instanceof",
-        ];
-        let code = self.out.trim_end();
-        let in_name = |c: char| is_name(c) && c != '-';
-        if code.ends_with(in_name) {
-            let (before, word) = code.split_at(code.trim_end_matches(in_name).len());
-            // `a.in` is a property.
-            return before.ends_with('.') || !BEFORE_A_VALUE.contains(&word);
-        }
-        // `1.` is a number, and `a++ / 2` divides.
-        code.ends_with([')', ']', '"', '\'', '`', '.'])
-            || code.ends_with("++")
-            || code.ends_with("--")
     }
 
     fn finish(mut self) -> String {
@@ -229,24 +137,6 @@ fn comment_len(text: &str) -> usize {
 
 fn quoted_len(text: &str, quote: char) -> usize {
     end_of(text, 1, quote)
-}
-
-fn regex_len(text: &str) -> usize {
-    let mut in_class = false;
-    let mut chars = text.char_indices().skip(1);
-    while let Some((at, c)) = chars.next() {
-        match c {
-            '\\' => {
-                chars.next();
-            }
-            '[' => in_class = true,
-            ']' => in_class = false,
-            '/' if !in_class => return at + 1,
-            '\n' => break,
-            _ => {}
-        }
-    }
-    panic!("a regular expression does not end: {}", start_of(text));
 }
 
 /// The length up to `end` with it, from the byte `from` on. A backslash escapes

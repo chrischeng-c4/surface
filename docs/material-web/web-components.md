@@ -54,8 +54,52 @@ exported via `ELEMENTS_JS` and `ELEMENTS_JS_HASH` in
 | --- | --- | --- |
 | `ELEMENTS_JS` | `&'static str` | Embedded `surface-elements.js` ES module source |
 | `ELEMENTS_JS_HASH` | `&'static str` | 16-character lowercase FNV-1a hex content hash for cache-busted asset URLs |
-| `ELEMENTS_MIN_JS` | `&'static str` | The same module without comments and indentation, `surface-elements.min.js` |
+| `ELEMENTS_MIN_JS` | `&'static str` | The same module with no comments, few spaces and short local names, `surface-elements.min.js`. See [the small script](#the-small-script) |
 | `ELEMENTS_MIN_JS_HASH` | `&'static str` | The hash of that copy |
+
+## The small script
+
+`cargo xtask material-css` makes `surface-elements.min.js` from
+`surface-elements.js` (issue
+[#616](https://github.com/chrischeng-c4/surface/issues/616)). It removes comments
+and spaces and gives local names a short form. It does not rewrite the code, so
+both files do the same. [Decision 0008](../decisions/0008-tool-for-the-small-script.md)
+names the tool and the reason.
+
+| Stays as it is | Gets short |
+| --- | --- |
+| Exports and names of classes, also in `constructor.name` | Variables and constants that are not exported |
+| Properties and methods, also those that start with `_` | Parameters |
+| Elements, attributes, CSS classes, events and all other text | Functions that are not exported |
+
+It has no newer syntax than the readable file. It has no source map and no path
+of the machine that made it.
+
+To debug with the small file:
+
+- Its lines are very long. Use the button "Pretty print" (`{}`) of the browser tools
+  before you set a breakpoint.
+- An error shows a high column number. Names of methods, classes and exports
+  are right. A name of one or two letters is a local function.
+- It is easier to serve `surface-elements.js` of the same tag for that time. It
+  does the same and has all names and comments.
+
+Do not use local names in a patch or a test. They change with each version.
+
+### Size limit of the small script
+
+`surface-elements.min.js` stays below 115,000 bytes, before compression.
+`cargo xtask material-css`, also with `--check`, and `cargo test -p xtask` fail at
+that size and print the size and the limit.
+
+If the script needs more:
+
+1. Look first for code that can go.
+2. Raise `SMALL_SCRIPT_LIMIT` in
+   [`xtask/src/small_js.rs`](../../xtask/src/small_js.rs) and the number here. A
+   test compares the two. Choose about 2% more than the new size.
+3. Write the old and the new size in the pull request. Applications count these
+   bytes in the size limits of their pages.
 
 ## Module exports (`surface-elements.js`)
 
