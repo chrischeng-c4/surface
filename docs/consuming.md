@@ -726,6 +726,28 @@ Before, only the first and the last one worked.
 - A part of the page outside the host is not watched. When you replace a button
   that opens a drawer, write its `aria-expanded` yourself.
 
+## A menu item that folds a part of its menu
+
+A row such as "Quiet, 44 tabs" shows or hides other rows of the same menu
+([issue 604](https://github.com/chrischeng-c4/surface/issues/604)). Give it
+`disclosure_expanded`:
+
+```rust
+View::new(Node::new(Role::MenuItem, "Quiet, 44 tabs").id("quiet-fold"))
+    .disclosure_expanded(self.quiet_open)
+    .on_press(Message::ToggleQuiet)
+```
+
+- The application keeps the state and adds or removes the rows. Surface has
+  no ready component for this.
+- Assistive technology gets "open" or "closed" and each change of it, and no
+  menu popup. Use `submenu_expanded` only for a row that opens a child menu.
+- The arrow keys, Home, End and the first letter reach the row like any other
+  row. Left and Right do not open or close it. Add `View::on_key` for that.
+- Up to v0.20.0 `disclosure_expanded` cleared the state of a menu item.
+
+See [expanded state](architecture.md#expanded-state) for the browser and macOS.
+
 ## Modals cover the page layers
 
 An open modal dialog, side sheet, bottom sheet, date picker or navigation drawer

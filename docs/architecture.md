@@ -269,6 +269,49 @@ that no registered face carries shapes like the default family.
 The editor and renderer share shaped caret and selection geometry.
 See [text input](text-input.md) for the tested input paths and remaining gates.
 
+### Expanded state
+
+A node says whether the part that it opens is open:
+
+| Builder | Role | The node opens | Popup |
+| --- | --- | --- | --- |
+| `disclosure_expanded` | `Button`, `MenuItem` | A part of the same view | none |
+| `menu_expanded` | `Button` | A menu | menu |
+| `submenu_expanded` | `MenuItem` | A child menu | menu |
+
+`Node::expanded_state` reads the state and `Node::has_menu_popup` the popup.
+`disclosure_expanded` and `menu_expanded` clear the state on every other
+role. `submenu_expanded` leaves another role as it is.
+
+The browser host writes `aria-expanded`, and `aria-haspopup="menu"` only for
+a node that opens a menu.
+
+The macOS bridge (`third-party/accesskit-macos`) answers `AXExpanded`. When
+the state of a node changes, it posts `AXExpandedChanged` once, on that node.
+A button and a menu item get the same notification. A state that is added or
+removed counts as a change. An update without a change posts nothing, and
+neither does a node that appears with a state.
+
+Source of the name, read in the macOS 27.3 SDK on 2026-12-24:
+
+- `HIServices/AXWebConstants.h` defines `kAXExpandedChangedNotification` as
+  `AXExpandedChanged`. It names no role. The header says that its constants
+  are specific to web content. Surface already posts one of them for the
+  current page, `AXCurrentStateChanged`.
+- AppKit (`NSAccessibilityConstants.h`) has no constant of its own for a
+  button or a menu item. It has only `NSAccessibilityRowExpandedNotification`
+  and `NSAccessibilityRowCollapsedNotification`. `AXNotificationConstants.h`
+  defines these two for a row in an outline, and macOS looks for their
+  observers on the parent of the row. They are wrong for a button or a menu
+  item. Surface has no row with an expanded state.
+- WebKit ([`handleAriaExpandedChange`](https://github.com/WebKit/WebKit/blob/61d2355bf73423ed87f75d1d1ba6375eb7939e5d/Source/WebCore/accessibility/AXObjectCache.cpp#L4463))
+  and Chromium ([`browser_accessibility_manager_mac.mm`](https://github.com/chromium/chromium/blob/aeab66a5ae52180fed801f26fb2fd15d7b092373/ui/accessibility/platform/browser_accessibility_manager_mac.mm#L209))
+  make the same choice: the row notifications for a row and a tree item,
+  `AXExpandedChanged` for every other role.
+
+The header does not say what VoiceOver speaks. Only a check by hand with
+VoiceOver shows that.
+
 ### GPU buffers between frames
 
 A normal frame creates no GPU buffer. Creating a buffer is a call into the
