@@ -345,6 +345,7 @@ async function radioButtonPage({ size, open, errors, check, until, js, click, pr
 
 // select: issue 610.
 async function selectPage({ size, open, errors, check, until, js, click, press, shot, code, send, call, sleep, noScroll }) {
+  const canvasNodes = (role) => `[...document.querySelectorAll('[role="${role}"]')].filter((n) => !n.closest('#html-preview, .statesrow'))`;
   // Select page: real mouse and keys on both versions.
   for (const width of [1280, 390]) {
     await size(width);
@@ -353,8 +354,8 @@ async function selectPage({ size, open, errors, check, until, js, click, press, 
     const ready = () => until(`document.querySelector('[data-gpu]').dataset.gpu === 'ready'`);
     check(`select at ${width}: WebGPU preview starts`, await ready());
     // The canvas has no DOM; its accessibility mirror gives the state.
-    const field = () => js(`(() => { const e = document.querySelector('#gpu-pane [role="combobox"]'); return e ? [e.textContent, e.getAttribute('aria-expanded')].join('|') : 'none'; })()`);
-    const lists = () => js(`document.querySelectorAll('#gpu-pane [role="listbox"]').length`);
+    const field = () => js(`(() => { const e = ${canvasNodes("combobox")}[0]; return e ? [e.textContent, e.getAttribute('aria-expanded')].join('|') : 'none'; })()`);
+    const lists = () => js(`${canvasNodes("listbox")}.length`);
     const value = () => js(`document.querySelector('#html-preview select').value`);
     const view = () => js(`(() => { const host = document.querySelector('#html-preview'); const root = host.querySelector('.sm-select'); const q = (s) => getComputedStyle(host.querySelector(s)); return [root.outerHTML, q('.sm-select__face').backgroundColor, root.getBoundingClientRect().height, getComputedStyle(host).backgroundColor].join(); })()`);
     // The Disabled option control shows on the canvas only in the open popup.
@@ -410,7 +411,7 @@ async function selectPage({ size, open, errors, check, until, js, click, press, 
       if ((await lists()) === 1) top = dy;
     }
     check(`select at ${width}: a click opens the canvas popup`, top > 0 && (await field()).endsWith("|true"), await field());
-    check(`select at ${width}: the popup has three options`, (await js(`document.querySelectorAll('#gpu-pane [role="option"]').length`)) === 3);
+    check(`select at ${width}: the popup has three options`, (await js(`${canvasNodes("option")}.length`)) === 3);
     await press("Escape", "Escape", 27);
     await sleep(500);
     check(`select at ${width}: Escape closes the canvas popup`, (await lists()) === 0);
@@ -616,7 +617,8 @@ async function cardsPage({ size, open, errors, check, until, js, click, press, s
       ["use", "with-actions", true, true],
       ["use", "link", true, true],
       ["use", "press", true, null],
-      ["use", "toggle", true, true],
+      // A canvas toggle that is off looks as a passive card.
+      ["use", "toggle", true, null],
       ["use", "selected", true, true],
       ["disabled", "on", true, true],
     ]) {
@@ -630,7 +632,7 @@ async function cardsPage({ size, open, errors, check, until, js, click, press, s
     }
     const facts = () => js(`document.querySelector('#facts').textContent`);
     const high = await js(`document.querySelector('#html-preview .sm-card').getBoundingClientRect().height`);
-    check(`cards at ${width}: the facts follow the controls`, (await facts()).includes("corner 12 dp") && (await facts()).includes(`${high} dp high`), `${await facts()} / ${high}`);
+    check(`cards at ${width}: the facts follow the controls`, (await facts()).includes("corner 12 dp") && (await facts()).includes(`${Math.round(high)} dp high`), `${await facts()} / ${high}`);
     check(`cards at ${width}: four state cards`, (await js(`document.querySelectorAll('.stc').length`)) === 4);
     check(`cards at ${width}: the state cards are out of the Tab order`, await js(`[...document.querySelectorAll('.stc button')].every((b) => b.tabIndex === -1)`));
     const cards = () => js(`[...document.querySelectorAll('.stc button')].map((b) => [b.getAttribute('aria-pressed'), b.disabled].join()).join(' ')`);
@@ -647,11 +649,20 @@ async function cardsPage({ size, open, errors, check, until, js, click, press, s
       await click(`[data-control="${control}"][data-value="${value}"]`);
       await sleep(600);
     };
-    // The live card is the first thing in the canvas, 16 px from its top.
+    // The live card in the accessibility elements of the web host: it comes
+    // before the fixed cards, and it has its place on the canvas.
+    const liveCard = `[...document.querySelectorAll('[aria-pressed]')].find((e) => !e.closest('#html-preview, .statesrow, [data-control], button[data-control]') && !e.matches('[data-control]'))`;
+    const turned = () => js(`${liveCard}?.getAttribute('aria-pressed') ?? 'none'`);
+    // The accessibility elements have no place on the canvas, and the card sits
+    // higher or lower with the height of the canvas: try down the middle until
+    // the card turns. A disabled card gets each of the clicks.
     const tap = async () => {
-      const at = await js(`(() => { const c = document.querySelector('#gpu-canvas'); c.scrollIntoView({block:'center'}); const r = c.getBoundingClientRect(); return [r.x + r.width / 2, r.y + 48]; })()`);
-      for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: at[0], y: at[1], button: "left", clickCount: 1 });
-      await sleep(600);
+      const before = await turned();
+      for (let y = 48; y <= 144 && (await turned()) === before; y += 32) {
+        const at = await js(`(() => { const c = document.querySelector('#gpu-canvas'); c.scrollIntoView({block:'center'}); const r = c.getBoundingClientRect(); return [r.x + r.width / 2, r.y + ${y}]; })()`);
+        for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: at[0], y: at[1], button: "left", clickCount: 1 });
+        await sleep(400);
+      }
     };
     const tabToCanvas = async () => {
       let on = false;
@@ -682,10 +693,10 @@ async function cardsPage({ size, open, errors, check, until, js, click, press, s
     const off = await shot("#gpu-canvas");
     await tap();
     const on = await shot("#gpu-canvas");
-    check(`cards at ${width}: a click turns the canvas card on`, on !== off);
+    check(`cards at ${width}: a click turns the canvas card on`, on !== off && (await turned()) === "true", await turned());
     await pick("kind", "filled");
     await pick("kind", "outlined");
-    check(`cards at ${width}: the canvas keeps the choice`, (await shot("#gpu-canvas")) !== off);
+    check(`cards at ${width}: the canvas keeps the choice`, (await turned()) === "true", await turned());
     await focusHtml();
     const reached = await tabToCanvas();
     const before = await shot("#gpu-canvas");

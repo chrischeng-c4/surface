@@ -2,8 +2,9 @@
 
 Status: **built in part** (2026-12-19). Tracked in
 [issue 474](https://github.com/chrischeng-c4/surface/issues/474). Not built:
-demos of families other than Button, Checkbox, Dialogs, Menus, Switch, Tabs and
-Text fields. The owner approved the choices
+demos of families other than Button, Cards, Checkbox, Dialogs, Icon buttons,
+Lists, Menus, Progress indicators, Radio button, Select, Switch, Tabs and Text
+fields. The owner approved the choices
 below on 2026-12-19.
 
 ## Goal and reader
@@ -901,7 +902,7 @@ than seven parameters under Clippy.
 
 ### Batch 2 pages
 
-Status: **planned**. Tracked in
+Status: **built** (2026-12-25). Tracked in
 [issue 610](https://github.com/chrischeng-c4/surface/issues/610). The owner chose
 this batch on 2026-12-24. The pages use the shared template and need no new
 board. Each page also has the Density and Theme controls. A control with no mark
@@ -913,9 +914,13 @@ table and, when it matters, in a note.
 Alternative: more than one story for a family. The template makes one page for
 one story, and the reader would have two places to look.
 
-A control change puts the HTML preview back to the values of the controls. So a
-radio button, a list row or an icon toggle that the reader changed in the HTML
-preview does not stay, as for Checkbox and Switch. The canvas keeps the choice.
+A control change writes the HTML preview again. A radio button, a select value
+or an icon toggle that the reader changed there does not stay, as for Checkbox
+and Switch. A list row that the reader selected stays, as a tab does. The canvas
+keeps the choice until the control that sets it changes.
+
+The gaps that the pages state have their own issues: [634](https://github.com/chrischeng-c4/surface/issues/634), [635](https://github.com/chrischeng-c4/surface/issues/635), [636](https://github.com/chrischeng-c4/surface/issues/636), [637](https://github.com/chrischeng-c4/surface/issues/637), [638](https://github.com/chrischeng-c4/surface/issues/638), [639](https://github.com/chrischeng-c4/surface/issues/639), and for
+colors, sizes and states of the HTML version also issues 509 to 511.
 
 #### Icon buttons
 

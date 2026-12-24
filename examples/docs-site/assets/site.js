@@ -176,7 +176,6 @@ if (demo) {
       // Radio inputs with one name outside a form are one group.
       for (const node of copy.querySelectorAll('input[type="radio"][name]')) node.name += `-${card.dataset.state}`;
       const controls = copy.querySelectorAll("button, input, a, select, textarea, [tabindex]");
-      for (const node of controls) node.tabIndex = -1;
       if (card.dataset.class) controls[0]?.classList.add(card.dataset.class);
       if (card.dataset.value) {
         for (const node of copy.querySelectorAll("input")) {
@@ -184,6 +183,8 @@ if (demo) {
         }
       }
       card.querySelector(".stp").replaceChildren(copy);
+      // After the insert: an element of the library sets its own Tab stop then.
+      for (const node of card.querySelectorAll(".stp :is(button, input, a, select, textarea, [tabindex])")) node.tabIndex = -1;
       const width = card.querySelector(".stp").firstElementChild.firstElementChild.getBoundingClientRect().width;
       card.style.setProperty("--cw", `${Math.max(190, Math.ceil(width) + 40)}px`);
     }
