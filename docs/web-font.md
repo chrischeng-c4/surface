@@ -104,9 +104,9 @@ are not part of `surface-wgpu`: no crate of the library embeds them.
 
 | File | Source | Weight | Bytes |
 | --- | --- | ---: | ---: |
-| `NotoSansCJKtc-Regular-Latin.otf` | `NotoSansCJKtc-Regular.otf` | 400 | TBD |
-| `NotoSansCJKtc-Medium-Latin.otf` | `NotoSansCJKtc-Medium.otf` | 500 | TBD |
-| `NotoSansCJKtc-Bold-Latin.otf` | `NotoSansCJKtc-Bold.otf` | 700 | TBD |
+| `NotoSansCJKtc-Regular-Latin.otf` | `NotoSansCJKtc-Regular.otf` | 400 | 74,620 |
+| `NotoSansCJKtc-Medium-Latin.otf` | `NotoSansCJKtc-Medium.otf` | 500 | 75,448 |
+| `NotoSansCJKtc-Bold-Latin.otf` | `NotoSansCJKtc-Bold.otf` | 700 | 76,452 |
 
 They keep the characters that the source has in these ranges: printable ASCII,
 Latin-1 and Latin Extended-A (`U+00A0` to `U+017F`), dashes, quotes, bullets

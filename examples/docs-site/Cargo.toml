@@ -16,7 +16,7 @@ surface-app.workspace = true
 surface-material.workspace = true
 surface-material-html.workspace = true
 surface-material-tokens.workspace = true
-surface-platform = { workspace = true, features = ["bundled-fonts"] }
+surface-platform.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 serde.workspace = true

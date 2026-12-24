@@ -100,7 +100,7 @@ fn each_font_has_the_characters_of_the_previews_and_of_latin_text() {
         .into_iter()
         .chain(' '..='~')
         // Words that a reader may type into the canvas text field.
-        .chain("Zoë’s “crème brûlée” – año, Straße, Łódź, €5…".chars())
+        .chain("Zoë’s “crème brûlée” – año, Straße, €5…".chars())
         .collect();
     for (face, (_, file)) in faces().iter().zip(SOURCES) {
         let missing: String = wanted

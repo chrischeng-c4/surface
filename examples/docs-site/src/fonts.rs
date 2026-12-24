@@ -1,4 +1,12 @@
-//! The fonts of the WebGPU previews (issue 490).
+//! The fonts of the WebGPU previews (issue 490): the Latin part of the faces
+//! that draw the same text with the `bundled-fonts` feature. The site builds
+//! without that feature, because its Chinese characters are about 11 MB.
+//! `scripts/subset-font.py --latin` makes the files.
 
-/// The fonts that the previews register, the default one first.
-pub const FONTS: &[&[u8]] = &[];
+/// The fonts that the previews register: Regular, Medium and Bold. The first
+/// one names the default family, and the other two add their weights to it.
+pub const FONTS: &[&[u8]] = &[
+    include_bytes!("../../../crates/surface-wgpu/assets/NotoSansCJKtc-Regular-Latin.otf"),
+    include_bytes!("../../../crates/surface-wgpu/assets/NotoSansCJKtc-Medium-Latin.otf"),
+    include_bytes!("../../../crates/surface-wgpu/assets/NotoSansCJKtc-Bold-Latin.otf"),
+];

@@ -245,12 +245,12 @@ async function main() {
   await open("components/buttons.html");
   await started();
   // "Save" in the top button, 16 px from the top of the canvas, which keeps
-  // 48 px for a lower button.
+  // 48 px for a lower button. The largest one sits a little higher.
   for (const [value, high, box] of [["extra-small", 48, TEXT.small], ["small", 48, TEXT.small], ["medium", 56, TEXT.medium], ["large", 96, TEXT.large], ["extra-large", 136, TEXT.extraLarge]]) {
     await click(`[data-control="size"][data-value="${value}"]`);
     for (const variant of ["filled", "elevated", "tonal", "outlined", "text"]) {
       await click(`[data-control="variant"][data-value="${variant}"]`);
-      const [width, height] = [box[0] + 8, Math.round(box[1] * 1.6) + 6];
+      const [width, height] = [box[0] + 8, box[1] + (value === "extra-large" ? 20 : 6)];
       await drawsText(`button: ${value} ${variant}`, "#gpu-canvas", { middle: 0, top: 16 + high / 2 - Math.round(height / 2), width, height }, box);
     }
   }

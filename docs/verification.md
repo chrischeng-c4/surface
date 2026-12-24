@@ -630,6 +630,7 @@ get one.
 | --- | --- |
 | `build-and-behavior` | Format, Clippy, tests and wasm32 checks |
 | `html-checks` | The `surface-elements.js` probe, with the full and with the small files, and the HTML style checks |
+| `docs-site` | The release build of the [docs site](docs-site.md#font-of-the-webgpu-previews), with its size limit. It does not publish the site |
 | `e2e shard <n> of 6` | Builds its inputs and runs one shard |
 | `browser-e2e` | Passes only when each job above passed |
 

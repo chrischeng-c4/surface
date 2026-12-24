@@ -78,6 +78,15 @@ pub fn run(ws: &Workspace, args: Vec<String>) -> Result<()> {
                     remap_paths: true,
                 },
             )?;
+            // A dev build is not optimized, so its size says nothing.
+            if profile == Profile::Release {
+                let wasm = &report.manifest.wasm;
+                let bytes = std::fs::metadata(report.out.join(wasm))
+                    .with_context(|| format!("reading {wasm}"))?
+                    .len();
+                println!("{wasm}: {bytes} bytes");
+                check_module_size(wasm, bytes)?;
+            }
             // The site is written beside `out` and replaces it only when every
             // step, the path check included, has passed.
             let staging = web_build::sibling(&out, "staging")?;
@@ -155,7 +164,13 @@ pub fn run(ws: &Workspace, args: Vec<String>) -> Result<()> {
 pub const MODULE_LIMIT: u64 = 4_000_000;
 
 /// Fails when the module `name` of `bytes` bytes is not below the limit.
-pub fn check_module_size(_name: &str, _bytes: u64) -> Result<()> {
+pub fn check_module_size(name: &str, bytes: u64) -> Result<()> {
+    if bytes >= MODULE_LIMIT {
+        bail!(
+            "{name} has {bytes} bytes; the limit is below {MODULE_LIMIT}. \
+             Keeping the previous site. See docs/docs-site.md"
+        );
+    }
     Ok(())
 }
 
