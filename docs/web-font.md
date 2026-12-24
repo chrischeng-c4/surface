@@ -108,7 +108,7 @@ them.
 | `NotoSansCJKtc-Regular-Latin.otf` | `NotoSansCJKtc-Regular.otf` | 400 | 74,620 |
 | `NotoSansCJKtc-Medium-Latin.otf` | `NotoSansCJKtc-Medium.otf` | 500 | 75,448 |
 | `NotoSansCJKtc-Bold-Latin.otf` | `NotoSansCJKtc-Bold.otf` | 700 | 76,452 |
-| `Tuffy-Letters.ttf` | `Tuffy.ttf` | 500 | 57,100 |
+| `Tuffy-Letters.ttf` | `Tuffy.ttf` | 500 | 73,092 |
 
 A file keeps only the characters that its source has in these ranges:
 
@@ -116,9 +116,11 @@ A file keeps only the characters that its source has in these ranges:
   and the ellipsis (`U+2010` to `U+2027`), per mille, primes and angle quotes
   (`U+2030` to `U+203A`), `€`, `™`, the four arrows and `−`. The source has only
   30 of the 128 characters of Latin Extended-A. For example it has no `Ł`.
-- **Tuffy:** Latin Extended-A, Extended-B and Extended Additional, Greek and
-  Cyrillic. It is the last font, and draws what Noto lacks. The bundled fonts
-  use Tuffy in the same way.
+- **Tuffy:** the letters of ASCII and Latin-1, Latin Extended-A, Extended-B and
+  Extended Additional, combining marks, Greek with its old accents, and
+  Cyrillic. It is the last font, and draws what Noto lacks, as in the bundled
+  set. No font has a glyph for a letter such as `ế`. The shaper then draws its
+  parts, all from one font, so this file needs the plain letters too.
 
 The outlines and widths are those of the source. The copyright and license
 entries stay in the name table of each file. Noto is under the SIL Open Font

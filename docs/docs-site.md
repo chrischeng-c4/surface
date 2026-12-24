@@ -1110,9 +1110,9 @@ sets, the sizes and the command that makes them.
 
 **Limit:** a character that is in none of the fonts shows as an empty box on the
 canvas. This concerns only text that a reader types into the canvas text field.
-Latin, Greek and Cyrillic letters work; those that the Noto files lack are drawn
-with Tuffy. Other scripts do not work. Chinese did with the bundled fonts. The
-HTML version uses the fonts of the reader's system.
+Most Latin, Greek and Cyrillic letters work, Vietnamese included; those that the
+Noto files lack are drawn with Tuffy. Other scripts do not work. Chinese did
+with the bundled fonts. The HTML version uses the fonts of the reader's system.
 
 **Size limit** (owner, 2026-12-24): the wasm module, with its fonts, stays below
 5.5 MB (5,500,000 bytes, before compression). `cargo xtask docs-site build`

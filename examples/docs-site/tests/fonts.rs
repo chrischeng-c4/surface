@@ -96,6 +96,7 @@ fn typed_text_of_europe_has_a_glyph_in_one_of_the_fonts() {
         "Győr",
         "Târgu Mureș",
         "Ελλάδα",
+        "ἀρχή",
         "Привет",
     ] {
         let missing: String = text
@@ -107,23 +108,18 @@ fn typed_text_of_europe_has_a_glyph_in_one_of_the_fonts() {
     }
 }
 
-/// No font has a glyph for `ế` or `ἀ`. The shaper then draws the letter and its
-/// marks one by one, all from one font, so the fallback needs the plain letters
-/// too.
+/// No font has a glyph for `ế`. The shaper then draws the letter and its marks
+/// one by one, all from one font, so the fallback needs the plain letters too.
 #[test]
-fn the_fallback_font_has_the_letters_and_marks_of_composed_text() {
+fn the_fallback_font_has_the_letters_and_marks_of_vietnamese() {
     let faces = all();
     let fallback = faces.last().expect("a font");
-    for (text, parts) in [
-        ("Tiếng Việt", "Tie\u{302}\u{301}ng Vie\u{323}\u{302}t"),
-        ("ἀρχή", "α\u{313}ρχη\u{301}"),
-    ] {
-        let missing: Vec<char> = parts
-            .chars()
-            .filter(|c| *c != ' ' && fallback.glyph_index(*c).is_none())
-            .collect();
-        assert!(missing.is_empty(), "{text}: {missing:?}");
-    }
+    // "Tiếng Việt", with each mark on its own.
+    let missing: Vec<char> = "Tie\u{302}\u{301}ngVie\u{323}\u{302}t"
+        .chars()
+        .filter(|c| fallback.glyph_index(*c).is_none())
+        .collect();
+    assert!(missing.is_empty(), "{missing:?}");
 }
 
 /// The fallback has a family of its own, so it adds no weight to the default.

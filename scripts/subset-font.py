@@ -32,8 +32,10 @@ LATIN = (
     "U+0020-007E,U+00A0-017F,U+2010-2027,U+2030-203A,U+20AC,U+2122,U+2190-2193,U+2212"
 )
 TUFFY = ASSETS / "Tuffy.ttf"
-# More Latin letters, Greek and Cyrillic.
-TUFFY_LETTERS = "U+0100-024F,U+0370-052F,U+1E00-1EFF"
+# More Latin letters, Greek and Cyrillic. The plain letters and the combining
+# marks are for a letter without a glyph, such as U+1EBF: the shaper draws its
+# parts, all from one font.
+TUFFY_LETTERS = "U+0041-005A,U+0061-007A,U+00C0-024F,U+0300-052F,U+1E00-1FFF"
 
 
 def big5_common():
