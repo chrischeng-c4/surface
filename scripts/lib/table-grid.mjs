@@ -315,8 +315,8 @@ export const tableGridChecks = async ({ check, js, css, send, evaluate, press, m
   is("grid: a menu in a cell keeps its keys", await walk(["Enter", "ArrowDown", "ArrowDown", "Escape", "Escape", "ArrowDown"]), ["mt", "m1", "m2", "mt", "cell 1,0", "cell 2,0"]);
 
   // A region that scrolls sideways is not a stop of its own.
-  await load(cases["grid-wide"]);
-  is("grid: a region that scrolls adds no stop", await tabStops(), ["cell 0,0", "after"]);
+  await load(cases["grid-wide"], { style: ".sm-table { width: 300px }" });
+  is("grid: a region that scrolls adds no stop", [await evaluate(`(() => { const e = document.querySelector(".sm-table"); return e.scrollWidth > e.clientWidth; })()`), await tabStops()], [true, ["cell 0,0", "after"]]);
 
   // A table that is shown later.
   await load(`<div id="panel" hidden>${cases.grid}</div>`);
@@ -332,6 +332,68 @@ export const tableGridChecks = async ({ check, js, css, send, evaluate, press, m
   await sleep(30);
   await press("Tab");
   is("grid in a shadow tree: Tab moves inside a cell after a change", await evaluate("shadow.activeElement?.id"), "gr-y1");
+
+  // Second review. A popover that its button opens is reached with Tab.
+  await load(cases["grid-plain"].replace(">Report<", `><button type="button" id="open" popovertarget="ly">Open</button><div id="ly" popover><button type="button" id="in">In</button><button type="button" id="in2">In 2</button></div><`));
+  await focus("#open");
+  await press("Enter");
+  await sleep(50);
+  is("grid: Tab goes into a popover that a cell opened", await walk(["Tab", "Tab"]), ["in", "in2"]);
+  await press("Escape");
+  await sleep(50);
+  is("grid: after it closed, the arrows move between the cells", [await at(), await walk(["ArrowDown"])], ["open", ["cell 2,0"]]);
+
+  // More native dialogs that close with Escape.
+  await load(cases["grid-plain"].replace(">Report<", `><div id="component"></div><`));
+  await evaluate(`const tree = document.getElementById("component").attachShadow({ mode: "open" }); tree.innerHTML = '<dialog><button>In</button><button>In 2</button></dialog>'; window.inner = tree.querySelector("dialog"); inner.showModal(); true`);
+  await press("Escape");
+  await sleep(50);
+  is("grid: Escape closes a native modal in the shadow tree of a component", await evaluate("inner.open"), false);
+  await load(cases["grid-plain"].replace(">Report<", `>${layer(`dialog id="ly" closedby="closerequest"`)}<`));
+  await evaluate(`document.getElementById("ly").show(); document.getElementById("in").focus(); true`);
+  await press("Escape");
+  await sleep(50);
+  is("grid: Escape closes a dialog with closedby", await evaluate(`document.getElementById("ly").open`), false);
+  await load(cases["grid-plain"].replace(">Report<", `><dialog id="ly"><button type="button" id="in">In</button></dialog><`));
+  await evaluate(`document.getElementById("ly").showModal(); true`);
+  await press("ArrowDown");
+  await press("Escape");
+  await sleep(50);
+  is("grid: the arrows in a modal with one control do not move the stop", await tabStops(), ["cell 1,0", "after"]);
+
+  // The option is read at the start only.
+  await load(cases.grid);
+  await evaluate(`document.querySelector(".sm-table").removeAttribute("data-sm-grid"); document.getElementById("gr-2").remove(); true`);
+  await sleep(30);
+  await focus("#gr-c1");
+  is("grid: without its attribute later, it stays a grid", await walk(["ArrowDown", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "Enter"]), ["gr-c3", "cell 2,1", "cell 2,2", "gr-a3", "cell 2,4", "cell 2,5", "gr-x3"]);
+
+  // The selection of a table in a cell is not that of the outer one.
+  await load(cases["grid-plain"].replace(">Report<", `>${cases.grid}<`));
+  is("grid in a grid: only the inner one is multiselectable", await evaluate(`[...document.querySelectorAll("table")].map((t) => t.getAttribute("aria-multiselectable"))`), [null, "true"]);
+
+  // A carousel in a cell keeps its slide when one of its parts is new.
+  const slides = [1, 2, 3].map((n) => `<li class="sm-carousel__item" id="cs${n}" ${n === 1 ? 'tabindex="0"' : 'tabindex="-1"'}>S${n}</li>`).join("");
+  await load(cases["grid-plain"].replace(">Report<", `><surface-carousel><div class="sm-carousel"><button type="button" data-sm-carousel-prev id="cp">prev</button><ul class="sm-carousel__track">${slides}</ul><button type="button" data-sm-carousel-next id="cn">next</button></div></surface-carousel><`));
+  await evaluate(`document.getElementById("cs1").focus(); true`);
+  await press("ArrowRight");
+  await focus("#after");
+  await evaluate(`const prev = document.getElementById("cp"); const fresh = prev.cloneNode(true); fresh.disabled = false; prev.replaceWith(fresh); true`);
+  await sleep(50);
+  is("grid: a carousel in a cell keeps its slide when a button is new", await evaluate(`document.getElementById("cp").disabled`), false);
+
+  // An arrow key inside a cell reads that cell, not the whole table.
+  const reads = async (rows) => {
+    await load(cases["grid-plain"].replace(">Report<", `>${inner}<`));
+    await evaluate(`const row = document.getElementById("pl-3"); for (let i = 0; i < ${rows}; i += 1) { const more = row.cloneNode(true); more.id = "more" + i; row.after(more); } true`);
+    await sleep(50);
+    await cell(1, 0);
+    await press("Enter");
+    await evaluate(`window.reads = 0; const real = Element.prototype.getClientRects; Element.prototype.getClientRects = function () { window.reads += 1; return real.call(this); }; true`);
+    await press("ArrowRight");
+    return [await at(), await evaluate("reads")];
+  };
+  is("grid: an arrow in a cell costs the same in a long table", await reads(200), await reads(0));
 
   // Inside a dialog, the first Escape comes back to the cell.
   await load(`<surface-dialog data-sm-dialog-id="gd"><dialog class="sm-dialog" id="gd"><div class="sm-dialog__surface">${cases.grid}</div></dialog></surface-dialog>`);
