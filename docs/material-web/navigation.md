@@ -122,6 +122,7 @@ apply.
 | Open state | A toggle, a close control, the scrim, Escape, a change of `.sm-drawer--open` or `data-sm-open` by the application or a re-render, and the application's own `showModal()` and `close()` all end in the same state. The class, `data-sm-open` and the toggles stay true to it. A removed `open` attribute closes the drawer | Shared rule | Met |
 | First focus | `autofocus`, else the current destination, else the first control. Also when the server renders it open. A current destination low in a long drawer is scrolled into view | Contract, pillar 5 | Met |
 | Return focus | To the toggle that opened it | Contract, pillar 5 | Met |
+| Standard drawer changed by the application | `aria-expanded` of the toggles follows. On close, the focus returns if it was inside | [Changes of a host](../material-web.md#changes-of-a-host-issue-577-planned) | Planned |
 | Escape | An inner overlay closes first | Contract, Escape layers | Met |
 | Links | A close link closes the modal drawer and the browser follows it. A click that opens somewhere else leaves it open. A destination (`.sm-drawer__link`) closes it too, also for `#section` and a route of the application, unless it has `data-sm-drawer-keep-open` | [Links in overlays](../md3-ux-contract.md#links-in-overlays-issue-553) | Met |
 | Page behind | Inert, and it does not scroll. Tab does not reach it. At the last control Chrome may give the focus to its own toolbar; the script no longer wraps Tab | [Page lock](../md3-ux-contract.md#page-lock-behind-a-modal) | Met |

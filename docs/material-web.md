@@ -330,6 +330,47 @@ Two more rules for the caller:
 - The `value_text` of a progress indicator does not follow `live_value`. Leave it
   out, or a screen reader hears an old text.
 
+### Changes of a host (issue 577, planned)
+
+Nothing of this section is implemented. Until then, the limits above hold. The
+reasons are in
+[decision 0007](decisions/0007-host-changes-in-surface-elements.md).
+
+**General rules, decided by the owner on 2026-12-24:**
+
+- The last change wins, whoever made it. The host hears the user through
+  `close`, `input` and `change`, and updates its signal.
+- A host change never fires `input` or `change`.
+- The rules hold for each script that changes the element, also without the live
+  options.
+- HTML that never changes works as before.
+
+**Open, waits for the owner:** a dialog or modal sheet whose `open` is written
+after the start becomes modal. It gets the look that a trigger gives today:
+scrim, focus inside, Escape and a page that does not scroll. An explicit
+`show()` stays in place, as today. The board is
+`project/html-app-opens-dialog.dc.html` on the canvas
+[Surface Design](https://claude.ai/artifact/9KWLe6EAppxzNHexgVgeTZ). The owner has
+not confirmed it yet.
+
+| Component | Change of the host | What follows |
+| --- | --- | --- |
+| Dialog, modal sheet | Opens | Open question, see above. The focus goes in, and later back to the control that had it |
+| Two dialogs | Opens a second one | They stack. The one written last is on top, also in the same task. A dialog inside another one goes above it. Escape closes only the top one |
+| Two dialogs | Closes the lower one first | When the upper one closes, the focus goes to the control that opened the lower one |
+| Standard drawer | Opens or closes | `aria-expanded` of the toggles. On close, the focus returns if it was inside |
+| Standard sheet | Closes | One `close` event. The focus returns if it was inside |
+| Menu | Shows or hides the list | The class, `aria-expanded` and the position. The focus does not move into the menu |
+| Text field | `value` or `disabled` | The label, the counter, its color and the height of a `Grow` field |
+| Tabs | `aria-selected` on a tab | The class, the Tab stop and the panel. The focus does not move |
+| Table | `checked` of a row | The row and "select all" |
+| Table | `aria-selected` on a row | The checkbox of the row, so also what a form sends. If both change in one task and disagree, the checkbox wins |
+| Checkbox | `data-sm-indeterminate` | The mixed state |
+| Snackbar | Shows it again, or hides it | The time starts again, or stops. No `close` event |
+
+One limit stays: a host that writes only `aria-invalid` or `disabled` on a text
+field, without the class, gets no new color. The live options write both.
+
 ## Limits in Weave today
 
 These were checked in the Weave code.

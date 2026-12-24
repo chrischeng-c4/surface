@@ -137,6 +137,7 @@ apply.
 | --- | --- | --- | --- |
 | Without the script | The server writes no `tabindex` on items. Each enabled item of a server-open menu is a Tab stop. A disabled link has no `href` and is skipped | Pillar 6 | Met |
 | With the script | The items have one roving stop from the upgrade on, also after the application changes them | Pillar 4, APG menu | Met |
+| Shown or hidden by the application | The class, `aria-expanded` and the position follow. The focus does not move into the menu | [Changes of a host](../material-web.md#changes-of-a-host-issue-577-planned); owner, 2026-12-24 | Planned |
 
 The same holds for the menu of a split button.
 
