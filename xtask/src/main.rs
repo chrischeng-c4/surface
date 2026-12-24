@@ -69,8 +69,9 @@ provenance
 material-css
         Generates `tokens.css` and `surface-material.css` in
         `crates/surface-material-html/assets/css/` from `surface-material-tokens`,
-        and the small copies `surface-material.min.css` and
-        `js/surface-elements.min.js` without comments and indentation.
+        and the small copies: `surface-material.min.css` without comments and
+        indentation, and `js/surface-elements.min.js` with short local names,
+        which must stay below its size limit.
         Pass `--check` to verify files are up to date without writing.
 material-tokens
         Compares `surface-material-tokens` with the component tokens of Google at the

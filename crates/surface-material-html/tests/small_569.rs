@@ -1,8 +1,8 @@
 //! The small copies of the style sheet and the script (issue 569). The tests of
-//! the script itself are in `xtask/src/small_js/tests.rs` (issue 616), because
+//! how the script is made are in `xtask/src/small_js/tests.rs` (issue 616), because
 //! its tool must not become a dependency of this crate.
 
-use surface_material_html::small::{small_css, small_js};
+use surface_material_html::small::small_css;
 use surface_material_html::{
     COMBINED_CSS, COMBINED_MIN_CSS, COMBINED_MIN_CSS_HASH, ELEMENTS_JS, ELEMENTS_MIN_JS,
     ELEMENTS_MIN_JS_HASH, VERSION,
@@ -11,12 +11,6 @@ use surface_material_html::{
 fn css(cases: &[(&str, &str)]) {
     for (from, to) in cases {
         assert_eq!(small_css(from), *to, "css: {from:?}");
-    }
-}
-
-fn js(cases: &[(&str, &str)]) {
-    for (from, to) in cases {
-        assert_eq!(small_js(from), *to, "js: {from:?}");
     }
 }
 
@@ -114,97 +108,12 @@ fn css_comments_between_two_tokens_do_not_join_or_part_them() {
     ]);
 }
 
-#[test]
-fn js_loses_comments_indentation_and_blank_lines() {
-    js(&[
-        (
-            "// top\nif (a) {\n  b(); // why\n\n  c();\n}\n",
-            "if (a) {\nb();\nc();\n}\n",
-        ),
-        ("/**\n * @type {x}\n */\nlet a;\n", "let a;\n"),
-        ("const a = /** @type {X} */ (b);", "const a = (b);\n"),
-        ("f(/** @type {X} */ (b));", "f( (b));\n"),
-        ("const a/* x */of;", "const a of;\n"),
-    ]);
-}
-
-#[test]
-fn js_keeps_line_ends_that_end_a_statement() {
-    js(&[
-        // Without a semicolon, the comment holds the line end.
-        ("a() /* x\n */ b()", "a()\nb()\n"),
-        ("return // x\n  b", "return\nb\n"),
-        ("let a = 1\n  let b = 2", "let a = 1\nlet b = 2\n"),
-    ]);
-}
-
-#[test]
-fn js_keeps_comment_marks_in_strings() {
-    js(&[
-        ("a(\"http://x\"); // y", "a(\"http://x\");\n"),
-        ("a('/* \\' // */');", "a('/* \\' // */');\n"),
-    ]);
-}
-
-#[test]
-fn js_keeps_template_literals_as_they_are() {
-    js(&[
-        (
-            "a(`\n    x // y /* z */\n\n  `);",
-            "a(`\n    x // y /* z */\n\n  `);\n",
-        ),
-        // Code inside `${}` is code again, with templates of its own.
-        ("a(`${ b /* x */ }  //`);", "a(`${ b }  //`);\n"),
-        (
-            "a(`${{ c: `}  ${d}`, e: \"}\" }.c}  //`);",
-            "a(`${{ c: `}  ${d}`, e: \"}\" }.c}  //`);\n",
-        ),
-        ("a(`\\`  \\${ //`);", "a(`\\`  \\${ //`);\n"),
-    ]);
-}
-
-#[test]
-fn js_knows_a_regular_expression_from_a_division() {
-    js(&[
-        (
-            "a.replace(/[/*]\"/g, b); // x",
-            "a.replace(/[/*]\"/g, b);\n",
-        ),
-        ("const a = /\\/\\/ '/;", "const a = /\\/\\/ '/;\n"),
-        ("return /'/.test(a); // x", "return /'/.test(a);\n"),
-        ("a = b / c; // '", "a = b / c;\n"),
-        ("a = (b) / 2 / c; // '", "a = (b) / 2 / c;\n"),
-        ("a = b[0] / 2; // '", "a = b[0] / 2;\n"),
-        ("x => /`/.test(x) // y", "x => /`/.test(x)\n"),
-    ]);
-}
-
-#[test]
-fn js_knows_more_values_that_a_division_follows() {
-    js(&[
-        (
-            "let q = i++ / 2;\nlet t = `a/b\n    // c\n    d`;",
-            "let q = i++ / 2;\nlet t = `a/b\n    // c\n    d`;\n",
-        ),
-        ("a = i-- / 2; // '", "a = i-- / 2;\n"),
-        ("a = o.in / 2; // '", "a = o.in / 2;\n"),
-        ("a = 1. / 2; // '", "a = 1. / 2;\n"),
-        ("a = b + /'/.source; // x", "a = b + /'/.source;\n"),
-    ]);
-}
-
 /// What the scanner cannot read must stop it: a wrong file would be silent.
 #[test]
 fn text_that_the_scanner_cannot_read_stops_it() {
     let stops = |make: fn(&str) -> String, text: &'static str| {
         assert!(std::panic::catch_unwind(|| make(text)).is_err(), "{text:?}");
     };
-    // A regular expression after `)` is read as a division.
-    stops(small_js, "if (a) /'/.test(b);\nlet t = '  // x';");
-    stops(small_js, "a = {} / 2;\nb = 3;");
-    stops(small_js, "a = \"b\nc\";");
-    stops(small_js, "a = `b");
-    stops(small_js, "a /* b");
     stops(small_css, "a { content: \"b\n\"; }");
     stops(small_css, "a { } /* b");
     stops(small_css, "a { background: url(b");
@@ -222,12 +131,7 @@ fn css_keeps_escaped_characters() {
 }
 
 #[test]
-fn a_small_file_stays_the_same_when_it_is_made_small_again() {
+fn a_small_style_sheet_stays_the_same_when_it_is_made_small_again() {
     let css = small_css(COMBINED_CSS);
-    let js = small_js(ELEMENTS_JS);
-    assert!(small_js(&js) == js);
     assert!(small_css(&css) == css);
-    assert!(!js
-        .lines()
-        .any(|line| line.is_empty() || line.starts_with("//")));
 }

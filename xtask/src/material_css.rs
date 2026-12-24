@@ -7,8 +7,9 @@ use std::fs;
 use surface_material_html::css::{
     generate_combined_css_from_parts, generate_tokens_css, CSS_FILES,
 };
-use surface_material_html::small::{small_css, small_js};
+use surface_material_html::small::small_css;
 
+use crate::small_js::{check_size, small_js};
 use crate::workspace::Workspace;
 
 pub fn run(ws: &Workspace, args: Vec<String>) -> Result<()> {
@@ -41,7 +42,9 @@ pub fn run(ws: &Workspace, args: Vec<String>) -> Result<()> {
     let expected_combined = generate_combined_css_from_parts(&part_refs);
 
     let expected_small_css = small_css(&expected_combined);
-    let expected_small_js = small_js(&read_part(&js_dir.join("surface-elements.js"))?);
+    let expected_small_js = small_js(&read_part(&js_dir.join("surface-elements.js"))?)
+        .context("cannot make surface-elements.min.js")?;
+    let small_js_len = expected_small_js.len();
     let files = [
         (tokens_path, expected_tokens),
         (combined_path, expected_combined),
@@ -60,6 +63,7 @@ pub fn run(ws: &Workspace, args: Vec<String>) -> Result<()> {
                 stale.join(", ")
             );
         }
+        check_size(small_js_len)?;
         println!("material-css: up to date");
         return Ok(());
     }
@@ -70,7 +74,8 @@ pub fn run(ws: &Workspace, args: Vec<String>) -> Result<()> {
         fs::write(path, expected).with_context(|| format!("failed to write {}", path.display()))?;
         println!("wrote {}", path.display());
     }
-    Ok(())
+    // After the files, so that a person can look at a script that is too large.
+    check_size(small_js_len)
 }
 
 fn read_part(path: &std::path::Path) -> Result<String> {
