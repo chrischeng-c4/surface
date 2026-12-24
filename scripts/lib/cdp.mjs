@@ -46,6 +46,17 @@ export const KEYS = {
   ),
 };
 
+/** An answer of the protocol with `error`: it has no result. */
+class ProtocolError extends Error {
+  constructor(method, { code, message }) {
+    super(`${method}: ${message} (${code})`);
+    this.reason = message;
+  }
+}
+
+/** Chrome answers this to a pending call when the page navigates, or closes. */
+const PAGE_GONE = "Inspected target navigated or closed";
+
 /** Collects PASS and FAIL lines. */
 export const checker = () => {
   const results = [];
@@ -115,6 +126,7 @@ export const launch = async ({ name = "surface-cdp", args = [] } = {}) => {
   await send("Emulation.setFocusEmulationEnabled", { enabled: true });
   const evaluate = async (expression) => {
     const r = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+    if (r.error) throw new ProtocolError("Runtime.evaluate", r.error);
     if (r.result.exceptionDetails) throw new Error(JSON.stringify(r.result.exceptionDetails));
     return r.result.result.value;
   };
@@ -137,9 +149,21 @@ export const launch = async ({ name = "surface-cdp", args = [] } = {}) => {
     await frame();
   };
   const mouse = (type, x, y, extra = {}) => send("Input.dispatchMouseEvent", { type, x, y, ...extra });
+  /** The document in the page. Another one after a navigation, but not after a change of the hash. */
+  const documentId = async () => {
+    const r = await send("Page.getFrameTree");
+    if (r.error) throw new ProtocolError("Page.getFrameTree", r.error);
+    return r.result.frameTree.frame.loaderId;
+  };
+  /** The click may take the page away while this waits for its effect (issue 595). */
   const clickAt = async (x, y) => {
+    const before = await documentId();
     for (const type of ["mousePressed", "mouseReleased"]) await mouse(type, x, y, { button: "left", clickCount: 1 });
-    await frame();
+    try {
+      await frame();
+    } catch (error) {
+      if (error.reason !== PAGE_GONE || (await documentId()) === before) throw error;
+    }
   };
   /** The center of the first element that matches, or null. */
   const center = (selector) =>
