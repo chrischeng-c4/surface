@@ -62,22 +62,25 @@ fn parse(args: &[String]) -> Result<Task> {
     }
 }
 
+/// How the site builds its wasm module.
+fn build_options(ws: &Workspace, profile: Profile) -> BuildOptions {
+    BuildOptions {
+        app: &APP,
+        profile,
+        features: Vec::new(),
+        no_default_features: false,
+        out: ws.web_dir(profile, &APP),
+        compress: false,
+        remap_paths: true,
+        merge_functions: false,
+    }
+}
+
 pub fn run(ws: &Workspace, args: Vec<String>) -> Result<()> {
     let out = ws.target.join("web").join(APP.name);
     match parse(&args)? {
         Task::Build { profile } => {
-            let report = web_build::build(
-                ws,
-                &BuildOptions {
-                    app: &APP,
-                    profile,
-                    features: Vec::new(),
-                    no_default_features: false,
-                    out: ws.web_dir(profile, &APP),
-                    compress: false,
-                    remap_paths: true,
-                },
-            )?;
+            let report = web_build::build(ws, &build_options(ws, profile))?;
             // A dev build is not optimized, so its size says nothing.
             if profile == Profile::Release {
                 let wasm = &report.manifest.wasm;
@@ -208,7 +211,13 @@ pub fn find_build_paths(dir: &Path, forbidden: &[String]) -> Result<Vec<(String,
 
 /// `--remap-path-prefix` flags that replace the workspace and the Cargo home
 /// with fixed names, so that no path of the build machine is compiled in.
-pub fn remap_flags(workspace: &Path, cargo_home: &Path, sysroot: &Path) -> String {
+pub fn remap_flags(
+    workspace: &Path,
+    cargo_home: &Path,
+    sysroot: &Path,
+    build_output: &Path,
+) -> String {
+    let _ = build_output;
     format!(
         "--remap-path-prefix={}=/surface --remap-path-prefix={}=/cargo --remap-path-prefix={}=/rustc-sysroot",
         workspace.display(),
@@ -237,6 +246,17 @@ pub fn cargo_home() -> Result<PathBuf> {
     }
     let home = std::env::var_os("HOME").context("neither CARGO_HOME nor HOME is set")?;
     Ok(PathBuf::from(home).join(".cargo"))
+}
+
+/// The build directory in the output of `cargo metadata`. Cargo writes the
+/// output of build scripts there.
+pub fn build_directory(metadata: &str) -> Result<PathBuf> {
+    let metadata: serde_json::Value =
+        serde_json::from_str(metadata).context("reading cargo metadata")?;
+    let dir = metadata["target_directory"]
+        .as_str()
+        .context("cargo metadata has no target_directory")?;
+    Ok(PathBuf::from(dir))
 }
 
 /// Strings that must not occur in any file of the site: the usual home
@@ -323,6 +343,7 @@ mod tests {
             Path::new("/work/surface"),
             Path::new("/home/me/.cargo"),
             Path::new("/home/me/.rustup/toolchains/stable"),
+            Path::new("/work/surface/target/wasm32-unknown-unknown/wasm-release/build"),
         );
         assert!(
             flags.contains("--remap-path-prefix=/work/surface=/surface"),
@@ -336,6 +357,37 @@ mod tests {
             flags.contains("--remap-path-prefix=/home/me/.rustup/toolchains/stable=/rustc-sysroot"),
             "{flags}"
         );
+        // rustc takes the last prefix that matches, so the folder inside the
+        // workspace comes after the workspace (issue 599).
+        assert!(
+            flags.ends_with(
+                " --remap-path-prefix=/work/surface/target/wasm32-unknown-unknown/wasm-release/build=/build"
+            ),
+            "{flags}"
+        );
+    }
+
+    /// `build.build-dir` of Cargo can be outside the repository.
+    #[test]
+    fn the_build_directory_comes_from_cargo_metadata() {
+        let old = r#"{"target_directory":"/work/surface/target"}"#;
+        assert_eq!(
+            build_directory(old).unwrap(),
+            Path::new("/work/surface/target")
+        );
+        let new = r#"{"target_directory":"/work/surface/target","build_directory":"/tmp/b/5e"}"#;
+        assert_eq!(build_directory(new).unwrap(), Path::new("/tmp/b/5e"));
+        assert!(build_directory("{}").is_err());
+    }
+
+    #[test]
+    fn the_site_build_merges_functions_and_names_no_build_directory() {
+        let ws = Workspace::locate().unwrap();
+        let options = build_options(&ws, Profile::Release);
+        assert!(options.remap_paths);
+        assert!(options.merge_functions);
+        let dir = ws.build_directory().unwrap().display().to_string();
+        assert!(forbidden_paths(&ws).unwrap().contains(&dir), "{dir}");
     }
 
     fn task(args: &[&str]) -> Result<Task> {

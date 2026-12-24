@@ -109,6 +109,7 @@ fn package(ws: &Workspace, app: &str, features: Vec<String>, out: Option<PathBuf
         out: out.unwrap_or_else(|| ws.web_dir(Profile::Release, app)),
         compress: false,
         remap_paths: false,
+        merge_functions: false,
     };
     web_build::build(ws, &options)?.print();
     Ok(())

@@ -198,6 +198,7 @@ pub fn run(
             out: out.clone(),
             compress: false,
             remap_paths: false,
+            merge_functions: false,
         };
         match web_build::build(ws, &options) {
             Ok(report) => {

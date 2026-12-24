@@ -2,7 +2,7 @@
 //! follows every control. Below it are an enabled and a disabled one, unless
 //! the story has neither. A story gives the parts as a [`Scene`].
 
-use std::cell::RefCell;
+use std::{any::Any, cell::RefCell, rc::Rc};
 
 use surface::{Align, Length, Node, Role, Style};
 use surface_app::{
@@ -58,6 +58,42 @@ pub fn density(selection: &Selection) -> Density {
         Density::Compact,
         Density::Dense,
     ][selection.density]
+}
+
+/// A message of any page.
+#[derive(Clone)]
+pub struct Message(Rc<dyn Any>);
+
+impl Message {
+    pub fn new<T: 'static>(value: T) -> Self {
+        Self(Rc::new(value))
+    }
+
+    /// The value, or `None` when the message holds another type.
+    pub fn get<T: Clone + 'static>(&self) -> Option<T> {
+        self.0.downcast_ref().cloned()
+    }
+}
+
+/// The one app type that the browser mounts, with the app of a page in it.
+pub struct Page(Box<dyn Application<Message = Message>>);
+
+impl Page {
+    pub fn new(app: impl Application<Message = Message>) -> Self {
+        Self(Box::new(app))
+    }
+}
+
+impl Application for Page {
+    type Message = Message;
+
+    fn update(&mut self, message: Message) {
+        self.0.update(message);
+    }
+
+    fn view(&self) -> View<Message> {
+        self.0.view()
+    }
 }
 
 pub trait Scene: Default + 'static {
