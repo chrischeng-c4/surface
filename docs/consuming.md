@@ -459,9 +459,11 @@ Take the script from this revision; the markup and the style sheet do not
 change. What changes for an existing page:
 
 - A close button, link or scrim in an overlay inside another one of the same
-  kind closes only the inner one. Before, both closed, and the outer one got the
-  same `returnValue`. If your page relied on that, close the outer one in your
-  code, for example with `close()` on its dialog.
+  kind closes only the inner one. Before, both closed, and an outer dialog got
+  the same `returnValue`. If your page relied on that, close the outer one in
+  your code, for example with `close()` on its dialog.
+- A close link in a modal drawer inside a standard drawer now navigates. Before,
+  the standard drawer prevented that.
 
 ## Bottom sheet handle
 
