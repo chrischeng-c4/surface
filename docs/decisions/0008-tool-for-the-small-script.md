@@ -50,6 +50,9 @@ Measured on 2026-12-24 with the script of `5d83e2b`, whose small file had
 | `swc_ecma_minifier` 65.0.7, short names | 113,579 | 29,634 | 64 | Apache-2.0 |
 | `swc_ecma_minifier` 65.0.7, also rewriting | 104,683 | 28,872 | 64 | Apache-2.0 |
 
+The trial had no line end. The file as built has 112,769 bytes and 29,419 with
+`gzip -9`.
+
 - **Rewriting** saves 8,256 more bytes, but only 719 with gzip. It joins
   statements, folds conditions and drops code that it finds useless. Each of
   these needs trust in the tool, and a debugger stops in fewer places. If the
