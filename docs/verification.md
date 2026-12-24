@@ -596,7 +596,9 @@ start their own headless Chrome. When one of them gets `SIGINT` or `SIGTERM`
 
 1. It closes each browser that it started. A browser that does not end within
    1 second is ended by force.
-2. It removes the temporary profile folder of that browser.
+2. It waits for the helper processes of that browser, a Node probe 5 seconds at
+   most. They end a moment later, and a file that they still write would bring a
+   removed folder back. Then it removes the temporary profile folder.
 3. It ends with the usual exit code: 130 for `SIGINT`, 143 for `SIGTERM`.
 
 It never closes another Chrome. A Node probe knows its browser by the pid.
@@ -619,7 +621,6 @@ Not covered:
 - A signal to `cargo xtask web e2e` or to `node --test` alone. The program that
   they started goes on, and closes its browser at its own end. Ctrl-C in a
   terminal reaches all of them.
-
 - The folder `com.google.Chrome.*` that Chrome on a Mac makes for its socket at
   each start and often leaves. It holds no profile.
 
@@ -645,7 +646,7 @@ also close the Chrome that you work in.
 
 | Test | What it shows |
 | --- | --- |
-| `scripts/lib/stopped.test.mjs` | Each probe gets each signal while its browser starts and while it runs |
+| `scripts/lib/stopped.test.mjs` | Each probe gets each signal while its browser starts and while it runs. Also a signal inside the launch, and a helper process that writes after the end of the browser |
 | `e2e/tests/stopped.rs` | The same for `surface-e2e`, with and without the `jet-bridge` program |
 
 Both use a stand-in for Chrome, so they need no browser and run in CI.
