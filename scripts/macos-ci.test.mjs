@@ -63,6 +63,17 @@ test("a path pattern is a folder or one file", () => {
   assert.ok(!matches("crates/surface/srcx/a.rs", ["crates/surface/src/**"]));
 });
 
+test("the paths are read in each form that GitHub takes, or not at all", () => {
+  const read = (body) => workflowPaths(`on:\n  pull_request:\n    paths:\n${body}  workflow_dispatch:\n`);
+  assert.deepEqual(read('      - "a/**"\n\n      # why\n      - b # why\n      - \'c\'  # why\n'), ["a/**", "b", "c"]);
+  // A form that `matches` does not know would drop a file in silence.
+  for (const entry of ['"!a/**"', '"a/*.rs"', '"**/a"', "[a, b]", '"a" b']) {
+    assert.throws(() => read(`      - ${entry}\n`), /paths/, entry);
+  }
+  assert.throws(() => read("      - a\n      b\n"), /paths/);
+  assert.throws(() => workflowPaths("on:\n  pull_request:\n"), /paths/);
+});
+
 test("a listed file other than the two manifests starts the tests", () => {
   const same = files("0.21.0");
   assert.equal(needed(["third-party/accesskit-macos/src/event.rs"], same, same), true);
@@ -175,6 +186,30 @@ test("the workflow is one macOS job with little permission and a time limit", ()
   assert.match(text, /persist-credentials: false/);
   assert.match(text, /group: \$\{\{ github\.workflow \}\}-\$\{\{ github\.event\.pull_request\.number \|\| github\.run_id \}\}/);
   assert.match(text, /cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/);
+});
+
+test("each step runs when it should, and a failure is not hidden", () => {
+  const text = workflow();
+  const steps = text
+    .slice(text.indexOf("\n    steps:\n"))
+    .split(/^      (?:#.*\n      )*- /m)
+    .slice(1)
+    .map((step) => [step.match(/^(?:name|uses): (\S[^\n@]*)/)[1], step.match(/^        if: (.*)$/m)?.[1] ?? null]);
+  // A run by hand skips the second step, so `needed` is empty then.
+  const needed = "steps.changes.outputs.needed != 'false'";
+  assert.deepEqual(steps, [
+    ["actions/checkout", null],
+    // Always: it checks the script that may skip the rest.
+    ["Check the rules of this job", null],
+    ["Are the tests needed?", "github.event_name == 'pull_request'"],
+    ["dtolnay/rust-toolchain", needed],
+    ["actions/cache", needed],
+    ["Test the macOS adapter (third-party/accesskit-macos)", needed],
+    // Also after a failed adapter test, but not without the toolchain.
+    ["Test the macOS code of surface-platform", "${{ !cancelled() && steps.adapter.outcome != 'skipped' }}"],
+  ]);
+  assert.match(text, /fetch-depth: 2\n/);
+  assert.doesNotMatch(text, /continue-on-error/);
 });
 
 test("each action is pinned to a commit, and Rust is that of the other jobs", () => {
