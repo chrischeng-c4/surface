@@ -143,12 +143,16 @@ impl Bindings {
         self.0.push(ElementBinding::Attribute { name, value });
     }
 
+    #[inline(never)]
     pub(crate) fn flag(&mut self, name: &'static str, on: Option<&Live<bool>>) {
         if let Some(on) = on.cloned() {
             self.0.push(ElementBinding::Flag { name, on });
         }
     }
 
+    // `class` here, `flag` above and `value` below are not inlined, to keep a
+    // page with a text field small (issue 619).
+    #[inline(never)]
     pub(crate) fn class(&mut self, name: &'static str, on: Option<&Live<bool>>) {
         if let Some(on) = on.cloned() {
             self.0.push(ElementBinding::Class { name, on });
@@ -168,6 +172,7 @@ impl Bindings {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn value(&mut self, value: Option<&Live<String>>) {
         self.0.extend(value.cloned().map(ElementBinding::Value));
     }

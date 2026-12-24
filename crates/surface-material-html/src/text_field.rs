@@ -1,6 +1,8 @@
 //! Material 3 Outlined and Filled HTML text field components.
 
 use std::borrow::Cow;
+use std::fmt;
+use std::hash::{Hash, Hasher};
 
 use surface_material_tokens::Density;
 use unicode_segmentation::UnicodeSegmentation;
@@ -122,11 +124,17 @@ impl<'a> TextFieldAdornments<'a> {
 ///
 /// The limit is soft: no HTML `maxlength` attribute is written because browsers
 /// count UTF-16 code units instead of grapheme clusters.
+///
+/// Only a page that makes this value gets the code that counts. The value holds
+/// a function pointer for that, so no constant that contains one can be a pattern
+/// in `match` or `if let`, for example a constant `Some` of this type. A `None`
+/// constant can. Compare with `==`.
 #[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TextFieldCounterOptions<'a> {
     pub max_graphemes: usize,
     pub over_limit_error: Option<&'a str>,
+    work: CounterWork,
 }
 
 impl<'a> TextFieldCounterOptions<'a> {
@@ -134,12 +142,101 @@ impl<'a> TextFieldCounterOptions<'a> {
         Self {
             max_graphemes,
             over_limit_error: None,
+            work: CounterWork(count_field),
         }
     }
 
     pub const fn over_limit_error(mut self, message: &'a str) -> Self {
         self.over_limit_error = Some(message);
         self
+    }
+}
+
+impl fmt::Debug for TextFieldCounterOptions<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TextFieldCounterOptions")
+            .field("max_graphemes", &self.max_graphemes)
+            .field("over_limit_error", &self.over_limit_error)
+            .finish()
+    }
+}
+
+/// The work of a counter, [`count_field`] in every value.
+///
+/// `text_field` calls the counter through this pointer only. A page that never
+/// makes a counter names [`count_field`] nowhere, so the linker drops it, and
+/// with it the tables of `unicode-segmentation`. A direct call from
+/// `text_field` would keep them on every page: the counter is an option at run
+/// time.
+#[derive(Clone, Copy)]
+struct CounterWork(for<'m> fn(CounterInput<'_, 'm>) -> Counted<'m>);
+
+// Every value holds the same function, and the address of a function is not a
+// stable identity, so two of these are always equal and hash to nothing.
+impl PartialEq for CounterWork {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for CounterWork {}
+
+impl Hash for CounterWork {
+    fn hash<H: Hasher>(&self, _: &mut H) {}
+}
+
+/// What the counter reads from its field.
+struct CounterInput<'a, 'm> {
+    max: usize,
+    over_limit_error: Option<&'m str>,
+    /// The value in the HTML: empty for a password.
+    value: &'a str,
+    live_value: Option<&'a Live<String>>,
+    error: Option<&'a str>,
+    live_error: Option<&'a Live<Option<String>>>,
+    disabled: bool,
+}
+
+/// What the counter adds to its field. It borrows the message only.
+struct Counted<'m> {
+    /// The class of the field while it is over the limit.
+    root_class: Option<&'static str>,
+    /// The error from the counter, for a field with no error of its own.
+    error: Option<&'m str>,
+    /// An error that follows the host, in place of the one of the field.
+    live_error: Option<Live<Option<String>>>,
+    line_class: &'static str,
+    limit: String,
+    text: String,
+}
+
+fn count_field<'m>(input: CounterInput<'_, 'm>) -> Counted<'m> {
+    let count = input.value.graphemes(true).count();
+    // A disabled field is never over the limit.
+    let exceeded = !input.disabled && count > input.max;
+    let message = input.over_limit_error.filter(|s| !s.trim().is_empty());
+    let live_error = match message {
+        Some(message) if input.live_value.is_some() || input.live_error.is_some() => {
+            Some(live_field_error(
+                (input.error, input.live_error),
+                (input.value, input.live_value),
+                (input.max, message),
+            ))
+        }
+        _ => None,
+    };
+    Counted {
+        root_class: exceeded.then_some("sm-text-field--over-limit"),
+        // Also while the field is disabled: it can become enabled later.
+        error: message.filter(|_| count > input.max),
+        live_error,
+        line_class: if exceeded {
+            "sm-text-field__count sm-text-field__count--error"
+        } else {
+            "sm-text-field__count"
+        },
+        limit: input.max.to_string(),
+        text: format!("{count}/{}", input.max),
     }
 }
 
@@ -403,32 +500,25 @@ pub fn text_field<H: Host>(options: TextFieldOptions<'_, H>) -> Option<Node<H>> 
         None => Cow::Borrowed(options.value),
     };
 
-    let counter_state = options.counter.map(|counter| {
-        let count = rendered_value.graphemes(true).count();
-        let exceeded = !disabled && count > counter.max_graphemes;
-        (counter, count, exceeded)
+    let counted = options.counter.map(|counter| {
+        (counter.work.0)(CounterInput {
+            max: counter.max_graphemes,
+            over_limit_error: counter.over_limit_error,
+            value: &rendered_value,
+            live_value,
+            error: options.error,
+            live_error: options.live_error.as_ref(),
+            disabled,
+        })
     });
-
-    let over_limit = options.counter.and_then(|counter| {
-        let message = counter.over_limit_error?;
-        (!message.trim().is_empty()).then_some((counter.max_graphemes, message))
-    });
-    let live_error = match over_limit {
-        Some((max, message)) if live_value.is_some() || options.live_error.is_some() => {
-            Some(live_field_error(
-                (options.error, options.live_error.as_ref()),
-                (&rendered_value, live_value),
-                (max, message),
-            ))
-        }
-        _ => options.live_error.clone(),
-    };
-    // Also while the field is disabled: it can become enabled later.
-    let error = options.error.filter(|s| !s.trim().is_empty()).or_else(|| {
-        let (counter, count, _) = counter_state?;
-        let (_, message) = over_limit?;
-        (count > counter.max_graphemes).then_some(message)
-    });
+    let live_error = counted
+        .as_ref()
+        .and_then(|counted| counted.live_error.clone())
+        .or_else(|| options.live_error.clone());
+    let error = options
+        .error
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| counted.as_ref()?.error);
     // Disabled fields show no error and are never invalid.
     let support = SupportOptions {
         disabled: fixed_disabled,
@@ -441,55 +531,35 @@ pub fn text_field<H: Host>(options: TextFieldOptions<'_, H>) -> Option<Node<H>> 
     .resolve();
     let has_error = support.has_error;
 
-    let support_id = support
-        .has_line()
-        .then(|| format!("{}-support", options.id));
-    let prefix_id = options
-        .adornments
-        .prefix
-        .as_ref()
-        .filter(|a| !a.visual.is_empty())
-        .map(|_| format!("{}-prefix", options.id));
-    let suffix_id = options
-        .adornments
-        .suffix
-        .as_ref()
-        .filter(|a| !a.visual.is_empty())
-        .map(|_| format!("{}-suffix", options.id));
-    let count_id = counter_state.map(|_| format!("{}-count", options.id));
+    let support_id = support.has_line().then(|| part_id(options.id, "support"));
+    let prefix_id = affix_id(options.adornments.prefix, options.id, "prefix");
+    let suffix_id = affix_id(options.adornments.suffix, options.id, "suffix");
+    let count_id = counted.as_ref().map(|_| part_id(options.id, "count"));
 
     // Order per docs/material-web/text-field.md: support, prefix, suffix, count.
-    let mut described_by = Vec::new();
-    if let Some(id) = &support_id {
-        described_by.push(id.as_str());
-    }
-    if let Some(id) = &prefix_id {
-        described_by.push(id.as_str());
-    }
-    if let Some(id) = &suffix_id {
-        described_by.push(id.as_str());
-    }
-    if let Some(id) = &count_id {
-        described_by.push(id.as_str());
+    let mut described_by = String::new();
+    for id in [&support_id, &prefix_id, &suffix_id, &count_id]
+        .into_iter()
+        .flatten()
+    {
+        add_word(&mut described_by, id);
     }
 
     let placeholder = options.placeholder.filter(|p| !p.is_empty()).unwrap_or(" ");
 
-    let mut root_classes = vec!["sm-text-field", options.appearance.class_name()];
-    if has_error {
-        root_classes.push("sm-text-field--error");
-    }
-    if options.label_above {
-        root_classes.push("sm-text-field--label-above");
-    }
-    if options.lines == TextFieldLines::Grow {
-        root_classes.push("sm-text-field--grow");
-    }
-    if disabled {
-        root_classes.push("sm-text-field--disabled");
-    }
-    if counter_state.is_some_and(|(_, _, exceeded)| exceeded) {
-        root_classes.push("sm-text-field--over-limit");
+    let mut root_class = String::from("sm-text-field");
+    for class in [
+        Some(options.appearance.class_name()),
+        has_error.then_some("sm-text-field--error"),
+        options.label_above.then_some("sm-text-field--label-above"),
+        (options.lines == TextFieldLines::Grow).then_some("sm-text-field--grow"),
+        disabled.then_some("sm-text-field--disabled"),
+        counted.as_ref().and_then(|counted| counted.root_class),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        add_word(&mut root_class, class);
     }
 
     // The text and the classes of the counter belong to the script: it knows what
@@ -503,164 +573,188 @@ pub fn text_field<H: Host>(options: TextFieldOptions<'_, H>) -> Option<Node<H>> 
     control_bindings.flag("disabled", live_disabled);
     control_bindings.flag("aria-invalid", support.live_error.as_ref());
 
-    let mut control = match options.lines {
-        TextFieldLines::SingleLine => {
-            let mut input = Element::new("input");
-            input.push_attr("id", options.id.to_owned());
-            input.push_attr("class", "sm-text-field__input");
-            input.push_attr("type", options.kind.input_type());
-            input.push_attr("name", options.name.to_owned());
-            input.push_attr("value", rendered_value.into_owned());
-            input.push_attr("placeholder", placeholder.to_owned());
-            input
-        }
-        TextFieldLines::Multiline(rows) => {
-            let mut textarea = Element::new("textarea");
-            textarea.push_attr("id", options.id.to_owned());
-            textarea.push_attr("class", "sm-text-field__input");
-            textarea.push_attr("name", options.name.to_owned());
-            textarea.push_attr("rows", rows.to_string());
-            textarea.push_attr("placeholder", placeholder.to_owned());
-            if !rendered_value.is_empty() {
-                textarea.push_child(Node::text(rendered_value.into_owned()));
-            }
-            textarea
-        }
-        TextFieldLines::Grow => {
-            let mut textarea = Element::new("textarea");
-            textarea.push_attr("id", options.id.to_owned());
-            textarea.push_attr("class", "sm-text-field__input");
-            textarea.push_attr("name", options.name.to_owned());
-            textarea.push_attr("rows", "1");
-            textarea.push_attr("placeholder", placeholder.to_owned());
-            if !rendered_value.is_empty() {
-                textarea.push_child(Node::text(rendered_value.into_owned()));
-            }
-            textarea
-        }
+    // An `<input>` has a `type` and a `value`. A `<textarea>` has `rows`, and
+    // its value is its text.
+    let rows: Option<Cow<'static, str>> = match options.lines {
+        TextFieldLines::SingleLine => None,
+        TextFieldLines::Multiline(rows) => Some(rows.to_string().into()),
+        TextFieldLines::Grow => Some("1".into()),
     };
+    let mut control = new_element(if rows.is_some() { "textarea" } else { "input" });
+    push_text(&mut control, "id", options.id.to_owned().into());
+    push_text(&mut control, "class", "sm-text-field__input".into());
+    if rows.is_none() {
+        push_text(&mut control, "type", options.kind.input_type().into());
+    }
+    push_text(&mut control, "name", options.name.to_owned().into());
+    let placeholder: Cow<'static, str> = placeholder.to_owned().into();
+    let value = rendered_value.into_owned();
+    if let Some(rows) = rows {
+        push_text(&mut control, "rows", rows);
+        push_text(&mut control, "placeholder", placeholder);
+        if !value.is_empty() {
+            push_node(&mut control, Node::text(value));
+        }
+    } else {
+        push_text(&mut control, "value", value.into());
+        push_text(&mut control, "placeholder", placeholder);
+    }
 
     if let Some(ac) = options.autocomplete.filter(|s| !s.is_empty()) {
-        control.push_attr("autocomplete", ac.to_owned());
+        push_text(&mut control, "autocomplete", ac.to_owned().into());
     }
     // `required` has no effect on readonly inputs per HTML standard.
-    if options.required && !readonly {
-        control.push_flag("required", true);
-    }
-    if readonly {
-        control.push_flag("readonly", true);
-    }
-    if disabled {
-        control.push_flag("disabled", true);
-    }
-    if options.autofocus && !disabled {
-        control.push_flag("autofocus", true);
-    }
-    if has_error {
-        control.push_flag("aria-invalid", true);
+    for (name, on) in [
+        ("required", options.required && !readonly),
+        ("readonly", readonly),
+        ("disabled", disabled),
+        ("autofocus", options.autofocus && !disabled),
+        ("aria-invalid", has_error),
+    ] {
+        if on {
+            control.push_flag(name, true);
+        }
     }
     if !described_by.is_empty() {
-        control.push_attr("aria-describedby", described_by.join(" "));
+        push_text(&mut control, "aria-describedby", described_by.into());
     }
-    if let Some(handler) = options.on_input {
-        control.push_event(Event::Input, handler);
-    }
-    if let Some(handler) = options.on_change {
-        control.push_event(Event::Change, handler);
+    for (event, handler) in [
+        (Event::Input, options.on_input),
+        (Event::Change, options.on_change),
+    ] {
+        if let Some(handler) = handler {
+            control.push_event(event, handler);
+        }
     }
 
-    let mut face = Element::new("div").attr("class", "sm-text-field__face");
+    let mut face = element("div", "sm-text-field__face".into());
 
     if let Some(icon) = options.adornments.leading_icon {
-        face.push_child(
-            Element::new("span")
-                .attr("class", "sm-text-field__icon sm-text-field__icon--leading")
-                .child(icon_node(&icon, None))
-                .into_node(),
-        );
+        let class = "sm-text-field__icon sm-text-field__icon--leading";
+        push_node(&mut face, icon_part(class, &icon));
     }
 
     if let (Some(prefix), Some(id)) = (options.adornments.prefix, prefix_id) {
-        face.push_child(affix_node("sm-text-field__prefix", id, prefix));
+        push_node(&mut face, affix_node("sm-text-field__prefix", id, prefix));
     }
 
-    face.push_child(control_bindings.bind(control));
+    push_node(&mut face, control_bindings.bind(control));
 
-    face.push_child(
-        Element::new("label")
-            .attr("class", "sm-text-field__label")
-            .attr("for", options.id.to_owned())
-            .text(options.label.to_owned())
-            .into_node(),
-    );
+    let mut label = element("label", "sm-text-field__label".into());
+    push_text(&mut label, "for", options.id.to_owned().into());
+    push_node(&mut label, Node::text(options.label.to_owned()));
+    push_element(&mut face, label);
 
     if let (Some(suffix), Some(id)) = (options.adornments.suffix, suffix_id) {
-        face.push_child(affix_node("sm-text-field__suffix", id, suffix));
+        push_node(&mut face, affix_node("sm-text-field__suffix", id, suffix));
     }
 
     if let Some(icon) = options.adornments.trailing_icon {
-        face.push_child(
-            Element::new("span")
-                .attr("class", "sm-text-field__icon sm-text-field__icon--trailing")
-                .child(icon_node(&icon, None))
-                .into_node(),
-        );
+        let class = "sm-text-field__icon sm-text-field__icon--trailing";
+        push_node(&mut face, icon_part(class, &icon));
     }
 
     if options.appearance == TextFieldAppearance::Outlined {
-        face.push_child(
-            Element::new("span")
-                .attr("class", "sm-text-field__outline")
-                .flag("aria-hidden", true)
-                .child(
-                    Element::new("span")
-                        .attr("class", "sm-text-field__notch")
-                        .text(options.label.to_owned())
-                        .into_node(),
-                )
-                .into_node(),
-        );
+        let mut notch = element("span", "sm-text-field__notch".into());
+        push_node(&mut notch, Node::text(options.label.to_owned()));
+        let mut outline = element("span", "sm-text-field__outline".into());
+        hide_from_readers(&mut outline);
+        push_element(&mut outline, notch);
+        push_element(&mut face, outline);
     }
 
-    let mut root = Element::new("div").attr("class", root_classes.join(" "));
+    let mut root = element("div", root_class.into());
     root.push_density(options.density);
     root.push_data_attrs(options.data_attrs)?;
-    root.push_child(face.into_node());
+    push_element(&mut root, face);
 
-    if support.has_line() || counter_state.is_some() {
-        let mut below = Element::new("div").attr("class", "sm-text-field__below");
+    if support.has_line() || counted.is_some() {
+        let mut below = element("div", "sm-text-field__below".into());
         if let Some(id) = support_id {
-            below.push_child(support.line(id, "sm-text-field__support"));
-        }
-        if let (Some((counter, count, exceeded)), Some(id)) = (counter_state, count_id) {
-            let class = if exceeded {
-                "sm-text-field__count sm-text-field__count--error"
-            } else {
-                "sm-text-field__count"
-            };
-            below.push_child(
-                Element::new("p")
-                    .attr("id", id)
-                    .attr("class", class)
-                    .attr("data-sm-counter", counter.max_graphemes.to_string())
-                    .text(format!("{count}/{}", counter.max_graphemes))
-                    .into_node(),
-            );
+            push_node(&mut below, support.line(id, "sm-text-field__support"));
         }
         // The counter is always there. Without it an empty row takes no space.
-        root.push_child(if counter_state.is_some() {
+        let below = if let (Some(counted), Some(id)) = (counted, count_id) {
+            let mut count = new_element("p");
+            push_text(&mut count, "id", id.into());
+            push_text(&mut count, "class", counted.line_class.into());
+            push_text(&mut count, "data-sm-counter", counted.limit.into());
+            push_node(&mut count, Node::text(counted.text));
+            push_element(&mut below, count);
             below.into_node()
         } else {
             support.hide(below)
-        });
+        };
+        push_node(&mut root, below);
     }
 
-    Some(
-        Element::new("surface-text-field")
-            .attr("class", "sm-text-field-host")
-            .child(root_bindings.bind(root))
-            .into_node(),
-    )
+    let mut host = element("surface-text-field", "sm-text-field-host".into());
+    push_node(&mut host, root_bindings.bind(root));
+    Some(host.into_node())
+}
+
+// `text_field` makes about thirty attributes and children. The helpers below
+// are not inlined, so that their code is in the WebAssembly of a page once.
+
+#[inline(never)]
+fn push_text<H: Host>(element: &mut Element<H>, name: &'static str, value: Cow<'static, str>) {
+    element.push_attr(name, value);
+}
+
+#[inline(never)]
+fn push_node<H: Host>(element: &mut Element<H>, child: Node<H>) {
+    element.push_child(child);
+}
+
+#[inline(never)]
+fn push_element<H: Host>(parent: &mut Element<H>, child: Element<H>) {
+    push_node(parent, child.into_node());
+}
+
+#[inline(never)]
+fn new_element<H: Host>(tag: &'static str) -> Element<H> {
+    Element::new(tag)
+}
+
+#[inline(never)]
+fn hide_from_readers<H: Host>(element: &mut Element<H>) {
+    element.push_flag("aria-hidden", true);
+}
+
+/// An element with its class.
+#[inline(never)]
+fn element<H: Host>(tag: &'static str, class: Cow<'static, str>) -> Element<H> {
+    let mut element = new_element(tag);
+    push_text(&mut element, "class", class);
+    element
+}
+
+/// `<id>-<part>`, the ID of a part of the field.
+#[inline(never)]
+fn part_id(id: &str, part: &str) -> String {
+    [id, "-", part].concat()
+}
+
+/// The ID of an affix that the field writes.
+fn affix_id(affix: Option<TextFieldAffix<'_>>, id: &str, part: &str) -> Option<String> {
+    affix
+        .filter(|affix| !affix.visual.is_empty())
+        .map(|_| part_id(id, part))
+}
+
+/// Adds a word to a list that spaces separate.
+#[inline(never)]
+fn add_word(list: &mut String, word: &str) {
+    if !list.is_empty() {
+        list.push(' ');
+    }
+    list.push_str(word);
+}
+
+fn icon_part<H: Host>(class: &'static str, icon: &IconSource) -> Node<H> {
+    let mut span = element("span", class.into());
+    push_node(&mut span, icon_node(icon, None));
+    span.into_node()
 }
 
 /// The error of a field, or else the message of its counter.
@@ -682,23 +776,20 @@ fn live_field_error(
 }
 
 fn affix_node<H: Host>(class: &'static str, id: String, affix: TextFieldAffix<'_>) -> Node<H> {
-    let mut span = Element::new("span").attr("id", id).attr("class", class);
-    span.push_child(
-        Element::new("span")
-            .flag("aria-hidden", true)
-            .text(affix.visual.to_owned())
-            .into_node(),
-    );
+    let mut span = new_element("span");
+    push_text(&mut span, "id", id.into());
+    push_text(&mut span, "class", class.into());
+    let mut visual = new_element("span");
+    hide_from_readers(&mut visual);
+    push_node(&mut visual, Node::text(affix.visual.to_owned()));
+    push_element(&mut span, visual);
     let spoken = if affix.spoken_name.trim().is_empty() {
         affix.visual
     } else {
         affix.spoken_name
     };
-    span.push_child(
-        Element::new("span")
-            .attr("class", "sm-visually-hidden")
-            .text(spoken.to_owned())
-            .into_node(),
-    );
+    let mut hidden = element("span", "sm-visually-hidden".into());
+    push_node(&mut hidden, Node::text(spoken.to_owned()));
+    push_element(&mut span, hidden);
     span.into_node()
 }

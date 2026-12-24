@@ -16,3 +16,12 @@ serde_json.workspace = true
 
 [lints]
 workspace = true
+
+# The two WebAssembly modules that `tests/size_619.rs` builds and reads.
+[[example]]
+name = "size_probe_plain"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "size_probe_counter"
+crate-type = ["cdylib"]

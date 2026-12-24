@@ -586,6 +586,32 @@ fn the_error_of_the_counter_follows_a_live_value() {
 }
 
 #[test]
+fn the_error_of_the_counter_comes_back_when_the_live_error_goes() {
+    let counter = TextFieldCounterOptions::new(2).over_limit_error("Too long");
+    let (fail, error) = signal(text("Wrong"));
+    let live = text_field(
+        field::<Reactive>(TextFieldLines::SingleLine)
+            .value("abc")
+            .counter_options(counter)
+            .live_error(error),
+    )
+    .unwrap();
+    for (wrong, shown) in [
+        (Some("Wrong"), "Wrong"),
+        (None, "Too long"),
+        (Some(" "), "Too long"),
+        (Some("No"), "No"),
+    ] {
+        fail(wrong.map(str::to_owned));
+        let fixed = field(TextFieldLines::SingleLine)
+            .value("abc")
+            .counter_options(counter)
+            .error(shown);
+        same(&live, text_field(fixed));
+    }
+}
+
+#[test]
 fn the_error_of_the_counter_waits_while_the_field_is_disabled() {
     fn options<H: Host>() -> TextFieldOptions<'static, H> {
         field(TextFieldLines::SingleLine)
