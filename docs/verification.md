@@ -632,9 +632,10 @@ none, but does not remove it. For `bridge-web`, where the `jet-bridge` program
 starts Chrome, `surface-e2e` gives that program its own folder as `TMPDIR`.
 
 A run that is not stopped removes the profile folder too, also when a check
-fails. The exception is a Node probe that breaks off, at its own time limit or
-on an error that it does not catch: it closes its browser but leaves the folder.
-The docs site probe catches the errors of its run and removes the folder.
+fails. The exception is a Node probe that breaks off after its browser has
+started, at its own time limit or on an error that it does not catch: it sends
+the browser `SIGTERM`, does not wait for its end, and leaves the folder. The
+docs site probe catches the errors of its run and removes the folder.
 
 Not covered:
 
