@@ -14,7 +14,9 @@ use surface_docs_site::{
 use surface_material_html::{render_node, Element, Node, Plain};
 
 /// The elements that may have a break between their children.
-const BLOCKS: [&str; 3] = ["div", "dialog", "svg"];
+const BLOCKS: [&str; 7] = [
+    "div", "dialog", "svg", "ul", "fieldset", "article", "section",
+];
 const DENSITIES: [&str; 4] = ["0", "-1", "-2", "-3"];
 const LINK: &str =
     "https://github.com/chrischeng-c4/surface/blob/main/docs/consuming.md#use-the-html-without-rust";
@@ -409,6 +411,20 @@ fn a_block_has_one_child_on_each_line() {
         lay_out(&node),
         "<div>\n  <surface-x>\n    <span>a</span>\n  </surface-x>\n  <svg>\n    <path d=\"M0\"/>\n  </svg>\n</div>"
     );
+}
+
+/// A list, a radio group and a card are not one long line (issue 610).
+#[test]
+fn a_list_a_group_and_a_card_break_between_their_children() {
+    for tag in ["ul", "fieldset", "article", "section"] {
+        let node = element(tag, &[], vec![span("a"), span("b")]);
+        assert_eq!(
+            lay_out(&node),
+            format!("<{tag}>\n  <span>a</span>\n  <span>b</span>\n</{tag}>"),
+        );
+    }
+    let node = element("li", &[], vec![span("a"), span("b")]);
+    assert_eq!(lay_out(&node), render_node(&node), "li");
 }
 
 #[test]
