@@ -310,10 +310,9 @@ mod tests {
         pacing::{next_frame, next_wait, PutOff, Screen, Wait},
     };
     use std::{
-        cell::{Cell, RefCell},
         panic::{catch_unwind, AssertUnwindSafe},
-        rc::Rc,
         sync::{
+            atomic::{AtomicU32, Ordering::SeqCst},
             mpsc::{channel, Receiver, Sender},
             Arc, Mutex,
         },
@@ -365,9 +364,9 @@ mod tests {
 
     /// The parts of the host that wait, as `Gpu` in `lib.rs` puts them together.
     struct Parts {
-        gate: Rc<FrameGate>,
+        gate: Arc<FrameGate>,
         gpu: Gpu,
-        drawables: Rc<Acquirer<()>>,
+        drawables: Arc<Acquirer<()>>,
         size: (u32, u32),
         work: Work,
         hands: Hands,
@@ -428,7 +427,7 @@ mod tests {
         redraws: Receiver<()>,
         put_off: PutOff,
         late: Option<LateFrames>,
-        reports: Rc<RefCell<Vec<LateFrame>>>,
+        reports: Arc<Mutex<Vec<LateFrame>>>,
         visible: bool,
         size: (u32, u32),
         shown: u32,
@@ -453,13 +452,13 @@ mod tests {
             hands.clock(),
         )
         .unwrap();
-        let reports = Rc::new(RefCell::new(Vec::new()));
+        let reports = Arc::new(Mutex::new(Vec::new()));
         let seen = reports.clone();
         Window {
             parts: Parts {
-                gate: Rc::new(FrameGate::with_clock(ask, hands.clock())),
+                gate: Arc::new(FrameGate::with_clock(ask, hands.clock())),
                 gpu: Gpu::default(),
-                drawables: Rc::new(drawables),
+                drawables: Arc::new(drawables),
                 size: SIZE,
                 work: Work::default(),
                 hands: hands.clone(),
@@ -473,7 +472,7 @@ mod tests {
             redraws,
             put_off: PutOff::default(),
             late: Some(LateFrames::new(LIMIT, move |late| {
-                seen.borrow_mut().push(late);
+                seen.lock().unwrap().push(late);
             })),
             reports,
             visible: true,
@@ -589,7 +588,7 @@ mod tests {
         }
 
         fn reports(&self) -> Vec<LateFrame> {
-            self.reports.borrow().clone()
+            self.reports.lock().unwrap().clone()
         }
     }
 
@@ -683,7 +682,7 @@ mod tests {
         let mut window = window();
         let reports = window.reports.clone();
         window.late = Some(LateFrames::new(ms(5000), move |late| {
-            reports.borrow_mut().push(late);
+            reports.lock().unwrap().push(late);
         }));
         window.redraw();
         window.run(ms(1500));
@@ -695,6 +694,70 @@ mod tests {
         window.run(ms(900));
         window.drawable_comes();
         assert_eq!(window.reports().len(), 2);
+    }
+
+    /// The window's thread was blocked, so the loop had no turn at 1 s.
+    #[test]
+    fn a_frame_that_needed_a_second_is_reported_also_below_the_limit() {
+        for (needed, told) in [(999, 0), (1000, 1), (3000, 1)] {
+            let mut window = window();
+            let reports = window.reports.clone();
+            window.late = Some(LateFrames::new(ms(5000), move |late| {
+                reports.lock().unwrap().push(late);
+            }));
+            window.draw = ms(needed);
+            window.frame();
+            assert_eq!(window.reports().len(), told, "{needed} ms");
+        }
+    }
+
+    /// A frame that the test drives by itself, without a window.
+    fn alone() -> (LateFrames, Arc<Mutex<Vec<LateFrame>>>, Moment) {
+        let reports = Arc::new(Mutex::new(Vec::new()));
+        let seen = reports.clone();
+        let late = LateFrames::new(LIMIT, move |late| seen.lock().unwrap().push(late));
+        let start = Moment {
+            at: Instant::now(),
+            slept: (0, 0),
+        };
+        (late, reports, start)
+    }
+    fn later(start: Moment, time: Duration, slept: Duration) -> Moment {
+        let slept = slept.as_nanos() as i64;
+        Moment {
+            at: start.at + time,
+            slept: (slept, slept),
+        }
+    }
+
+    /// Each step looks for itself, also when the loop had no turn between them.
+    #[test]
+    fn each_step_sees_a_hidden_window_and_a_sleep_by_itself() {
+        let hour = Duration::from_secs(3600);
+        let none = Duration::ZERO;
+        // Covered while it was drawn.
+        let (mut late, reports, start) = alone();
+        late.wanted(start, true, Waits::default());
+        late.presented(later(start, ms(300), none), || false, Waits::default);
+        // Covered when it was wanted.
+        late.wanted(start, false, Waits::default());
+        late.presented(later(start, ms(300), none), || true, Waits::default);
+        // Covered at a later redraw.
+        late.wanted(start, true, Waits::default());
+        late.wanted(later(start, ms(50), none), false, Waits::default());
+        late.presented(later(start, ms(300), none), || true, Waits::default);
+        // Slept while it was drawn.
+        late.wanted(start, true, Waits::default());
+        late.presented(later(start, ms(300), hour), || true, Waits::default);
+        assert!(reports.lock().unwrap().is_empty(), "{reports:?}");
+        // Slept before a later redraw, which starts again.
+        late.wanted(start, true, Waits::default());
+        let again = later(start, ms(50), hour);
+        late.wanted(again, true, Waits::default());
+        late.presented(later(start, ms(350), hour), || true, Waits::default);
+        let reports = reports.lock().unwrap().clone();
+        let wanted: Vec<_> = reports.iter().map(|late| late.wanted).collect();
+        assert_eq!(wanted, [again.at]);
     }
 
     #[test]
@@ -730,12 +793,12 @@ mod tests {
 
     #[test]
     fn a_window_that_was_covered_for_a_moment_gives_no_report() {
-        // Seen by an event, by a look of the loop, or right before the report.
+        // Seen by an event or by a look of the loop.
         for (event, second) in [(true, false), (true, true), (false, false), (false, true)] {
             let mut window = window();
             window.redraw();
             window.run(if second { ms(1200) } else { ms(300) });
-            window.reports.borrow_mut().clear();
+            window.reports.lock().unwrap().clear();
             if event {
                 window.late.as_mut().unwrap().forget();
             } else {
@@ -775,32 +838,41 @@ mod tests {
         assert_eq!(late.drawable, ms(300), "only the part since `wanted`");
     }
 
+    /// No report reaches back over a sleep. A picture that still stands still
+    /// while the computer is awake is told, and nothing asks for a redraw here.
     #[test]
-    fn a_frame_during_which_the_computer_slept_gives_no_report() {
-        for before in [ms(300), ms(999)] {
+    fn after_a_sleep_the_measurement_starts_again() {
+        for before in [ms(10), ms(300), ms(999), ms(1500)] {
             let mut window = window();
             window.redraw();
             window.run(before);
+            window.reports.lock().unwrap().clear();
             // `Instant` stands still meanwhile.
             window.slept += Duration::from_secs(3600);
+            let awake = window.hands.now();
             window.run(ms(5000));
+            let timers = window.about_to_wait();
+            assert_eq!(timers, (false, None), "no timer is left");
             window.drawable_comes();
-            assert!(window.reports().is_empty(), "{:?}", window.reports());
+            let [still, shown] = window.reports()[..] else {
+                panic!("{before:?}: {:?}", window.reports());
+            };
+            assert_eq!((still.wanted, still.presented), (awake, None));
+            assert_eq!(still.drawable, ms(1000));
+            assert_eq!(shown.wanted, awake);
+            assert_eq!(shown.presented, Some(awake + ms(5000)));
+            assert_eq!(shown.drawable, ms(5000));
         }
-        // A redraw after the sleep starts a new frame. The picture then stands
-        // still while the computer is awake, and only that time is reported.
+        // Hidden after the sleep: nothing is measured.
         let mut window = window();
-        let start = window.hands.now();
         window.redraw();
-        window.run(ms(10));
+        window.run(ms(300));
         window.slept += Duration::from_secs(3600);
+        window.visible = false;
         window.run(ms(5000));
-        window.drawable_comes();
-        let reports = window.reports();
-        assert_eq!(reports.len(), 2, "{reports:?}");
-        // The redraw that was put off comes 100 ms after the first one.
-        assert!(reports.iter().all(|late| late.wanted == start + ms(100)));
-        assert_eq!(reports[0].drawable, ms(1000));
+        window.visible = true;
+        window.run(ms(5000));
+        assert!(window.reports().is_empty(), "{:?}", window.reports());
     }
 
     #[test]
@@ -981,18 +1053,18 @@ mod tests {
         let mut window = window();
         let (gate, drawables) = (window.parts.gate.clone(), window.parts.drawables.clone());
         let hands = window.hands.clone();
-        let calls = Rc::new(Cell::new(0));
+        let calls = Arc::new(AtomicU32::new(0));
         let count = calls.clone();
         window.late = Some(LateFrames::new(LIMIT, move |_| {
             gate.held(hands.now());
             drawables.waited(hands.now());
             drawables.release();
-            count.set(count.get() + 1);
+            count.fetch_add(1, SeqCst);
         }));
         window.redraw();
         window.run(ms(2000));
         window.drawable_comes();
-        assert_eq!(calls.get(), 2);
+        assert_eq!(calls.load(SeqCst), 2);
     }
 
     #[test]
@@ -1034,9 +1106,11 @@ mod tests {
     fn the_config_keeps_the_callback() {
         let config = crate::HostConfig::<()>::new(crate::Options::default());
         assert!(config.late_frames.is_none());
-        let seen = Rc::new(Cell::new(None));
+        let seen = Arc::new(Mutex::new(None));
         let set = seen.clone();
-        let config = config.with_late_frames(LIMIT, move |late| set.set(late.presented));
+        let config = config.with_late_frames(LIMIT, move |late| {
+            *set.lock().unwrap() = late.presented;
+        });
         let mut late = config.late_frames.expect("the callback");
         let start = Moment::now();
         let end = Moment {
@@ -1045,6 +1119,6 @@ mod tests {
         };
         late.wanted(start, true, Waits::default());
         late.presented(end, || true, Waits::default);
-        assert_eq!(seen.get(), Some(end.at));
+        assert_eq!(*seen.lock().unwrap(), Some(end.at));
     }
 }

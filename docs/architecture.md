@@ -569,9 +569,10 @@ returned. Two times are outside of this:
 - The time from `present()` to the light on the screen. wgpu 24 does not give it.
 
 What the times say, and what they do not say. All of them are the time that
-passed, not the work that was done. **A thread that does not get the CPU makes each of them longer, and
-the report cannot show that.** So a long `gpu` or `drawable` alone does not prove
-that the GPU or the display was late. Compare it with the load of the computer.
+passed, not the work that was done. **A thread that does not get the CPU makes
+each of them longer, and the report cannot show that.** So a long `gpu` or
+`drawable` alone does not prove that the GPU or the display was late. Compare it
+with the load of the computer.
 
 - `gpu` is the time in which the frame limit held the frame: 2 frames were not
   done, or 1 before the surface is configured. It ends when the host sees that a

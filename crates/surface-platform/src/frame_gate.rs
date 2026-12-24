@@ -115,9 +115,12 @@ impl FrameGate {
 #[cfg(test)]
 mod tests {
     use super::{FrameGate, FrameGpu};
-    use std::sync::{
-        atomic::{AtomicUsize, Ordering},
-        Arc,
+    use std::{
+        sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc, Mutex,
+        },
+        time::{Duration, Instant},
     };
     use surface::{Node, Role, TextMeasurer};
     use surface_app::{Application, Event, Runtime, View};
@@ -226,6 +229,44 @@ mod tests {
         assert!(gate.poll_skipped(&mut gpu).is_none());
         assert_eq!(wakes.load(Ordering::SeqCst), 1);
         assert!(gate.admit(&mut gpu, true));
+    }
+
+    /// The time of a held frame ends when the GPU is seen to be done, and not
+    /// at the next redraw.
+    #[test]
+    fn a_frame_is_held_until_a_look_finds_an_earlier_one_done() {
+        let ms = Duration::from_millis;
+        for configure in [false, true] {
+            // The look of the event loop, or the redraw itself.
+            for by_poll in [true, false] {
+                let time = Arc::new(Mutex::new(Instant::now()));
+                let clock = time.clone();
+                let now = || *time.lock().unwrap();
+                let go = |time_ms| *time.lock().unwrap() += ms(time_ms);
+                let gate = FrameGate::with_clock(|| {}, Arc::new(move || *clock.lock().unwrap()));
+                let mut gpu = Stand::default();
+                // One frame in flight is enough to hold a configure.
+                for _ in 0..if configure { 1 } else { 2 } {
+                    assert!(draw(&gate, &mut gpu));
+                }
+                go(50);
+                assert_eq!(gate.held(now()), Duration::ZERO);
+                assert!(!gate.admit(&mut gpu, configure));
+                go(70);
+                assert!(!gate.admit(&mut gpu, configure));
+                assert_eq!(gate.held(now()), ms(70));
+                gpu.finish(1);
+                if by_poll {
+                    assert!(gate.poll_skipped(&mut gpu).is_none());
+                } else {
+                    assert!(gate.admit(&mut gpu, configure));
+                }
+                go(500);
+                assert_eq!(gate.held(now()), ms(70), "{configure} {by_poll}");
+                assert!(gate.admit(&mut gpu, configure));
+                assert_eq!(gate.held(now()), ms(70));
+            }
+        }
     }
 
     /// Each press adds the next letter.

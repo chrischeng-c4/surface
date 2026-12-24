@@ -414,11 +414,12 @@ mod tests {
         let acquirer = Acquirer::with_clock(
             move || {
                 let _ = called.send(());
-                next.lock().unwrap().recv_timeout(LONG).unwrap_or(0)
+                // Both end when the test ends, and never on their own.
+                next.lock().unwrap().recv().unwrap_or(0)
             },
             move || {
                 let _ = woken.send(());
-                let _ = left.lock().unwrap().recv_timeout(LONG);
+                let _ = left.lock().unwrap().recv();
             },
             Arc::new(move || *clock.lock().unwrap()),
         )
