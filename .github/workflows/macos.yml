@@ -1,0 +1,74 @@
+# The macOS accessibility tests, which only a Mac can run (issue #611,
+# docs/verification.md "macOS tests in CI"). Not a required check. It runs by hand, and for a pull request
+# that changes one of these paths, but not on a push to `main`.
+name: macOS
+on:
+  pull_request:
+    paths:
+      - "third-party/accesskit-macos/**"
+      - "third-party/accesskit-winit/**"
+      - "crates/surface-platform/**"
+      # The adapter reads these types, and its tests build views with these.
+      - "crates/surface/src/**"
+      - "crates/surface/Cargo.toml"
+      - "crates/surface-app/src/**"
+      - "crates/surface-app/Cargo.toml"
+      - "crates/surface-material/src/**"
+      - "crates/surface-material/Cargo.toml"
+      # A version bump of our own packages alone runs no test (first step).
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/macos.yml"
+      - "scripts/macos-ci-needed.mjs"
+      - "scripts/macos-ci.test.mjs"
+  workflow_dispatch:
+# A new push to a pull request cancels its old run. Each run by hand has a
+# group of its own.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
+jobs:
+  macos-tests:
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          # The merge commit and its first parent, the base.
+          fetch-depth: 2
+      # Always, before the next step: it checks the script that may skip the
+      # rest.
+      - name: Check the rules of this job
+        run: node --test scripts/macos-ci.test.mjs
+      - name: Are the tests needed?
+        id: changes
+        if: github.event_name == 'pull_request'
+        run: node scripts/macos-ci-needed.mjs
+      # Pinned to the commit of the branch `1.96.1`, which names the version.
+      - uses: dtolnay/rust-toolchain@43b13e76e3d4fded9a5cfc740dff602b4c0f0361 # 1.96.1
+        if: steps.changes.outputs.needed != 'false'
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        if: steps.changes.outputs.needed != 'false'
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: macos-tests-1.96.1-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: macos-tests-1.96.1-${{ runner.arch }}-
+      - name: Test the macOS adapter (third-party/accesskit-macos)
+        id: adapter
+        if: steps.changes.outputs.needed != 'false'
+        run: cargo test --locked -p accesskit_macos
+      - name: Test the macOS code of surface-platform
+        # Run it too when the adapter tests failed.
+        if: ${{ !cancelled() && steps.adapter.outcome != 'skipped' }}
+        run: |
+          cargo test --locked -p surface-platform --features macos-accessibility --lib -- macos host_config::

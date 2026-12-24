@@ -981,6 +981,83 @@ A new kind of check is a variant of `Expect` in `case.rs`, its branch in
 
 
 
+## macOS tests in CI
+
+The other CI jobs run on Linux. The workflow `.github/workflows/macos.yml`
+(issue #611) runs on a `macos-26` arm64 runner the macOS accessibility tests,
+which only a Mac can run. It is not a required check, and `browser-e2e` does
+not depend on it.
+
+### What it runs
+
+```sh
+export RUSTUP_TOOLCHAIN=1.96.1 CARGO_BUILD_JOBS=2
+cargo test --locked -p accesskit_macos
+cargo test --locked -p surface-platform --features macos-accessibility --lib -- macos host_config::
+```
+
+The first command runs the unit tests of `third-party/accesskit-macos` and its
+two tests, `expanded_changed` and `menu_item_mark_char`. The second command
+runs the tests of `surface-platform` that have `macos` in their path, and
+`host_config`. The log names each test.
+
+These are the same commands on a Mac. They open no window, use no GPU and need
+no accessibility permission.
+
+A new test that needs macOS must have `macos` in its path (module or test
+name). If it does not, add it to the filter of the second command.
+
+### When it runs
+
+It runs when a person starts it by hand, and for a pull request that changes
+one of these paths. It does not run on a push to `main`.
+
+| Path | Why |
+|---|---|
+| `third-party/accesskit-macos/**` | The adapter. |
+| `third-party/accesskit-winit/**` | It connects the adapter to the window. |
+| `crates/surface-platform/**` | The macOS code and its tests. |
+| `crates/surface/src/**`, `crates/surface-app/src/**` and their `Cargo.toml` | The adapter reads these types. A new role can stop its build, and Linux does not build it. |
+| `crates/surface-material/src/**` and its `Cargo.toml` | The adapter tests build views with it. |
+| `Cargo.toml`, `Cargo.lock` | The versions of the dependencies. |
+| `.github/workflows/macos.yml`, `scripts/macos-ci-needed.mjs`, `scripts/macos-ci.test.mjs` | The job itself. |
+
+`surface-wgpu` and the vendored text crates are not in the list. The job builds
+them, but a change there does not start it.
+
+A release changes `Cargo.toml` and `Cargo.lock` only to set the version of our
+own packages. `scripts/macos-ci-needed.mjs` checks this. When nothing else in
+the list changed, and the two files differ only in that version, the job runs
+no Rust step: it ends after the checks of its own rules. Any other change of the two files runs the tests, also for
+a dependency that the adapter does not use.
+
+To start it by hand (the workflow file must be on `main`):
+
+```sh
+gh workflow run macos.yml --ref <branch>
+```
+
+The job first runs `node --test scripts/macos-ci.test.mjs`, which checks the
+rules above. No other job runs it. So a change of the Rust version in `ci.yml`
+must change `macos.yml` too: that change does not start this job.
+
+The build is cached. A pull request can read the cache of `main`, and `main`
+gets one only from a run by hand. So the first run of a pull request can be a
+full build.
+
+### What it does not cover
+
+- The macOS tests of `surface-wgpu` (fonts and emoji, in `src/text.rs`). No CI
+  job runs them.
+- `third-party/cosmic-text/src/font/fallback/macos.rs`: only macOS compiles it,
+  and a change to it does not start the job.
+- VoiceOver. The tests show what the adapter reports and posts, not what a
+  screen reader says.
+- A window: menus, the title bar, file opening from the Finder, live layers.
+- The GPU. The ignored tests do not run here.
+- The test that writes the real clipboard. It is ignored.
+- x86_64 Macs.
+
 ## Remaining qualification
 
 Windows/Linux native GPU runtime, other browsers, full IME editing,
