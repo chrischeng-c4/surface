@@ -641,16 +641,18 @@ unchanged row is not shaped again.
   grid has drawn for the longest time go first, only as many as needed. The
   rows of the frame stay, also when they alone are over the limit. A frame
   therefore drops about as many bytes as it added, and there is no pause to
-  empty the cache.
+  empty the cache. The one exception is the frame after a frame that alone
+  was over the limit: it drops the rest of that one.
 - **Why 32 MiB.** Shaping a screen of 200x60 cells with half of the words
-  Chinese takes about 20 ms, which is more than one frame at 60 Hz. So the
-  limit is chosen to hold the last screens: such a screen holds about 2.6 MB
+  Chinese took about 20 ms on an M1 Max, which is more than one frame at
+  60 Hz. The machine was busy, so this time is not final. So the limit is
+  chosen to hold the last screens: such a screen holds about 2.6 MB
   and about twelve fit; about thirty screens of 200 columns of ASCII text
   fit. A terminal that goes back and forth between a few tabs shapes nothing
   again. A tab that was not drawn for longer is shaped once more.
   These numbers are for a monospace face. With a proportional face each
   ASCII character is a run of its own, a row is several times larger and
-  fewer screens fit.
+  fewer screens fit: about five of 200x60, and about three of 250x70.
 
 ## Upstream references
 

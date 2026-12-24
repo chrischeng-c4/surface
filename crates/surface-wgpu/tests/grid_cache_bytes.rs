@@ -1,6 +1,7 @@
 //! The bytes that the cache of shaped grid rows counts are the bytes that the
 //! allocator gives back when the cache is dropped. A binary of its own,
 //! because it replaces the allocator.
+#![cfg(feature = "bundled-fonts")]
 
 use std::{
     alloc::{GlobalAlloc, Layout, System},
@@ -82,15 +83,32 @@ fn the_count_of_the_row_cache_is_what_the_allocator_holds() {
         let grids: Vec<CellGrid> = (0..4).map(|seed| screen(line, seed)).collect();
         // The caches of the fonts are full after the first time.
         drop(cached_grid_rows(&mut text, &grids));
-        let (counted, rows) = cached_grid_rows(&mut text, &grids);
-        let before = LIVE.get();
-        drop(rows);
-        let held = (before - LIVE.get()) as f64;
-        let difference = (counted as f64 - held).abs() / held;
-        println!("{line:?}: counted {counted}, held {held}, difference {difference:.4}");
-        assert!(
-            difference <= ALLOWED_DIFFERENCE,
-            "{line:?}: counted {counted}, held {held}"
-        );
+        check(&mut text, line, &grids);
     }
+    // Many rows of one glyph each: the table of the cache is a large share.
+    let cells: Vec<Cell> = (0..4000)
+        .map(|row| {
+            let color = Color::rgb((row % 256) as u8, (row / 256) as u8, 90);
+            Cell::new('7', color, Color::TRANSPARENT)
+        })
+        .collect();
+    check(
+        &mut text,
+        "short rows",
+        &[CellGrid::new(1, 4000, cells).unwrap()],
+    );
+}
+
+/// The count of the cache for `grids` against what dropping it gives back.
+fn check(text: &mut TextSystem, name: &str, grids: &[CellGrid]) {
+    let (counted, rows) = cached_grid_rows(text, grids);
+    let before = LIVE.get();
+    drop(rows);
+    let held = (before - LIVE.get()) as f64;
+    let difference = (counted as f64 - held).abs() / held;
+    println!("{name:?}: counted {counted}, held {held}, difference {difference:.4}");
+    assert!(
+        difference <= ALLOWED_DIFFERENCE,
+        "{name:?}: counted {counted}, held {held}"
+    );
 }

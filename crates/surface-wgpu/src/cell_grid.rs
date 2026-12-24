@@ -78,6 +78,9 @@ pub(crate) struct Rows {
     shaped: u64,
     /// The sum of `Row::bytes`.
     bytes: usize,
+    /// The largest capacity `rows` had. A removal can lower
+    /// `HashMap::capacity`, and the table never shrinks.
+    table: usize,
     limit: usize,
 }
 
@@ -88,6 +91,7 @@ impl Default for Rows {
             frame: 0,
             shaped: 0,
             bytes: 0,
+            table: 0,
             limit: CACHE_LIMIT_BYTES,
         }
     }
@@ -147,7 +151,7 @@ impl Rows {
     pub(crate) fn held_bytes(&self) -> usize {
         // The table has 8 buckets for each 7 rows, and a byte for each bucket.
         let bucket = std::mem::size_of::<(u64, Row)>() + 1;
-        self.bytes + self.rows.capacity() * 8 / 7 * bucket
+        self.bytes + self.table * 8 / 7 * bucket
     }
 
     /// Shape one row if it is not cached. Returns its key, or `None` for a
@@ -187,6 +191,7 @@ impl Rows {
             }
         });
         entry.used = frame;
+        self.table = self.table.max(self.rows.capacity());
         Some(key)
     }
 
@@ -1302,7 +1307,7 @@ mod tests {
     #[test]
     fn a_cached_row_is_drawn_as_it_was_shaped() {
         let (mut text, family) = terminal_text();
-        for line in ["ls -la 0123", "abc אבג def", "e\u{301} 中 -> !="] {
+        for line in ["ls -la 0123", "abc אבג def", "אבג abc", "e\u{301} 中 -> !="] {
             let grid = grid(&[line], family.clone());
             let (style, cell) = metrics(&mut text, &grid);
             let mut shaped = Vec::new();
@@ -1335,6 +1340,9 @@ mod tests {
         let line = &rows.segments(key)[0].buffer.lines[0];
         assert!(line.shape_opt().as_ref().unwrap().spans.is_empty());
         assert_eq!(line.attrs_list().spans().len(), 0);
+        for layout in line.layout_opt().as_ref().unwrap() {
+            assert_eq!(layout.glyphs.capacity(), layout.glyphs.len());
+        }
         // About one layout glyph of 80 bytes for each column.
         let bytes = rows.held_bytes();
         assert!(bytes > 6_000 && bytes < 12_000, "{bytes}");
