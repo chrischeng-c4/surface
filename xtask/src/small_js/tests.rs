@@ -33,10 +33,14 @@ fn parsed<T>(js: &str, read: impl FnOnce(&Program<'_>, &Scoping) -> T) -> T {
     read(&parsed.program, &scoping)
 }
 
-/// All that a script does, in order, without its local names: each node with its
-/// names, texts, numbers and operators. A local name counts as the number of the
-/// variable that it stands for, and a global name as itself. Two scripts with the
-/// same list differ in local names, spaces, comments and quotes only.
+/// All that a script does, without its local names, as the tree of its nodes:
+/// each node with its names, texts, numbers and operators, then the nodes inside
+/// it, then `END`. A local name counts as the number of the variable that it
+/// stands for, and a global name as itself. Two scripts with the same list differ
+/// only in local names, spaces, comments, quotes, the form of a number or a text,
+/// and parentheses that change nothing.
+/// The names of exports and classes are variables too; their own tests compare
+/// them.
 fn shape(js: &str) -> Vec<String> {
     parsed(js, |program, scoping| {
         let mut shape = Shape {
@@ -48,6 +52,9 @@ fn shape(js: &str) -> Vec<String> {
         shape.list
     })
 }
+
+/// The end of a node in the list of `shape`.
+const END: &str = "end";
 
 struct Shape<'s> {
     scoping: &'s Scoping,
@@ -83,7 +90,9 @@ impl<'a> Visit<'a> for Shape<'_> {
                 return;
             }
             AstKind::TemplateElement(_) if self.plain_text => return,
-            AstKind::TemplateElement(it) => format!("{:?}", it.value.cooked),
+            AstKind::TemplateElement(it) => {
+                format!("{:?} {}", it.value.cooked, it.lone_surrogates)
+            }
             AstKind::NumericLiteral(it) => it.value.to_string(),
             AstKind::BigIntLiteral(it) => it.value.to_string(),
             // A tag function also sees the text as it was written.
@@ -134,6 +143,14 @@ impl<'a> Visit<'a> for Shape<'_> {
                 format!("{:?} {} {}", it.kind, it.method, it.computed)
             }
             AstKind::ForOfStatement(it) => it.r#await.to_string(),
+            // All three places can hold an expression.
+            AstKind::ForStatement(it) => format!(
+                "{} {} {}",
+                it.init.is_some(),
+                it.test.is_some(),
+                it.update.is_some()
+            ),
+            AstKind::PrivateFieldExpression(it) => it.optional.to_string(),
             _ => String::new(),
         };
         self.list.push(format!("{:?} {detail}", kind.ty()));
@@ -150,19 +167,26 @@ impl<'a> Visit<'a> for Shape<'_> {
             .push("AssignmentTargetPropertyProperty ".to_owned());
         self.list
             .push(format!("IdentifierName {}", it.binding.name));
+        self.list.push(END.to_owned());
         if it.init.is_some() {
             self.list.push("AssignmentTargetWithDefault ".to_owned());
         }
         self.visit_identifier_reference(&it.binding);
         if let Some(init) = &it.init {
             self.visit_expression(init);
+            self.list.push(END.to_owned());
         }
+        self.list.push(END.to_owned());
     }
 
     fn leave_node(&mut self, kind: AstKind<'a>) {
-        if matches!(kind, AstKind::TemplateLiteral(_)) {
-            self.plain_text = false;
+        match kind {
+            // Not in the list, as in `enter_node`.
+            AstKind::TemplateElement(_) if self.plain_text => return,
+            AstKind::TemplateLiteral(_) => self.plain_text = false,
+            _ => {}
         }
+        self.list.push(END.to_owned());
     }
 }
 
