@@ -1,6 +1,6 @@
 //! Project a rendered Surface node without adding browser-native actions.
 
-use super::image::ImageText;
+use super::{expansion, image::ImageText};
 use surface::{ChoiceRole, GridRole, Node, Role};
 use surface_app::AccessibilityNode;
 use wasm_bindgen::JsValue;
@@ -69,15 +69,15 @@ pub(super) fn element<'a>(
     if node.is_invalid() {
         element.set_attribute("aria-invalid", "true")?;
     }
-    if let Some(expanded) = node.expanded_state() {
+    if let Some(expanded) = expansion::expanded(node) {
         set_bool(&element, "aria-expanded", expanded)?;
     }
+    if let Some(popup) = expansion::popup(node, role) {
+        element.set_attribute("aria-haspopup", popup)?;
+    }
     if role == Some("combobox") {
-        element.set_attribute("aria-haspopup", "listbox")?;
         // The content of a select-only combobox is its value.
         element.set_text_content(node.combobox_value());
-    } else if node.has_menu_popup() {
-        element.set_attribute("aria-haspopup", "menu")?;
     }
     let current_page = node.is_current_page();
     if node.is_current_date() {
