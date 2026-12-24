@@ -2,7 +2,8 @@
 
 use super::{PlaceholderPresentation, SingleLineVerticalPlacement, View};
 use crate::{
-    editor_paint, TextInputBoundaryMotion, TextInputLabelMotion, TextInputPaintState, TextOptions,
+    editor_paint, Composition, TextInputBoundaryMotion, TextInputLabelMotion, TextInputPaintState,
+    TextOptions,
 };
 use std::rc::Rc;
 use std::sync::Arc;
@@ -198,6 +199,25 @@ impl<M> View<M> {
 
     pub fn on_input(mut self, handler: impl Fn(String) -> M + 'static) -> Self {
         self.input = Some(Rc::new(handler));
+        self
+    }
+    /// Read the text that an input method composes in this text input, for
+    /// example to draw it in another way. The input still draws it itself.
+    ///
+    /// The handler gets `Some` when the composed text or its marked range
+    /// changes. [`Composition::selection`] is a pair of UTF-8 byte offsets
+    /// into the text, or `None` when the input method hides its cursor. It
+    /// gets `None` once when the composition ends: the text is confirmed,
+    /// cancelled or deleted, the input or the window loses the focus, the
+    /// input is removed, parked, disabled or read-only, or the application
+    /// gives it another value.
+    ///
+    /// On a confirmation, `None` comes before the message of
+    /// [`Self::on_input`]. Only `on_input` has confirmed text. Do not send
+    /// composed text to a program and do not put it in the input's value.
+    /// See `docs/text-input.md`.
+    pub fn on_composition(mut self, handler: impl Fn(Option<Composition>) -> M + 'static) -> Self {
+        self.rare_mut().composition = Some(Rc::new(handler));
         self
     }
     pub fn text_options(mut self, options: TextOptions) -> Self {

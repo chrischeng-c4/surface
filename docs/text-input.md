@@ -7,8 +7,10 @@ field rather than keeping a second, hidden application value.
 
 `TextEditor` keeps selection, undo history and active composition outside
 the application value. Preedit updates paint a temporary replacement at
-the saved selection. They do not call `Application::update`. A commit
-replaces that selection once. Cancel and blur discard uncommitted text.
+the saved selection. They do not call `Application::update`, unless the
+field has an [`on_composition`](#composed-text-viewon_composition) handler.
+A commit replaces that selection once. Cancel and blur discard uncommitted
+text.
 An IME event with a stable field ID cannot follow focus into another field.
 
 Editing uses UTF-8 byte offsets on grapheme boundaries. Browser UTF-16
@@ -40,6 +42,95 @@ with `Node::text_input_hints`, or on a Material field with
   attributes of the web host element. Without them, autocomplete stays
   `off` and spellcheck stays off, as before. The native host does not use
   them, except that it tells the OS IME about a password.
+
+## Composed text (`View::on_composition`)
+
+A field draws its composed text itself. An application that draws it in
+another way, for example a terminal in its grid of cells, reads it with an
+optional handler on the text input:
+
+```rust,ignore
+impl<M> View<M> {
+    pub fn on_composition(
+        self,
+        handler: impl Fn(Option<Composition>) -> M + 'static,
+    ) -> Self;
+}
+```
+
+`Composition` is the type that `TextEditor::composition()` returns:
+
+- `text` is the composed text. It is never empty in a message.
+- `selection` is the part that the input method marks, as two UTF-8 byte
+  offsets into `text`, on grapheme boundaries. Two equal offsets are a cursor.
+  `None` means that the input method hides its cursor. Only a native host
+  sends it. Hosts send the start first. The offsets are not cells, characters
+  or UTF-16 units.
+- `replacement` is the byte range of the field's value that the confirmed text
+  will replace. It is empty when nothing was selected.
+
+**When it runs**
+
+- With `Some` when the composed text or its marked range changes. The same
+  state twice gives one message. A frame, a rebuild or an answer of the
+  application alone never gives one.
+- With `None` once when the composition ends. So each group of `Some` messages
+  is followed by exactly one `None`. A composition ends when
+  - the text is confirmed, or the user cancels or deletes all of it;
+  - the field or the window loses the focus;
+  - the field is removed, parked, disabled or made read-only;
+  - the application gives the field another value.
+- A composition that never had text gives no message. Neither does text that
+  arrives with no composition before it, such as an emoji from a palette.
+
+**Order of a confirmation.** `on_composition(None)` comes first, then
+`on_input` with the new value. This is the same on each host:
+
+- winit sends an empty preedit and then the commit, as two events. The empty
+  preedit gives `None`; the commit gives `on_input`. A frame can lie between
+  them, and it shows the field without the text.
+- A browser sends the commit with no empty preedit before it. Both messages run
+  before one rebuild, so no frame lies between them. When a part was marked,
+  Chrome first moves the cursor to the end of the text. That is one more `Some`
+  before the `None`. This was checked in Chrome only. Other browsers can send
+  other states in between.
+
+Why this order: at the empty preedit nobody knows yet if a commit follows, or
+if the user has deleted the text. If `None` waited for the answer, a cancelled
+composition would stay on the screen. If `on_input` came first, the order would
+differ between the hosts, and a terminal would show the text twice.
+
+A confirmation that does not change the value, for example in a field that is
+full, gives `None` and no `on_input`.
+
+**Order with other messages.** A press or a focus change that ends a
+composition sends `None` before the message of the control. The hook
+`Application::focus_changed` is no message. It runs earlier, when the focus
+moves.
+
+**The application's answer.** The view is built again after each message, and
+the composition goes on if the field keeps its stable ID, its value and the
+focus. An answer that ends the composition, for example with another value,
+gives the one `None` and nothing more. The input method does not know that, so
+its next event starts a new composition at the caret.
+
+If the field is gone, the handler of the last view that had it sends the
+`None`. A handler that the view drops during a composition gets that `None`
+too. A field that gets its handler during a composition hears of it with the
+next event of the input method.
+
+**What an application should not do**
+
+- Do not send composed text to a program, save it or put it in the value of the
+  field. It is not input yet. Only `on_input` has confirmed text.
+- Do not change the value or move the focus in the answer. Between `None` and
+  the commit of a native host, this can move or lose the confirmed text.
+- Do not read `None` as "confirmed". It also means "cancelled".
+- Composed text of a password field is a secret, like its value.
+
+The handler does not change what the field draws. The field still draws its
+composed text and an underline in its own text color, and the candidate window
+follows its caret.
 
 ## Caret blink
 
@@ -142,6 +233,8 @@ On the web `system()` returns `ClipboardError::Unsupported`.
 The web host uses a transparent textarea to receive browser input,
 composition and clipboard events. It is positioned at the GPU caret, so
 the browser can anchor its candidate popup. It does not paint the UI.
+It reads composed text from `compositionupdate` and reports it at the `input`
+event that follows. Only then does the textarea have the new selection.
 The bridge leaves browser composition untouched, prevents duplicate
 commits, and routes deletion/undo through the Rust grapheme editor.
 

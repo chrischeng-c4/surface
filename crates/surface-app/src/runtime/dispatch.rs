@@ -392,6 +392,7 @@ impl<A: Application> Runtime<A> {
             self.release_keyboard_press(&Key::Space);
         }
         let result = self.activate_id(stable_id);
+        let result = self.with_composition_sent(result);
         self.end_keyboard_scroll_focus(scroll_focus);
         #[cfg(feature = "devtools")]
         self.trace_input_end(span, &result);
@@ -483,6 +484,7 @@ impl<A: Application> Runtime<A> {
         let result = dispatch(self, event);
         // No short circuit: the request is settled whatever the event did.
         let settled = self.settle_focus_request(false) | settled;
+        let result = self.with_composition_sent(result);
         let selection_changed = self.apply_text_selection_requests() | selection_changed;
         self.end_keyboard_scroll_focus(scroll_focus);
         let result = result.map(|changed| changed | settled | selection_changed);

@@ -9,6 +9,7 @@ mod captured_drag;
 mod caret_blink;
 mod cell_grid_fit;
 mod color_spring;
+mod composition_input;
 mod context;
 mod controls;
 mod cursor;

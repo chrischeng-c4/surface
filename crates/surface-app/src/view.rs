@@ -9,10 +9,10 @@ mod navigation;
 pub use lifetime::ViewLifetime;
 
 use crate::{
-    captured_drag, context, controls, editor_paint, gesture_input, modifier_input,
-    nested_touch_route, pointer_input, scroll_control, slider_pair, AccessibilityPress,
-    CursorStyle, FocusNavigation, HorizontalDragSession, KeyPress, KeyboardScrollSession,
-    PointerPoint, Shortcut, SliderInputOptions, SliderScale, TextOptions,
+    captured_drag, composition_input, context, controls, editor_paint, gesture_input,
+    modifier_input, nested_touch_route, pointer_input, scroll_control, slider_pair,
+    AccessibilityPress, CursorStyle, FocusNavigation, HorizontalDragSession, KeyPress,
+    KeyboardScrollSession, PointerPoint, Shortcut, SliderInputOptions, SliderScale, TextOptions,
 };
 use std::rc::Rc;
 use std::sync::Arc;
@@ -139,6 +139,7 @@ struct Rare<M> {
     gestures: gesture_input::Bindings<M>,
     pointer_input: Option<pointer_input::PointerInputHandler<M>>,
     modifier_input: Option<modifier_input::ModifierHandler<M>>,
+    composition: Option<composition_input::CompositionHandler<M>>,
     drag_bindings: captured_drag::Bindings<M>,
     keyboard_scroll: KeyboardScroll,
     press_lease: Option<AccessibilityPress<M>>,
@@ -162,6 +163,7 @@ impl<M> Default for Rare<M> {
             gestures: gesture_input::Bindings::default(),
             pointer_input: None,
             modifier_input: None,
+            composition: None,
             drag_bindings: captured_drag::Bindings::default(),
             keyboard_scroll: KeyboardScroll::default(),
             press_lease: None,

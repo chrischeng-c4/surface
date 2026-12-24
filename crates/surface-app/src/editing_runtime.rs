@@ -317,6 +317,7 @@ impl<A: Application> Runtime<A> {
         for editor in self.editors.values_mut() {
             editor.ime(ImeEvent::Cancel, &Default::default());
         }
+        self.post_composition_end();
     }
     pub(crate) fn place_text_cursor(&mut self, x: f32, y: f32, drag: bool, clicks: u8) {
         let Some(id) = self.focused.clone() else {
@@ -614,10 +615,13 @@ impl<A: Application> Runtime<A> {
             }
         }
         let value = editor.value().to_owned();
-        if changed {
-            if let Some(handler) = handler {
-                self.message(Some(handler(value)))?;
-            }
+        // One flush for both messages. A rebuild between them would give the
+        // field its old value again.
+        self.post_composition();
+        if let Some(handler) = handler.filter(|_| changed) {
+            self.message(Some(handler(value)))?;
+        } else {
+            self.send_composition()?;
         }
         Ok(true)
     }

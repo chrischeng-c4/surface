@@ -199,4 +199,88 @@ mod tests {
         // Each window has its own session.
         assert!(sends(&mut ImeSession::default()), "a new window");
     }
+
+    use surface::{Node, Role};
+    use surface_app::{Application, Composition, Runtime, View};
+
+    /// A terminal: a hidden field takes the text, and the grid draws it.
+    #[derive(Default)]
+    struct Terminal(Vec<String>);
+    #[derive(Clone)]
+    enum Msg {
+        Composed(Option<Composition>),
+        Sent(String),
+    }
+    impl Application for Terminal {
+        type Message = Msg;
+        fn update(&mut self, message: Msg) {
+            self.0.push(match message {
+                Msg::Composed(Some(now)) => format!("{} {:?}", now.text, now.selection),
+                Msg::Composed(None) => "end".into(),
+                Msg::Sent(text) => format!("send {text}"),
+            });
+        }
+        fn view(&self) -> View<Msg> {
+            View::new(Node::new(Role::Window, "test")).children([View::new(
+                Node::new(Role::TextInput, "term").id("term"),
+            )
+            .on_input(Msg::Sent)
+            .on_composition(Msg::Composed)])
+        }
+    }
+
+    /// The events that winit sends for Zhuyin on macOS, through the session of
+    /// the host and into the application (issue #600).
+    #[test]
+    fn the_application_hears_native_zhuyin_and_its_end_before_the_input() {
+        let mut runtime = Runtime::new(Terminal::default()).unwrap();
+        runtime.activate("term").unwrap();
+        let mut session = ImeSession::default();
+        let sync = |session: &mut ImeSession, runtime: &Runtime<Terminal>| {
+            session.focus(runtime.input_snapshot().map(|field| field.id));
+        };
+        sync(&mut session, &runtime);
+        let mut send = |runtime: &mut Runtime<Terminal>, events: Vec<Ime>| {
+            for event in events {
+                if let Some(event) = session.event(event) {
+                    runtime.dispatch(event).unwrap();
+                }
+                sync(&mut session, runtime);
+            }
+        };
+        let text = |text: &str, at| Ime::Preedit(text.into(), at);
+        send(
+            &mut runtime,
+            vec![
+                Ime::Enabled,
+                text("ㄓ", Some((3, 3))),
+                text("ㄓㄨ", Some((6, 6))),
+                text("ㄓㄨ", Some((6, 6))),
+                text("中", Some((0, 3))),
+                text("中", None),
+                text("", None),
+                Ime::Commit("中".into()),
+            ],
+        );
+        let sent = [
+            "ㄓ Some((3, 3))",
+            "ㄓㄨ Some((6, 6))",
+            "中 Some((0, 3))",
+            "中 None",
+            "end",
+            "send 中",
+        ];
+        assert_eq!(runtime.app().0, sent);
+
+        // Esc, the end of the session and a window that loses the focus.
+        send(&mut runtime, vec![text("ㄨ", None), text("", None)]);
+        send(&mut runtime, vec![text("ㄨ", None), Ime::Disabled]);
+        send(&mut runtime, vec![Ime::Enabled, text("ㄨ", None)]);
+        runtime.window_deactivated().unwrap();
+        send(&mut runtime, vec![text("", None), Ime::Commit("五".into())]);
+        assert_eq!(
+            runtime.app().0[sent.len()..],
+            ["ㄨ None", "end", "ㄨ None", "end", "ㄨ None", "end"]
+        );
+    }
 }
