@@ -82,7 +82,7 @@ export const startProbe = (dir, script, args, page, { env = {}, atSpawn, ...chro
   const preload = join(home, "preload.mjs");
   writeFileSync(
     preload,
-    `import { appendFileSync } from "node:fs";
+    `import { appendFileSync, readFileSync } from "node:fs";
 import childProcess from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
 import { connect, NAVIGATED, OTHER } from ${JSON.stringify(new URL("stand-in.mjs", lib).href)};
@@ -92,8 +92,9 @@ const { spawn } = childProcess;
 if (${JSON.stringify(atSpawn ?? null)}) {
   childProcess.spawn = (...args) => {
     const child = spawn(...args);
-    // Time for the stand-in to write its pid.
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+    // Until the stand-in has written its pid, 60 s at most.
+    const pause = new Int32Array(new SharedArrayBuffer(4));
+    for (let i = 0; i < 6000 && !readFileSync(${JSON.stringify(log)}, "utf8").includes("\\n"); i += 1) Atomics.wait(pause, 0, 0, 10);
     process.kill(process.pid, ${JSON.stringify(atSpawn ?? null)});
     return child;
   };

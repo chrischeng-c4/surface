@@ -124,6 +124,9 @@ export const launch = async (options) => {
 };
 
 const start = ({ name = "surface-cdp", args = [] } = {}) => {
+  // First: a signal that comes during the lines below waits until the browser
+  // is in `running`.
+  closeWithProgram();
   const userDataDir = mkdtempSync(join(tmpdir(), `${name}-`));
   const chrome = spawn(
     process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -144,7 +147,6 @@ const start = ({ name = "surface-cdp", args = [] } = {}) => {
   const browser = { chrome, userDataDir };
   chrome.on("error", (e) => (browser.spawnError = e));
   running.add(browser);
-  closeWithProgram();
   return browser;
 };
 

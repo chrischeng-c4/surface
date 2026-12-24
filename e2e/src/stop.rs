@@ -5,6 +5,7 @@
 //! at the normal end. See `docs/verification.md`.
 
 use anyhow::{Context, Result};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -34,6 +35,12 @@ pub fn signals() -> Result<impl std::future::Future<Output = i32>> {
 #[cfg(not(unix))]
 pub fn signals() -> Result<impl std::future::Future<Output = i32>> {
     Ok(std::future::pending())
+}
+
+/// Write a line to stderr. Unlike `eprintln!` it does not panic when nobody
+/// reads stderr any more, for example after Ctrl-C on `... 2>&1 | tee log`.
+pub fn note(line: &str) {
+    let _ = writeln!(std::io::stderr(), "{line}");
 }
 
 /// A temporary folder of this run. When it is dropped, the browsers that have
@@ -68,7 +75,7 @@ impl Drop for Folder {
         let result = close_browsers(&self.0)
             .and_then(|()| std::fs::remove_dir_all(&self.0).context("removing the folder"));
         if let Err(error) = result {
-            eprintln!("error: {} is left: {error:#}", self.0.display());
+            note(&format!("error: {} is left: {error:#}", self.0.display()));
         }
     }
 }

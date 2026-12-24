@@ -193,7 +193,13 @@ fn serve(
     loop {
         let mut stream = accept(&listener);
         let mut start = [0; 14];
-        while stream.peek(&mut start).unwrap() < start.len() {}
+        loop {
+            let count = stream.peek(&mut start).unwrap();
+            assert!(count > 0, "the run closed the connection");
+            if count == start.len() {
+                break;
+            }
+        }
         if &start == b"GET /json/vers" {
             let mut request = [0; 4096];
             let _ = stream.read(&mut request).unwrap();

@@ -296,7 +296,7 @@ async fn run_or_stop() -> Result<i32> {
         passed = real_main() => passed.map(|passed| if passed { 0 } else { 1 }),
         // The run is dropped, which closes what it started.
         code = stopped => {
-            eprintln!("stopped by a signal");
+            stop::note("stopped by a signal");
             Ok(code)
         }
     }

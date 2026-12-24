@@ -606,8 +606,11 @@ folder. No program looks for a browser by its name.
 
 `surface-e2e` makes the folder itself. `jet_bridge` makes one too when it gets
 none, but does not remove it. For `bridge-web`, where the `jet-bridge` program
-starts Chrome, `surface-e2e` gives that program its own folder as `TMPDIR`. The
-profile folder is also removed after a normal and a failed run.
+starts Chrome, `surface-e2e` gives that program its own folder as `TMPDIR`.
+
+A run that is not stopped removes the profile folder too, also when a check
+fails. One exception: a Node probe that breaks off, for example at its own time
+limit, closes its browser but leaves the folder.
 
 Not covered:
 
@@ -620,11 +623,10 @@ Not covered:
 - The folder `com.google.Chrome.*` that Chrome on a Mac makes for its socket at
   each start and often leaves. It holds no profile.
 
-To find what is left, look for the profile folder. The name of each starts with
-`surface-`:
+To find what is left, look for the profile folders of the table below:
 
 ```sh
-ps -axww -o pid=,ppid=,etime=,args= | grep -E -- '--user-data-dir=[^ ]*/surface-' | grep -v -- '--type='
+ps -axww -o pid=,ppid=,etime=,args= | grep -E -- '--user-data-dir=[^ ]*/surface-(e2e-chrome|bridge-web|elements-probe|lock-probe|small-assets|style-probe|docs-probe)-' | grep -v -- '--type='
 ```
 
 A line with 1 as its second number has lost its parent. A line with another
