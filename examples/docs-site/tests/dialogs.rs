@@ -501,7 +501,8 @@ fn the_canvas_code_names_the_trigger_for_the_returning_focus() {
         );
     }
     let mut app = StoryApp::<DialogsScene>::new(base(), false);
-    app.scene.update(Message::Open);
+    app.scene
+        .update(surface_docs_site::scene::Message::new(Message::Open));
     let mut canvas = Canvas::of(app, base(), 460.);
     assert!(canvas.open());
     canvas.event(Event::Cancel);

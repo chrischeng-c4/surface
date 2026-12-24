@@ -102,7 +102,7 @@ pub struct TabsScene {
     motion: TabBarMotion,
     /// The indicator of each fixed tab bar. A bar draws it from its motion.
     pictures: [TabBarMotion; 2],
-    queue: Option<Queue<Message>>,
+    queue: Option<Queue<scene::Message>>,
 }
 
 impl Default for TabsScene {
@@ -120,13 +120,13 @@ impl Default for TabsScene {
 
 impl TabsScene {
     /// The message that selects the tab `id`.
-    pub fn choose(id: &str) -> Message {
-        Message::Select(key(id))
+    pub fn choose(id: &str) -> scene::Message {
+        scene::Message::new(Message::Select(key(id)))
     }
 }
 
 impl Scene for TabsScene {
-    type Message = Message;
+    type Message = scene::Message;
     const STORY: &'static Story = &crate::stories::tabs::STORY;
     const CAPTIONS: [&'static str; 2] = ["Enabled", "With a disabled tab"];
 
@@ -136,15 +136,14 @@ impl Scene for TabsScene {
         }
     }
 
-    fn update(&mut self, message: Message) {
-        match message {
-            Message::Select(id) => self.selected = id,
-            // A fixed layout does not scroll, so no drag arrives.
-            Message::Input(_) => {}
+    fn update(&mut self, message: scene::Message) {
+        // A fixed layout does not scroll, so no drag arrives.
+        if let Some(Message::Select(id)) = message.get() {
+            self.selected = id;
         }
     }
 
-    fn attach_queue(&mut self, queue: Queue<Message>) {
+    fn attach_queue(&mut self, queue: Queue<scene::Message>) {
         self.queue = Some(queue);
     }
 
@@ -155,7 +154,7 @@ impl Scene for TabsScene {
         changed
     }
 
-    fn live(&self, selection: &Selection) -> View<Message> {
+    fn live(&self, selection: &Selection) -> View<scene::Message> {
         // The disabled tab is never the selected one.
         let selected = if selection.chosen(PAGE, "disabled") == 1 && self.selected == ITEMS[2].0 {
             ITEMS[0].0
@@ -167,12 +166,17 @@ impl Scene for TabsScene {
             selected,
             self.width,
             &self.motion,
-            |id| Message::Select(key(id)),
-            Message::Input,
+            Self::choose,
+            |input| scene::Message::new(Message::Input(input)),
         )
     }
 
-    fn fixed(&self, selection: &Selection, id: &str, disabled: bool) -> Option<View<Message>> {
+    fn fixed(
+        &self,
+        selection: &Selection,
+        id: &str,
+        disabled: bool,
+    ) -> Option<View<scene::Message>> {
         let selected = format!("{id}-general");
         let ids = ITEMS.map(|item| (format!("{id}-{}", item.0), format!("{id}-panel-{}", item.0)));
         let icons = selection.chosen(PAGE, "icons") == 1;
@@ -183,13 +187,13 @@ impl Scene for TabsScene {
             icon: icons.then(|| item.2.icon().clone()),
             disabled: disabled && item.0 == ITEMS[2].0,
             panel_id: panel,
-            on_select: Message::Select(item.0),
+            on_select: scene::Message::new(Message::Select(item.0)),
         });
         scene::theme(selection).tab_bar(
             options(id, &selected, self.width, selection),
             items,
             &self.pictures[usize::from(disabled)],
-            Message::Input,
+            |input| scene::Message::new(Message::Input(input)),
         )
     }
 

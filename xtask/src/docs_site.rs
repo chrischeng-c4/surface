@@ -72,7 +72,7 @@ fn build_options(ws: &Workspace, profile: Profile) -> BuildOptions {
         out: ws.web_dir(profile, &APP),
         compress: false,
         remap_paths: true,
-        merge_functions: false,
+        merge_functions: true,
     }
 }
 
@@ -209,20 +209,22 @@ pub fn find_build_paths(dir: &Path, forbidden: &[String]) -> Result<Vec<(String,
     Ok(found)
 }
 
-/// `--remap-path-prefix` flags that replace the workspace and the Cargo home
-/// with fixed names, so that no path of the build machine is compiled in.
+/// `--remap-path-prefix` flags that replace the workspace, the Cargo home, the
+/// sysroot and the output folder of the build scripts with fixed names, so that
+/// no path of the build machine is compiled in. The last name is short, because
+/// each code sample that can panic holds the path of its file (issue 599).
 pub fn remap_flags(
     workspace: &Path,
     cargo_home: &Path,
     sysroot: &Path,
     build_output: &Path,
 ) -> String {
-    let _ = build_output;
     format!(
-        "--remap-path-prefix={}=/surface --remap-path-prefix={}=/cargo --remap-path-prefix={}=/rustc-sysroot",
+        "--remap-path-prefix={}=/surface --remap-path-prefix={}=/cargo --remap-path-prefix={}=/rustc-sysroot --remap-path-prefix={}=/build",
         workspace.display(),
         cargo_home.display(),
-        sysroot.display()
+        sysroot.display(),
+        build_output.display()
     )
 }
 
@@ -253,20 +255,24 @@ pub fn cargo_home() -> Result<PathBuf> {
 pub fn build_directory(metadata: &str) -> Result<PathBuf> {
     let metadata: serde_json::Value =
         serde_json::from_str(metadata).context("reading cargo metadata")?;
-    let dir = metadata["target_directory"]
+    // Cargo before 1.91 does not name a build directory.
+    let dir = metadata["build_directory"]
         .as_str()
+        .or_else(|| metadata["target_directory"].as_str())
         .context("cargo metadata has no target_directory")?;
     Ok(PathBuf::from(dir))
 }
 
 /// Strings that must not occur in any file of the site: the usual home
-/// folders of the build machines, the workspace and the Cargo home.
+/// folders of the build machines, the workspace, the Cargo home and the build
+/// directory.
 fn forbidden_paths(ws: &Workspace) -> Result<Vec<String>> {
     let mut forbidden: Vec<String> = ["/Users/", "/home/", "/private/var/", "/var/folders/"]
         .map(str::to_owned)
         .into();
     forbidden.push(ws.root.display().to_string());
     forbidden.push(cargo_home()?.display().to_string());
+    forbidden.push(ws.build_directory()?.display().to_string());
     Ok(forbidden)
 }
 

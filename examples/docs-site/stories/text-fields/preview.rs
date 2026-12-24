@@ -9,7 +9,7 @@ use surface_material::{
 };
 use surface_material_tokens::components::text_field as tokens;
 
-use crate::scene::{self, Layout, Scene};
+use crate::scene::{self, Layout, Message, Scene};
 use crate::story::Story;
 use crate::template::{Facts, PageText, Selection, Sizes, State};
 
@@ -72,11 +72,11 @@ impl Default for TextFieldScene {
 }
 
 impl Scene for TextFieldScene {
-    type Message = String;
+    type Message = Message;
     const STORY: &'static Story = &crate::stories::text_fields::STORY;
 
-    fn update(&mut self, value: String) {
-        self.value = value;
+    fn update(&mut self, message: Message) {
+        self.value = message.get().unwrap_or_default();
     }
 
     fn resize(&mut self, width: f32, _height: f32) -> bool {
@@ -86,12 +86,12 @@ impl Scene for TextFieldScene {
         changed
     }
 
-    fn live(&self, selection: &Selection) -> View<String> {
+    fn live(&self, selection: &Selection) -> View<Message> {
         let index = selection.canvas_index(Self::STORY);
-        boxed(self.width, code::canvas(index, &self.value, |value| value))
+        boxed(self.width, code::canvas(index, &self.value, Message::new))
     }
 
-    fn fixed(&self, selection: &Selection, id: &str, disabled: bool) -> Option<View<String>> {
+    fn fixed(&self, selection: &Selection, id: &str, disabled: bool) -> Option<View<Message>> {
         let options = OutlinedTextFieldOptions {
             id,
             label: "Email",
@@ -114,8 +114,8 @@ impl Scene for TextFieldScene {
         };
         let theme = scene::theme(selection);
         let field = match appearance {
-            TextFieldAppearance::Outlined => theme.outlined_text_field(options, |value| value),
-            TextFieldAppearance::Filled => theme.filled_text_field(options, |value| value),
+            TextFieldAppearance::Outlined => theme.outlined_text_field(options, Message::new),
+            TextFieldAppearance::Filled => theme.filled_text_field(options, Message::new),
         };
         field.map(|field| boxed(self.width, field))
     }

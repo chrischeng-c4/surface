@@ -41,8 +41,15 @@ pub const WASM_OPT_ARGS: &[&str] = &[
 
 /// The wasm-opt arguments of one build.
 fn wasm_opt_args(options: &BuildOptions) -> Vec<&'static str> {
-    let _ = options.merge_functions;
-    WASM_OPT_ARGS.to_vec()
+    // First, because `-Oz` puts functions into their callers, and then none are
+    // similar.
+    let merge = options
+        .merge_functions
+        .then_some("--merge-similar-functions");
+    merge
+        .into_iter()
+        .chain(WASM_OPT_ARGS.iter().copied())
+        .collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -231,7 +238,12 @@ fn cargo_args(options: &BuildOptions) -> Vec<String> {
 /// flags of `CARGO_ENCODED_RUSTFLAGS` and `RUSTFLAGS` are kept.
 fn remapped_rustflags(ws: &Workspace, profile: Profile) -> Result<String> {
     let home = crate::docs_site::cargo_home()?;
-    for path in [&ws.root, &home] {
+    let build_output = ws
+        .build_directory()?
+        .join(RUSTC_TARGET)
+        .join(profile.cargo_dir())
+        .join("build");
+    for path in [&ws.root, &home, &build_output] {
         if path.to_string_lossy().contains(char::is_whitespace) {
             bail!(
                 "{} has a space; the remap flags cannot name it",
@@ -251,11 +263,6 @@ fn remapped_rustflags(ws: &Workspace, profile: Profile) -> Result<String> {
         flags.extend(plain.split_whitespace().map(str::to_owned));
     }
     let sysroot = crate::docs_site::sysroot()?;
-    let build_output = ws
-        .build_directory()?
-        .join(RUSTC_TARGET)
-        .join(profile.cargo_dir())
-        .join("build");
     flags.push(crate::docs_site::remap_flags(
         &ws.root,
         &home,

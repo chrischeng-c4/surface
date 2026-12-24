@@ -475,7 +475,7 @@ fn demos(manifest: &Path, out: &Path) {
         let scene = scene(folder, &text);
         writeln!(
             mounts,
-            "        {folder:?} => crate::web::start(canvas, crate::scene::StoryApp::<{module}::{scene}>::default(), on_start),"
+            "        {folder:?} => crate::web::start(canvas, crate::scene::Page::new(crate::scene::StoryApp::<{module}::{scene}>::default()), on_start),"
         )
         .unwrap();
     }

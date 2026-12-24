@@ -2,12 +2,18 @@
 
 use std::{cell::RefCell, rc::Rc};
 
-use surface_app::{Application, Runtime};
+use surface_app::Runtime;
 use surface_platform::{mount, HostConfig, HostError, MountedApp, WakeHandle};
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
-use crate::{demos, fonts::FONTS, home::HomeApp, scene, template::Selection};
+use crate::{
+    demos,
+    fonts::FONTS,
+    home::HomeApp,
+    scene::{self, Page},
+    template::Selection,
+};
 
 thread_local! {
     static APP: RefCell<Option<MountedApp>> = const { RefCell::new(None) };
@@ -16,9 +22,9 @@ thread_local! {
 
 /// Mounts `app` and calls `on_start` once: with nothing after the first
 /// frame, or with the error that stopped the start.
-pub(crate) fn start<A: Application>(
+pub(crate) fn start(
     canvas: HtmlCanvasElement,
-    app: A,
+    app: Page,
     on_start: js_sys::Function,
 ) -> Result<(), JsValue> {
     console_error_panic_hook::set_once();
@@ -47,7 +53,7 @@ pub(crate) fn start<A: Application>(
 
 #[wasm_bindgen]
 pub fn mount_home(canvas: HtmlCanvasElement, on_start: js_sys::Function) -> Result<(), JsValue> {
-    start(canvas, HomeApp, on_start)
+    start(canvas, Page::new(HomeApp), on_start)
 }
 
 #[wasm_bindgen]

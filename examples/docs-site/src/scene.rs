@@ -60,7 +60,9 @@ pub fn density(selection: &Selection) -> Density {
     ][selection.density]
 }
 
-/// A message of any page.
+/// A message of any page. All pages have this one message type, so that the
+/// runtime, the window host and the components are compiled once, not once for
+/// each page (issue 599).
 #[derive(Clone)]
 pub struct Message(Rc<dyn Any>);
 
@@ -75,7 +77,8 @@ impl Message {
     }
 }
 
-/// The one app type that the browser mounts, with the app of a page in it.
+/// The one app type that the browser mounts, with the app of a page in it. It
+/// passes on each method that an app of this site has.
 pub struct Page(Box<dyn Application<Message = Message>>);
 
 impl Page {
@@ -89,6 +92,34 @@ impl Application for Page {
 
     fn update(&mut self, message: Message) {
         self.0.update(message);
+    }
+
+    fn attach_queue(&mut self, queue: Queue<Message>) {
+        self.0.attach_queue(queue);
+    }
+
+    fn viewport_changed(&mut self, width: f32, height: f32) -> bool {
+        self.0.viewport_changed(width, height)
+    }
+
+    fn wake(&mut self) {
+        self.0.wake();
+    }
+
+    fn observes_frame_input(&self) -> bool {
+        self.0.observes_frame_input()
+    }
+
+    fn animation_frame_with_press_detail(
+        &mut self,
+        frame: AnimationFrame<'_>,
+        input: FrameInput<'_>,
+        pressed: Option<&str>,
+        press: Option<FramePress<'_>>,
+        hovered: Option<&str>,
+    ) -> InputAnimationUpdate {
+        self.0
+            .animation_frame_with_press_detail(frame, input, pressed, press, hovered)
     }
 
     fn view(&self) -> View<Message> {

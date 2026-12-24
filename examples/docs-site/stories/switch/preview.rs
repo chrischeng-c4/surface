@@ -7,7 +7,7 @@ use surface_material::{
 };
 use surface_material_tokens::components::switch as tokens;
 
-use crate::scene::{self, Layout, Scene};
+use crate::scene::{self, Layout, Message, Scene};
 use crate::story::Story;
 use crate::template::{Facts, PageText, Selection, Sizes, State};
 
@@ -67,7 +67,7 @@ impl SwitchScene {
 }
 
 impl Scene for SwitchScene {
-    type Message = bool;
+    type Message = Message;
     const STORY: &'static Story = &crate::stories::switch::STORY;
 
     fn select(&mut self, selection: &Selection) {
@@ -77,24 +77,24 @@ impl Scene for SwitchScene {
         }
     }
 
-    fn update(&mut self, selected: bool) {
-        self.live = Some(selected);
+    fn update(&mut self, message: Message) {
+        self.live = message.get();
     }
 
-    fn live(&self, selection: &Selection) -> View<bool> {
+    fn live(&self, selection: &Selection) -> View<Message> {
         code::canvas(
             selection.canvas_index(Self::STORY),
             self.selected(),
             &self.motion,
-            |selected| selected,
+            Message::new,
         )
     }
 
-    fn fixed(&self, selection: &Selection, id: &str, disabled: bool) -> Option<View<bool>> {
+    fn fixed(&self, selection: &Selection, id: &str, disabled: bool) -> Option<View<Message>> {
         let selected = selection.chosen(Self::STORY, "value") == 1;
         let options = options(id, selected, selection, disabled);
         let motion = SwitchMotion::new();
-        Some(scene::theme(selection).switch_with_options(options, &motion, |selected| selected))
+        Some(scene::theme(selection).switch_with_options(options, &motion, Message::new))
     }
 
     fn advance(

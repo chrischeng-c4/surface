@@ -14,8 +14,9 @@ use surface_app::{
 use surface_docs_site::{
     demos,
     home::HomeApp,
-    scene::{Message, Page, Scene},
+    scene::{self, Message, Page, Scene, StoryApp},
     stories,
+    template::Selection,
 };
 
 struct Fonts;
@@ -175,4 +176,36 @@ fn a_page_passes_on_each_method_that_an_app_of_the_site_has() {
     }
     // Each method of `Page` reaches the app in it.
     assert_eq!(&calls, page);
+}
+
+#[test]
+fn a_page_draws_what_its_app_draws() {
+    fn draw<A: Application>(app: A) -> String {
+        let mut runtime = Runtime::new(app).unwrap();
+        runtime.set_reduced_motion(true);
+        let first = runtime.render_extended(460., 440., &mut Fonts).unwrap();
+        // The controls of the page arrive with a wake.
+        runtime.wake().unwrap();
+        let second = runtime.render_extended(460., 440., &mut Fonts).unwrap();
+        assert!(!first.ops().is_empty());
+        format!("{:?}\n{:?}", first.ops(), second.ops())
+    }
+    fn same<S: Scene<Message = Message>>() {
+        let story = S::STORY;
+        for selection in Selection::all(story).into_iter().step_by(7) {
+            let app = || {
+                scene::set_selection(selection.clone(), true);
+                StoryApp::<S>::default()
+            };
+            let alone = draw(app());
+            assert_eq!(
+                draw(Page::new(app())),
+                alone,
+                "{}: {selection:?}",
+                story.family
+            );
+        }
+    }
+    draw(Page::new(HomeApp));
+    assert_eq!(each_scene!(same), stories::ALL.len(), "a family is missing");
 }
