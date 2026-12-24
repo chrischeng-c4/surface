@@ -59,7 +59,9 @@ Weave must know: changes of the public Rust API, the `wasm-bindgen` pin, and
 the HTML components that changed.
 
 Checks of the pull request: `cargo xtask provenance`, `cargo xtask coverage`,
-`cargo xtask material-css --check`, `cargo test -p surface-material-html`,
+`cargo xtask material-css --check`, which also checks the
+[size of the small script](material-web/web-components.md#size-limit-of-the-small-script),
+`cargo test -p surface-material-html`, `cargo test -p xtask`,
 `git diff --check` and the relative links. Run the GPU tests once with
 `sh scripts/check-gpu.sh` on a real adapter and write the numbers in "Checks".
 If they did not run, write "did not run".

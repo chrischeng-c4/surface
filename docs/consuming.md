@@ -278,8 +278,15 @@ From `v0.18.0` on, each file also has a small copy in the same folder of the
 tag: `surface-material.min.css` and `surface-elements.min.js`
 ([issue 569](https://github.com/chrischeng-c4/surface/issues/569)). The docs
 site has the full files only. A small copy has no indentation and no comments,
-but for the line with the version. Names, rules and code are the same, so the look and
-the behavior are the same too.
+but for the line with the version in the style sheet. The look and the behavior
+are the same.
+
+After `v0.20.0` the small script also has short local names and very long lines
+([issue 616](https://github.com/chrischeng-c4/surface/issues/616)). Its exports
+and all names that a page can use stay: elements, attributes, classes, events,
+properties and methods. To debug, use "Pretty print" in the browser tools, or
+serve `surface-elements.js` of the same tag for that time. See
+[the small script](material-web/web-components.md#the-small-script).
 
 - Serve the small copies to users. Read the full files.
 - A small file can take the place of its full file with no other change. Take
@@ -287,7 +294,8 @@ the behavior are the same too.
 - In Rust the small copies are `COMBINED_MIN_CSS` and `ELEMENTS_MIN_JS`, each
   with its `_HASH`. `COMBINED_CSS` and `ELEMENTS_JS` do not change.
 - Do not edit a small copy. `cargo xtask material-css` writes it from the full
-  file, and `cargo test -p surface-material-html` fails when it is old.
+  file. `cargo test -p surface-material-html` fails when the small style sheet
+  is old, and `cargo test -p xtask` when the small script is.
 
 Use a tag: download the two files and serve them from your own host. Do not
 link the raw links in a page. GitHub sends them as `text/plain` with `nosniff`,
