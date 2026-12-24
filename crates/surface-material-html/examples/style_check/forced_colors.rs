@@ -1385,6 +1385,21 @@ fn rings(f: &mut Family) {
         "#linked .sm-list__action",
         Some("::after"),
     );
+    // Issue 509: the focused cell of a table grid.
+    let grid = TableOptions::new("tg", "Files")
+        .grid(true)
+        .column(TableColumn::new("name", "Name"))
+        .row(TableRow::new("tg-1", [vec![Node::text("Reports")]]));
+    f.page("fc-table-grid", &nodes(table(grid)));
+    ring_in(
+        f,
+        RING,
+        "table-cell",
+        "fc-table-grid",
+        "#tg th",
+        None,
+        "CanvasText",
+    );
 }
 
 /// The ring of a selected part is drawn outside its fill, on the canvas. A
