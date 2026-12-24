@@ -957,6 +957,9 @@ async function main() {
       await open(path);
       if (path.endsWith("buttons.html") || path.endsWith("checkbox.html") || path.endsWith("switch.html") || path.endsWith("tabs.html") || path.endsWith("text-fields.html") || path.endsWith("menus.html") || path.endsWith("dialogs.html") || path.endsWith("icon-buttons.html") || path.endsWith("radio-button.html") || path.endsWith("select.html") || path.endsWith("lists.html") || path.endsWith("cards.html") || path.endsWith("progress-indicators.html") || path === "index.html") await until(`document.querySelector('[data-gpu]').dataset.gpu !== 'loading'`);
       check(`${path} at ${width}: no horizontal scroll`, await noScroll(), await js(`document.documentElement.scrollWidth + ' px: ' + [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > innerWidth + 1 && e.parentElement.getBoundingClientRect().right <= innerWidth + 1).slice(0, 6).map((e) => e.tagName + '.' + e.className + ' ' + Math.round(e.getBoundingClientRect().width)).join(', ')`));
+      // The state cards are pictures: out of the Tab order from the start on.
+      const stops = await js(`[...document.querySelectorAll('.stc :is(button, input, a, select, textarea, [tabindex])')].filter((e) => e.tabIndex !== -1).length`);
+      check(`${path} at ${width}: no state card takes the Tab key on load`, stops === 0, `${stops}`);
       check(`${path} at ${width}: no script error`, errors.length === 0, errors.join("; "));
     }
   }
