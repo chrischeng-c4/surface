@@ -260,6 +260,25 @@ export const tableGridChecks = async ({ check, js, css, send, evaluate, press, m
   is("grid: Enter goes to the item that the application chose", await walk(["Enter"]), ["s2"]);
   is("grid: and it is the one stop of the group", await tabIndexes("s1", "s2"), ["-1", "0"]);
 
+  // The table upgrades before the group, which finds its values already there.
+  await load(cases["grid-plain"].replace(">Report<", `>${inner}<`));
+  await cell(1, 0);
+  is("grid: Tab in a group that is entered leaves the table", await walk(["Enter", "Tab"]), ["s1", "after"]);
+  await load(cases["grid-plain"].replace(">Report<", `>${inner}<`));
+  await evaluate(`document.getElementById("s1").disabled = true; true`);
+  await sleep(30);
+  await evaluate(`document.getElementById("s1").disabled = false; true`);
+  await sleep(30);
+  await cell(1, 0);
+  is("grid: a group has one stop after its first item was disabled for a time", [await walk(["Enter"]), await tabIndexes("s1", "s2")], [["s2"], ["-1", "0"]]);
+
+  // A grid inside a cell of a grid keeps its own values.
+  await load(cases["grid-plain"].replace(">Report<", `>${cases.grid}<`));
+  await evaluate(`document.getElementById("gr-x1").focus(); true`);
+  is("grid in a grid: Tab moves inside a cell of the inner one", await walk(["Tab"]), ["gr-y1"]);
+  await press("Escape");
+  is("grid in a grid: Escape comes back to the inner cell", await evaluate(`document.activeElement === document.getElementById("gr-x1").closest("td")`), true);
+
   // The element starts again on the same table: its own values are not the application's.
   for (const [what, change] of [
     ["the select-all box is replaced", `const old = document.getElementById("gr-select-all"); const box = old.cloneNode(); box.removeAttribute("tabindex"); old.replaceWith(box)`],

@@ -137,7 +137,7 @@ Without this rule these elements lost their behavior when the part was replaced:
 | Tabs | The container, the tab list |
 | Segmented button, button group, toolbar, list | The container |
 | Carousel | The container, the track, the two buttons |
-| Table | The checkbox that selects all rows |
+| Table | The region, the table, the checkbox that selects all rows |
 | Tooltip | The container, the trigger and its control, the popup |
 | Dialog, sheet, drawer | The overlay; also the surface of a dialog and a sheet, and the content of a dialog |
 | Snackbar | The snackbar |

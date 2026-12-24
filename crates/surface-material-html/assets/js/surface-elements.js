@@ -384,7 +384,7 @@ function keepOneTabStop(root, getItems, signal, fallback) {
       usable[0];
     for (const el of items) {
       const value = el === stop ? "0" : "-1";
-      if (el.getAttribute("tabindex") !== value) el.setAttribute("tabindex", value);
+      claimTabIndex(el, value);
       if (el === stop) ROVING_STOPS.add(el);
       else ROVING_STOPS.delete(el);
     }
@@ -1780,6 +1780,10 @@ export class SurfaceTabsElement extends SurfaceElement {
 const GRID_CONTROL =
   "a[href], area[href], button, input:not([type='hidden']), select, textarea, summary, iframe, audio[controls], video[controls], [contenteditable]:not([contenteditable='false']), [tabindex]:not(td, th)";
 
+// An open dialog or popover that the browser closes with Escape. `:is` skips a
+// selector that the browser does not know.
+const NATIVE_LAYER = ":is(:modal, :popover-open):not([popover='manual'])";
+
 /**
  * Whether the control uses the arrow keys itself, so a grid does not stop on it.
  * @param {Element} el
@@ -1810,6 +1814,42 @@ function cellOf(node, table) {
     cell = cell.parentElement?.closest("td, th") ?? null;
   }
   return /** @type {HTMLTableCellElement | null} */ (cell);
+}
+
+// `tabindex` of a cell or control in a grid: as its owner wants it, and as the
+// grid wrote it last. Not on the element, which may start again on the same table.
+/** @type {WeakMap<Element, string | null>} */
+const gridOwned = new WeakMap();
+/** @type {WeakMap<Element, string | null>} */
+const gridWritten = new WeakMap();
+
+/** @param {Element} el The `tabindex` that its owner wants. */
+function ownTabIndex(el) {
+  const have = el.getAttribute("tabindex");
+  return gridWritten.has(el) && have === gridWritten.get(el) ? (gridOwned.get(el) ?? null) : have;
+}
+
+/**
+ * Write the `tabindex` that a widget wants. When a grid around it wrote the same
+ * value, no attribute changes, so the grid gets to know it here.
+ * @param {Element} el
+ * @param {string} value
+ */
+function claimTabIndex(el, value) {
+  if (gridWritten.has(el)) gridOwned.set(el, value);
+  if (el.getAttribute("tabindex") !== value) el.setAttribute("tabindex", value);
+}
+
+/**
+ * @param {Element} el
+ * @param {string | null} value
+ */
+function writeGridTabIndex(el, value) {
+  gridOwned.set(el, ownTabIndex(el));
+  gridWritten.set(el, value);
+  if (el.getAttribute("tabindex") === value) return;
+  if (value === null) el.removeAttribute("tabindex");
+  else el.setAttribute("tabindex", value);
 }
 
 /** @param {HTMLTableElement} table */
@@ -1996,21 +2036,6 @@ export class SurfaceTableElement extends SurfaceElement {
    * @param {AbortSignal} signal
    */
   _bindGrid(wrapper, table, signal) {
-    // `tabindex` as its owner wants it, and as the grid wrote it last.
-    /** @type {WeakMap<Element, string | null>} */
-    const owned = new WeakMap();
-    /** @type {WeakMap<Element, string | null>} */
-    const written = new WeakMap();
-
-    const write = (el, value) => {
-      const have = el.getAttribute("tabindex");
-      if (!written.has(el) || have !== written.get(el)) owned.set(el, have);
-      written.set(el, value);
-      if (have === value) return;
-      if (value === null) el.removeAttribute("tabindex");
-      else el.setAttribute("tabindex", value);
-    };
-
     /** The controls of the cell, without those of a grid inside it. */
     const controlsOf = (cell) =>
       Array.from(cell.querySelectorAll(GRID_CONTROL)).filter(
@@ -2036,11 +2061,32 @@ export class SurfaceTableElement extends SurfaceElement {
     let touched = [];
 
     /**
+     * Keep each `tabindex` that another script wrote, also when it is the value
+     * that is there. `sync` drops the records of its own writes. A grid inside
+     * a cell keeps its own.
+     * @param {MutationRecord[]} records
+     * @returns {boolean} whether there was a change
+     */
+    const note = (records) => {
+      for (const { attributeName, target } of records) {
+        const el = /** @type {Element} */ (target);
+        if (attributeName !== "tabindex" || el.closest(".sm-table[data-sm-grid]") !== wrapper) continue;
+        gridOwned.set(el, el.getAttribute("tabindex"));
+      }
+      return records.length > 0;
+    };
+    const changes = new MutationObserver((records) => {
+      note(records);
+      sync();
+    });
+
+    /**
      * Give the table its one Tab stop. A move of the focus changes only the
      * cells it left and reached, so that a long table does not pay for all of
      * them; `whole` writes each cell, after the table changed.
      */
-    const sync = (focused = document.activeElement, whole = true) => {
+    const sync = (focused = activeIn(this), whole = true) => {
+      if (note(changes.takeRecords())) whole = true;
       if (table.getAttribute("role") !== "grid") table.setAttribute("role", "grid");
       const radios = table.querySelector("tbody [data-sm-row-select] input[type='radio']");
       const many =
@@ -2081,13 +2127,14 @@ export class SurfaceTableElement extends SurfaceElement {
         const target = targetOf(one);
         if (one === stop) writes.push([one, "0"]);
         else if (target === one || one === inside || one === focused) writes.push([one, "-1"]);
-        else if (written.has(one)) writes.push([one, null]);
+        else if (gridWritten.has(one)) writes.push([one, null]);
         for (const control of controlsOf(one)) {
-          if (one === inside) writes.push([control, owned.has(control) ? owned.get(control) : control.getAttribute("tabindex")]);
+          if (one === inside) writes.push([control, ownTabIndex(control)]);
           else writes.push([control, control === stop ? "0" : "-1"]);
         }
       }
-      for (const [el, value] of writes) write(el, value);
+      for (const [el, value] of writes) writeGridTabIndex(el, value);
+      changes.takeRecords();
       touched = /** @type {HTMLTableCellElement[]} */ ([cell, active].filter(Boolean));
     };
 
@@ -2127,9 +2174,10 @@ export class SurfaceTableElement extends SurfaceElement {
         if (!cell) return;
         const { key } = event;
         if (target !== cell && target !== targetOf(cell)) {
-          if (key !== "Escape") return;
+          // A native dialog or popover in the cell closes first.
+          if (key !== "Escape" || cell.querySelector(NATIVE_LAYER)) return;
           event.preventDefault();
-          write(cell, "-1");
+          writeGridTabIndex(cell, "-1");
           cell.focus({ preventScroll: true });
           return;
         }
@@ -2148,7 +2196,7 @@ export class SurfaceTableElement extends SurfaceElement {
         if (key === "Enter") {
           if (target !== cell) return;
           const usable = usableIn(cell);
-          const first = usable.find((el) => owned.get(el) !== "-1") ?? usable[0];
+          const first = usable.find((el) => ownTabIndex(el) !== "-1") ?? usable[0];
           if (!first) return;
           event.preventDefault();
           /** @type {HTMLElement} */ (first).focus();
@@ -2187,27 +2235,19 @@ export class SurfaceTableElement extends SurfaceElement {
       { signal }
     );
 
-    sync();
-    const changes = new MutationObserver((records) => {
-      // The grid's own writes of `tabindex` change nothing.
-      const own = (record) =>
-        record.attributeName === "tabindex" &&
-        written.has(/** @type {Element} */ (record.target)) &&
-        /** @type {Element} */ (record.target).getAttribute("tabindex") ===
-          written.get(/** @type {Element} */ (record.target));
-      if (!records.every(own)) sync();
-    });
     changes.observe(wrapper, {
       subtree: true,
       childList: true,
       attributes: true,
       attributeFilter: ["tabindex", "role", "disabled", "hidden", "aria-disabled", "aria-haspopup", "open"],
     });
+    sync();
     const sizes = typeof ResizeObserver === "function" ? new ResizeObserver(() => sync()) : null;
     sizes?.observe(table);
     signal.addEventListener(
       "abort",
       () => {
+        note(changes.takeRecords());
         changes.disconnect();
         sizes?.disconnect();
       },
@@ -3604,7 +3644,7 @@ export class SurfaceSearchElement extends SurfaceElement {
     if (list) {
       const skipSuggestions = () => {
         for (const el of list.querySelectorAll('[role="option"] :is(a, button)')) {
-          if (el.getAttribute("tabindex") !== "-1") el.setAttribute("tabindex", "-1");
+          claimTabIndex(el, "-1");
         }
       };
       skipSuggestions();
