@@ -591,15 +591,20 @@ record runs of the earlier scripts, which these suites replace (#62).
 
 `surface-e2e` and the Node probes (`elements-js-probe.mjs`,
 `small-assets-probe.mjs`, `material-style-probe.mjs`, `docs-site-probe.mjs`)
-start their own headless Chrome. When one of them gets `SIGINT` or `SIGTERM`
-(issue 603), it does this:
+start their own headless Chrome. When one of them gets `SIGINT`, `SIGTERM` or
+`SIGHUP` (issue 603), it does this. A terminal sends `SIGHUP` when it closes.
 
 1. It closes each browser that it started. A browser that does not end within
    1 second is ended by force.
 2. It waits for the helper processes of that browser, a Node probe 5 seconds at
    most. They end a moment later, and a file that they still write would bring a
    removed folder back. Then it removes the temporary profile folder.
-3. It ends with the usual exit code: 130 for `SIGINT`, 143 for `SIGTERM`.
+3. It ends with the usual exit code: 130 for `SIGINT`, 143 for `SIGTERM`, 129
+   for `SIGHUP`.
+
+After a hangup the terminal is gone, so each write to it fails. That does not
+stop the steps above. `nohup` does not keep such a run alive: the program sets
+its own handler for `SIGHUP`.
 
 It never closes another Chrome. A Node probe knows its browser by the pid.
 `surface-e2e` gets no pid while `jet_bridge` starts the browser, so it looks
@@ -617,10 +622,9 @@ limit, closes its browser but leaves the folder.
 Not covered:
 
 - `SIGKILL`: no program can handle it. A crash of the machine is the same.
-- `SIGHUP`, which a terminal sends when it closes.
 - A signal to `cargo xtask web e2e` or to `node --test` alone. The program that
   they started goes on, and closes its browser at its own end. Ctrl-C in a
-  terminal reaches all of them.
+  terminal, and closing the terminal, reach all of them.
 - The folder `com.google.Chrome.*` that Chrome on a Mac makes for its socket at
   each start and often leaves. It holds no profile.
 
@@ -646,10 +650,11 @@ also close the Chrome that you work in.
 
 | Test | What it shows |
 | --- | --- |
-| `scripts/lib/stopped.test.mjs` | Each probe gets each signal while its browser starts and while it runs. Also a signal inside the launch, and a helper process that writes after the end of the browser |
-| `e2e/tests/stopped.rs` | The same for `surface-e2e`, with and without the `jet-bridge` program |
+| `scripts/lib/stopped.test.mjs` | Each probe gets each signal while its browser starts and while it runs. Also a signal inside the launch, a helper process that writes after the end of the browser, and a terminal that closes |
+| `e2e/tests/stopped.rs` | The same for `surface-e2e`, with and without the `jet-bridge` program, and a closed output |
 
 Both use a stand-in for Chrome, so they need no browser and run in CI.
+`scripts/lib/hangup.py` gives them a real terminal that closes.
 
 ### Shards in CI
 
