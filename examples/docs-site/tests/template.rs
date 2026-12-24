@@ -145,13 +145,15 @@ fn the_option_tables_come_from_the_source() {
             "on_change",
             "density",
             "data_attrs",
+            "live_checked",
+            "live_disabled",
             "checked",
             "indeterminate",
             "data",
         ]
     );
     let button = section(page(&site, "components/buttons.html"), "opts");
-    assert_eq!(first_cells(button).len(), 19);
+    assert_eq!(first_cells(button).len(), 20);
     // A doc comment of the source, and a note of the docs.
     assert!(button.contains("Toggle state"));
     assert!(button.contains("Must contain the visible label"));

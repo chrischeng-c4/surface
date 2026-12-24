@@ -6,6 +6,7 @@ use surface_material_tokens::{Density, MaterialSymbol};
 
 use crate::host::Host;
 use crate::icon::{icon_node, IconSource};
+use crate::live::{first, Bindings, Live, SupportOptions};
 use crate::node::{is_valid_id, Element, Event, Node};
 
 // ---------------------------------------------------------------------------
@@ -28,6 +29,10 @@ pub struct SwitchOptions<'a, H: Host> {
     pub on_change: Option<H::Handler>,
     pub density: Option<Density>,
     pub data_attrs: Vec<(Cow<'static, str>, Cow<'static, str>)>,
+    /// A `checked` that follows a value of the host. It wins over the fixed one.
+    pub live_checked: Option<Live<bool>>,
+    /// A `disabled` that follows a value of the host. It wins over the fixed one.
+    pub live_disabled: Option<Live<bool>>,
 }
 
 impl<'a, H: Host> SwitchOptions<'a, H> {
@@ -46,6 +51,8 @@ impl<'a, H: Host> SwitchOptions<'a, H> {
             on_change: None,
             density: None,
             data_attrs: Vec::new(),
+            live_checked: None,
+            live_disabled: None,
         }
     }
 
@@ -101,6 +108,18 @@ impl<'a, H: Host> SwitchOptions<'a, H> {
         self
     }
 
+    /// A `checked` that follows a value of the host. It wins over the fixed one.
+    pub fn live_checked(mut self, checked: Live<bool>) -> Self {
+        self.live_checked = Some(checked);
+        self
+    }
+
+    /// A `disabled` that follows a value of the host. It wins over the fixed one.
+    pub fn live_disabled(mut self, disabled: Live<bool>) -> Self {
+        self.live_disabled = Some(disabled);
+        self
+    }
+
     pub fn density(mut self, density: Density) -> Self {
         self.density = Some(density);
         self
@@ -126,17 +145,29 @@ pub fn switch<H: Host>(options: SwitchOptions<'_, H>) -> Option<Node<H>> {
         return None;
     }
 
+    let live_checked = options.live_checked.as_ref();
+    let live_disabled = options.live_disabled.as_ref();
+    let checked = first(live_checked, options.checked);
+    let disabled = first(live_disabled, options.disabled);
+
     let support_text = options.supporting_text.filter(|s| !s.is_empty());
     let support_id = support_text.map(|_| format!("{}-support", options.id));
     let has_icons = options.checked_icon.is_some() || options.unchecked_icon.is_some();
 
     let mut root_classes = vec!["sm-switch"];
-    if options.disabled {
+    if disabled {
         root_classes.push("sm-switch--disabled");
     }
     if has_icons {
         root_classes.push("sm-switch--with-icons");
     }
+
+    let mut root_bindings = Bindings::new();
+    root_bindings.class("sm-switch--disabled", live_disabled);
+
+    let mut input_bindings = Bindings::new();
+    input_bindings.checked(live_checked);
+    input_bindings.flag("disabled", live_disabled);
 
     let mut input = Element::new("input");
     input.push_attr("id", options.id.to_owned());
@@ -146,13 +177,13 @@ pub fn switch<H: Host>(options: SwitchOptions<'_, H>) -> Option<Node<H>> {
     input.push_attr("name", options.name.to_owned());
     input.push_attr("value", options.value.to_owned());
 
-    if options.checked {
+    if checked {
         input.push_flag("checked", true);
     }
     if options.required {
         input.push_flag("required", true);
     }
-    if options.disabled {
+    if disabled {
         input.push_flag("disabled", true);
     }
     if let Some(ref id) = support_id {
@@ -180,7 +211,7 @@ pub fn switch<H: Host>(options: SwitchOptions<'_, H>) -> Option<Node<H>> {
 
     let control = Element::new("span")
         .attr("class", "sm-switch__control")
-        .child(input.into_node())
+        .child(input_bindings.bind(input))
         .child(track.into_node());
 
     let label = Element::new("label")
@@ -211,7 +242,7 @@ pub fn switch<H: Host>(options: SwitchOptions<'_, H>) -> Option<Node<H>> {
     Some(
         Element::new("surface-switch")
             .attr("class", "sm-switch-host")
-            .child(root.into_node())
+            .child(root_bindings.bind(root))
             .into_node(),
     )
 }
@@ -276,6 +307,10 @@ pub struct RadioOptions<'a, H: Host> {
     pub on_change: Option<H::Handler>,
     pub density: Option<Density>,
     pub data_attrs: Vec<(Cow<'static, str>, Cow<'static, str>)>,
+    /// A `checked` that follows a value of the host. It wins over the fixed one.
+    pub live_checked: Option<Live<bool>>,
+    /// A `disabled` that follows a value of the host. It wins over the fixed one.
+    pub live_disabled: Option<Live<bool>>,
 }
 
 impl<'a, H: Host> RadioOptions<'a, H> {
@@ -292,6 +327,8 @@ impl<'a, H: Host> RadioOptions<'a, H> {
             on_change: None,
             density: None,
             data_attrs: Vec::new(),
+            live_checked: None,
+            live_disabled: None,
         }
     }
 
@@ -317,6 +354,18 @@ impl<'a, H: Host> RadioOptions<'a, H> {
 
     pub fn on_change(mut self, handler: H::Handler) -> Self {
         self.on_change = Some(handler);
+        self
+    }
+
+    /// A `checked` that follows a value of the host. It wins over the fixed one.
+    pub fn live_checked(mut self, checked: Live<bool>) -> Self {
+        self.live_checked = Some(checked);
+        self
+    }
+
+    /// A `disabled` that follows a value of the host. It wins over the fixed one.
+    pub fn live_disabled(mut self, disabled: Live<bool>) -> Self {
+        self.live_disabled = Some(disabled);
         self
     }
 
@@ -354,7 +403,9 @@ pub fn radio<H: Host>(options: RadioOptions<'_, H>) -> Option<Node<H>> {
         options.value,
         options.label,
         options.checked,
+        options.live_checked,
         options.disabled,
+        options.live_disabled,
         options.required,
         options.supporting_text,
         options.on_change,
@@ -533,7 +584,9 @@ pub fn radio_group<H: Host>(options: RadioGroupOptions<'_, H>) -> Option<Node<H>
             opt.value,
             opt.label,
             checked,
+            None,
             item_disabled,
+            None,
             item_required,
             opt.supporting_text,
             None,
@@ -564,13 +617,20 @@ fn build_radio_node<H: Host>(
     value: &str,
     label: &str,
     checked: bool,
+    live_checked: Option<Live<bool>>,
     disabled: bool,
+    live_disabled: Option<Live<bool>>,
     required: bool,
     supporting_text: Option<&str>,
     on_change: Option<H::Handler>,
     density: Option<Density>,
     data_attrs: Vec<(Cow<'static, str>, Cow<'static, str>)>,
 ) -> Option<Node<H>> {
+    let live_checked = live_checked.as_ref();
+    let live_disabled = live_disabled.as_ref();
+    let checked = first(live_checked, checked);
+    let disabled = first(live_disabled, disabled);
+
     let support_text = supporting_text.filter(|s| !s.is_empty());
     let support_id = support_text.map(|_| format!("{id}-support"));
 
@@ -578,6 +638,13 @@ fn build_radio_node<H: Host>(
     if disabled {
         root_classes.push("sm-radio--disabled");
     }
+
+    let mut root_bindings = Bindings::new();
+    root_bindings.class("sm-radio--disabled", live_disabled);
+
+    let mut input_bindings = Bindings::new();
+    input_bindings.checked(live_checked);
+    input_bindings.flag("disabled", live_disabled);
 
     let mut input = Element::new("input");
     input.push_attr("id", id.to_owned());
@@ -613,7 +680,7 @@ fn build_radio_node<H: Host>(
 
     let control = Element::new("span")
         .attr("class", "sm-radio__control")
-        .child(input.into_node())
+        .child(input_bindings.bind(input))
         .child(circle.into_node());
 
     let label_el = Element::new("label")
@@ -644,7 +711,7 @@ fn build_radio_node<H: Host>(
     Some(
         Element::new("surface-radio")
             .attr("class", "sm-radio-host")
-            .child(root.into_node())
+            .child(root_bindings.bind(root))
             .into_node(),
     )
 }
@@ -725,6 +792,10 @@ pub struct SelectOptions<'a, H: Host> {
     pub on_change: Option<H::Handler>,
     pub density: Option<Density>,
     pub data_attrs: Vec<(Cow<'static, str>, Cow<'static, str>)>,
+    /// A `disabled` that follows a value of the host. It wins over the fixed one.
+    pub live_disabled: Option<Live<bool>>,
+    /// An `error` that follows a value of the host. It wins over the fixed one.
+    pub live_error: Option<Live<Option<String>>>,
 }
 
 impl<'a, H: Host> SelectOptions<'a, H> {
@@ -745,6 +816,8 @@ impl<'a, H: Host> SelectOptions<'a, H> {
             on_change: None,
             density: None,
             data_attrs: Vec::new(),
+            live_disabled: None,
+            live_error: None,
         }
     }
 
@@ -827,6 +900,18 @@ impl<'a, H: Host> SelectOptions<'a, H> {
         self
     }
 
+    /// A `disabled` that follows a value of the host. It wins over the fixed one.
+    pub fn live_disabled(mut self, disabled: Live<bool>) -> Self {
+        self.live_disabled = Some(disabled);
+        self
+    }
+
+    /// An `error` that follows a value of the host. It wins over the fixed one.
+    pub fn live_error(mut self, error: Live<Option<String>>) -> Self {
+        self.live_error = Some(error);
+        self
+    }
+
     pub fn density(mut self, density: Density) -> Self {
         self.density = Some(density);
         self
@@ -853,22 +938,37 @@ pub fn select<H: Host>(options: SelectOptions<'_, H>) -> Option<Node<H>> {
         return None;
     }
 
-    let active_error = if options.disabled {
-        None
-    } else {
-        options.error.filter(|s| !s.trim().is_empty())
-    };
-    let support_text = active_error.or_else(|| options.supporting_text.filter(|s| !s.is_empty()));
-    let has_error = active_error.is_some();
-    let support_id = support_text.map(|_| format!("{}-support", options.id));
+    let live_disabled = options.live_disabled.as_ref();
+    let disabled = first(live_disabled, options.disabled);
+    let support = SupportOptions {
+        disabled: options.disabled,
+        live_disabled,
+        error: options.error.map(Cow::Borrowed),
+        live_error: options.live_error.as_ref(),
+        supporting_text: options.supporting_text,
+        live_supporting_text: None,
+    }
+    .resolve();
+    let has_error = support.has_error;
+    let support_id = support
+        .has_line()
+        .then(|| format!("{}-support", options.id));
 
     let mut root_classes = vec!["sm-select", options.appearance.class_name()];
     if has_error {
         root_classes.push("sm-select--error");
     }
-    if options.disabled {
+    if disabled {
         root_classes.push("sm-select--disabled");
     }
+
+    let mut root_bindings = Bindings::new();
+    root_bindings.class("sm-select--error", support.live_error.as_ref());
+    root_bindings.class("sm-select--disabled", live_disabled);
+
+    let mut select_bindings = Bindings::new();
+    select_bindings.flag("disabled", live_disabled);
+    select_bindings.flag("aria-invalid", support.live_error.as_ref());
 
     let mut select_el = Element::new("select");
     select_el.push_attr("id", options.id.to_owned());
@@ -877,7 +977,7 @@ pub fn select<H: Host>(options: SelectOptions<'_, H>) -> Option<Node<H>> {
     if options.required {
         select_el.push_flag("required", true);
     }
-    if options.disabled {
+    if disabled {
         select_el.push_flag("disabled", true);
     }
     if has_error {
@@ -935,7 +1035,7 @@ pub fn select<H: Host>(options: SelectOptions<'_, H>) -> Option<Node<H>> {
                 .into_node(),
         );
     }
-    face.push_child(select_el.into_node());
+    face.push_child(select_bindings.bind(select_el));
     face.push_child(
         Element::new("label")
             .attr("class", "sm-select__label")
@@ -973,25 +1073,17 @@ pub fn select<H: Host>(options: SelectOptions<'_, H>) -> Option<Node<H>> {
     root.push_data_attrs(options.data_attrs)?;
     root.push_child(face.into_node());
 
-    if let (Some(text), Some(id)) = (support_text, support_id) {
-        root.push_child(
-            Element::new("div")
-                .attr("class", "sm-select__below")
-                .child(
-                    Element::new("p")
-                        .attr("id", id)
-                        .attr("class", "sm-select__support")
-                        .text(text.to_owned())
-                        .into_node(),
-                )
-                .into_node(),
-        );
+    if let Some(id) = support_id {
+        let below = Element::new("div")
+            .attr("class", "sm-select__below")
+            .child(support.line(id, "sm-select__support"));
+        root.push_child(support.hide(below));
     }
 
     Some(
         Element::new("surface-select")
             .attr("class", "sm-select-host")
-            .child(root.into_node())
+            .child(root_bindings.bind(root))
             .into_node(),
     )
 }

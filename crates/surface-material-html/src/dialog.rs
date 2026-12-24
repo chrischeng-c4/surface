@@ -6,6 +6,7 @@ use surface_material_tokens::Density;
 
 use crate::host::Host;
 use crate::icon::{icon_node, IconSource};
+use crate::live::{first, Bindings, Live};
 use crate::node::{is_valid_id, Element, Event, Node};
 
 /// Options for a Material 3 HTML dialog (`<surface-dialog>`).
@@ -22,6 +23,8 @@ pub struct DialogOptions<'a, H: Host> {
     pub on_close: Option<H::Handler>,
     pub density: Option<Density>,
     pub data_attrs: Vec<(Cow<'static, str>, Cow<'static, str>)>,
+    /// An `open` that follows a value of the host. It wins over the fixed one.
+    pub live_open: Option<Live<bool>>,
 }
 
 impl<'a, H: Host> DialogOptions<'a, H> {
@@ -38,6 +41,7 @@ impl<'a, H: Host> DialogOptions<'a, H> {
             on_close: None,
             density: None,
             data_attrs: Vec::new(),
+            live_open: None,
         }
     }
 
@@ -81,6 +85,12 @@ impl<'a, H: Host> DialogOptions<'a, H> {
         self
     }
 
+    /// An `open` that follows a value of the host. It wins over the fixed one.
+    pub fn live_open(mut self, open: Live<bool>) -> Self {
+        self.live_open = Some(open);
+        self
+    }
+
     pub fn density(mut self, density: Density) -> Self {
         self.density = Some(density);
         self
@@ -120,9 +130,11 @@ pub fn dialog<H: Host>(options: DialogOptions<'_, H>) -> Option<Node<H>> {
     if let Some(ref sid) = supporting_id {
         dialog_el.push_attr("aria-describedby", sid.clone());
     }
-    if options.open {
+    if first(options.live_open.as_ref(), options.open) {
         dialog_el.push_flag("open", true);
     }
+    let mut bindings = Bindings::new();
+    bindings.flag("open", options.live_open.as_ref());
     if !options.close_on_backdrop {
         dialog_el.push_flag("data-sm-close-on-backdrop", false);
     }
@@ -202,7 +214,7 @@ pub fn dialog<H: Host>(options: DialogOptions<'_, H>) -> Option<Node<H>> {
         Element::new("surface-dialog")
             .attr("class", "sm-dialog-host")
             .attr("data-sm-dialog-id", options.id.to_owned())
-            .child(dialog_el.into_node())
+            .child(bindings.bind(dialog_el))
             .into_node(),
     )
 }
