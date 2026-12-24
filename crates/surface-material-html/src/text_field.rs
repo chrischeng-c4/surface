@@ -1,6 +1,8 @@
 //! Material 3 Outlined and Filled HTML text field components.
 
 use std::borrow::Cow;
+use std::fmt;
+use std::hash::{Hash, Hasher};
 
 use surface_material_tokens::Density;
 use unicode_segmentation::UnicodeSegmentation;
@@ -122,11 +124,14 @@ impl<'a> TextFieldAdornments<'a> {
 ///
 /// The limit is soft: no HTML `maxlength` attribute is written because browsers
 /// count UTF-16 code units instead of grapheme clusters.
+///
+/// Only a page that makes this value gets the code that counts.
 #[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TextFieldCounterOptions<'a> {
     pub max_graphemes: usize,
     pub over_limit_error: Option<&'a str>,
+    work: CounterWork,
 }
 
 impl<'a> TextFieldCounterOptions<'a> {
@@ -134,12 +139,101 @@ impl<'a> TextFieldCounterOptions<'a> {
         Self {
             max_graphemes,
             over_limit_error: None,
+            work: CounterWork(count_field),
         }
     }
 
     pub const fn over_limit_error(mut self, message: &'a str) -> Self {
         self.over_limit_error = Some(message);
         self
+    }
+}
+
+impl fmt::Debug for TextFieldCounterOptions<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TextFieldCounterOptions")
+            .field("max_graphemes", &self.max_graphemes)
+            .field("over_limit_error", &self.over_limit_error)
+            .finish()
+    }
+}
+
+/// The work of a counter, [`count_field`] in every value.
+///
+/// `text_field` calls the counter through this pointer only. A page that never
+/// makes a counter names [`count_field`] nowhere, so the linker drops it, and
+/// with it the tables of `unicode-segmentation`. A direct call from
+/// `text_field` would keep them on every page: the counter is an option at run
+/// time.
+#[derive(Clone, Copy)]
+struct CounterWork(for<'m> fn(CounterInput<'_, 'm>) -> Counted<'m>);
+
+// Every value holds the same function, and the address of a function is not a
+// stable identity, so two of these are always equal and hash to nothing.
+impl PartialEq for CounterWork {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for CounterWork {}
+
+impl Hash for CounterWork {
+    fn hash<H: Hasher>(&self, _: &mut H) {}
+}
+
+/// What the counter reads from its field.
+struct CounterInput<'a, 'm> {
+    max: usize,
+    over_limit_error: Option<&'m str>,
+    /// The value in the HTML: empty for a password.
+    value: &'a str,
+    live_value: Option<&'a Live<String>>,
+    error: Option<&'a str>,
+    live_error: Option<&'a Live<Option<String>>>,
+    disabled: bool,
+}
+
+/// What the counter adds to its field. It borrows the message only.
+struct Counted<'m> {
+    /// The class of the field while it is over the limit.
+    root_class: Option<&'static str>,
+    /// The error from the counter, for a field with no error of its own.
+    error: Option<&'m str>,
+    /// An error that follows the host, in place of the one of the field.
+    live_error: Option<Live<Option<String>>>,
+    line_class: &'static str,
+    limit: String,
+    text: String,
+}
+
+fn count_field<'m>(input: CounterInput<'_, 'm>) -> Counted<'m> {
+    let count = input.value.graphemes(true).count();
+    // A disabled field is never over the limit.
+    let exceeded = !input.disabled && count > input.max;
+    let message = input.over_limit_error.filter(|s| !s.trim().is_empty());
+    let live_error = match message {
+        Some(message) if input.live_value.is_some() || input.live_error.is_some() => {
+            Some(live_field_error(
+                (input.error, input.live_error),
+                (input.value, input.live_value),
+                (input.max, message),
+            ))
+        }
+        _ => None,
+    };
+    Counted {
+        root_class: exceeded.then_some("sm-text-field--over-limit"),
+        // Also while the field is disabled: it can become enabled later.
+        error: message.filter(|_| count > input.max),
+        live_error,
+        line_class: if exceeded {
+            "sm-text-field__count sm-text-field__count--error"
+        } else {
+            "sm-text-field__count"
+        },
+        limit: input.max.to_string(),
+        text: format!("{count}/{}", input.max),
     }
 }
 
@@ -403,32 +497,25 @@ pub fn text_field<H: Host>(options: TextFieldOptions<'_, H>) -> Option<Node<H>> 
         None => Cow::Borrowed(options.value),
     };
 
-    let counter_state = options.counter.map(|counter| {
-        let count = rendered_value.graphemes(true).count();
-        let exceeded = !disabled && count > counter.max_graphemes;
-        (counter, count, exceeded)
+    let counted = options.counter.map(|counter| {
+        (counter.work.0)(CounterInput {
+            max: counter.max_graphemes,
+            over_limit_error: counter.over_limit_error,
+            value: &rendered_value,
+            live_value,
+            error: options.error,
+            live_error: options.live_error.as_ref(),
+            disabled,
+        })
     });
-
-    let over_limit = options.counter.and_then(|counter| {
-        let message = counter.over_limit_error?;
-        (!message.trim().is_empty()).then_some((counter.max_graphemes, message))
-    });
-    let live_error = match over_limit {
-        Some((max, message)) if live_value.is_some() || options.live_error.is_some() => {
-            Some(live_field_error(
-                (options.error, options.live_error.as_ref()),
-                (&rendered_value, live_value),
-                (max, message),
-            ))
-        }
-        _ => options.live_error.clone(),
-    };
-    // Also while the field is disabled: it can become enabled later.
-    let error = options.error.filter(|s| !s.trim().is_empty()).or_else(|| {
-        let (counter, count, _) = counter_state?;
-        let (_, message) = over_limit?;
-        (count > counter.max_graphemes).then_some(message)
-    });
+    let live_error = counted
+        .as_ref()
+        .and_then(|counted| counted.live_error.clone())
+        .or_else(|| options.live_error.clone());
+    let error = options
+        .error
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| counted.as_ref()?.error);
     // Disabled fields show no error and are never invalid.
     let support = SupportOptions {
         disabled: fixed_disabled,
@@ -456,7 +543,7 @@ pub fn text_field<H: Host>(options: TextFieldOptions<'_, H>) -> Option<Node<H>> 
         .as_ref()
         .filter(|a| !a.visual.is_empty())
         .map(|_| format!("{}-suffix", options.id));
-    let count_id = counter_state.map(|_| format!("{}-count", options.id));
+    let count_id = counted.as_ref().map(|_| format!("{}-count", options.id));
 
     // Order per docs/material-web/text-field.md: support, prefix, suffix, count.
     let mut described_by = Vec::new();
@@ -488,8 +575,8 @@ pub fn text_field<H: Host>(options: TextFieldOptions<'_, H>) -> Option<Node<H>> 
     if disabled {
         root_classes.push("sm-text-field--disabled");
     }
-    if counter_state.is_some_and(|(_, _, exceeded)| exceeded) {
-        root_classes.push("sm-text-field--over-limit");
+    if let Some(class) = counted.as_ref().and_then(|counted| counted.root_class) {
+        root_classes.push(class);
     }
 
     // The text and the classes of the counter belong to the script: it knows what
@@ -627,28 +714,21 @@ pub fn text_field<H: Host>(options: TextFieldOptions<'_, H>) -> Option<Node<H>> 
     root.push_data_attrs(options.data_attrs)?;
     root.push_child(face.into_node());
 
-    if support.has_line() || counter_state.is_some() {
+    if support.has_line() || counted.is_some() {
         let mut below = Element::new("div").attr("class", "sm-text-field__below");
         if let Some(id) = support_id {
             below.push_child(support.line(id, "sm-text-field__support"));
         }
-        if let (Some((counter, count, exceeded)), Some(id)) = (counter_state, count_id) {
-            let class = if exceeded {
-                "sm-text-field__count sm-text-field__count--error"
-            } else {
-                "sm-text-field__count"
-            };
+        // The counter is always there. Without it an empty row takes no space.
+        root.push_child(if let (Some(counted), Some(id)) = (counted, count_id) {
             below.push_child(
                 Element::new("p")
                     .attr("id", id)
-                    .attr("class", class)
-                    .attr("data-sm-counter", counter.max_graphemes.to_string())
-                    .text(format!("{count}/{}", counter.max_graphemes))
+                    .attr("class", counted.line_class)
+                    .attr("data-sm-counter", counted.limit)
+                    .text(counted.text)
                     .into_node(),
             );
-        }
-        // The counter is always there. Without it an empty row takes no space.
-        root.push_child(if counter_state.is_some() {
             below.into_node()
         } else {
             support.hide(below)
