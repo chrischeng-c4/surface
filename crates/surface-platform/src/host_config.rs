@@ -210,7 +210,8 @@ impl<M> HostConfig<M> {
     ///
     /// `report` runs on the window's thread and holds up the window, so it must
     /// return quickly: send the values to another thread. A panic in it ends
-    /// the event loop. It may borrow the runtime.
+    /// the event loop. It must be `Send`, so that `HostConfig` stays `Send` and
+    /// `Sync` on Linux and Windows.
     ///
     /// Native hosts only. It does not exist on wasm32, where the browser paces
     /// the frames.
@@ -218,7 +219,7 @@ impl<M> HostConfig<M> {
     pub fn with_late_frames(
         mut self,
         limit: std::time::Duration,
-        report: impl Fn(crate::LateFrame) + 'static,
+        report: impl Fn(crate::LateFrame) + Send + 'static,
     ) -> Self {
         self.late_frames = Some(crate::late_frames::LateFrames::new(limit, report));
         self

@@ -1,7 +1,7 @@
 //! Tells the application when a frame was shown late, or is still not shown
 //! (issue 614). See "When a frame is late" in `docs/architecture.md`.
 use std::{
-    sync::Arc,
+    sync::{Arc, Mutex, PoisonError},
     time::{Duration, Instant},
 };
 
@@ -223,15 +223,17 @@ impl Wanted {
 /// holds no lock and borrows no runtime when it calls this.
 pub(crate) struct LateFrames {
     limit: Duration,
-    report: Box<dyn Fn(LateFrame)>,
+    /// The mutex is never locked: `get_mut` needs no lock. It only keeps this,
+    /// and `HostConfig` on Linux and Windows, `Sync`.
+    report: Mutex<Box<dyn Fn(LateFrame) + Send>>,
     frame: Option<Wanted>,
 }
 
 impl LateFrames {
-    pub(crate) fn new(limit: Duration, report: impl Fn(LateFrame) + 'static) -> Self {
+    pub(crate) fn new(limit: Duration, report: impl Fn(LateFrame) + Send + 'static) -> Self {
         Self {
             limit,
-            report: Box::new(report),
+            report: Mutex::new(Box::new(report)),
             frame: None,
         }
     }
@@ -256,6 +258,11 @@ impl LateFrames {
         });
     }
 
+    fn tell(&mut self, late: LateFrame) {
+        let report = self.report.get_mut();
+        report.unwrap_or_else(PoisonError::into_inner)(late);
+    }
+
     /// The window was hidden or covered. The next redraw starts a new frame.
     pub(crate) fn forget(&mut self) {
         self.frame = None;
@@ -275,7 +282,7 @@ impl LateFrames {
         // The loop has no turn at `STILL` while this thread is blocked.
         let late = took >= STILL || took > self.limit;
         if late && !now.slept_since(&frame.since) && visible() {
-            (self.report)(frame.report(Some(now.at), waits()));
+            self.tell(frame.report(Some(now.at), waits()));
         }
     }
 
@@ -310,7 +317,7 @@ impl LateFrames {
         }
         frame.told = true;
         let report = frame.report(None, waits());
-        (self.report)(report);
+        self.tell(report);
         None
     }
 }
