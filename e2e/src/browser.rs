@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::keys::{self, Chord};
+use crate::stop::Folder;
 
 /// Default wait, as Playwright's `waitForFunction`.
 pub const WAIT: Duration = Duration::from_secs(30);
@@ -28,6 +29,8 @@ pub struct Chrome {
     drain: tokio::task::JoinHandle<()>,
     pub version: String,
     pub executable: PathBuf,
+    /// Closes the browser if `close` did not run, and removes its profile.
+    _profile: Folder,
 }
 
 impl Chrome {
@@ -37,7 +40,11 @@ impl Chrome {
             None => BrowserLauncher::find_system_chrome()
                 .context("no Chrome found; pass --chrome or set SURFACE_CHROME")?,
         };
+        // Before the launch, so that it also ends a browser that has started
+        // when the launch fails or a signal stops the run.
+        let profile = Folder::new("e2e-chrome")?;
         let options = LaunchOptions {
+            user_data_dir: Some(profile.path().to_path_buf()),
             executable: Some(executable.clone()),
             headless: true,
             args,
@@ -75,6 +82,7 @@ impl Chrome {
             drain,
             version,
             executable,
+            _profile: profile,
         })
     }
 

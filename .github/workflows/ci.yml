@@ -88,10 +88,10 @@ jobs:
         run: |
           node scripts/small-assets-probe.mjs
           node scripts/elements-js-probe.mjs crates/surface-material-html/assets/js/surface-elements.min.js crates/surface-material-html/assets/css/surface-material.min.css
-      - name: Test the browser driver of the probes (issue 595)
+      - name: Test the browser driver of the probes (issues 595, 603 and 608)
         # It needs no Chrome. Run it too when a check above failed.
         if: ${{ !cancelled() }}
-        run: node --test scripts/lib/cdp.test.mjs
+        run: node --test scripts/lib/cdp.test.mjs scripts/lib/docs-site-probe.test.mjs scripts/lib/stopped.test.mjs
       # Two steps, each inside the time limit of one run of the runner. Each
       # has its own folder, and the artifacts upload holds both.
       - name: Run HTML computed style check, all but forced colors (issue 505)

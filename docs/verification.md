@@ -587,6 +587,85 @@ a case fails, skips a step, runs no check, or when no case runs.
 The rows above that name `node scripts/*.mjs` or `scripts/bridge-e2e.py`
 record runs of the earlier scripts, which these suites replace (#62).
 
+### A run that is stopped
+
+`surface-e2e` and the Node probes (`elements-js-probe.mjs`,
+`small-assets-probe.mjs`, `material-style-probe.mjs`, `docs-site-probe.mjs`)
+start their own headless Chrome. When one of them gets `SIGINT`, `SIGTERM` or
+`SIGHUP` (issue 603), it does this. A terminal sends `SIGHUP` when it closes.
+
+1. It closes each browser that it started. A browser that does not end within
+   1 second is ended by force.
+2. It waits for the helper processes of that browser, a Node probe 5 seconds at
+   most. They end a moment later, and a file that they still write would bring a
+   removed folder back. Then it removes the temporary profile folder.
+3. It ends with the usual exit code: 130 for `SIGINT`, 143 for `SIGTERM`, 129
+   for `SIGHUP`.
+
+A further signal during these steps, as when Ctrl-C is pressed twice, does not
+stop them. `surface-e2e` runs `ps` and `kill` for step 1, so it starts them in a
+process group of their own. A signal can still end one of them while it starts
+(on macOS the group is set only once the program is loaded); then it runs again,
+for 1 second at most. When `ps` does not succeed, `surface-e2e` does not take
+that as "no browser is left": it says that the folder is left.
+
+After a hangup the terminal is gone, so each write to it fails. That does not
+stop the steps above. A failed write never changes how a run ends, also not when
+the reader of a pipe has ended: the run goes on, without its output. `nohup`
+does not keep such a run alive: `surface-e2e` sets its own handler for
+`SIGHUP`, and Node sets `SIGHUP` back to its default when it starts.
+
+It never closes another Chrome. A Node probe knows its browser by the pid.
+`surface-e2e` gets no pid while `jet_bridge` starts the browser, so it looks
+for the processes whose command line has `--user-data-dir` with its own profile
+folder. No program looks for a browser by its name.
+
+`surface-e2e` makes the folder itself. `jet_bridge` makes one too when it gets
+none, but does not remove it. For `bridge-web`, where the `jet-bridge` program
+starts Chrome, `surface-e2e` gives that program its own folder as `TMPDIR`.
+
+A run that is not stopped removes the profile folder too, also when a check
+fails. One exception: a Node probe that breaks off, for example at its own time
+limit, closes its browser but leaves the folder.
+
+Not covered:
+
+- `SIGKILL`: no program can handle it. A crash of the machine is the same.
+- `SIGQUIT`, which `Ctrl-\` sends: it is not handled.
+- A signal to `cargo xtask web e2e` or to `node --test` alone. The program that
+  they started goes on, and closes its browser at its own end. Ctrl-C in a
+  terminal, and closing the terminal, reach all of them.
+- The folder `com.google.Chrome.*` that Chrome on a Mac makes for its socket at
+  each start and often leaves. It holds no profile.
+
+To find what is left, look for the profile folders of the table below:
+
+```sh
+ps -axww -o pid=,ppid=,etime=,args= | grep -E -- '--user-data-dir=[^ ]*/surface-(e2e-chrome|bridge-web|elements-probe|lock-probe|small-assets|style-probe|docs-probe)-' | grep -v -- '--type='
+```
+
+A line with 1 as its second number has lost its parent. A line with another
+number there can belong to a run that is still going on. Close a browser by its
+pid, `kill <pid>`, then remove its folder. Do not use `pkill` or `killall`: they
+also close the Chrome that you work in.
+
+| Folder in the temporary folder | Program |
+| --- | --- |
+| `surface-e2e-chrome-*` | `surface-e2e`, all suites but `bridge-web` |
+| `surface-bridge-web-*` | `surface-e2e`, suite `bridge-web` |
+| `surface-elements-probe-*`, `surface-lock-probe-*` | `elements-js-probe.mjs` |
+| `surface-small-assets-*` | `small-assets-probe.mjs` |
+| `surface-style-probe-*` | `material-style-probe.mjs` |
+| `surface-docs-probe-*` | `docs-site-probe.mjs` |
+
+| Test | What it shows |
+| --- | --- |
+| `scripts/lib/stopped.test.mjs` | Each probe gets each signal while its browser starts and while it runs. Also a signal inside the launch, a helper process that writes after the end of the browser, and a terminal that closes |
+| `e2e/tests/stopped.rs` | The same for `surface-e2e`, with and without the `jet-bridge` program, a closed output, further signals to the process group, and a `ps` or `kill` that a signal ends or that fails |
+
+Both use a stand-in for Chrome, so they need no browser and run in CI.
+`scripts/lib/hangup.py` gives them a real terminal that closes.
+
 ### Shards in CI
 
 The `material` suite takes about 36 minutes on a CI runner, which has no GPU.
@@ -757,8 +836,8 @@ Both stay.
 | --- | --- | --- |
 | Fixtures and expected values | `crates/surface-material-html/examples/style_check/` | A Rust example. It builds each case with the public builders and writes one HTML file for each page and `cases.json`. Numbers come from `surface-material-tokens` |
 | Family list | `main.rs` in that folder, one module per family | A new family is one new module and one line in the list. `case.rs` holds the types, `snackbar.rs` is the example. `shared.rs` uses the pages of the others, so it is last |
-| Browser driver | `scripts/lib/cdp.mjs` | The Chrome launch, DevTools calls, trusted keys, mouse and `check` helper, moved out of `elements-js-probe.mjs`. That probe imports it; its checks do not change |
-| Browser driver tests | `scripts/lib/cdp.test.mjs` | Run with `node --test`. They need no Chrome: a stand-in answers for the protocol. See [A page that navigates during a wait](#a-page-that-navigates-during-a-wait) |
+| Browser driver | `scripts/lib/cdp.mjs` | The Chrome launch, DevTools calls, trusted keys, mouse and `check` helper, moved out of `elements-js-probe.mjs`. That probe imports it; its checks do not change. It closes its browser when the run [is stopped](#a-run-that-is-stopped) |
+| Browser driver tests | `scripts/lib/cdp.test.mjs`, `docs-site-probe.test.mjs` and `stopped.test.mjs` in the same folder | Run with `node --test`. They need no Chrome: a stand-in (`scripts/lib/stand-in.mjs`) answers for the protocol. See [A page that navigates during a wait](#a-page-that-navigates-during-a-wait) |
 | Runner | `scripts/material-style-probe.mjs <dir>` | Loads each page with the built `surface-material.css` and `surface-elements.js`, runs the cases, prints PASS or FAIL, exits 1 on a failure. It also fails when no case runs, when a selector finds nothing, and when a case is not measured |
 | Runner tests | `scripts/material-style-probe.test.mjs` | Run with `node --test`. They prove those failures, and that each kind of check can pass and fail |
 
@@ -781,6 +860,13 @@ the page away in that moment. Chrome then answers the wait with the error
   The check after the click must show that the click had its effect.
 - The driver does not check where the page went. The "another page" checks in
   `scripts/lib/links.mjs` do that, and fail when the link does not navigate.
+
+`scripts/docs-site-probe.mjs` uses the same driver (issue 608), with its own
+click, key and wait. They do not wait for frames, because a page draws none for
+its script when JavaScript is off. Its wait for a page to load follows the rule
+above: it goes on after this error only when the page has another document than
+before. Each other error of the protocol fails the check "probe ran to the end"
+with the method and the message of the protocol.
 
 ### A case
 

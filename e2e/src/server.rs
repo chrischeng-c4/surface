@@ -57,11 +57,17 @@ impl StaticServer {
 impl Drop for StaticServer {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
-        // Wake the accept loop so it sees the flag.
-        let _ = TcpStream::connect(self.addr);
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
+        let Some(thread) = self.thread.take() else {
+            return;
+        };
+        // Wake the accept loop so it sees the flag. One connection is not
+        // always enough: a stopped run once waited here with the thread still
+        // in `accept` (issue 603). The connection stays open for the wait.
+        while !thread.is_finished() {
+            let _wake = TcpStream::connect(self.addr);
+            std::thread::sleep(std::time::Duration::from_millis(5));
         }
+        let _ = thread.join();
     }
 }
 

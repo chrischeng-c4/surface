@@ -8,6 +8,22 @@
 //! Every case prints its step IDs. The run fails when a case fails, when a
 //! case skips a step, or when no case ran. There is no skip path.
 
+// These take the place of the macros of std in this program. Those panic when a
+// write fails, as it does after the terminal has closed or the reader of a pipe
+// has ended. That must not change how a run ends.
+macro_rules! println {
+    ($($text:tt)*) => {{
+        use std::io::Write;
+        let _ = writeln!(std::io::stdout(), $($text)*);
+    }};
+}
+macro_rules! eprintln {
+    ($($text:tt)*) => {{
+        use std::io::Write;
+        let _ = writeln!(std::io::stderr(), $($text)*);
+    }};
+}
+
 mod bridge;
 mod browser;
 mod check;
@@ -19,6 +35,7 @@ mod material;
 mod server;
 mod shard;
 mod smoke;
+mod stop;
 
 use anyhow::{bail, Context, Result};
 use serde_json::Value;
@@ -278,15 +295,27 @@ async fn run_suite(
 
 #[tokio::main]
 async fn main() {
-    let code = match real_main().await {
-        Ok(true) => 0,
-        Ok(false) => 1,
+    let code = match run_or_stop().await {
+        Ok(code) => code,
         Err(error) => {
             eprintln!("error: {error:#}");
             2
         }
     };
     std::process::exit(code);
+}
+
+/// The exit code of the run, or of the signal that stopped it.
+async fn run_or_stop() -> Result<i32> {
+    let stopped = stop::signals()?;
+    tokio::select! {
+        passed = real_main() => passed.map(|passed| if passed { 0 } else { 1 }),
+        // The run is dropped, which closes what it started.
+        code = stopped => {
+            eprintln!("stopped by a signal");
+            Ok(code)
+        }
+    }
 }
 
 async fn real_main() -> Result<bool> {
