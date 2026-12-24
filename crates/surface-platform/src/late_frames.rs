@@ -159,28 +159,69 @@ impl LateFrames {
     }
 
     /// A redraw starts. `visible`: the window can show a frame.
-    pub(crate) fn wanted(&mut self, _now: Moment, _visible: bool, _waits: Waits) {}
+    pub(crate) fn wanted(&mut self, now: Moment, visible: bool, waits: Waits) {
+        if !visible {
+            self.frame = None;
+            return;
+        }
+        if self
+            .frame
+            .as_ref()
+            .is_some_and(|frame| !now.slept_since(&frame.since))
+        {
+            return;
+        }
+        self.frame = Some(Wanted {
+            since: now,
+            before: waits,
+            told: false,
+        });
+    }
 
     /// The window was hidden or covered. The next redraw starts a new frame.
-    pub(crate) fn forget(&mut self) {}
+    pub(crate) fn forget(&mut self) {
+        self.frame = None;
+    }
 
     /// `present()` returned at `now`.
     pub(crate) fn presented(
         &mut self,
-        _now: Moment,
-        _visible: impl FnOnce() -> bool,
-        _waits: impl FnOnce() -> Waits,
+        now: Moment,
+        visible: impl FnOnce() -> bool,
+        waits: impl FnOnce() -> Waits,
     ) {
+        let Some(frame) = self.frame.take() else {
+            return;
+        };
+        let late = frame.told || now.at.saturating_duration_since(frame.since.at) > self.limit;
+        if late && !now.slept_since(&frame.since) && visible() {
+            (self.report)(frame.report(Some(now.at), waits()));
+        }
     }
 
     /// The event loop is about to sleep. Returns how long it may sleep until
     /// the report for a frame that is still not shown.
     pub(crate) fn poll(
         &mut self,
-        _now: Moment,
-        _visible: impl FnOnce() -> bool,
-        _waits: impl FnOnce() -> Waits,
+        now: Moment,
+        visible: impl FnOnce() -> bool,
+        waits: impl FnOnce() -> Waits,
     ) -> Option<Duration> {
+        let frame = self.frame.as_mut()?;
+        if now.slept_since(&frame.since) || !visible() {
+            self.frame = None;
+            return None;
+        }
+        if frame.told {
+            return None;
+        }
+        let left = STILL.saturating_sub(now.at.saturating_duration_since(frame.since.at));
+        if !left.is_zero() {
+            return Some(left);
+        }
+        frame.told = true;
+        let report = frame.report(None, waits());
+        (self.report)(report);
         None
     }
 }
