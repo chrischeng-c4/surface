@@ -96,38 +96,48 @@ The expected sizes are 3,615,900 bytes for Regular and 3,721,984 bytes for
 Bold. When a generated asset changes, update its `sha256` and `bytes` in
 `docs/provenance.json` in the same change.
 
-## Latin subsets of the docs site
+## Small fonts of the docs site
 
 The [docs site](docs-site.md#font-of-the-webgpu-previews) builds without the
-bundled fonts and registers three Latin subsets of the same pinned files. They
-are not part of `surface-wgpu`: no crate of the library embeds them.
+bundled fonts and registers four small ones, made from files in the same
+folder. They are not part of `surface-wgpu`: no crate of the library embeds
+them.
 
 | File | Source | Weight | Bytes |
 | --- | --- | ---: | ---: |
 | `NotoSansCJKtc-Regular-Latin.otf` | `NotoSansCJKtc-Regular.otf` | 400 | 74,620 |
 | `NotoSansCJKtc-Medium-Latin.otf` | `NotoSansCJKtc-Medium.otf` | 500 | 75,448 |
 | `NotoSansCJKtc-Bold-Latin.otf` | `NotoSansCJKtc-Bold.otf` | 700 | 76,452 |
+| `Tuffy-Letters.ttf` | `Tuffy.ttf` | 500 | 57,100 |
 
-They keep the characters that the source has in these ranges: printable ASCII,
-Latin-1 and Latin Extended-A (`U+00A0` to `U+017F`), dashes, quotes, bullets
-and the ellipsis (`U+2010` to `U+2027`), per mille, primes and angle quotes
-(`U+2030` to `U+203A`), `€`, `™`, the four arrows and `−`. The outlines and
-widths are those of the source. The copyright and license entries stay in the
-name table of each file.
+A file keeps only the characters that its source has in these ranges:
+
+- **Noto:** printable ASCII, Latin-1, Latin Extended-A, dashes, quotes, bullets
+  and the ellipsis (`U+2010` to `U+2027`), per mille, primes and angle quotes
+  (`U+2030` to `U+203A`), `€`, `™`, the four arrows and `−`. The source has only
+  30 of the 128 characters of Latin Extended-A. For example it has no `Ł`.
+- **Tuffy:** Latin Extended-A, Extended-B and Extended Additional, Greek and
+  Cyrillic. It is the last font, and draws what Noto lacks. The bundled fonts
+  use Tuffy in the same way.
+
+The outlines and widths are those of the source. The copyright and license
+entries stay in the name table of each file. Noto is under the SIL Open Font
+License (`Noto-CJK-LICENSE.txt`), and Tuffy is in the public domain
+(`LICENSE.txt`).
 
 ```sh
 python3 -m pip install fonttools==4.66.1
 python3 scripts/subset-font.py --latin
 ```
 
-This writes all three files. A test of the docs site compares each glyph with
-the pinned source.
+This writes all four files. A test of the docs site compares each glyph with
+the source. `cargo xtask provenance` checks the hash of the three Noto files.
 
 ## Limit
 
-Characters outside the set draw as missing glyphs, but only in the browser
-build. For example `龘` (U+9F98) is in the full font and not in the subset.
-Native builds still draw it. Add a character to `subset-extra.txt` and
+This is about the bundled CJK subsets. Characters outside their set draw as
+missing glyphs, but only in the browser build. For example `龘` (U+9F98) is in
+the full font and not in the subset. Native builds still draw it. Add a character to `subset-extra.txt` and
 regenerate both subsets when a browser page needs it.
 
 ## Checks

@@ -5,8 +5,10 @@ The default command makes the existing Regular subset. Pass `--bold` to make
 the Bold subset from the pinned Bold source. Both keep printable ASCII, the
 Big5 symbol block, and every character in subset-extra.txt. `--output` writes
 the selected subset to a separate path without changing the default output.
-Pass `--latin` to make the three Latin subsets of the docs site instead
-(issue 490). They keep the copyright and license entries of the name table.
+Pass `--latin` to make the four small fonts of the docs site instead
+(issue 490): the Latin part of the three pinned files, and the letters of
+Tuffy that these lack. They keep the copyright and license entries of the name
+table.
 The established Regular subset was generated with fontTools 4.68.0. The
 reproducible Bold subset is generated with fontTools 4.66.1.
 """
@@ -29,6 +31,9 @@ BOLD_OUTPUT = ASSETS / "NotoSansCJKtc-Bold-Subset.otf"
 LATIN = (
     "U+0020-007E,U+00A0-017F,U+2010-2027,U+2030-203A,U+20AC,U+2122,U+2190-2193,U+2212"
 )
+TUFFY = ASSETS / "Tuffy.ttf"
+# More Latin letters, Greek and Cyrillic.
+TUFFY_LETTERS = "U+0100-024F,U+0370-052F,U+1E00-1EFF"
 
 
 def big5_common():
@@ -43,12 +48,16 @@ def big5_common():
 
 
 def latin():
-    for source in (SOURCE, MEDIUM_SOURCE, BOLD_SOURCE):
-        output = source.with_name(source.stem + "-Latin.otf")
+    fonts = [
+        (source, source.with_name(source.stem + "-Latin.otf"), LATIN)
+        for source in (SOURCE, MEDIUM_SOURCE, BOLD_SOURCE)
+    ]
+    fonts.append((TUFFY, TUFFY.with_name("Tuffy-Letters.ttf"), TUFFY_LETTERS))
+    for source, output, characters in fonts:
         subset.main(
             [
                 str(source),
-                "--unicodes=" + LATIN,
+                "--unicodes=" + characters,
                 "--layout-features=*",
                 "--name-IDs=0,1,2,3,4,5,6,13,14,16,17",
                 f"--output-file={output}",
@@ -70,7 +79,7 @@ def main():
     group.add_argument(
         "--latin",
         action="store_true",
-        help="write the Regular, Medium and Bold Latin subsets of the docs site",
+        help="write the four small fonts of the docs site",
     )
     parser.add_argument(
         "--output",
@@ -80,7 +89,7 @@ def main():
     args = parser.parse_args()
     if args.latin:
         if args.output:
-            parser.error("--latin writes three files, so it takes no --output")
+            parser.error("--latin writes four files, so it takes no --output")
         return latin()
     if args.medium:
         source, default_output = MEDIUM_SOURCE, MEDIUM_OUTPUT

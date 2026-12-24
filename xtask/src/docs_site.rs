@@ -160,8 +160,9 @@ pub fn run(ws: &Workspace, args: Vec<String>) -> Result<()> {
 }
 
 /// The wasm module of the site, with its fonts, must be smaller than this many
-/// bytes (4 MB). Each reader of a page with a WebGPU preview downloads it.
-pub const MODULE_LIMIT: u64 = 4_000_000;
+/// bytes (5.5 MB). Each reader of a page with a WebGPU preview downloads it.
+/// The owner set it on 2026-12-24, in place of the 4 MB of issue 490.
+pub const MODULE_LIMIT: u64 = 5_500_000;
 
 /// Fails when the module `name` of `bytes` bytes is not below the limit.
 pub fn check_module_size(name: &str, bytes: u64) -> Result<()> {
@@ -303,14 +304,14 @@ mod tests {
     }
 
     #[test]
-    fn a_module_of_4_mb_or_more_is_refused_with_its_size() {
-        assert_eq!(MODULE_LIMIT, 4_000_000);
+    fn a_module_of_5_5_mb_or_more_is_refused_with_its_size() {
+        assert_eq!(MODULE_LIMIT, 5_500_000);
         check_module_size("app_bg.wasm", MODULE_LIMIT - 1).unwrap();
         for bytes in [MODULE_LIMIT, 14_100_000] {
             let error = check_module_size("app_bg.wasm", bytes)
                 .expect_err("too large")
                 .to_string();
-            for part in ["app_bg.wasm", &bytes.to_string(), "4000000"] {
+            for part in ["app_bg.wasm", &bytes.to_string(), "5500000"] {
                 assert!(error.contains(part), "{part}: {error}");
             }
         }

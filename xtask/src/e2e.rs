@@ -153,7 +153,12 @@ mod tests {
 
     /// The jobs that the gate must need. They are named here, so that a
     /// deleted job is seen.
-    const CHECKED: [&str; 4] = ["build-and-behavior", "docs-site", "html-checks", "e2e-shard"];
+    const CHECKED: [&str; 4] = [
+        "build-and-behavior",
+        "docs-site",
+        "html-checks",
+        "e2e-shard",
+    ];
 
     fn workflow() -> String {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../.github/workflows/ci.yml");

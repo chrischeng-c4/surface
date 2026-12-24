@@ -72,7 +72,7 @@ const TEXT = {
   dialogs: [76, 12],
   menus: [50, 11],
   headline: [136, 20],
-  typed: [0, 0],
+  typed: [93, 17],
 };
 const CODE = {};
 for (const v of [0, 1]) for (const d of [0, 1, 2, 3]) for (const t of [0, 1]) CODE[`${v}|${d}|${t}`] = {};

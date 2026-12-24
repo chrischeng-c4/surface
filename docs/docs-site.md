@@ -1090,31 +1090,40 @@ answers these questions on the Surface Design canvas:
 Tracked in [issue 490](https://github.com/chrischeng-c4/surface/issues/490).
 
 **Decision:** the site builds `surface-platform` without its `bundled-fonts`
-feature and registers three small fonts with `HostConfig::with_font`: the
-Latin part of Noto Sans CJK TC in Regular, Medium and Bold. The default of
-`surface-platform` does not change for other users.
+feature and registers four small fonts with `HostConfig::with_font`: the Latin
+part of Noto Sans CJK TC in Regular, Medium and Bold, and then letters of Tuffy
+that Noto Sans CJK TC lacks. The default of `surface-platform` does not change
+for other users.
 
 Reason: the text of the previews is English. The bundled fonts add about 11 MB
-of Chinese characters to a module that each reader downloads. The Latin glyphs
-of the previews come from Noto Sans CJK TC with the bundled fonts too, so the
-previews look the same. The full files are already pinned in the repository,
-with their license.
+to a module that each reader downloads, most of it Chinese characters. The four
+fonts are parts of the bundled fonts, so the previews look the same. The full
+files are already in the repository, with their licenses.
 Alternative: another Latin font, such as Roboto. It needs a new pinned file and
 license, and the text of the previews then changes its look and width.
 
-The files are `NotoSansCJKtc-{Regular,Medium,Bold}-Latin.otf`, next to the full
-fonts in [`crates/surface-wgpu/assets`](../crates/surface-wgpu/assets).
-[Browser font](web-font.md#latin-subsets-of-the-docs-site) has the character
-set, the sizes and the command that makes them.
+The files are `NotoSansCJKtc-{Regular,Medium,Bold}-Latin.otf` and
+`Tuffy-Letters.ttf`, next to the full fonts in
+[`crates/surface-wgpu/assets`](../crates/surface-wgpu/assets).
+[Browser font](web-font.md#small-fonts-of-the-docs-site) has the character
+sets, the sizes and the command that makes them.
 
-**Limit:** a character outside the set shows as an empty box on the canvas.
-This concerns only text that a reader types into the canvas text field, such as
-Chinese. The HTML version uses the fonts of the reader's system.
+**Limit:** a character that is in none of the fonts shows as an empty box on the
+canvas. This concerns only text that a reader types into the canvas text field.
+Latin, Greek and Cyrillic letters work; those that the Noto files lack are drawn
+with Tuffy. Other scripts do not work. Chinese did with the bundled fonts. The
+HTML version uses the fonts of the reader's system.
 
-**Size limit:** the wasm module, with its fonts, stays below 4 MB (4,000,000
-bytes, before compression). `cargo xtask docs-site build` fails at that size
-and keeps the previous site. `build --dev` does not check it, because that
-module is not optimized.
+**Size limit** (owner, 2026-12-24): the wasm module, with its fonts, stays below
+5.5 MB (5,500,000 bytes, before compression). `cargo xtask docs-site build`
+fails at that size and keeps the previous site. `build --dev` does not check it,
+because that module is not optimized.
+
+The first plan was 4 MB. That limit is not met. The module has about 5.3 MB,
+where it had 16.1 MB with the bundled fonts. The rest is code: all families
+share one module, and each new family adds to it.
+[Issue 599](https://github.com/chrischeng-c4/surface/issues/599) is about the
+size of the code.
 
 ## Without JavaScript and without WebGPU
 
