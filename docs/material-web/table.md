@@ -135,6 +135,10 @@ adds keys for row selection only, and the grid is an option.
 | Grid Tab stop | One for the table: the first enabled header or cell control, else the first cell. The element removes the wrapper's `tabindex` | APG grid | Planned |
 | Scroll by key | The wrapper no longer scrolls from its own stop: a cell that gets focus is scrolled into view, and after the upgrade the element gives cells without a control `tabindex="-1"`, so they can take focus and each column can be reached. Before the upgrade they cannot take focus | APG grid; Surface rule | Planned |
 | Grid keys | Arrows move between cells; Home and End in the row; Ctrl+Home and Ctrl+End in the table. Enter goes into a cell with more than one control, Escape comes back. Space toggles row selection | APG grid; contract | Planned |
+| Controls that use the arrows | A cell with one control that uses the arrow keys itself (a text field, a select, a radio button, a slider, a menu button or another control with `aria-haspopup`) takes the focus as a cell with more than one control does: Enter goes in, Escape comes back | [APG grid](https://www.w3.org/WAI/ARIA/apg/patterns/grid/#gridNav_inside) | Planned |
+| Inside a cell | Tab and Shift+Tab move through the controls of the cell, then leave the table. The arrow keys belong to the control | APG grid | Planned |
+| Edges and Space | The arrows stop at the edges. They do not wrap. Space on a control keeps what the control does; on a link and on a cell it toggles the row | APG grid; Surface rule | Planned |
+| Selectable grid | The `<table>` also has `aria-multiselectable="true"`, when the row selection controls are checkboxes | ARIA `aria-multiselectable` | Planned |
 | Events | Selection fires `change` as today | Platform | Met |
 | Without the script | A native table without `role="grid"`: each control is a Tab stop and the region keeps its stop and scrolls with keys | [Shared rule](../md3-ux-contract.md#parts-that-need-the-script) | Planned |
 | Right-to-left | ArrowLeft and ArrowRight follow the visual order | Surface rule, as in issue 508 | Planned |
