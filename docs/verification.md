@@ -773,10 +773,12 @@ the page away in that moment. Chrome then answers the wait with the error
 
 - The wait after a click accepts this error only when the page has another
   document than before the click. The driver compares the `loaderId` of
-  `Page.getFrameTree`. The message alone is no proof: Chrome also uses it for
-  a page that closed. A change of the hash keeps the document.
-- Each other error of the protocol fails, with the message of the protocol.
-  So does this error in any other call than the wait after a click.
+  `Page.getFrameTree`. The message alone is no proof, because its text allows
+  a closed page too. A change of the hash keeps the document.
+- Each other error of the wait fails, with the message of the protocol. So
+  does this error in any other call that evaluates in the page.
+- The driver does not read the errors of input calls, such as a mouse event.
+  The check after the click must show that the click had its effect.
 - The driver does not check where the page went. The "another page" checks in
   `scripts/lib/links.mjs` do that, and fail when the link does not navigate.
 

@@ -54,7 +54,7 @@ class ProtocolError extends Error {
   }
 }
 
-/** Chrome answers this to a pending call when the page navigates, or closes. */
+/** Chrome answers this to a pending call when the page navigates. Its text allows a closed page too. */
 const PAGE_GONE = "Inspected target navigated or closed";
 
 /** Collects PASS and FAIL lines. */

@@ -14,7 +14,8 @@ import { linkTasks } from "./links.mjs";
 
 // What Chrome 159 answers to a pending call when the page navigates.
 const NAVIGATED = { code: -32000, message: "Inspected target navigated or closed" };
-const OTHER = { code: -32603, message: "Internal error" };
+// The same code: only the message tells the two apart.
+const OTHER = { code: -32000, message: "Internal error" };
 
 // `launch` starts this in place of Chrome. It only writes the port file.
 const dir = mkdtempSync(join(tmpdir(), "surface-cdp-test-"));
@@ -49,20 +50,25 @@ globalThis.WebSocket = class extends EventTarget {
 };
 
 /**
- * A page that a click takes to `goesTo`, or leaves where it is. The wait for a
- * frame that comes next is answered with `error`.
+ * A page that a click takes to `goesTo`, or leaves where it is. `sameDocument`
+ * is a change of the hash. The wait for a frame that comes next is answered
+ * with `error`, and the question for the document after it with `treeError`.
  */
-const pageThat = ({ goesTo, error }) => {
+const pageThat = ({ goesTo, sameDocument, error, treeError }) => {
   let path = "/page.html";
   let loaderId = "first";
   let pending;
+  let clicked = false;
   const value = (v) => ({ result: { result: { value: v } } });
   return {
     answer(method, params) {
+      if (method === "Page.getFrameTree" && clicked && treeError) return { error: treeError };
       if (method === "Page.getFrameTree") return { result: { frameTree: { frame: { id: "main", loaderId, url: path } } } };
       if (method === "Input.dispatchMouseEvent" && params.type === "mouseReleased") {
+        clicked = true;
         pending = error;
-        if (goesTo) [path, loaderId] = [goesTo, "second"];
+        if (goesTo) path = goesTo;
+        if (goesTo && !sameDocument) loaderId = "second";
       }
       if (method !== "Runtime.evaluate") return { result: {} };
       const { expression } = params;
@@ -103,6 +109,18 @@ test("the wait after a click goes on when the page navigated", async () => {
 test("the same error fails when the page has the same document", async () => {
   await withPage(pageThat({ error: NAVIGATED }), (cdp) =>
     assert.rejects(cdp.clickAt(10, 10), /Inspected target navigated or closed/)
+  );
+});
+
+test("the same error fails when only the hash changed", async () => {
+  await withPage(pageThat({ goesTo: "/page.html#section", sameDocument: true, error: NAVIGATED }), (cdp) =>
+    assert.rejects(cdp.clickAt(10, 10), /Inspected target navigated or closed/)
+  );
+});
+
+test("an error of the question for the document fails with its message", async () => {
+  await withPage(pageThat({ goesTo: "/other.html", error: NAVIGATED, treeError: OTHER }), (cdp) =>
+    assert.rejects(cdp.clickAt(10, 10), /Page.getFrameTree: Internal error/)
   );
 });
 
