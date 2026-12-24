@@ -16,10 +16,11 @@ export const OTHER = { code: -32000, message: "Internal error" };
  * Write the program that `launch` starts in place of Chrome, and return its
  * path. It adds its pid and its profile folder to the file `STAND_IN_LOG`, if
  * that is set. `slow` never writes the port file, so the start does not end.
- * `stubborn` ignores SIGTERM.
+ * `stubborn` ignores SIGTERM. `helper` has a second process that, as the network
+ * process of Chrome, ends after the first one and still writes into the profile.
  */
-export const standInChrome = (dir, { slow = false, stubborn = false } = {}) => {
-  const path = join(dir, `chrome${slow ? "-slow" : ""}${stubborn ? "-stubborn" : ""}`);
+export const standInChrome = (dir, { slow = false, stubborn = false, helper = false } = {}) => {
+  const path = join(dir, `chrome${slow ? "-slow" : ""}${stubborn ? "-stubborn" : ""}${helper ? "-helper" : ""}`);
   // One file for all tests: a Mac checks each new program at its first start.
   if (existsSync(path)) return path;
   writeFileSync(
@@ -31,8 +32,18 @@ for arg; do
 done
 [ -z "$STAND_IN_LOG" ] || echo "browser $$ $profile" >> "$STAND_IN_LOG"
 ${slow ? "" : `echo 1 > "$profile/DevToolsActivePort"`}
+${
+  helper
+    ? `(
+  while kill -0 $$ 2>/dev/null; do sleep 0.05; done
+  sleep 0.3
+  mkdir -p "$profile/Default"
+  echo "helper ended" >> "$STAND_IN_LOG"
+) &`
+    : ""
+}
 # Not for ever: a test that is ended by force cannot stop it.
-i=0; while [ $i -lt 300 ]; do sleep 1; i=$((i+1)); done
+i=0; while [ $i -lt 300 ]; do sleep 1 >/dev/null; i=$((i+1)); done
 `,
     { mode: 0o755 }
   );

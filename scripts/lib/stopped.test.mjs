@@ -51,6 +51,7 @@ const stop = async ([script, args], ready, signals, chrome) => {
       await new Promise((r) => setTimeout(r, 100));
     }
     const { code, signal, out } = await probe.done;
+    if (chrome?.helper) await until("the helper to end", () => probe.lines("helper").length === 1, 60_000);
     assert.deepEqual(leftovers(probe), [], "a browser or its folder is left");
     assert.deepEqual(readdirSync(probe.tmp), []);
     assert.deepEqual({ code, signal }, { code: CODES[signals[0]], signal: null }, out);
@@ -59,7 +60,7 @@ const stop = async ([script, args], ready, signals, chrome) => {
   }
 };
 
-describe("a stopped probe leaves no browser and no folder", { concurrency: 4 }, () => {
+describe("a stopped probe leaves no browser and no folder", { concurrency: 2 }, () => {
   for (const probe of PROBES) {
     const [script, , count] = probe;
     for (const signal of Object.keys(CODES)) {
@@ -72,6 +73,9 @@ describe("a stopped probe leaves no browser and no folder", { concurrency: 4 }, 
 
   test("a browser that ignores SIGTERM ends too, and a second signal changes nothing", () =>
     stop(PROBES[1], ({ lines }) => lines("asked").length === 1, ["SIGTERM", "SIGINT"], { stubborn: true }));
+
+  test("a helper process that writes after the end of the browser does not bring the folder back", () =>
+    stop(PROBES[1], ({ lines }) => lines("asked").length === 1, ["SIGTERM"], { helper: true }));
 
   for (const signal of Object.keys(CODES)) {
     test(`${signal} before the start of the browser has returned`, async () => {
