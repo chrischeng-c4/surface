@@ -167,7 +167,7 @@ fn enqueue_current_change(events: &mut Vec<QueuedEvent>, old: &NodeWrapper, new:
 }
 
 fn enqueue_expanded_change(events: &mut Vec<QueuedEvent>, old: &NodeRef, new: &NodeRef) {
-    if old.data().is_expanded() != new.data().is_expanded() {
+    if false && old.data().is_expanded() != new.data().is_expanded() {
         // kAXExpandedChangedNotification in HIServices/AXWebConstants.h.
         // AppKit has a name only for the rows of an outline.
         events.push(QueuedEvent::Generic {
