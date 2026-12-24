@@ -115,6 +115,58 @@ fn menu_popup_uses_the_existing_expanded_and_disclosure_wire_fields() {
 }
 
 #[test]
+fn a_menu_item_that_folds_has_a_state_and_no_popup() {
+    for open in [false, true] {
+        let fold = Node::new(Role::MenuItem, "Quiet, 44 tabs")
+            .id("quiet-fold")
+            .disclosure_expanded(open);
+        assert_eq!(fold.expanded_state(), Some(open));
+        assert!(!fold.has_menu_popup());
+
+        let wire = serde_json::to_value(&fold).unwrap();
+        assert_eq!(wire["expanded"], open);
+        assert_eq!(wire["disclosure"], true);
+        assert_eq!(serde_json::from_value::<Node>(wire).unwrap(), fold);
+
+        // The last builder decides whether the item opens a child menu.
+        let submenu = fold.clone().submenu_expanded(open);
+        assert_eq!(submenu.expanded_state(), Some(open));
+        assert!(submenu.has_menu_popup());
+        let fold_again = submenu.disclosure_expanded(open);
+        assert_eq!(fold_again, fold);
+    }
+}
+
+#[test]
+fn the_other_expanded_builders_and_roles_behave_as_before() {
+    for open in [false, true] {
+        let submenu = Node::new(Role::MenuItem, "Export").submenu_expanded(open);
+        assert_eq!(submenu.expanded_state(), Some(open));
+        assert!(submenu.has_menu_popup());
+        // `menu_expanded` is for a button. It clears the state of an item.
+        let cleared = submenu.menu_expanded(open);
+        assert_eq!(cleared.expanded_state(), None);
+        assert!(!cleared.has_menu_popup());
+
+        for role in [
+            Role::Group,
+            Role::Menu,
+            Role::ListItem,
+            Role::Row,
+            Role::Tab,
+            Role::Checkbox,
+            Role::TextInput,
+        ] {
+            let plain = Node::new(role, "Other");
+            let node = plain.clone().disclosure_expanded(open);
+            assert_eq!(node.expanded_state(), None, "{role:?}");
+            assert!(!node.has_menu_popup(), "{role:?}");
+            assert_eq!(node, plain, "{role:?}");
+        }
+    }
+}
+
+#[test]
 fn grid_metadata_round_trips_without_changing_base_roles() {
     let field = Node::new(Role::TextInput, "Date").described_by_text("date-format");
     let plain = Node::new(Role::Button, "June 1").selected(false);
