@@ -34,7 +34,7 @@ What an existing page shows:
 | Place | Before | Now |
 | --- | --- | --- |
 | Small extended FAB, between icon and label | 12 | 8. Medium and large stay 12 and 16 |
-| Date picker, weekday names | Body Small (12/16), weight 500 | Body Large (16/24), weight 400 |
+| Date picker, weekday names | Body Small size (12), weight 500 | Body Large (16/24), weight 400 |
 | Slider, value bubble | Label Medium (12) | Label Large (14/20), weight 500, letter spacing 0.1 |
 | Navigation rail, between destinations | 12 | 4 |
 

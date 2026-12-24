@@ -4,7 +4,9 @@
 //!
 //! The expected numbers are written here as Google's token files have them, at
 //! the commit that `cargo xtask material-tokens` pins. So a case does not pass
-//! because a constant and the style sheet are wrong together.
+//! because a constant and the style sheet are wrong together. The app bar case
+//! is the exception: it states what `ACTION_GAP` means, and `material-tokens`
+//! compares that constant with Google's.
 
 use surface_material_html::{
     date_picker, extended_fab, icon_button, nav_rail, slider, top_app_bar, ButtonAction,
@@ -17,7 +19,7 @@ use surface_material_tokens::{
     MaterialSymbol,
 };
 
-use crate::case::{Action, Check, Expect, Family, Relation, Rule};
+use crate::case::{Action, Check, Expect, Family, Rule};
 
 const FAB: Rule = Rule::met("Small extended FAB: 8 between icon and label");
 const WEEKDAY: Rule = Rule::met("Date picker: weekday names in Body Large");
@@ -34,6 +36,8 @@ const SURFACE: &str = ".sm-date-picker__surface";
 const TEXT_200: &str = "html { font-size: 200%; }";
 /// The panel is the window less 32, so this window gives a panel of 288.
 const WINDOW: u32 = 320;
+/// A panel of 288 less its padding of 20 on each side.
+const CONTENT: f32 = 248.0;
 
 fn nodes(node: Option<Node<Plain>>) -> Vec<Node<Plain>> {
     vec![node.expect("a valid component")]
@@ -101,14 +105,15 @@ pub fn family() -> Family {
         WEEKDAY_CELL,
         Expect::Type(TypeRole::BodyLarge),
     ));
-    // The table grows with its names, so a name that does not fit pushes the
-    // grid out of the panel.
+    // The table is as wide as the panel inside its padding, and grows past that
+    // only when its names do not fit.
     f.check(narrow(
-        "grid-inside",
+        "grid-width",
         ".sm-date-picker__grid",
-        Expect::Position {
-            relation: Relation::Inside,
-            other: SURFACE,
+        Expect::Length {
+            prop: "rect.width",
+            px: CONTENT,
+            op: "max",
         },
     ));
 
