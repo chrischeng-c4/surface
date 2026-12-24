@@ -42,9 +42,10 @@ const SILENT = `{
 const stop = async ([script, args], ready, signals, chrome) => {
   const probe = startProbe(dir, script, args, SILENT, chrome);
   try {
-    const early = probe.done.then(({ code, out }) => assert.fail(`${script} ended with ${code}: ${out}`));
-    await Promise.race([early, until(`${script} to have its browser`, () => ready(probe), 60_000)]);
-    early.catch(() => {});
+    let early;
+    probe.done.then((end) => (early = end));
+    await until(`${script} to have its browser`, () => early || ready(probe), 60_000);
+    if (early) assert.fail(`${script} ended with ${early.code}: ${early.out}`);
     for (const signal of signals) {
       probe.program.kill(signal);
       await new Promise((r) => setTimeout(r, 100));
