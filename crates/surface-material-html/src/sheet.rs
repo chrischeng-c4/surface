@@ -6,6 +6,7 @@ use surface_material_tokens::{Density, MaterialSymbol};
 
 use crate::host::Host;
 use crate::icon::{icon_node, IconSource};
+use crate::live::{first, Bindings, Live};
 use crate::node::{is_valid_id, Element, Event, Node};
 
 const DEFAULT_HANDLE_LABEL: &str = "Dismiss sheet";
@@ -67,6 +68,8 @@ pub struct BottomSheetOptions<'a, H: Host> {
     pub density: Option<Density>,
     pub on_close: Option<H::Handler>,
     pub data_attrs: Vec<(Cow<'static, str>, Cow<'static, str>)>,
+    /// An `open` that follows a value of the host. It wins over the fixed one.
+    pub live_open: Option<Live<bool>>,
 }
 
 impl<'a, H: Host> BottomSheetOptions<'a, H> {
@@ -85,6 +88,7 @@ impl<'a, H: Host> BottomSheetOptions<'a, H> {
             density: None,
             on_close: None,
             data_attrs: Vec::new(),
+            live_open: None,
         }
     }
 
@@ -146,6 +150,12 @@ impl<'a, H: Host> BottomSheetOptions<'a, H> {
         self
     }
 
+    /// An `open` that follows a value of the host. It wins over the fixed one.
+    pub fn live_open(mut self, open: Live<bool>) -> Self {
+        self.live_open = Some(open);
+        self
+    }
+
     pub fn density(mut self, density: Density) -> Self {
         self.density = Some(density);
         self
@@ -181,6 +191,8 @@ pub struct SideSheetOptions<'a, H: Host> {
     pub density: Option<Density>,
     pub on_close: Option<H::Handler>,
     pub data_attrs: Vec<(Cow<'static, str>, Cow<'static, str>)>,
+    /// An `open` that follows a value of the host. It wins over the fixed one.
+    pub live_open: Option<Live<bool>>,
 }
 
 impl<'a, H: Host> SideSheetOptions<'a, H> {
@@ -198,6 +210,7 @@ impl<'a, H: Host> SideSheetOptions<'a, H> {
             density: None,
             on_close: None,
             data_attrs: Vec::new(),
+            live_open: None,
         }
     }
 
@@ -249,6 +262,12 @@ impl<'a, H: Host> SideSheetOptions<'a, H> {
         self
     }
 
+    /// An `open` that follows a value of the host. It wins over the fixed one.
+    pub fn live_open(mut self, open: Live<bool>) -> Self {
+        self.live_open = Some(open);
+        self
+    }
+
     pub fn density(mut self, density: Density) -> Self {
         self.density = Some(density);
         self
@@ -280,6 +299,7 @@ pub fn bottom_sheet<H: Host>(options: BottomSheetOptions<'_, H>) -> Option<Node<
         "sm-sheet--bottom",
         None,
         options.open,
+        options.live_open,
         options.show_drag_handle.then_some(options.handle_label),
         options.body,
         options.actions,
@@ -302,6 +322,7 @@ pub fn side_sheet<H: Host>(options: SideSheetOptions<'_, H>) -> Option<Node<H>> 
         "sm-sheet--side",
         Some(options.edge.class_name()),
         options.open,
+        options.live_open,
         None,
         options.body,
         options.actions,
@@ -321,6 +342,7 @@ fn build_sheet<H: Host>(
     position_class: &'static str,
     edge_class: Option<&'static str>,
     open: bool,
+    live_open: Option<Live<bool>>,
     handle: Handle<'_>,
     body: Option<H::Slot>,
     actions: Vec<H::Slot>,
@@ -333,6 +355,11 @@ fn build_sheet<H: Host>(
     if !is_valid_id(id) || headline.trim().is_empty() {
         return None;
     }
+
+    let live_open = live_open.as_ref();
+    let open = first(live_open, open);
+    let mut bindings = Bindings::new();
+    bindings.class("sm-sheet--open", live_open);
 
     let headline_id = format!("{id}-headline");
     let close_aria = if close_label.trim().is_empty() {
@@ -364,6 +391,7 @@ fn build_sheet<H: Host>(
             if open {
                 root.push_flag("open", true);
             }
+            bindings.flag("open", live_open);
             if !close_on_backdrop {
                 root.push_flag("data-sm-close-on-backdrop", false);
             }
@@ -373,6 +401,9 @@ fn build_sheet<H: Host>(
             if !open {
                 root.push_flag("hidden", true);
             }
+            bindings.flag("data-sm-open", live_open);
+            let closed = live_open.map(|live| live.map(|open| !open));
+            bindings.flag("hidden", closed.as_ref());
         }
     }
 
@@ -458,7 +489,7 @@ fn build_sheet<H: Host>(
         Element::new("surface-sheet")
             .attr("class", "sm-sheet-host")
             .attr("data-sm-sheet-id", id.to_owned())
-            .child(root.into_node())
+            .child(bindings.bind(root))
             .into_node(),
     )
 }

@@ -8,7 +8,8 @@ use surface_material_tokens::{Density, MaterialSymbol};
 use crate::button::SubmitAction;
 use crate::host::Host;
 use crate::href::Href;
-use crate::icon::{icon_node, IconSource};
+use crate::icon::{icon_element, icon_node, IconSource};
+use crate::live::{first, Bindings, Live};
 use crate::node::{is_valid_id, Element, Event, Node};
 
 // ---------------------------------------------------------------------------
@@ -71,6 +72,10 @@ pub struct ChipOptions<'a, H: Host> {
     pub remove_label: Option<&'a str>,
     pub density: Option<Density>,
     pub data_attrs: Vec<(Cow<'static, str>, Cow<'static, str>)>,
+    /// A `selected` that follows a value of the host. It wins over the fixed one.
+    pub live_selected: Option<Live<bool>>,
+    /// A `disabled` that follows a value of the host. It wins over the fixed one.
+    pub live_disabled: Option<Live<bool>>,
 }
 
 impl<'a, H: Host> ChipOptions<'a, H> {
@@ -87,6 +92,8 @@ impl<'a, H: Host> ChipOptions<'a, H> {
             remove_label: None,
             density: None,
             data_attrs: Vec::new(),
+            live_selected: None,
+            live_disabled: None,
         }
     }
 
@@ -125,6 +132,18 @@ impl<'a, H: Host> ChipOptions<'a, H> {
         self
     }
 
+    /// A `selected` that follows a value of the host. It wins over the fixed one.
+    pub fn live_selected(mut self, selected: Live<bool>) -> Self {
+        self.live_selected = Some(selected);
+        self
+    }
+
+    /// A `disabled` that follows a value of the host. It wins over the fixed one.
+    pub fn live_disabled(mut self, disabled: Live<bool>) -> Self {
+        self.live_disabled = Some(disabled);
+        self
+    }
+
     pub fn density(mut self, density: Density) -> Self {
         self.density = Some(density);
         self
@@ -152,11 +171,17 @@ pub fn chip<H: Host>(options: ChipOptions<'_, H>) -> Option<Node<H>> {
         return None;
     }
 
+    let live_selected = options.live_selected.as_ref();
+    let live_disabled = options.live_disabled.as_ref();
+    let selected = first(live_selected, options.selected);
+    let disabled = first(live_disabled, options.disabled);
+    let mut bindings = Bindings::new();
+
     let mut chip_classes = vec!["sm-chip", options.kind.class_name()];
-    if options.selected {
+    if selected {
         chip_classes.push("sm-chip--selected");
     }
-    if options.disabled {
+    if disabled {
         chip_classes.push("sm-chip--disabled");
     }
     if options.remove.is_some() {
@@ -188,20 +213,22 @@ pub fn chip<H: Host>(options: ChipOptions<'_, H>) -> Option<Node<H>> {
     match options.action {
         ChipAction::None => {}
         ChipAction::Link(href) => {
-            if options.disabled {
+            let href = href.into_string();
+            bindings.link(&href, live_disabled);
+            if disabled {
                 primary.push_attr("role", "link");
                 primary.push_flag("aria-disabled", true);
             } else {
-                primary.push_attr("href", href.into_string());
+                primary.push_attr("href", href);
             }
         }
         ChipAction::Submit(submit) => {
             primary.push_attr("type", "submit");
             apply_submit_attrs(&mut primary, submit)?;
             if options.kind == ChipKind::Filter {
-                primary.push_flag("aria-pressed", options.selected);
+                primary.push_flag("aria-pressed", selected);
             }
-            if options.disabled {
+            if disabled {
                 primary.push_flag("disabled", true);
             }
         }
@@ -209,21 +236,42 @@ pub fn chip<H: Host>(options: ChipOptions<'_, H>) -> Option<Node<H>> {
             primary.push_attr("type", "button");
             primary.push_event(Event::Click, handler);
             if options.kind == ChipKind::Filter {
-                primary.push_flag("aria-pressed", options.selected);
+                primary.push_flag("aria-pressed", selected);
             }
-            if options.disabled {
+            if disabled {
                 primary.push_flag("disabled", true);
             }
         }
     }
 
-    if options.kind == ChipKind::Filter && options.selected {
-        primary.push_child(icon_node(
+    if is_button {
+        bindings.flag("disabled", live_disabled);
+        if options.kind == ChipKind::Filter {
+            bindings.flag("aria-pressed", live_selected);
+        }
+    }
+
+    // The check of a selected filter chip takes the place of its icon.
+    let check = || {
+        icon_element(
             &IconSource::Symbol(MaterialSymbol::Check),
             Some("sm-chip__icon sm-chip__check"),
-        ));
-    } else if let Some(icon) = options.icon {
-        primary.push_child(icon_node(&icon, Some("sm-chip__icon")));
+        )
+    };
+    let icon = options
+        .icon
+        .map(|icon| icon_element(&icon, Some("sm-chip__icon")));
+    match live_selected.filter(|_| options.kind == ChipKind::Filter) {
+        Some(live) => {
+            primary.push_child(shown_when(check(), selected, live.clone()));
+            if let Some(icon) = icon {
+                primary.push_child(shown_when(icon, !selected, live.map(|on| !on)));
+            }
+        }
+        None if options.kind == ChipKind::Filter && selected => {
+            primary.push_child(check().into_node());
+        }
+        None => primary.children.extend(icon.map(Element::into_node)),
     }
 
     primary.push_child(
@@ -258,7 +306,7 @@ pub fn chip<H: Host>(options: ChipOptions<'_, H>) -> Option<Node<H>> {
             .map(str::to_owned)
             .unwrap_or_else(|| format!("Remove {}", options.label));
         remove_btn.push_attr("aria-label", remove_aria);
-        if options.disabled {
+        if disabled {
             remove_btn.push_flag("disabled", true);
         }
         remove_btn.push_child(icon_node(
@@ -266,14 +314,32 @@ pub fn chip<H: Host>(options: ChipOptions<'_, H>) -> Option<Node<H>> {
             Some("sm-chip__remove-icon"),
         ));
 
-        wrapper.push_child(primary.into_node());
-        wrapper.push_child(remove_btn.into_node());
-        Some(wrapper.into_node())
+        let mut wrapper_bindings = Bindings::new();
+        wrapper_bindings.class("sm-chip--selected", live_selected);
+        wrapper_bindings.class("sm-chip--disabled", live_disabled);
+        let mut remove_bindings = Bindings::new();
+        remove_bindings.flag("disabled", live_disabled);
+
+        wrapper.push_child(bindings.bind(primary));
+        wrapper.push_child(remove_bindings.bind(remove_btn));
+        Some(wrapper_bindings.bind(wrapper))
     } else {
         primary.push_density(options.density);
         primary.push_data_attrs(options.data_attrs)?;
-        Some(primary.into_node())
+        bindings.class("sm-chip--selected", live_selected);
+        bindings.class("sm-chip--disabled", live_disabled);
+        Some(bindings.bind(primary))
     }
+}
+
+/// An icon that is `hidden` while `live` is off.
+fn shown_when<H: Host>(mut icon: Element<H>, shown: bool, live: Live<bool>) -> Node<H> {
+    if !shown {
+        icon.push_flag("hidden", true);
+    }
+    let mut bindings = Bindings::new();
+    bindings.flag("hidden", Some(&live.map(|on| !on)));
+    bindings.bind(icon)
 }
 
 /// Options for a Material 3 chip group container (`<div role="group">`).

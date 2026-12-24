@@ -7,6 +7,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::host::Host;
 use crate::icon::{icon_node, IconSource};
+use crate::live::{first, Bindings, Live, SupportOptions};
 use crate::node::{is_valid_id, Element, Event, Node};
 
 /// Visual container style of a Material 3 text field.
@@ -166,6 +167,15 @@ pub struct TextFieldOptions<'a, H: Host> {
     pub on_change: Option<H::Handler>,
     pub density: Option<Density>,
     pub data_attrs: Vec<(Cow<'static, str>, Cow<'static, str>)>,
+    /// A `disabled` that follows a value of the host. It wins over the fixed one.
+    pub live_disabled: Option<Live<bool>>,
+    /// A `value` that follows a value of the host. It wins over the fixed one.
+    /// The value of a password field never gets into the HTML.
+    pub live_value: Option<Live<String>>,
+    /// An `error` that follows a value of the host. It wins over the fixed one.
+    pub live_error: Option<Live<Option<String>>>,
+    /// A `supporting_text` that follows a value of the host. It wins over the fixed one.
+    pub live_supporting_text: Option<Live<Option<String>>>,
 }
 
 impl<'a, H: Host> TextFieldOptions<'a, H> {
@@ -192,6 +202,10 @@ impl<'a, H: Host> TextFieldOptions<'a, H> {
             on_change: None,
             density: None,
             data_attrs: Vec::new(),
+            live_disabled: None,
+            live_value: None,
+            live_error: None,
+            live_supporting_text: None,
         }
     }
 
@@ -313,6 +327,31 @@ impl<'a, H: Host> TextFieldOptions<'a, H> {
         self
     }
 
+    /// A `disabled` that follows a value of the host. It wins over the fixed one.
+    pub fn live_disabled(mut self, disabled: Live<bool>) -> Self {
+        self.live_disabled = Some(disabled);
+        self
+    }
+
+    /// A `value` that follows a value of the host. It wins over the fixed one.
+    /// The value of a password field never gets into the HTML.
+    pub fn live_value(mut self, value: Live<String>) -> Self {
+        self.live_value = Some(value);
+        self
+    }
+
+    /// An `error` that follows a value of the host. It wins over the fixed one.
+    pub fn live_error(mut self, error: Live<Option<String>>) -> Self {
+        self.live_error = Some(error);
+        self
+    }
+
+    /// A `supporting_text` that follows a value of the host. It wins over the fixed one.
+    pub fn live_supporting_text(mut self, supporting_text: Live<Option<String>>) -> Self {
+        self.live_supporting_text = Some(supporting_text);
+        self
+    }
+
     pub fn density(mut self, density: Density) -> Self {
         self.density = Some(density);
         self
@@ -347,13 +386,20 @@ pub fn text_field<H: Host>(options: TextFieldOptions<'_, H>) -> Option<Node<H>> 
         }
     }
 
-    let disabled = options.editability == TextFieldEditability::Disabled;
+    let live_disabled = options.live_disabled.as_ref();
+    let fixed_disabled = options.editability == TextFieldEditability::Disabled;
+    let disabled = first(live_disabled, fixed_disabled);
     let readonly = options.editability == TextFieldEditability::ReadOnly;
     let is_password =
         options.lines == TextFieldLines::SingleLine && options.kind == TextFieldKind::Password;
 
     // Never echo password values into rendered HTML.
-    let rendered_value = if is_password { "" } else { options.value };
+    let live_value = options.live_value.as_ref().filter(|_| !is_password);
+    let rendered_value: Cow<'_, str> = match live_value {
+        Some(live) => Cow::Owned(live.get()),
+        None if is_password => Cow::Borrowed(""),
+        None => Cow::Borrowed(options.value),
+    };
 
     let counter_state = options.counter.map(|counter| {
         let count = rendered_value.graphemes(true).count();
@@ -361,25 +407,41 @@ pub fn text_field<H: Host>(options: TextFieldOptions<'_, H>) -> Option<Node<H>> 
         (counter, count, exceeded)
     });
 
-    // Disabled fields show no error and are never invalid.
-    let active_error = if disabled {
-        None
-    } else {
-        options.error.filter(|s| !s.trim().is_empty()).or_else(|| {
-            counter_state.and_then(|(counter, _, exceeded)| {
-                if exceeded {
-                    counter.over_limit_error.filter(|s| !s.trim().is_empty())
-                } else {
-                    None
-                }
-            })
-        })
+    let over_limit = options.counter.and_then(|counter| {
+        let message = counter.over_limit_error?;
+        (!message.trim().is_empty()).then_some((counter.max_graphemes, message))
+    });
+    let live_error = match over_limit {
+        Some((max, message)) if live_value.is_some() || options.live_error.is_some() => {
+            Some(live_field_error(
+                (options.error, options.live_error.as_ref()),
+                (&rendered_value, live_value),
+                (max, message),
+            ))
+        }
+        _ => options.live_error.clone(),
     };
+    // Also while the field is disabled: it can become enabled later.
+    let error = options.error.filter(|s| !s.trim().is_empty()).or_else(|| {
+        let (counter, count, _) = counter_state?;
+        let (_, message) = over_limit?;
+        (count > counter.max_graphemes).then_some(message)
+    });
+    // Disabled fields show no error and are never invalid.
+    let support = SupportOptions {
+        disabled: fixed_disabled,
+        live_disabled,
+        error: error.map(Cow::Borrowed),
+        live_error: live_error.as_ref(),
+        supporting_text: options.supporting_text,
+        live_supporting_text: options.live_supporting_text.as_ref(),
+    }
+    .resolve();
+    let has_error = support.has_error;
 
-    let support_text = active_error.or_else(|| options.supporting_text.filter(|s| !s.is_empty()));
-    let has_error = active_error.is_some();
-
-    let support_id = support_text.map(|_| format!("{}-support", options.id));
+    let support_id = support
+        .has_line()
+        .then(|| format!("{}-support", options.id));
     let prefix_id = options
         .adornments
         .prefix
@@ -428,6 +490,16 @@ pub fn text_field<H: Host>(options: TextFieldOptions<'_, H>) -> Option<Node<H>> 
         root_classes.push("sm-text-field--over-limit");
     }
 
+    // The classes of the counter belong to the script.
+    let mut root_bindings = Bindings::new();
+    root_bindings.class("sm-text-field--error", support.live_error.as_ref());
+    root_bindings.class("sm-text-field--disabled", live_disabled);
+
+    let mut control_bindings = Bindings::new();
+    control_bindings.value(options.live_value.as_ref());
+    control_bindings.flag("disabled", live_disabled);
+    control_bindings.flag("aria-invalid", support.live_error.as_ref());
+
     let mut control = match options.lines {
         TextFieldLines::SingleLine => {
             let mut input = Element::new("input");
@@ -435,7 +507,7 @@ pub fn text_field<H: Host>(options: TextFieldOptions<'_, H>) -> Option<Node<H>> 
             input.push_attr("class", "sm-text-field__input");
             input.push_attr("type", options.kind.input_type());
             input.push_attr("name", options.name.to_owned());
-            input.push_attr("value", rendered_value.to_owned());
+            input.push_attr("value", rendered_value.into_owned());
             input.push_attr("placeholder", placeholder.to_owned());
             input
         }
@@ -447,7 +519,7 @@ pub fn text_field<H: Host>(options: TextFieldOptions<'_, H>) -> Option<Node<H>> 
             textarea.push_attr("rows", rows.to_string());
             textarea.push_attr("placeholder", placeholder.to_owned());
             if !rendered_value.is_empty() {
-                textarea.push_child(Node::Text(Cow::Owned(rendered_value.to_owned())));
+                textarea.push_child(Node::text(rendered_value.into_owned()));
             }
             textarea
         }
@@ -459,7 +531,7 @@ pub fn text_field<H: Host>(options: TextFieldOptions<'_, H>) -> Option<Node<H>> 
             textarea.push_attr("rows", "1");
             textarea.push_attr("placeholder", placeholder.to_owned());
             if !rendered_value.is_empty() {
-                textarea.push_child(Node::Text(Cow::Owned(rendered_value.to_owned())));
+                textarea.push_child(Node::text(rendered_value.into_owned()));
             }
             textarea
         }
@@ -509,7 +581,7 @@ pub fn text_field<H: Host>(options: TextFieldOptions<'_, H>) -> Option<Node<H>> 
         face.push_child(affix_node("sm-text-field__prefix", id, prefix));
     }
 
-    face.push_child(control.into_node());
+    face.push_child(control_bindings.bind(control));
 
     face.push_child(
         Element::new("label")
@@ -552,16 +624,10 @@ pub fn text_field<H: Host>(options: TextFieldOptions<'_, H>) -> Option<Node<H>> 
     root.push_data_attrs(options.data_attrs)?;
     root.push_child(face.into_node());
 
-    if support_text.is_some() || counter_state.is_some() {
+    if support.has_line() || counter_state.is_some() {
         let mut below = Element::new("div").attr("class", "sm-text-field__below");
-        if let (Some(text), Some(id)) = (support_text, support_id) {
-            below.push_child(
-                Element::new("p")
-                    .attr("id", id)
-                    .attr("class", "sm-text-field__support")
-                    .text(text.to_owned())
-                    .into_node(),
-            );
+        if let Some(id) = support_id {
+            below.push_child(support.line(id, "sm-text-field__support"));
         }
         if let (Some((counter, count, exceeded)), Some(id)) = (counter_state, count_id) {
             let class = if exceeded {
@@ -578,15 +644,38 @@ pub fn text_field<H: Host>(options: TextFieldOptions<'_, H>) -> Option<Node<H>> 
                     .into_node(),
             );
         }
-        root.push_child(below.into_node());
+        // The counter is always there. Without it an empty row takes no space.
+        root.push_child(if counter_state.is_some() {
+            below.into_node()
+        } else {
+            support.hide(below)
+        });
     }
 
     Some(
         Element::new("surface-text-field")
             .attr("class", "sm-text-field-host")
-            .child(root.into_node())
+            .child(root_bindings.bind(root))
             .into_node(),
     )
+}
+
+/// The error of a field, or else the message of its counter.
+fn live_field_error(
+    (error, live_error): (Option<&str>, Option<&Live<Option<String>>>),
+    (value, live_value): (&str, Option<&Live<String>>),
+    (max, message): (usize, &str),
+) -> Live<Option<String>> {
+    let (error, live_error) = (error.map(str::to_owned), live_error.cloned());
+    let (value, live_value) = (value.to_owned(), live_value.cloned());
+    let message = message.to_owned();
+    Live::new(move || {
+        let own = first(live_error.as_ref(), error.clone()).filter(|s| !s.trim().is_empty());
+        own.or_else(|| {
+            let value = first(live_value.as_ref(), value.clone());
+            (value.graphemes(true).count() > max).then(|| message.clone())
+        })
+    })
 }
 
 fn affix_node<H: Host>(class: &'static str, id: String, affix: TextFieldAffix<'_>) -> Node<H> {

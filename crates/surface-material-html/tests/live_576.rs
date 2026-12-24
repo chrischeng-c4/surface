@@ -178,8 +178,10 @@ fn meaning(root: &Node<Plain>) -> String {
         }
     }
     fn strip(node: &Node<Plain>, gone: &[String]) -> Option<Node<Plain>> {
-        let Node::Element(element) = node else {
-            return Some(node.clone());
+        let element = match node {
+            Node::Element(element) => element,
+            Node::Text(text) => return Some(Node::Text(text.clone())),
+            Node::Slot(_) => panic!("no test here fills a slot"),
         };
         let class = tokens(element, "class");
         if is_hidden(element) && class.iter().any(|c| LATE_PARTS.contains(&c.as_str())) {
@@ -370,9 +372,9 @@ fn a_live_option_wins_over_the_fixed_one() {
     let live = || Live::fixed(false);
     let before = ButtonOptions::new("b", "Go", script()).live_disabled(live());
     assert!(!html(button(before.disabled(true))).contains("disabled"));
-    let mixed = CheckboxOptions::new("c", "c", "Yes").state(CheckboxState::Indeterminate);
-    let mixed = html(checkbox(mixed.live_checked(live())));
-    assert!(!mixed.contains("mixed") && !mixed.contains("indeterminate\""));
+    let options = || CheckboxOptions::new("c", "c", "Yes");
+    let mixed = options().state(CheckboxState::Indeterminate);
+    first_html(checkbox(mixed.live_checked(live())), checkbox(options()));
 }
 
 fn field<'a, H: Host>(lines: TextFieldLines) -> TextFieldOptions<'a, H> {
@@ -552,12 +554,31 @@ fn a_read_only_field_stays_read_only() {
 fn the_error_of_the_counter_follows_a_live_value() {
     let counter = TextFieldCounterOptions::new(2).over_limit_error("Too long");
     let (say, value) = signal("abc".to_owned());
-    let options = || field(TextFieldLines::SingleLine).counter_options(counter);
-    let live = text_field(options().live_value(value)).unwrap();
-    same(&live, text_field(options().value("abc")));
+    fn options<H: Host>(counter: TextFieldCounterOptions<'static>) -> TextFieldOptions<'static, H> {
+        field(TextFieldLines::SingleLine).counter_options(counter)
+    }
+    let live = text_field(options(counter).live_value(value)).unwrap();
+    same(&live, text_field(options(counter).value("abc")));
     say("ab".to_owned());
     let html = render_node(&now(&live));
     assert!(!html.contains("Too long") && !html.contains("sm-text-field--error"));
+}
+
+#[test]
+fn the_error_of_the_counter_waits_while_the_field_is_disabled() {
+    fn options<H: Host>() -> TextFieldOptions<'static, H> {
+        field(TextFieldLines::SingleLine)
+            .value("abc")
+            .counter_options(TextFieldCounterOptions::new(2).over_limit_error("Too long"))
+    }
+    let (disable, disabled) = signal(true);
+    let live = text_field(options().live_disabled(disabled)).unwrap();
+    for off in [true, false, true] {
+        disable(off);
+        let html = render_node(&now(&live));
+        assert_eq!(html.contains("Too long"), !off);
+        assert_eq!(html.contains("sm-text-field--error"), !off);
+    }
 }
 
 #[test]
@@ -587,7 +608,9 @@ fn the_script_keeps_its_classes_and_the_counter() {
 #[test]
 fn a_password_is_never_in_the_html() {
     let secret = || Live::fixed("hunter2".to_owned());
-    let options = || field(TextFieldLines::SingleLine).kind(TextFieldKind::Password);
+    fn options<H: Host>() -> TextFieldOptions<'static, H> {
+        field(TextFieldLines::SingleLine).kind(TextFieldKind::Password)
+    }
     let counted = |o: TextFieldOptions<'static, Plain>| {
         text_field(o.counter(3).live_value(secret())).unwrap()
     };
@@ -669,7 +692,9 @@ fn checkbox_switch_and_radio() {
 
 #[test]
 fn select_disabled_and_error() {
-    let options = || SelectOptions::new("s", "s", "Pick").option("a", "A");
+    fn options<H: Host>() -> SelectOptions<'static, H> {
+        SelectOptions::new("s", "s", "Pick").option("a", "A")
+    }
     let (disable, disabled) = signal(false);
     let (fail, error) = signal(None);
     let live = select(options().live_disabled(disabled).live_error(error)).unwrap();
