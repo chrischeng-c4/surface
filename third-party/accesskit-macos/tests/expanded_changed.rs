@@ -185,6 +185,8 @@ fn main() {
             (Role::ComboBox, Some(HasPopup::Listbox)),
         ] {
             check(&view, role, popup);
+            // The dropped adapter posts that its elements are gone.
+            POSTS.take();
         }
     });
 }
