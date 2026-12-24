@@ -1776,6 +1776,84 @@ export class SurfaceTabsElement extends SurfaceElement {
   }
 }
 
+// What can take the focus inside a cell of a table grid.
+const GRID_CONTROL =
+  "a[href], area[href], button, input:not([type='hidden']), select, textarea, summary, iframe, audio[controls], video[controls], [contenteditable]:not([contenteditable='false']), [tabindex]:not(td, th)";
+
+/**
+ * Whether the control uses the arrow keys itself, so a grid does not stop on it.
+ * @param {Element} el
+ */
+function usesArrowKeys(el) {
+  return (
+    isTextEntry(el) ||
+    el.matches(
+      "select, input[type='radio'], input[type='range'], [role='combobox'], [role='slider'], [role='spinbutton'], [role='listbox'], [role='radio'], [aria-haspopup]:not([aria-haspopup='false'])"
+    )
+  );
+}
+
+/** @param {Element} el It has a box, so it is shown. */
+function hasBox(el) {
+  return el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden";
+}
+
+/**
+ * The cell of `table` that holds `node`, also through a table inside a cell.
+ * @param {EventTarget | null} node
+ * @param {HTMLTableElement} table
+ * @returns {HTMLTableCellElement | null}
+ */
+function cellOf(node, table) {
+  let cell = node instanceof Element ? node.closest("td, th") : null;
+  while (cell && cell.closest("table") !== table) {
+    cell = cell.parentElement?.closest("td, th") ?? null;
+  }
+  return /** @type {HTMLTableCellElement | null} */ (cell);
+}
+
+/** @param {HTMLTableElement} table */
+function gridCells(table) {
+  return Array.from(table.rows).flatMap((row) => Array.from(row.cells));
+}
+
+/**
+ * The cell of `row` over the logical column `column`, else its last cell.
+ * @param {HTMLTableCellElement[]} cells the shown cells of the row
+ * @param {number} column
+ */
+function cellAtColumn(cells, column) {
+  return cells.find((cell) => columnOf(cell) + cell.colSpan > column) ?? cells.at(-1);
+}
+
+/** @param {HTMLTableCellElement} cell */
+function columnOf(cell) {
+  let column = 0;
+  for (let el = cell.previousElementSibling; el; el = el.previousElementSibling) {
+    column += /** @type {HTMLTableCellElement} */ (el).colSpan;
+  }
+  return column;
+}
+
+/**
+ * Move the focused cell into view, also from under a sticky header.
+ * @param {HTMLTableCellElement} cell
+ * @param {Element} scroller
+ */
+function revealCell(cell, scroller) {
+  cell.scrollIntoView({ block: "nearest", inline: "nearest" });
+  const table = /** @type {HTMLTableElement} */ (cell.closest("table"));
+  const head = table.tHead;
+  const header = head?.rows[0]?.cells[0];
+  if (!head || !header || head.contains(cell)) return;
+  const sticky = [header, header.parentElement, head].some(
+    (el) => el && getComputedStyle(el).position === "sticky"
+  );
+  if (!sticky) return;
+  const under = header.getBoundingClientRect().bottom - cell.getBoundingClientRect().top;
+  if (under > 0) scroller.scrollTop -= under;
+}
+
 /**
  * `<surface-table>`: Light-DOM enhancement for `.sm-table`.
  */
@@ -1783,9 +1861,29 @@ export class SurfaceTableElement extends SurfaceElement {
   static parts = [
     "[data-sm-select-all]",
     'input[type="checkbox"][data-sm-select-all], [data-sm-select-all] input[type="checkbox"]',
+    ".sm-table",
+    "table",
   ];
 
+  constructor() {
+    super();
+    /** @type {HTMLTableCellElement | null} The cell that holds the Tab stop. */
+    this._cell = null;
+    /** @type {number | null} The column of the last move up or down. */
+    this._column = null;
+  }
+
   mount(signal) {
+    this._bindSelection(signal);
+    const table = this.querySelector("table");
+    const wrapper = table?.closest(".sm-table");
+    if (!table || !wrapper) return;
+    if (wrapper.hasAttribute("data-sm-grid")) this._bindGrid(wrapper, table, signal);
+    else this._bindRowKeys(table, signal);
+  }
+
+  /** @param {AbortSignal} signal */
+  _bindSelection(signal) {
     const selectAllMarker = this.querySelector("[data-sm-select-all]");
     if (!selectAllMarker) return;
 
@@ -1859,6 +1957,262 @@ export class SurfaceTableElement extends SurfaceElement {
     );
 
     syncSelectAll();
+  }
+
+  /**
+   * The default table: the arrows, Home and End go from the selection checkbox
+   * of one row to that of another. Tab order does not change.
+   * @param {HTMLTableElement} table
+   * @param {AbortSignal} signal
+   */
+  _bindRowKeys(table, signal) {
+    this.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+        const boxes = Array.from(table.tBodies)
+          .flatMap((body) => Array.from(body.rows))
+          .filter(hasBox)
+          .map((row) => row.querySelector(':scope > [data-sm-row-select] input[type="checkbox"]:not(:disabled)'))
+          .filter((box) => box instanceof HTMLElement);
+        const from = boxes.indexOf(/** @type {HTMLElement} */ (event.target));
+        if (from < 0) return;
+        event.preventDefault();
+        const to = { ArrowUp: from - 1, ArrowDown: from + 1, Home: 0, End: boxes.length - 1 }[event.key];
+        /** @type {HTMLElement | undefined} */ (boxes[to])?.focus();
+      },
+      { signal }
+    );
+  }
+
+  /**
+   * The grid option: one Tab stop for the table, and the arrows move between
+   * the cells. A cell with one control gives the focus to the control. A cell
+   * with more, or with one that uses the arrows, takes it itself: Enter goes
+   * in, Escape comes back.
+   * @param {Element} wrapper
+   * @param {HTMLTableElement} table
+   * @param {AbortSignal} signal
+   */
+  _bindGrid(wrapper, table, signal) {
+    // `tabindex` as its owner wants it, and as the grid wrote it last.
+    /** @type {WeakMap<Element, string | null>} */
+    const owned = new WeakMap();
+    /** @type {WeakMap<Element, string | null>} */
+    const written = new WeakMap();
+
+    const write = (el, value) => {
+      const have = el.getAttribute("tabindex");
+      if (!written.has(el) || have !== written.get(el)) owned.set(el, have);
+      written.set(el, value);
+      if (have === value) return;
+      if (value === null) el.removeAttribute("tabindex");
+      else el.setAttribute("tabindex", value);
+    };
+
+    /** The controls of the cell, without those of a grid inside it. */
+    const controlsOf = (cell) =>
+      Array.from(cell.querySelectorAll(GRID_CONTROL)).filter(
+        (el) => el.closest(".sm-table[data-sm-grid]") === wrapper
+      );
+
+    const usableIn = (cell) => {
+      const usable = controlsOf(cell).filter((el) => !el.matches(":disabled") && canTakeStop(el, cell));
+      // A table that is not shown yet has no boxes at all.
+      return hasBox(cell) ? usable.filter(hasBox) : usable;
+    };
+
+    /** What takes the focus for the cell. */
+    const targetOf = (cell) => {
+      const usable = usableIn(cell);
+      return usable.length === 1 && !usesArrowKeys(usable[0]) ? usable[0] : cell;
+    };
+
+    /**
+     * The cells whose `tabindex` follows the focus.
+     * @type {HTMLTableCellElement[]}
+     */
+    let touched = [];
+
+    /**
+     * Give the table its one Tab stop. A move of the focus changes only the
+     * cells it left and reached, so that a long table does not pay for all of
+     * them; `whole` writes each cell, after the table changed.
+     */
+    const sync = (focused = document.activeElement, whole = true) => {
+      if (table.getAttribute("role") !== "grid") table.setAttribute("role", "grid");
+      const radios = table.querySelector("tbody [data-sm-row-select] input[type='radio']");
+      const many =
+        table.querySelector("tbody [data-sm-row-select] input[type='checkbox']") ||
+        (!radios && table.querySelector("[data-sm-select-all]"));
+      if (many) table.setAttribute("aria-multiselectable", "true");
+      else table.removeAttribute("aria-multiselectable");
+      wrapper.removeAttribute("tabindex");
+
+      const active = focused instanceof Element && table.contains(focused) ? cellOf(focused, table) : null;
+      if (active) this._cell = active;
+      if (this._cell && !table.contains(this._cell)) this._cell = null;
+      let cell = this._cell && hasBox(this._cell) ? this._cell : null;
+      /** @type {HTMLTableCellElement[] | null} */
+      let cells = null;
+      if (!cell) {
+        cells = gridCells(table);
+        cell =
+          cells.find((one) => hasBox(one) && usableIn(one).length > 0) ??
+          cells.find(hasBox) ??
+          // A table that is not shown has no boxes.
+          this._cell ??
+          cells.find((one) => usableIn(one).length > 0) ??
+          cells[0] ??
+          null;
+      }
+      // The focus is inside a cell: Tab moves through its controls.
+      const inside = active && focused !== active && focused !== targetOf(active) ? active : null;
+      const stop = inside ? null : active && focused === active ? active : cell && targetOf(cell);
+
+      const some = [...touched, cell, active].filter((one) => one && table.contains(one));
+      // Read all before the first write: a read after a write lays the page out
+      // again, once for each cell.
+      /** @type {[Element, string | null][]} */
+      const writes = [];
+      for (const one of whole ? (cells ?? gridCells(table)) : new Set(some)) {
+        if (!one) continue;
+        const target = targetOf(one);
+        if (one === stop) writes.push([one, "0"]);
+        else if (target === one || one === inside || one === focused) writes.push([one, "-1"]);
+        else if (written.has(one)) writes.push([one, null]);
+        for (const control of controlsOf(one)) {
+          if (one === inside) writes.push([control, owned.has(control) ? owned.get(control) : control.getAttribute("tabindex")]);
+          else writes.push([control, control === stop ? "0" : "-1"]);
+        }
+      }
+      for (const [el, value] of writes) write(el, value);
+      touched = /** @type {HTMLTableCellElement[]} */ ([cell, active].filter(Boolean));
+    };
+
+    const move = (cell) => {
+      this._cell = cell;
+      sync(null, false);
+      const target = targetOf(cell);
+      target.focus({ preventScroll: true });
+      revealCell(cell, wrapper);
+    };
+
+    this.addEventListener(
+      "focusin",
+      (event) => {
+        const cell = cellOf(event.target, table);
+        if (!cell) return;
+        sync(/** @type {Element} */ (event.target), false);
+        if (isFocusVisible(event.target)) revealCell(cell, wrapper);
+      },
+      { signal }
+    );
+    this.addEventListener(
+      "focusout",
+      (event) => {
+        const next = event.relatedTarget;
+        if (!(next instanceof Node) || !table.contains(next)) sync(null, false);
+      },
+      { signal }
+    );
+
+    this.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.defaultPrevented || event.isComposing || event.altKey || event.metaKey) return;
+        const target = /** @type {Element} */ (event.target);
+        const cell = cellOf(target, table);
+        if (!cell) return;
+        const { key } = event;
+        if (target !== cell && target !== targetOf(cell)) {
+          if (key !== "Escape") return;
+          event.preventDefault();
+          write(cell, "-1");
+          cell.focus({ preventScroll: true });
+          return;
+        }
+        if (event.shiftKey || (event.ctrlKey && key !== "Home" && key !== "End")) return;
+        if (key === " ") {
+          // A button or a box keeps what Space does.
+          if (target !== cell && !target.matches("a[href]")) return;
+          event.preventDefault();
+          if (event.repeat) return;
+          const box = cell.parentElement?.querySelector(
+            ":scope > [data-sm-row-select] :is(input[type='checkbox'], input[type='radio']):not(:disabled)"
+          );
+          /** @type {HTMLElement | null | undefined} */ (box)?.click();
+          return;
+        }
+        if (key === "Enter") {
+          if (target !== cell) return;
+          const usable = usableIn(cell);
+          const first = usable.find((el) => owned.get(el) !== "-1") ?? usable[0];
+          if (!first) return;
+          event.preventDefault();
+          /** @type {HTMLElement} */ (first).focus();
+          return;
+        }
+        const rows = Array.from(table.rows).filter(hasBox);
+        const cellsOf = (row) => Array.from(row.cells).filter(hasBox);
+        const row = rows.indexOf(/** @type {HTMLTableRowElement} */ (cell.parentElement));
+        const along = cellsOf(cell.parentElement);
+        const at = along.indexOf(cell);
+        /** @type {HTMLTableCellElement | undefined} */
+        let next;
+        if (event.ctrlKey) {
+          if (key === "Home") next = cellsOf(rows[0])[0];
+          else if (key === "End") next = cellsOf(rows.at(-1)).at(-1);
+          else return;
+        } else if (key === "ArrowLeft" || key === "ArrowRight") {
+          const step = (key === "ArrowRight") === !isRtl(table) ? 1 : -1;
+          next = along[at + step];
+        } else if (key === "ArrowUp" || key === "ArrowDown") {
+          const to = rows[row + (key === "ArrowDown" ? 1 : -1)];
+          // A cell over more than one column keeps the column it was entered in.
+          const column = cell.colSpan > 1 ? (this._column ?? columnOf(cell)) : columnOf(cell);
+          this._column = column;
+          next = to && cellAtColumn(cellsOf(to), column);
+        } else if (key === "Home") {
+          next = along[0];
+        } else if (key === "End") {
+          next = along.at(-1);
+        } else {
+          return;
+        }
+        event.preventDefault();
+        if (next && next !== cell) move(next);
+      },
+      { signal }
+    );
+
+    sync();
+    const changes = new MutationObserver((records) => {
+      // The grid's own writes of `tabindex` change nothing.
+      const own = (record) =>
+        record.attributeName === "tabindex" &&
+        written.has(/** @type {Element} */ (record.target)) &&
+        /** @type {Element} */ (record.target).getAttribute("tabindex") ===
+          written.get(/** @type {Element} */ (record.target));
+      if (!records.every(own)) sync();
+    });
+    changes.observe(wrapper, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["tabindex", "role", "disabled", "hidden", "aria-disabled", "aria-haspopup", "open"],
+    });
+    const sizes = typeof ResizeObserver === "function" ? new ResizeObserver(() => sync()) : null;
+    sizes?.observe(table);
+    signal.addEventListener(
+      "abort",
+      () => {
+        changes.disconnect();
+        sizes?.disconnect();
+      },
+      { once: true }
+    );
   }
 }
 

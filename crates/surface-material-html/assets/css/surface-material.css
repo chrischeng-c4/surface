@@ -3704,6 +3704,12 @@
     outline-offset: var(--md-sys-state-focus-ring-gap, 2px);
   }
 
+  /* A cell of a grid (`data-sm-grid`) takes the focus. */
+  .sm-table__table :is(th, td):focus-visible {
+    outline: var(--md-sys-state-focus-ring-width, 3px) solid var(--md-sys-color-secondary);
+    outline-offset: calc(-1 * var(--md-sys-state-focus-ring-width, 3px));
+  }
+
   .sm-table--dense {
     --sm-table-row-height: 40px;
     --sm-table-header-height: 44px;
@@ -3843,6 +3849,10 @@
     .sm-table__row--selected {
       outline: 2px solid Highlight;
       outline-offset: -2px;
+    }
+
+    .sm-table__table :is(th, td):focus-visible {
+      outline-color: CanvasText;
     }
   }
 }

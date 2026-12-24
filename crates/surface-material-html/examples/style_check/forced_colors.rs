@@ -41,6 +41,7 @@ const RING_OUTER: Rule = Rule::met("Selected, forced colors: a CanvasText focus 
 const ONCE: Rule = Rule::met("Disabled, forced colors: GrayText is not dimmed again");
 const EXTRA: Rule = Rule::met("Forced colors: ring, stops and edges in system colors");
 const HANDLE_RING: Rule = Rule::met("Sheet handle, forced colors: a CanvasText focus ring");
+const GRID_RING: Rule = Rule::met("Table grid, forced colors: the focused cell has a ring");
 const MET_EDGE: Rule = Rule::met("Forced colors: an edge in a system color");
 
 fn submit() -> ButtonAction<Plain> {
@@ -1393,7 +1394,7 @@ fn rings(f: &mut Family) {
     f.page("fc-table-grid", &nodes(table(grid)));
     ring_in(
         f,
-        RING,
+        GRID_RING,
         "table-cell",
         "fc-table-grid",
         "#tg th",
