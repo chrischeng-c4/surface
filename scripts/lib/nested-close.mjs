@@ -1,0 +1,200 @@
+// A close control belongs to the nearest host of its kind that holds it
+// (issue 617): a dialog, sheet or drawer written inside another one closes
+// alone. With real clicks and keys. The tasks run with those of page-lock.mjs,
+// on its pages with a strict content security policy.
+
+const KINDS = {
+  dialog: {
+    attr: "data-sm-dialog-close",
+    opener: "data-sm-dialog-open",
+    // `content` comes after the close button, so that the button has the first focus.
+    markup: (id, content) =>
+      `<surface-dialog data-sm-dialog-id="${id}"><dialog class="sm-dialog" id="${id}"><div class="sm-dialog__surface"><div class="sm-dialog__content"><button type="button" id="${id}-x" data-sm-dialog-close="${id}-ok">Close ${id}</button>${content}</div></div></dialog></surface-dialog>`,
+  },
+  sheet: {
+    attr: "data-sm-sheet-close",
+    opener: "data-sm-sheet-open",
+    markup: (id, content) =>
+      `<surface-sheet data-sm-sheet-id="${id}"><dialog id="${id}" class="sm-sheet sm-sheet--bottom sm-sheet--modal"><div class="sm-sheet__surface"><div class="sm-sheet__body"><button type="button" id="${id}-x" data-sm-sheet-close>Close ${id}</button>${content}</div></div></dialog></surface-sheet>`,
+  },
+  drawer: {
+    attr: "data-sm-drawer-close",
+    opener: "data-sm-drawer-toggle",
+    markup: (id, content) =>
+      `<surface-drawer data-sm-drawer-id="${id}"><dialog id="${id}" class="sm-drawer sm-drawer--modal" data-sm-open="false" aria-label="${id}"><div class="sm-drawer__scrim" data-sm-drawer-close="true" aria-hidden="true"></div><nav class="sm-drawer__panel"><button type="button" id="${id}-x" data-sm-drawer-close>Close ${id}</button>${content}</nav></dialog></surface-drawer>`,
+  },
+  "standard sheet": {
+    attr: "data-sm-sheet-close",
+    opener: "data-sm-sheet-open",
+    standard: true,
+    markup: (id, content) =>
+      `<surface-sheet data-sm-sheet-id="${id}"><aside id="${id}" class="sm-sheet sm-sheet--side sm-sheet--standard" hidden><div class="sm-sheet__surface"><div class="sm-sheet__body"><button type="button" id="${id}-x" data-sm-sheet-close>Close ${id}</button>${content}</div></div></aside></surface-sheet>`,
+  },
+  "standard drawer": {
+    attr: "data-sm-drawer-close",
+    opener: "data-sm-drawer-toggle",
+    standard: true,
+    markup: (id, content) =>
+      `<surface-drawer data-sm-drawer-id="${id}"><div id="${id}" class="sm-drawer sm-drawer--standard" data-sm-open="false"><nav class="sm-drawer__panel" aria-label="${id}"><button type="button" id="${id}-x" data-sm-drawer-close>Close ${id}</button>${content}</nav></div></surface-drawer>`,
+  },
+};
+
+/** `outer` with `inner` written inside it, and the control that opens each. */
+const nested = (outer, inner, { inOuter = "", inInner = "" } = {}) => {
+  const o = KINDS[outer];
+  const i = KINDS[inner];
+  return `<div class="triggers"><button type="button" id="open-a" ${o.opener}="a">Open a</button></div>${o.markup(
+    "a",
+    `<button type="button" id="open-b" ${i.opener}="b">Open b</button>${inOuter}${i.markup("b", inInner)}`
+  )}`;
+};
+
+/** Past the tasks and animations that the last input started. */
+const rest = (tab) =>
+  tab.evaluate(
+    "new Promise((r) => requestAnimationFrame(() => setTimeout(() => requestAnimationFrame(() => r(true)), 30))).then(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})))).then(() => true)"
+  );
+const click = async (tab, id) => {
+  await tab.clickOn(`#${id}`);
+  await rest(tab);
+};
+const press = async (tab, key) => {
+  await tab.press(key);
+  await rest(tab);
+};
+
+const IS_OPEN = `((id) => { const e = document.getElementById(id); return e.matches("dialog") ? e.open : e.matches(".sm-drawer") ? e.classList.contains("sm-drawer--open") : !e.hidden; })`;
+/** Which of the two are open, as "a,b". */
+const openOnes = (tab) => tab.evaluate(`["a", "b"].filter(${IS_OPEN}).join()`);
+const closes = (tab) => tab.evaluate("`${window.closes.a},${window.closes.b}`");
+const zero = (tab) => tab.evaluate("window.closes = { a: 0, b: 0 }; true");
+const hash = (tab) => tab.evaluate("location.hash");
+
+/** Open the page, then `a`, then `b` inside it. */
+const start = async (tab, outer, inner, content) => {
+  await tab.open("plain", nested(outer, inner, content));
+  await tab.evaluate(`window.closes = { a: 0, b: 0 }; for (const id of ["a", "b"]) document.getElementById(id).addEventListener("close", () => window.closes[id]++);
+    window.heard = []; document.addEventListener("click", (e) => window.heard.push(e.target.id)); true`);
+  await click(tab, "open-a");
+  await click(tab, "open-b");
+  // Else every "it stays open" below would pass on a page that never opened.
+  const open = await openOnes(tab);
+  if (open !== "a,b") throw new Error(`open: ${open}`);
+  await zero(tab);
+};
+const openB = async (tab) => {
+  await click(tab, "open-b");
+  const open = await openOnes(tab);
+  if (open !== "a,b") throw new Error(`open again: ${open}`);
+  await zero(tab);
+};
+
+export const nestedCloseTasks = ({ task }) => {
+  const pairs = [
+    ["dialog", "dialog"],
+    ["sheet", "sheet"],
+    ["drawer", "drawer"],
+    ["dialog", "sheet"],
+    ["sheet", "dialog"],
+    ["dialog", "drawer"],
+    ["drawer", "dialog"],
+    ["dialog", "standard sheet"],
+    ["sheet", "standard sheet"],
+    ["dialog", "standard drawer"],
+    ["drawer", "standard drawer"],
+  ];
+  for (const [outer, inner] of pairs) {
+    const name = `617 ${inner} in ${outer}`;
+    const { standard } = KINDS[inner];
+    // A standard sheet or drawer reports no `close` for a drawer, and Escape
+    // and a click beside it are not its own.
+    const events = inner === "standard drawer" ? "0,0" : "0,1";
+
+    task(`${name}: its close button`, async (tab, check) => {
+      await start(tab, outer, inner);
+      await click(tab, "b-x");
+      check(`${name}, close button: closes only the inner one`, (await openOnes(tab)) === "a", await openOnes(tab));
+      check(`${name}, close button: close events`, (await closes(tab)) === events, await closes(tab));
+      check(`${name}, close button: the focus is back on the control that opened it`, (await tab.focused()) === "open-b", await tab.focused());
+      check(`${name}, close button: the page still hears the click`, await tab.evaluate(`window.heard.includes("b-x")`));
+      if (inner === "dialog") {
+        const values = await tab.evaluate(`[document.getElementById("a").returnValue, document.getElementById("b").returnValue].join()`);
+        check(`${name}, close button: the return value is the inner one's alone`, values === ",b-ok", values);
+      }
+      await zero(tab);
+      await click(tab, "a-x");
+      check(`${name}, then the outer button: closes the outer one`, (await openOnes(tab)) === "" && (await closes(tab)) === "1,0", `${await openOnes(tab)} ${await closes(tab)}`);
+    });
+
+    if (standard) continue;
+
+    task(`${name}: Escape and a click beside`, async (tab, check) => {
+      await start(tab, outer, inner);
+      await press(tab, "Escape");
+      check(`${name}, Escape: closes only the inner one`, (await openOnes(tab)) === "a" && (await closes(tab)) === "0,1", `${await openOnes(tab)} ${await closes(tab)}`);
+      await openB(tab);
+      const width = await tab.evaluate("innerWidth");
+      // Left of a scrollbar that takes width.
+      await tab.clickAt(width - 40, 10);
+      await rest(tab);
+      check(`${name}, a click beside it: closes only the inner one`, (await openOnes(tab)) === "a" && (await closes(tab)) === "0,1", `${await openOnes(tab)} ${await closes(tab)}`);
+    });
+
+    task(`${name}: the outer one closes`, async (tab, check) => {
+      await start(tab, outer, inner);
+      // The inner modal makes the outer button inert for a pointer.
+      await tab.evaluate(`document.getElementById("a-x").click(); true`);
+      await rest(tab);
+      check(`${name}, the outer button: closes both`, (await openOnes(tab)) === "" && (await closes(tab)) === "1,1", `${await openOnes(tab)} ${await closes(tab)}`);
+    });
+  }
+
+  for (const kind of ["dialog", "sheet", "drawer"]) {
+    const name = `617 ${kind} in ${kind}`;
+    const { attr } = KINDS[kind];
+
+    task(`${name}: a close link`, async (tab, check) => {
+      await start(tab, kind, kind, { inInner: `<a id="link" href="#/route" ${attr}>Route</a>` });
+      await click(tab, "link");
+      check(`${name}, close link: closes only the inner one`, (await openOnes(tab)) === "a" && (await closes(tab)) === "0,1", `${await openOnes(tab)} ${await closes(tab)}`);
+      check(`${name}, close link: the browser follows it`, (await hash(tab)) === "#/route", await hash(tab));
+      check(`${name}, close link: the focus is back on the control that opened it`, (await tab.focused()) === "open-b", await tab.focused());
+    });
+
+    task(`${name}: a disabled close button`, async (tab, check) => {
+      await start(tab, kind, kind, { inInner: `<button type="button" id="off" disabled ${attr}>Off</button>` });
+      await click(tab, "off");
+      check(`${name}, a disabled close button: both stay open`, (await openOnes(tab)) === "a,b", await openOnes(tab));
+    });
+  }
+
+  // A control of one kind whose nearest host is of another kind.
+  for (const [outer, inner] of [
+    ["dialog", "sheet"],
+    ["sheet", "dialog"],
+    ["dialog", "drawer"],
+  ]) {
+    const name = `617 ${outer} control in a ${inner} in a ${outer}`;
+    task(name, async (tab, check) => {
+      await start(tab, outer, inner, { inInner: `<button type="button" id="other" ${KINDS[outer].attr}>Close all</button>` });
+      await click(tab, "other");
+      check(`${name}: closes the ${outer}, and the ${inner} with it`, (await openOnes(tab)) === "" && (await closes(tab)) === "1,1", `${await openOnes(tab)} ${await closes(tab)}`);
+    });
+  }
+
+  const link = (id, attrs) => `<a id="${id}" href="#/route" ${attrs}>${id}</a>`;
+  for (const [what, outer, inner, attrs, left] of [
+    ["a close link in a dialog in a drawer", "drawer", "dialog", "data-sm-dialog-close", "a"],
+    // A destination closes each modal drawer around it.
+    ["a destination that closes a dialog in a drawer", "drawer", "dialog", `class="sm-drawer__link" data-sm-dialog-close`, ""],
+    ["a destination that closes a drawer in a drawer", "drawer", "drawer", `class="sm-drawer__link" data-sm-drawer-close`, ""],
+    ["a destination in a drawer in a drawer", "drawer", "drawer", `class="sm-drawer__link"`, ""],
+  ]) {
+    task(`617 ${what}`, async (tab, check) => {
+      await start(tab, outer, inner, { inInner: link("link", attrs) });
+      await click(tab, "link");
+      check(`617 ${what}: leaves ${left ? "the drawer" : "nothing"} open`, (await openOnes(tab)) === left, await openOnes(tab));
+      check(`617 ${what}: the browser follows it`, (await hash(tab)) === "#/route", await hash(tab));
+    });
+  }
+};
