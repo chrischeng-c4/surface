@@ -193,7 +193,8 @@ test("the workflow runs both test commands of the docs, and no ignored test", ()
     "cargo test --locked -p accesskit_macos",
     "cargo test --locked -p surface-platform --features macos-accessibility --lib -- macos host_config::",
   ]) {
-    assert.ok(text.includes(`run: ${command}\n`), command);
+    // A step of one line, or of a block: `…host_config::` is not plain YAML.
+    assert.ok(text.includes(`run: ${command}\n`) || text.includes(`run: |\n          ${command}\n`), command);
     assert.ok(docs.includes(`${command}\n`), command);
   }
   assert.doesNotMatch(text, /ignored/);
