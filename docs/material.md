@@ -2740,10 +2740,10 @@ point-anchored `place_menu_at_point` edge-flip solver with the runtime
 viewport, the same 500 ms typeahead, density scaling, and focus restoration;
 see [Context menu](context-menu.md).
 
-### Height of a menu at a point (planned, issue 601)
+### Height of a command menu at a point (planned, issue 601)
 
-This part is a plan. It is not built. Today a menu at a point adds one
-fixed height for each item. A label that wraps makes its row higher, and
+This part is a plan. It is not built. Today `command_menu_at` and its
+typeahead forms add one fixed height for each item. A label that wraps makes its row higher, and
 the last rows are cut off.
 
 **What Material names.** The guidelines say that menus "can scroll when
@@ -2771,12 +2771,22 @@ wraps and the item grows
   `ScrollbarVisibility::Never` still hides it.
 - The scrollbar is the one that the runtime draws
   ([`scrolling.md`](scrolling.md)): 10 dp wide on the right edge, over the
-  rows, in the On Surface color.
-- A menu with one line for each entry keeps its size and place.
+  rows. It takes the foreground color of the panel. The panel sets none
+  today, so the bar would be near black in the dark theme. The panel gets
+  On Surface, and the canvas text color in forced colors.
+- A menu with one line for each entry keeps its size and place, with one
+  exception. At `Density::Dense` the sum counts 36 dp for a row, but the
+  row is 40 dp high (8 dp of padding around a 24 dp line). Such a menu is
+  cut off by 4 dp for each row today, and it becomes that much higher.
 
-`command_menu_layout` gets only the entries, so it cannot measure text. It
-stays an estimate. A menu that `command_menu_overlay_with_typeahead_state`
-builds from it is still placed with the measured height.
+`command_menu_layout` gets only the entries, so it cannot measure text. Its
+result stays an estimate, which can be lower than the menu, and its
+documentation will say so. A menu that
+`command_menu_overlay_with_typeahead_state` builds with the same anchor is
+placed with the measured height.
+
+`menu_at` is not part of this change. The rows of `menu_item` have a fixed
+height, so their labels do not make them higher.
 
 **Alternative.** No change to `surface`: the runtime reports the last laid
 out height to the view builder, as it reports the viewport. The first
