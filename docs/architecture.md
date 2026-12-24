@@ -587,6 +587,7 @@ View::new(
   so a frame shapes only rows whose characters, colors or weights changed.
   A scrolled row is reused. `Renderer::cell_grid_rows_shaped` counts the
   shaped rows.
+  [The shaped rows have a limit in bytes](#shaped-grid-rows).
 - Build a new `CellGrid` for each screen update. The application toggles
   the cursor to blink it.
 - Limits: one `char` per cell (no combining marks), no italic, at most
@@ -621,6 +622,32 @@ least 1. At scale 1.25 it is 1 pixel; at 1.5 and 2 it is 2 pixels.
 
 A `WIDE` cell draws its shape across both columns. The text of the grid,
 from `CellGrid::text`, still holds the character.
+
+### Shaped grid rows
+
+A `Renderer` keeps the shaped rows of all its grids in one cache, so that an
+unchanged row is not shaped again.
+
+- **What a row holds.** For each run of the row: its text and the positioned
+  glyphs, which is all that drawing reads. What only shaping and a new layout
+  need is dropped as soon as the row is shaped (`Buffer::discard_shaping` in
+  the local `cosmic-text`, see
+  [`third-party/TEXT-SOURCES.md`](../third-party/TEXT-SOURCES.md)). This
+  makes a row about four to five times smaller. The picture does not change.
+- **The limit.** 32 MiB, counted from the capacities of what the rows hold.
+  Each `Renderer` has its own cache, so two windows have 32 MiB each. An
+  application cannot change the number.
+- **Which rows go.** At the end of a frame over the limit, the rows that no
+  grid has drawn for the longest time go first, only as many as needed. The
+  rows of the frame stay, also when they alone are over the limit. A frame
+  therefore drops about as many bytes as it added, and there is no pause to
+  empty the cache.
+- **Why 32 MiB.** Shaping a screen of 200x60 cells with half of the words
+  Chinese takes about 20 ms, which is more than one frame at 60 Hz. So the
+  limit is chosen to hold the last screens: such a screen holds about 2.6 MB
+  and about twelve fit; about thirty screens of 200 columns of ASCII text
+  fit. A terminal that goes back and forth between a few tabs shapes nothing
+  again. A tab that was not drawn for longer is shaped once more.
 
 ## Upstream references
 
