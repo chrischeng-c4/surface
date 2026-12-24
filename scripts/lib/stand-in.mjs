@@ -79,6 +79,12 @@ export const connect = (page) => {
 const lib = new URL(".", import.meta.url);
 
 /**
+ * How long a test waits for a probe to end. The steps of a probe to close its
+ * browser take 7 seconds at most.
+ */
+const LIMIT = 30_000;
+
+/**
  * Start a probe as a program of its own, with the stand-in. `page` is the text
  * of a JavaScript expression that makes the page. Its temporary folder is
  * `tmp`, which is empty when the probe left nothing behind. `atSpawn` is a
@@ -137,13 +143,37 @@ if (${JSON.stringify(atSpawn ?? null)}) {
   });
   const lines = (word) => readFileSync(log, "utf8").split("\n").filter((line) => line.startsWith(word));
   const browsers = () => lines("browser ").map((line) => line.split(" ")).map(([, pid, profile]) => ({ pid: Number(pid), profile }));
-  /** End what a failed test left, by the pids that its own stand-ins wrote. */
-  const clean = () => {
-    for (const { pid } of browsers()) if (isAlive(pid)) process.kill(pid, "SIGKILL");
+  /** End the probe and its browsers, by the pids that they wrote themselves. */
+  const end = () => {
+    // In a terminal the probe is a child of `program`. While that runs, the pid
+    // of the probe is still its own.
+    if (!over) for (const line of lines("probe ")) kill(Number(line.split(" ")[1]));
+    for (const { pid } of browsers()) kill(pid);
     if (program.exitCode === null && program.signalCode === null) program.kill("SIGKILL");
+  };
+  /**
+   * How the program ended. When it takes longer than `limit` ms, it and its
+   * browsers are ended and this fails: no test waits without a limit.
+   */
+  const ended = async (what, limit = LIMIT) => {
+    let timer;
+    const late = new Promise((r) => (timer = setTimeout(r, limit)));
+    const result = await Promise.race([done, late]);
+    clearTimeout(timer);
+    if (result) return result;
+    end();
+    throw new Error(`${what} did not end within ${limit / 1000} s`);
+  };
+  /** End what a failed test left. */
+  const clean = () => {
+    end();
     rmSync(home, { recursive: true, force: true });
   };
-  return { program, done, over: () => over, lines, browsers, tmp, clean };
+  return { program, ended, over: () => over, lines, browsers, tmp, clean };
+};
+
+const kill = (pid) => {
+  if (isAlive(pid)) process.kill(pid, "SIGKILL");
 };
 
 export const isAlive = (pid) => {
