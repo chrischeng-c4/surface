@@ -168,7 +168,7 @@ const STATES: [State; 3] = [
 pub static TEXT: PageText = PageText {
     element: "<div role=\"progressbar\">",
     html_note: "A <span class=\"mono\">div</span> with <span class=\"mono\">role=\"progressbar\"</span>. It takes no input and needs no script: CSS moves it, and reduced motion stops it. It has no track gap, stop dot, thickness or color option.",
-    canvas_note: "The canvas ignores density. It draws a wavy indicator flat at 10% or less and at 95% or more. Its flat circular size is 40 dp, not 48 dp, and its wave differs from the HTML one. Its linear indicator has a track gap and, with a value, a stop dot.",
+    canvas_note: "The canvas ignores density. It draws a wavy indicator flat at 10% or less and at 95% or more. Its flat circular size is 40 dp, not 48 dp, and its wave differs from the HTML one. Its linear indicator has a track gap and, with a value below 100%, a stop dot.",
     canvas_label: "A live upload indicator, with a determinate and an indeterminate one below it",
     code_intro: "Follows the controls above. For a canvas indicator the application gives the time and the reduced motion setting.",
     states_intro: "The HTML version. Only values that options set. There is no disabled or error state, and the component takes no input.",

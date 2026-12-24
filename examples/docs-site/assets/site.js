@@ -6,6 +6,13 @@ defineSurfaceElements();
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 
+// The state cards are pictures: out of the Tab order. An element of the library
+// sets its own Tab stop when it starts, so call this after it.
+const unstop = (root) => {
+  for (const node of root.querySelectorAll("button, input, a, select, textarea, [tabindex]")) node.tabIndex = -1;
+};
+for (const picture of $$(".stc .stp")) unstop(picture);
+
 // Copy buttons: data-copy names the element with the text.
 for (const button of $$("[data-copy]")) {
   const label = button.querySelector("span");
@@ -183,8 +190,7 @@ if (demo) {
         }
       }
       card.querySelector(".stp").replaceChildren(copy);
-      // After the insert: an element of the library sets its own Tab stop then.
-      for (const node of card.querySelectorAll(".stp :is(button, input, a, select, textarea, [tabindex])")) node.tabIndex = -1;
+      unstop(card.querySelector(".stp"));
       const width = card.querySelector(".stp").firstElementChild.firstElementChild.getBoundingClientRect().width;
       card.style.setProperty("--cw", `${Math.max(190, Math.ceil(width) + 40)}px`);
     }

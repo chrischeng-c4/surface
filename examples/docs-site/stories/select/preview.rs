@@ -176,11 +176,11 @@ impl Scene for SelectScene {
 fn sizes() -> Sizes {
     Sizes::fixed(
         "Select sizes",
-        "Fixed sizes. A select has no size option.",
+        "Fixed sizes. A select has no size option, and the HTML field takes the width of its container.",
         "crates/surface-material-tokens/src/components/inputs.rs",
         &[
             ("Face height", tokens::HEIGHT),
-            ("Width", tokens::DEFAULT_WIDTH),
+            ("Width, canvas default", tokens::DEFAULT_WIDTH),
             ("Side padding", tokens::PADDING_INLINE),
             ("Icon", tokens::ICON_SIZE),
             ("Corner radius", tokens::CORNER_RADIUS),
@@ -226,7 +226,7 @@ const STATES: [State; 4] = [
 
 pub static TEXT: PageText = PageText {
     html_note: "Native <span class=\"mono\">&lt;select&gt;</span>. The browser draws the open list. With JavaScript off it works the same.",
-    canvas_note: "Press the field. The application keeps the value and the open state. The canvas has no leading icon, option groups, <span class=\"mono\">required</span>, name or form value.",
+    canvas_note: "Press the field. The application keeps the value and the open state. The canvas has no leading icon, option groups, <span class=\"mono\">required</span>, name or form value. A disabled canvas select keeps its error text, without the error color.",
     canvas_label: "A live Report period select, with an enabled and a disabled one below it",
     code_intro: "Follows the controls above. The value and the open state of a canvas select belong to the application.",
     states_intro: "The HTML version. Only states that options set. To see focus and the open list, use the previews.",

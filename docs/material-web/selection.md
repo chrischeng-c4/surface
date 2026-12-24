@@ -205,8 +205,9 @@ A select lets the user pick one value from a list that opens on press.
 - **Items.** Add them with `.option(value, label)` or
   `.select_option(..)`. Use `.group(label, options)` to put options under a
   heading.
-- **Selection.** `selected_value` must match the `value` of an option. Without a
-  match and without a `placeholder`, the browser shows the first enabled option.
+- **Selection.** `selected_value` must match the `value` of an option. When it
+  matches no option, the browser shows the first enabled option, also with a
+  `placeholder`. Pass no `selected_value` to show the placeholder.
 - **Placeholder.** Set `placeholder` when the user must make a choice. It is a
   disabled option with an empty value. With `required(true)`, the browser does
   not send the form while it is selected.

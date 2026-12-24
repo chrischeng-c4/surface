@@ -111,7 +111,7 @@ fn the_page_comes_from_its_story() {
     let sizes = section(page, "sizes");
     for (name, value) in [
         ("Face height", 56),
-        ("Width", 280),
+        ("Width, canvas default", 280),
         ("Side padding", 16),
         ("Icon", 24),
     ] {
