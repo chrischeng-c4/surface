@@ -91,7 +91,9 @@ pub struct BuildOptions {
     pub no_default_features: bool,
     pub out: PathBuf,
     pub compress: bool,
-    /// Remap the workspace and Cargo home paths in this build (the docs site).
+    /// Give the paths of the build machine fixed names in this build: the
+    /// workspace, the Cargo home, the sysroot and the output of the build
+    /// scripts (the docs site).
     pub remap_paths: bool,
     /// Merge functions that differ only in constants, before the other passes
     /// of wasm-opt (the docs site, issue 599).

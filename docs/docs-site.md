@@ -1162,7 +1162,7 @@ order matters: `-Oz` first puts the functions into their callers, and then none
 are similar. Only the docs site does this. The other apps keep the
 [arguments of the web build](web-build.md#release-build).
 Alternative: density and theme as values at run time. It needs another rule for
-the code block, and it saves at most 0.1 MB more.
+the code block, and it saves an estimated 0.1 MB more at most.
 
 **Decision: short names for build paths.** A sample with an `expect` holds the
 path of its file for the panic message, about 1,100 times. The site build names
@@ -1182,7 +1182,7 @@ Measured on 2026-12-24 with rustc 1.100.0 and wasm-opt 133.
 **When a family is added,** the module grows by its scene, its samples and the
 components that no other page uses. The first two are about 5 kB (Switch) to
 48 kB (Tabs) for each of the seven families, and the build paths of its samples
-come on top: about 60 bytes for each `expect` in each combination.
+come on top: about 70 bytes for each `expect` in each combination.
 
 Not done: one module for each family. It changes the structure of the site, and
 a second page does not reuse the module of the first. `opt-level = "s"` makes
@@ -1261,8 +1261,9 @@ does not deploy it.
   and wasm reference is relative to its page. A test checks that each one
   resolves inside the site, and the browser probe serves the site below
   `/surface/`.
-- **No build paths.** The build remaps the workspace and Cargo home paths in
-  the wasm module, and then checks every file of the site, the wasm module
+- **No build paths.** The build gives the paths of the workspace, the Cargo
+  home, the Rust sysroot and the output of the build scripts fixed names in the
+  wasm module, and then checks every file of the site, the wasm module
   included, for a path of the build machine. A file that holds one stops the
   build. The same check runs locally in `cargo xtask docs-site build`.
 - **Permissions.** The build job has `contents: read` only. The deploy job

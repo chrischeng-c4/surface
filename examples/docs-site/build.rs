@@ -440,6 +440,7 @@ fn demos(manifest: &Path, out: &Path) {
     let mut list = String::new();
     let mut layouts = String::new();
     let mut mounts = String::new();
+    let mut visits = String::new();
     for (folder, _) in stories::FOLDERS {
         let module = folder.replace('-', "_");
         let dir = manifest.join("stories").join(folder);
@@ -474,6 +475,11 @@ fn demos(manifest: &Path, out: &Path) {
         let text = fs::read_to_string(&preview).unwrap();
         let scene = scene(folder, &text);
         writeln!(
+            visits,
+            "        $visit::<$crate::demos::{module}::{scene}>();"
+        )
+        .unwrap();
+        writeln!(
             mounts,
             "        {folder:?} => crate::web::start(canvas, crate::scene::Page::new(crate::scene::StoryApp::<{module}::{scene}>::default()), on_start),"
         )
@@ -485,6 +491,14 @@ fn demos(manifest: &Path, out: &Path) {
 {NATIVE}
 pub static DEMOS: [crate::template::Demo; {count}] = [
 {list}];
+
+/// Calls `$visit::<Scene>()` for the scene of each story. For the tests.
+{NATIVE}
+#[macro_export]
+macro_rules! each_scene {{
+    ($visit:ident) => {{{{
+{visits}    }}}};
+}}
 
 /// The canvas height of one family at one width.
 pub fn layout(family: &str, selection: &Selection, width: f32) -> Option<Layout> {{

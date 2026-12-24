@@ -39,7 +39,11 @@ impl Workspace {
             .output()
             .context("starting cargo metadata")?;
         if !output.status.success() {
-            bail!("cargo metadata failed with {}", output.status);
+            bail!(
+                "cargo metadata failed with {}: {}",
+                output.status,
+                String::from_utf8_lossy(&output.stderr).trim()
+            );
         }
         crate::docs_site::build_directory(&String::from_utf8(output.stdout)?)
     }

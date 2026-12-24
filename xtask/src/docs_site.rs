@@ -209,6 +209,9 @@ pub fn find_build_paths(dir: &Path, forbidden: &[String]) -> Result<Vec<(String,
     Ok(found)
 }
 
+/// Name of the output folder of the build scripts in the wasm module.
+const BUILD_NAME: &str = "/build";
+
 /// `--remap-path-prefix` flags that replace the workspace, the Cargo home, the
 /// sysroot and the output folder of the build scripts with fixed names, so that
 /// no path of the build machine is compiled in. The last name is short, because
@@ -220,7 +223,7 @@ pub fn remap_flags(
     build_output: &Path,
 ) -> String {
     format!(
-        "--remap-path-prefix={}=/surface --remap-path-prefix={}=/cargo --remap-path-prefix={}=/rustc-sysroot --remap-path-prefix={}=/build",
+        "--remap-path-prefix={}=/surface --remap-path-prefix={}=/cargo --remap-path-prefix={}=/rustc-sysroot --remap-path-prefix={}={BUILD_NAME}",
         workspace.display(),
         cargo_home.display(),
         sysroot.display(),
@@ -276,9 +279,10 @@ fn forbidden_paths(ws: &Workspace) -> Result<Vec<String>> {
     Ok(forbidden)
 }
 
-/// The build directory as a string that must not occur in the site.
+/// The build directory as a string that must not occur in the site. `None` when
+/// it has the fixed name that `remap_flags` writes into the module.
 fn forbidden_build_directory(dir: &Path) -> Option<String> {
-    Some(dir.display().to_string())
+    (dir != Path::new(BUILD_NAME)).then(|| dir.display().to_string())
 }
 
 #[cfg(test)]

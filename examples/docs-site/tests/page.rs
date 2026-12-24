@@ -2,8 +2,8 @@
 
 use std::any::TypeId;
 use std::cell::RefCell;
-use std::collections::BTreeSet;
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use surface::{Node, Role, Style, TextMeasurer};
@@ -12,10 +12,9 @@ use surface_app::{
     InputAnimationUpdate, Queue, Runtime, View,
 };
 use surface_docs_site::{
-    demos,
+    each_scene,
     home::HomeApp,
     scene::{self, Message, Page, Scene, StoryApp},
-    stories,
     template::Selection,
 };
 
@@ -29,20 +28,6 @@ impl TextMeasurer for Fonts {
     }
 }
 
-/// Runs `$test::<Scene>()` for the scene of each family.
-macro_rules! each_scene {
-    ($test:ident) => {{
-        $test::<demos::buttons::ButtonScene>();
-        $test::<demos::checkbox::CheckboxScene>();
-        $test::<demos::dialogs::DialogsScene>();
-        $test::<demos::menus::MenusScene>();
-        $test::<demos::switch::SwitchScene>();
-        $test::<demos::tabs::TabsScene>();
-        $test::<demos::text_fields::TextFieldScene>();
-        7
-    }};
-}
-
 #[test]
 fn each_scene_and_the_home_page_have_the_one_message_type() {
     fn same<S: Scene>() {
@@ -53,7 +38,7 @@ fn each_scene_and_the_home_page_have_the_one_message_type() {
             "{family}: another message type compiles the runtime once more"
         );
     }
-    assert_eq!(each_scene!(same), stories::ALL.len(), "a family is missing");
+    each_scene!(same);
     assert_eq!(
         TypeId::of::<<HomeApp as Application>::Message>(),
         TypeId::of::<Message>()
@@ -127,10 +112,23 @@ impl Application for Recorder {
     }
 }
 
+/// All `.rs` files of a folder.
+fn sources(dir: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            files.extend(sources(&path));
+        } else if path.extension().is_some_and(|end| end == "rs") {
+            files.push(path);
+        }
+    }
+    files
+}
+
 /// The methods in the `impl Application for` blocks of one file, by app.
-fn methods(file: &str) -> Vec<(String, BTreeSet<String>)> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
-    let text = std::fs::read_to_string(&path).unwrap();
+fn methods(path: &Path) -> Vec<(String, BTreeSet<String>)> {
+    let text = std::fs::read_to_string(path).unwrap();
     syn::parse_file(&text)
         .unwrap()
         .items
@@ -166,16 +164,81 @@ fn a_page_passes_on_each_method_that_an_app_of_the_site_has() {
     let _ = runtime.dispatch(Event::Activate);
     let calls: BTreeSet<String> = calls.borrow().iter().map(|&name| name.to_owned()).collect();
 
-    let apps: Vec<_> = [methods("src/scene.rs"), methods("src/home.rs")].concat();
-    let names: Vec<&str> = apps.iter().map(|(name, _)| name.as_str()).collect();
-    assert_eq!(names, ["Page", "StoryApp", "HomeApp"]);
-    let page = &apps[0].1;
-    for (name, methods) in &apps[1..] {
+    let site = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let apps: BTreeMap<_, _> = ["src", "stories"]
+        .iter()
+        .flat_map(|dir| sources(&site.join(dir)))
+        .flat_map(|file| methods(&file))
+        .collect();
+    for name in ["HomeApp", "Page", "StoryApp"] {
+        assert!(apps.contains_key(name), "no {name}");
+    }
+    let page = &apps["Page"];
+    for (name, methods) in &apps {
         let lost: Vec<_> = methods.difference(page).collect();
         assert!(lost.is_empty(), "Page does not pass on {lost:?} of {name}");
     }
     // Each method of `Page` reaches the app in it.
     assert_eq!(&calls, page);
+}
+
+/// An app that answers with what it got.
+struct Echo;
+
+impl Application for Echo {
+    type Message = Message;
+
+    fn update(&mut self, _: Message) {}
+
+    fn animation_frame_with_press_detail(
+        &mut self,
+        _: AnimationFrame<'_>,
+        input: FrameInput<'_>,
+        pressed: Option<&str>,
+        _: Option<FramePress<'_>>,
+        hovered: Option<&str>,
+    ) -> InputAnimationUpdate {
+        InputAnimationUpdate {
+            animation: AnimationUpdate {
+                rebuild: pressed == Some("pressed"),
+                request_next: hovered == Some("hovered"),
+            },
+            suppress_touch_activation: input.focused == Some("focused"),
+        }
+    }
+
+    fn view(&self) -> View<Message> {
+        HomeApp.view()
+    }
+}
+
+#[test]
+fn a_page_keeps_the_values_of_a_frame_and_the_answer_in_their_places() {
+    let runtime = Runtime::new(HomeApp).unwrap();
+    let ask = |pressed, hovered, focused| {
+        let frame = AnimationFrame {
+            now_ms: None,
+            reduced_motion: false,
+            dom: runtime.dom(),
+            layout: None,
+        };
+        let input = FrameInput {
+            pointer: None,
+            focused,
+            touch: None,
+            touch_cancelled: false,
+        };
+        let answer =
+            Page::new(Echo).animation_frame_with_press_detail(frame, input, pressed, None, hovered);
+        [
+            answer.animation.rebuild,
+            answer.animation.request_next,
+            answer.suppress_touch_activation,
+        ]
+    };
+    assert_eq!(ask(Some("pressed"), None, None), [true, false, false]);
+    assert_eq!(ask(None, Some("hovered"), None), [false, true, false]);
+    assert_eq!(ask(None, None, Some("focused")), [false, false, true]);
 }
 
 #[test]
@@ -206,6 +269,6 @@ fn a_page_draws_what_its_app_draws() {
             );
         }
     }
-    draw(Page::new(HomeApp));
-    assert_eq!(each_scene!(same), stories::ALL.len(), "a family is missing");
+    assert_eq!(draw(Page::new(HomeApp)), draw(HomeApp));
+    each_scene!(same);
 }
