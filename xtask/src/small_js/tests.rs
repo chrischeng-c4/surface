@@ -465,6 +465,13 @@ fn a_small_script_is_the_same_each_time() {
     assert!(once.ends_with('\n') && !once.ends_with("\n\n"));
 }
 
+#[test]
+fn a_small_script_stays_the_same_when_it_is_made_small_again() {
+    // `assert_eq!` would print both files.
+    let once = small(ELEMENTS_JS);
+    assert!(small(&once) == once);
+}
+
 /// The comparison itself must see a real difference.
 #[test]
 fn the_comparison_finds_other_code() {
