@@ -758,11 +758,27 @@ Both stay.
 | Fixtures and expected values | `crates/surface-material-html/examples/style_check/` | A Rust example. It builds each case with the public builders and writes one HTML file for each page and `cases.json`. Numbers come from `surface-material-tokens` |
 | Family list | `main.rs` in that folder, one module per family | A new family is one new module and one line in the list. `case.rs` holds the types, `snackbar.rs` is the example. `shared.rs` uses the pages of the others, so it is last |
 | Browser driver | `scripts/lib/cdp.mjs` | The Chrome launch, DevTools calls, trusted keys, mouse and `check` helper, moved out of `elements-js-probe.mjs`. That probe imports it; its checks do not change |
+| Browser driver tests | `scripts/lib/cdp.test.mjs` | Run with `node --test`. They need no Chrome: a stand-in answers for the protocol. See [A page that navigates during a wait](#a-page-that-navigates-during-a-wait) |
 | Runner | `scripts/material-style-probe.mjs <dir>` | Loads each page with the built `surface-material.css` and `surface-elements.js`, runs the cases, prints PASS or FAIL, exits 1 on a failure. It also fails when no case runs, when a selector finds nothing, and when a case is not measured |
 | Runner tests | `scripts/material-style-probe.test.mjs` | Run with `node --test`. They prove those failures, and that each kind of check can pass and fail |
 
 It needs no npm package. `serde_json`, already in the workspace, becomes a
 dev-dependency of `surface-material-html`.
+
+### A page that navigates during a wait
+
+After each click the driver waits for two frames. A click on a link can take
+the page away in that moment. Chrome then answers the wait with the error
+`Inspected target navigated or closed`, and no result (issue 595).
+
+- The wait after a click accepts this error only when the page has another
+  document than before the click. The driver compares the `loaderId` of
+  `Page.getFrameTree`. The message alone is no proof: Chrome also uses it for
+  a page that closed. A change of the hash keeps the document.
+- Each other error of the protocol fails, with the message of the protocol.
+  So does this error in any other call than the wait after a click.
+- The driver does not check where the page went. The "another page" checks in
+  `scripts/lib/links.mjs` do that, and fail when the link does not navigate.
 
 ### A case
 
@@ -817,9 +833,9 @@ medium and large extended FAB.
 ### Where it runs
 
 - CI: the `html-checks` job, after the `surface-elements.js` probe: the
-  runner tests, then the check in two steps. The required check `browser-e2e`
-  needs this job. The `surface-html-artifacts` upload keeps the pages of both
-  steps. See [Shards in CI](#shards-in-ci).
+  driver tests, the runner tests, then the check in two steps. The required
+  check `browser-e2e` needs this job. The `surface-html-artifacts` upload keeps
+  the pages of both steps. See [Shards in CI](#shards-in-ci).
 - Local: `scripts/check.sh`, when Chrome is found.
 - Two steps: all families but `forced-colors` (`--skip-family`), then
   `forced-colors` (`--family`). Each writes its pages to its own folder under
