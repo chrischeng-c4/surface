@@ -50,11 +50,9 @@ jobs:
         id: changes
         if: github.event_name == 'pull_request'
         run: node scripts/macos-ci-needed.mjs
-      # Pinned to the commit of the branch `1.96.1`, as in docs-site.yml.
+      # Pinned to the commit of the branch `1.96.1`, which names the version.
       - uses: dtolnay/rust-toolchain@43b13e76e3d4fded9a5cfc740dff602b4c0f0361 # 1.96.1
         if: steps.changes.outputs.needed != 'false'
-        with:
-          toolchain: 1.96.1
       - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         if: steps.changes.outputs.needed != 'false'
         with:
