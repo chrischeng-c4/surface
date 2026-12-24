@@ -11,7 +11,8 @@ enum Msg {
     Bump,
     Echo,
     Name(String),
-    Composed(bool),
+    Composing,
+    Ended,
 }
 
 #[derive(Default)]
@@ -32,7 +33,7 @@ impl Application for App {
                     queue.post(Msg::Echo);
                 }
             }
-            Msg::Echo | Msg::Composed(_) => {}
+            Msg::Echo | Msg::Composing | Msg::Ended => {}
             Msg::Name(name) => self.name = name,
         }
     }
@@ -54,7 +55,7 @@ impl Application for App {
                     .styled(Style::default().height(Length::Px(40.))),
             )
             .on_input(Msg::Name)
-            .on_composition(|now| Msg::Composed(now.is_some())),
+            .on_composition(|now| now.map_or(Msg::Ended, |_| Msg::Composing)),
         ])
     }
 }
@@ -235,11 +236,11 @@ fn a_composition_message_does_not_take_the_source_of_the_next_message() {
     assert_eq!(
         messages,
         [
-            ("Composed(true)", None),
-            ("Composed(false)", None),
+            ("Composing", None),
+            ("Ended", None),
             ("Name(\"中\")", Some(("name", Handler::Input))),
-            ("Composed(true)", None),
-            ("Composed(false)", None),
+            ("Composing", None),
+            ("Ended", None),
             ("Bump", Some(("ok", Handler::Press))),
         ]
     );
