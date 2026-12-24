@@ -6,6 +6,7 @@ use super::{
     SingleLineVerticalPlacement, View,
 };
 use crate::captured_drag;
+use crate::composition_input;
 use crate::context;
 use crate::controls;
 use crate::editing;
@@ -86,6 +87,7 @@ pub(crate) struct Binding<M> {
     pub(crate) gestures: gesture_input::Bindings<M>,
     pub(crate) pointer_input: Option<pointer_input::PointerInputHandler<M>>,
     pub(crate) modifier_input: Option<modifier_input::ModifierHandler<M>>,
+    pub(crate) composition: Option<composition_input::CompositionHandler<M>>,
     pub(crate) cursor: Option<CursorStyle>,
     pub(crate) drag_bindings: captured_drag::Bindings<M>,
     pub(crate) accessible_activation: bool,
@@ -296,6 +298,7 @@ impl<M> View<M> {
                     gestures: rare.gestures,
                     pointer_input: rare.pointer_input,
                     modifier_input: rare.modifier_input,
+                    composition: rare.composition,
                     cursor: view.cursor,
                     drag_bindings: rare.drag_bindings,
                     accessible_activation: view.accessible_activation,

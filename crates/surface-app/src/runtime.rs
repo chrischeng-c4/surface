@@ -5,6 +5,7 @@ use crate::accessibility;
 use crate::app_requests;
 use crate::captured_drag;
 use crate::caret_blink;
+use crate::composition_input;
 use crate::controls;
 #[cfg(feature = "devtools")]
 use crate::devtools_input;
@@ -93,6 +94,7 @@ pub struct Runtime<A: Application> {
     pub(crate) captured_drag: Option<captured_drag::Tracking<A::Message>>,
     pub(crate) raw_pointer_capture: Option<pointer_input::RawPointerCapture<A::Message>>,
     pub(crate) modifier_input: modifier_input::State,
+    pub(crate) composition_input: composition_input::State<A::Message>,
     pub(crate) pointer_geometry_current: bool,
     pub(crate) modal_layers: Vec<(Option<NodeId>, NodeId)>,
     pub(crate) accessibility: Option<accessibility::Revision>,
@@ -178,6 +180,7 @@ impl<A: Application> Runtime<A> {
             captured_drag: None,
             raw_pointer_capture: None,
             modifier_input: Default::default(),
+            composition_input: Default::default(),
             pointer_geometry_current: false,
             modal_layers: Vec::new(),
             accessibility: None,
@@ -247,6 +250,7 @@ impl<A: Application> Runtime<A> {
     pub(crate) fn set_focus(&mut self, next: Option<String>) {
         if self.focused != next {
             let previous = std::mem::replace(&mut self.focused, next);
+            self.post_composition_end();
             self.cancel_keyboard_ripple_on_focus_change();
             self.previous_focus = previous;
             self.app
@@ -563,6 +567,7 @@ impl<A: Application> Runtime<A> {
         result
     }
     fn run_queue(&mut self) -> Result<(), AppError> {
+        self.composition_sent();
         loop {
             let next = self.queue.pop();
             let Some(message) = next else { break };
@@ -635,7 +640,10 @@ impl<A: Application> Runtime<A> {
         self.reconcile_nested_touch()?;
         self.reconcile_touch_scroll()?;
         self.reconcile_raw_pointer_capture()?;
-        self.reconcile_drag_binding()
+        self.reconcile_drag_binding()?;
+        // The new view can end a composition. The end builds one more view.
+        self.send_composition()?;
+        Ok(())
     }
     fn prepare_view(&self) -> Result<PreparedView<A::Message>, AppError> {
         let (view, reads_viewport) =
@@ -662,6 +670,7 @@ impl<A: Application> Runtime<A> {
         if self.layout_focus.is_some() && self.focused_reveal_inset_grew(&prepared.dom) {
             self.layout_focus = None;
         }
+        self.keep_composition_handler();
         self.dom = prepared.dom;
         self.has_scroll_input_handler = prepared
             .bindings
@@ -714,5 +723,6 @@ impl<A: Application> Runtime<A> {
         {
             self.keyboard_press = None;
         }
+        self.post_composition_end();
     }
 }
