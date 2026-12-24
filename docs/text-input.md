@@ -63,8 +63,9 @@ impl<M> View<M> {
 - `text` is the composed text. It is never empty in a message.
 - `selection` is the part that the input method marks, as two UTF-8 byte
   offsets into `text`, on grapheme boundaries. Two equal offsets are a cursor.
-  `None` means that the input method hides its cursor. Hosts send the start
-  first. The offsets are not cells, characters or UTF-16 units.
+  `None` means that the input method hides its cursor. Only a native host
+  sends it. Hosts send the start first. The offsets are not cells, characters
+  or UTF-16 units.
 - `replacement` is the byte range of the field's value that the confirmed text
   will replace. It is empty when nothing was selected.
 
@@ -89,7 +90,9 @@ impl<M> View<M> {
   preedit gives `None`; the commit gives `on_input`. A frame can lie between
   them, and it shows the field without the text.
 - A browser sends the commit with no empty preedit before it. Both messages run
-  before one rebuild, so no frame lies between them.
+  before one rebuild, so no frame lies between them. When a part was marked,
+  Chrome first moves the cursor to the end of the text. That is one more `Some`
+  before the `None`.
 
 Why this order: at the empty preedit nobody knows yet if a commit follows, or
 if the user has deleted the text. If `None` waited for the answer, a cancelled
@@ -100,7 +103,9 @@ A confirmation that does not change the value, for example in a field that is
 full, gives `None` and no `on_input`.
 
 **Order with other messages.** A press or a focus change that ends a
-composition sends `None` before the message of the control.
+composition sends `None` before the message of the control. The hook
+`Application::focus_changed` is no message. It runs earlier, when the focus
+moves.
 
 **The application's answer.** The view is built again after each message, and
 the composition goes on if the field keeps its stable ID, its value and the
@@ -227,6 +232,8 @@ On the web `system()` returns `ClipboardError::Unsupported`.
 The web host uses a transparent textarea to receive browser input,
 composition and clipboard events. It is positioned at the GPU caret, so
 the browser can anchor its candidate popup. It does not paint the UI.
+It reads composed text from `compositionupdate` and reports it at the `input`
+event that follows. Only then does the textarea have the new selection.
 The bridge leaves browser composition untouched, prevents duplicate
 commits, and routes deletion/undo through the Rust grapheme editor.
 

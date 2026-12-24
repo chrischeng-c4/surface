@@ -492,6 +492,8 @@ async fn heard_by_app(tab: &Tab) -> Result<serde_json::Value> {
             "ㄓㄨ 6..6",
             "中文 0..3",
             "中文 3..6",
+            // Chrome moves the cursor to the end before it confirms.
+            "中文 6..6",
             "end",
             "input 中文",
             "ㄅ 3..3",

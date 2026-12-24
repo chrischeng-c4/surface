@@ -104,7 +104,7 @@ a roving group that activates on arrow keys writes one `Edit` record.
 - `source` is the binding that produced the message: `{"id", "handler"}`.
   `handler` is `press`, `input`, `value`, `key` or `dismiss`. It is `null`
   for a message from `Runtime::apply` or posted through `Queue`, including
-  posts from inside `update`.
+  posts from inside `update`, and for a message of `View::on_composition`.
 - `dur_ms` is always 0. The record marks when the message was taken from
   the queue. The time spent in `Application::update` is in the `Update`
   record that follows it.

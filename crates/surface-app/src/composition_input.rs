@@ -70,8 +70,7 @@ impl<A: Application> Runtime<A> {
             return;
         };
         let (id, composition) = (id.to_owned(), composition.clone());
-        self.queue.post(handler(Some(composition.clone())));
-        self.composition_input.unsent = true;
+        self.post_composition_message(handler(Some(composition.clone())));
         self.composition_input.reported = Some(Reported {
             id,
             composition,
@@ -94,8 +93,14 @@ impl<A: Application> Runtime<A> {
             .composition_handler(&reported.id)
             .unwrap_or_else(|| reported.handler.clone());
         self.composition_input.reported = None;
-        self.queue.post(handler(None));
+        self.post_composition_message(handler(None));
+    }
+
+    fn post_composition_message(&mut self, message: A::Message) {
+        self.queue.post(message);
         self.composition_input.unsent = true;
+        #[cfg(feature = "devtools")]
+        self.trace_no_source();
     }
 
     /// The next view replaces the bindings and can drop the field.

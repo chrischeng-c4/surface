@@ -381,6 +381,8 @@ pub struct Recorder {
     /// Source of the next message, set by the input hook.
     pending: String,
     pending_handler: Option<Handler>,
+    /// The next messages that do not come from the pending source.
+    unsourced: usize,
     /// Nested input calls, for example `dispatch` calling `activate`.
     depth: u32,
     /// The last written `t_ms`, used in place of a non-finite time.
@@ -414,6 +416,7 @@ impl Recorder {
             ordinal: 0,
             pending: String::with_capacity(ID_CAPACITY),
             pending_handler: None,
+            unsourced: 0,
             depth: 0,
             last_t_ms: 0.,
         }
@@ -684,6 +687,12 @@ impl<A: Application> Runtime<A> {
             trace.set_source(id, handler);
         }
     }
+    /// The messages in the queue now do not come from a traced binding.
+    pub(crate) fn trace_no_source(&mut self) {
+        if let Some(trace) = self.trace.as_mut() {
+            trace.unsourced = self.queue.len();
+        }
+    }
     pub(crate) fn trace_input_end<T>(
         &mut self,
         span: Option<InputSpan>,
@@ -713,8 +722,14 @@ impl<A: Application> Runtime<A> {
         let t = trace.now();
         let ordinal = trace.ordinal;
         trace.ordinal += 1;
-        // The first message after an input hook takes its source.
-        let handler = trace.pending_handler.take();
+        // The first message after an input hook takes its source. A message
+        // of `View::on_composition` can come before it.
+        let handler = if trace.unsourced > 0 {
+            trace.unsourced -= 1;
+            None
+        } else {
+            trace.pending_handler.take()
+        };
         // Moving the buffer out and back does not allocate.
         let pending = std::mem::take(&mut trace.pending);
         let id = handler.map(|_| pending.as_str());

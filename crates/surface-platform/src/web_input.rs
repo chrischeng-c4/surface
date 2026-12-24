@@ -443,29 +443,17 @@ impl<A: Application> WebInput<A> {
             })?;
         }
         {
-            let runtime = runtime.clone();
-            let window = window.clone();
             let text = text.clone();
             let composing = composing.clone();
-            let owner = owner.clone();
             bridge.listen_field("compositionupdate", move |event| {
                 event.stop_propagation();
                 let Some(event) = event.dyn_ref::<web_sys::CompositionEvent>() else {
                     return;
                 };
-                let value = event.data().unwrap_or_default();
-                *text.borrow_mut() = value.clone();
+                // The text area has the old text and selection until the
+                // `input` event that follows. That event reports both.
+                *text.borrow_mut() = event.data().unwrap_or_default();
                 composing.set(true);
-                let end = value.len();
-                dispatch_ime(
-                    &runtime,
-                    &window,
-                    owner.borrow().clone(),
-                    ImeEvent::Preedit {
-                        text: value,
-                        selection: Some((end, end)),
-                    },
-                );
             })?;
         }
         {
