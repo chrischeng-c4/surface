@@ -8,11 +8,26 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-/** The entries under `paths:`. Each is a file, or a folder with `/**`. */
+/**
+ * The entries under `paths:`. Each is a file, or a folder with `/**`. A line
+ * that this does not know throws: an entry that is dropped in silence would
+ * skip the tests.
+ */
 export function workflowPaths(text) {
-  const block = text.match(/^ +paths:\n((?: +(?:-|#).*\n)+)/m);
-  if (!block) throw new Error("the workflow has no paths");
-  return [...block[1].matchAll(/^ +- ["']?([^"'\n]+)["']?$/gm)].map((m) => m[1]);
+  const lines = text.split("\n");
+  const start = lines.findIndex((line) => /^ +paths:$/.test(line));
+  if (start < 0) throw new Error("the workflow has no paths");
+  const indent = lines[start].indexOf("p");
+  const paths = [];
+  for (const line of lines.slice(start + 1)) {
+    if (/^ *(#.*)?$/.test(line)) continue;
+    if (line.search(/[^ ]/) <= indent) break;
+    const entry = line.match(/^ +- (?:"([^"]*)"|'([^']*)'|([^"'[{ #][^ #]*))(?: +#.*)?$/);
+    const path = entry?.[1] ?? entry?.[2] ?? entry?.[3];
+    if (!path || !/^[^*?[!]+(\/\*\*)?$/.test(path)) throw new Error(`paths: cannot read "${line.trim()}"`);
+    paths.push(path);
+  }
+  return paths;
 }
 
 export function matches(file, patterns) {

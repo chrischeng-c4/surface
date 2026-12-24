@@ -1,5 +1,5 @@
-# The tests that only a Mac can run (issue #611, docs/verification.md "macOS
-# tests in CI"). Not a required check. It runs by hand, and for a pull request
+# The macOS accessibility tests, which only a Mac can run (issue #611,
+# docs/verification.md "macOS tests in CI"). Not a required check. It runs by hand, and for a pull request
 # that changes one of these paths, but not on a push to `main`.
 name: macOS
 on:
@@ -42,13 +42,14 @@ jobs:
           persist-credentials: false
           # The merge commit and its first parent, the base.
           fetch-depth: 2
+      # Always, before the next step: it checks the script that may skip the
+      # rest.
+      - name: Check the rules of this job
+        run: node --test scripts/macos-ci.test.mjs
       - name: Are the tests needed?
         id: changes
         if: github.event_name == 'pull_request'
         run: node scripts/macos-ci-needed.mjs
-      - name: Check the rules of this job
-        if: steps.changes.outputs.needed != 'false'
-        run: node --test scripts/macos-ci.test.mjs
       # Pinned to the commit of the branch `1.96.1`, as in docs-site.yml.
       - uses: dtolnay/rust-toolchain@43b13e76e3d4fded9a5cfc740dff602b4c0f0361 # 1.96.1
         if: steps.changes.outputs.needed != 'false'
@@ -65,10 +66,11 @@ jobs:
           key: macos-tests-1.96.1-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: macos-tests-1.96.1-${{ runner.arch }}-
       - name: Test the macOS adapter (third-party/accesskit-macos)
+        id: adapter
         if: steps.changes.outputs.needed != 'false'
         run: cargo test --locked -p accesskit_macos
       - name: Test the macOS code of surface-platform
         # Run it too when the adapter tests failed.
-        if: ${{ !cancelled() && steps.changes.outputs.needed != 'false' }}
+        if: ${{ !cancelled() && steps.adapter.outcome != 'skipped' }}
         run: |
           cargo test --locked -p surface-platform --features macos-accessibility --lib -- macos host_config::
