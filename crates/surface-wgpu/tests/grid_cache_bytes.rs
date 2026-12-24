@@ -87,6 +87,7 @@ fn the_count_of_the_row_cache_is_what_the_allocator_holds() {
         drop(rows);
         let held = (before - LIVE.get()) as f64;
         let difference = (counted as f64 - held).abs() / held;
+        println!("{line:?}: counted {counted}, held {held}, difference {difference:.4}");
         assert!(
             difference <= ALLOWED_DIFFERENCE,
             "{line:?}: counted {counted}, held {held}"

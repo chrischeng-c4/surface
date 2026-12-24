@@ -648,6 +648,9 @@ unchanged row is not shaped again.
   and about twelve fit; about thirty screens of 200 columns of ASCII text
   fit. A terminal that goes back and forth between a few tabs shapes nothing
   again. A tab that was not drawn for longer is shaped once more.
+  These numbers are for a monospace face. With a proportional face each
+  ASCII character is a run of its own, a row is several times larger and
+  fewer screens fit.
 
 ## Upstream references
 

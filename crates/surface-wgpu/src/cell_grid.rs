@@ -6,10 +6,12 @@
 //! A row of cells is shaped as one run when its glyphs land on the cell
 //! columns, as they do with a monospace face. Otherwise the row is split
 //! and each part starts at its own column. Shaped rows are kept by content,
-//! so a frame only shapes the rows that changed.
+//! so a frame only shapes the rows that changed. The cache has a limit in
+//! bytes: see "Shaped grid rows" in `docs/architecture.md`.
 
 use std::{
-    collections::{hash_map::DefaultHasher, HashMap},
+    cmp::Reverse,
+    collections::{hash_map::DefaultHasher, BinaryHeap, HashMap},
     hash::{Hash, Hasher},
     ops::Range,
     sync::Arc,
@@ -25,9 +27,8 @@ use crate::{cell_shapes, TextSystem};
 
 /// The farthest a glyph may sit from its column, in logical pixels.
 const COLUMN_TOLERANCE: f32 = 0.25;
-/// Rows kept after a frame that did not use them, up to this many in all.
-const MAX_CACHED_ROWS: usize = 4096;
-/// The bytes that the cached rows may hold.
+/// The bytes that the cached rows may hold. Over it, the rows that no grid
+/// has drawn for the longest time go.
 const CACHE_LIMIT_BYTES: usize = 32 << 20;
 
 /// What one column contributes to the glyphs of its row.
@@ -64,29 +65,67 @@ pub(crate) struct Segment {
 
 struct Row {
     segments: Vec<Segment>,
+    /// The last frame that drew the row.
     used: u64,
+    /// What the row holds on the heap.
+    bytes: usize,
 }
 
 /// Shaped rows by content, shared by every grid the renderer draws.
-#[derive(Default)]
 pub(crate) struct Rows {
     rows: HashMap<u64, Row>,
     frame: u64,
     shaped: u64,
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// The sum of `Row::bytes`.
+    bytes: usize,
     limit: usize,
+}
+
+impl Default for Rows {
+    fn default() -> Self {
+        Self {
+            rows: HashMap::new(),
+            frame: 0,
+            shaped: 0,
+            bytes: 0,
+            limit: CACHE_LIMIT_BYTES,
+        }
+    }
 }
 
 impl Rows {
     pub(crate) fn begin_frame(&mut self) {
+        // A frame that failed did not reach `end_frame`.
+        self.trim();
         self.frame += 1;
     }
 
-    /// Drop rows that this frame did not use once the cache is full.
     pub(crate) fn end_frame(&mut self) {
-        if self.rows.len() > MAX_CACHED_ROWS {
-            let frame = self.frame;
-            self.rows.retain(|_, row| row.used == frame);
+        self.trim();
+    }
+
+    /// Over the limit, drop the rows unused for the longest time, only as
+    /// many as needed, and never a row of the current frame.
+    fn trim(&mut self) {
+        let mut excess = self.held_bytes().saturating_sub(self.limit);
+        if excess == 0 {
+            return;
+        }
+        let frame = self.frame;
+        let mut oldest: BinaryHeap<Reverse<(u64, u64)>> = self
+            .rows
+            .iter()
+            .filter(|(_, row)| row.used != frame)
+            .map(|(key, row)| Reverse((row.used, *key)))
+            .collect();
+        while excess > 0 {
+            let Some(Reverse((_, key))) = oldest.pop() else {
+                break;
+            };
+            if let Some(row) = self.rows.remove(&key) {
+                self.bytes -= row.bytes;
+                excess = excess.saturating_sub(row.bytes);
+            }
         }
     }
 
@@ -97,13 +136,18 @@ impl Rows {
 
     /// An empty cache with a limit of `limit` bytes.
     #[cfg(test)]
-    pub(crate) fn with_limit(_limit: usize) -> Self {
-        Self::default()
+    pub(crate) fn with_limit(limit: usize) -> Self {
+        Self {
+            limit,
+            ..Self::default()
+        }
     }
 
-    /// The bytes that the cached rows hold.
+    /// The bytes that the cached rows and their table hold.
     pub(crate) fn held_bytes(&self) -> usize {
-        0
+        // The table has 8 buckets for each 7 rows, and a byte for each bucket.
+        let bucket = std::mem::size_of::<(u64, Row)>() + 1;
+        self.bytes + self.rows.capacity() * 8 / 7 * bucket
     }
 
     /// Shape one row if it is not cached. Returns its key, or `None` for a
@@ -126,7 +170,21 @@ impl Rows {
             self.shaped += 1;
             let mut segments = Vec::new();
             shape(text, style, cell_width, ligatures, inks, 0, &mut segments);
-            Row { segments, used: 0 }
+            for segment in &mut segments {
+                segment.buffer.discard_shaping();
+            }
+            segments.shrink_to_fit();
+            let bytes = segments.capacity() * std::mem::size_of::<Segment>()
+                + segments
+                    .iter()
+                    .map(|segment| segment.buffer.heap_bytes())
+                    .sum::<usize>();
+            self.bytes += bytes;
+            Row {
+                segments,
+                used: 0,
+                bytes,
+            }
         });
         entry.used = frame;
         Some(key)
@@ -1198,7 +1256,7 @@ mod tests {
             while line.len() < columns as usize {
                 word += 1;
                 let color = Color::rgb((word * 53 % 200) as u8 + 40, (word * 97 % 200) as u8, 200);
-                if chinese && word % 2 == 0 {
+                if chinese && word.is_multiple_of(2) {
                     for c in HAN[word / 2 % HAN.len()].chars() {
                         let cell = Cell::new(c, color, Color::TRANSPARENT).flags(CellFlags::WIDE);
                         line.push(cell);

@@ -274,13 +274,23 @@ impl Buffer {
         buffer
     }
 
-    /// Drop everything that [`Self::layout_runs`] does not read.
-    pub fn discard_shaping(&mut self) {}
+    /// Drop everything that [`Self::layout_runs`] does not read: the shaping
+    /// scratch, the attributes, the shaped words and the spare capacity. The
+    /// buffer can then be drawn and hit tested. Do not shape it or lay it out
+    /// again: that would give no glyphs.
+    pub fn discard_shaping(&mut self) {
+        self.scratch = ShapeBuffer::default();
+        for line in &mut self.lines {
+            line.discard_shaping();
+        }
+        self.lines.shrink_to_fit();
+    }
 
     /// The bytes on the heap that a buffer holds after
-    /// [`Self::discard_shaping`].
+    /// [`Self::discard_shaping`], counted from capacities.
     pub fn heap_bytes(&self) -> usize {
-        0
+        self.lines.capacity() * core::mem::size_of::<BufferLine>()
+            + self.lines.iter().map(BufferLine::heap_bytes).sum::<usize>()
     }
 
     /// Mutably borrows the buffer together with an [`FontSystem`] for more convenient methods
