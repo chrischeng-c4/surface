@@ -91,7 +91,7 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 
 - A modal drawer is a `<dialog id="{id}" class="sm-drawer sm-drawer--modal" aria-label="{label}">`, with `open` when the server renders it open. A standard drawer is a `div`.
 - A modal drawer holds `<div class="sm-drawer__scrim" data-sm-drawer-close aria-hidden="true">` and `<nav class="sm-drawer__panel">`, which has no `aria-label`: the name is given once.
-- External toggle buttons use `data-sm-drawer-toggle="{id}"`; close controls inside the drawer use `data-sm-drawer-close`. In a modal drawer, a link with `data-sm-drawer-close` closes it and the browser follows the link; a destination (`.sm-drawer__link`) closes it too. In a standard drawer the script prevents the default action of a close control, so such a link does not navigate. See [links in overlays](../md3-ux-contract.md#links-in-overlays-issue-553).
+- External toggle buttons use `data-sm-drawer-toggle="{id}"`; close controls inside the drawer use `data-sm-drawer-close`. A close control, the scrim included, belongs to the nearest `<surface-drawer>` that holds it, so a drawer inside a drawer closes alone (issue 617). A destination is not a close control: it closes each modal drawer around it. In a modal drawer, a link with `data-sm-drawer-close` closes it and the browser follows the link; a destination (`.sm-drawer__link`) closes it too. In a standard drawer the script prevents the default action of a close control, so such a link does not navigate. See [links in overlays](../md3-ux-contract.md#links-in-overlays-issue-553).
 - Drawer links use `.sm-drawer__link` (`--active`, `--disabled`), `.sm-drawer__icon`, `.sm-drawer__label`, and optional non-empty `.sm-drawer__badge`.
 
 ### Material rules
