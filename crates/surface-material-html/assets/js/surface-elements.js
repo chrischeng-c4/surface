@@ -695,11 +695,10 @@ function attachMenuController(cfg) {
   };
 
   trigger.setAttribute("aria-expanded", isOpen() ? "true" : "false");
-  if (again) {
-    // Only one part may be new; the others follow the list.
-    root.classList.toggle(openClass, isOpen());
-    onOpenChange?.(isOpen());
-  }
+  // Only one part may be new; the others follow the list.
+  if (again) root.classList.toggle(openClass, isOpen());
+  // The application may have shown the list before the element started.
+  onOpenChange?.(isOpen());
   followFocus(host, signal);
   // The application shows or hides the list. The focus does not move into it.
   const ownWrites = followHost(list, signal, { attributeFilter: ["hidden"] }, (records) => {
