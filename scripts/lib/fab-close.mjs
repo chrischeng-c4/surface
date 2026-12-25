@@ -9,8 +9,10 @@ const STATE = `(() => { const b = ${TOGGLE}, r = b.getBoundingClientRect(), i = 
 const CLOSED = "Create,false,16px,24px,56,56";
 const OPEN = "Create,true,28px,20px,56,56";
 const PLACE = `(({ x, y }) => [x, y].join())(${TOGGLE}.getBoundingClientRect())`;
-/** The running transitions of the shape, the color and the icon. */
-const MOVING = `[...new Set(${TOGGLE}.getAnimations({ subtree: true }).map((a) => a.transitionProperty).filter((p) => ["border-top-left-radius", "background-color", "width"].includes(p)))].sort().join(" ")`;
+/** Click, and name the transitions of the shape and the colors that start. One
+ * script: a second call could come after they have ended. */
+const CLICK_MOVING = `(() => { const b = ${TOGGLE}; getComputedStyle(b).borderTopLeftRadius; b.click(); getComputedStyle(b).borderTopLeftRadius; return [...new Set(b.getAnimations().map((a) => a.transitionProperty).filter((p) => ["border-top-left-radius", "background-color", "color"].includes(p)))].sort().join(" "); })()`;
+const FILL = `getComputedStyle(${TOGGLE}).backgroundColor`;
 
 export const fabCloseChecks = async ({ check, family, loadPlain, loadScripted, send, evaluate, press, clickOn }) => {
   const reader = (name) => async (expected, script = STATE) => {
@@ -54,14 +56,21 @@ export const fabCloseChecks = async ({ check, family, loadPlain, loadScripted, s
   await evaluate(`document.querySelector('[role="menu"]').hidden = true; true`);
   await reader("hidden by the application")(CLOSED);
 
+  // A host may disable the button while its menu is open.
+  await loadScripted(family["fab-menu-closed"]);
+  await evaluate(`${TOGGLE}.disabled = true; true`);
+  const disabled = await evaluate(FILL);
+  await loadScripted(family["fab-menu"]);
+  await evaluate(`${TOGGLE}.disabled = true; true`);
+  await reader("a disabled open button looks disabled")(disabled, FILL);
+
   for (const [value, expected, name] of [
-    ["no-preference", "background-color border-top-left-radius width", "shape, color and icon move"],
+    ["no-preference", "background-color border-top-left-radius color", "shape and colors move"],
     ["reduce", "", "reduced motion changes them at once"],
   ]) {
     await motion(value);
     await loadScripted(family["fab-menu-closed"]);
-    await evaluate(`${TOGGLE}.click(); getComputedStyle(${TOGGLE}).borderTopLeftRadius; true`);
-    const got = await evaluate(MOVING);
+    const got = await evaluate(CLICK_MOVING);
     check(`509 FAB close: ${name}`, got === expected, got === expected ? "" : `got "${got}", expected "${expected}"`);
   }
   await send("Emulation.setEmulatedMedia", { features: [] });

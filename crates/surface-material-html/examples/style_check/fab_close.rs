@@ -126,8 +126,24 @@ pub fn family() -> Family {
     f.page_with_css(
         "fabc-closed",
         PLACE,
-        &[menu("fabc-shut", FabPalette::PrimaryContainer, false)],
+        &[
+            menu("fabc-shut", FabPalette::PrimaryContainer, false),
+            menu("fabc-shut-2", FabPalette::SecondaryContainer, false),
+            menu("fabc-shut-3", FabPalette::TertiaryContainer, false),
+        ],
     );
+    for (id, color) in [("fabc-shut-2", "secondary"), ("fabc-shut-3", "tertiary")] {
+        f.check(
+            Check::new(
+                CLOSED,
+                format!("{id}-fill"),
+                "fabc-closed",
+                format!("#{id} .sm-fab-menu__toggle"),
+                Expect::color("background-color", role(&format!("{color}-container"))),
+            )
+            .modes(SCHEMES),
+        );
+    }
     let shut = "#fabc-shut .sm-fab-menu__toggle";
     for (id, selector, expect) in [
         ("corner", shut, Expect::px("border-top-left-radius", 16.0)),
