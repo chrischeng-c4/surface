@@ -36,9 +36,9 @@ an older version, read [v0.21.0](#upgrading-to-v0210) too.
 
 ### Close controls
 
-A close control of a dialog, sheet or drawer now belongs to the nearest one, so
-a nested overlay closes alone. This is a change of `surface-elements.js`, and
-the markup does not change. Read
+A close control of a dialog, sheet or drawer now belongs to the nearest one of
+its kind, so an overlay inside another of the same kind closes alone. This is a
+change of `surface-elements.js`, and the markup does not change. Read
 [close controls in nested overlays](#close-controls-in-nested-overlays).
 
 ### Command menus at a point
