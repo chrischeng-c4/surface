@@ -457,6 +457,16 @@ fn a_wrapped_import_is_as_rustfmt_writes_it() {
     }
 }
 
+/// Names that all fit on one row may fill 100 characters.
+#[test]
+fn one_row_of_imports_may_fill_the_width() {
+    // `DemoOptions` is there already: with it, the row has 100 characters.
+    let name = "A".repeat(82);
+    let out = code::copy(BASE, "demo_crate", &[], &[&name]);
+    let row = format!("\n    {name}, DemoOptions,\n}};");
+    assert!(out.contains(&row), "{out}");
+}
+
 #[derive(Default)]
 struct Captioned;
 

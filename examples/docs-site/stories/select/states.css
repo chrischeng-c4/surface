@@ -1,0 +1,4 @@
+/* The field is 280 wide: keep it in the middle of its pane or card. */
+#html-preview > .sm-select-host { display: flex; justify-content: center; width: 100%; }
+#html-preview .sm-select { inline-size: 280px; }
+.stp surface-select { display: block; inline-size: min(280px, 100%); }

@@ -489,7 +489,8 @@ rules above apply.
 **Mirrored symbols.** A directional `MaterialSymbol` mirrors in right-to-left,
 whether the component draws it or the caller passes it. A custom SVG is the
 app's job. The icon markup of a listed symbol has the class `sm-icon--mirror`,
-and one rule in `base.css` flips it. The list starts from the symbols, of the 109 in
+and one rule in `base.css` flips it. `MaterialSymbol::mirrors_in_rtl` says which
+symbols are listed. The list starts from the symbols, of the 109 in
 the token crate, that Google marks `matchTextDirection` in
 [Flutter's icon list](https://github.com/flutter/flutter/blob/493b58a7f990b9f69491a0116208c713946ece77/packages/flutter/lib/src/material/icons.dart).
 

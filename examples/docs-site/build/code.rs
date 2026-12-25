@@ -13,6 +13,11 @@ fn import(path: &str, names: &[String]) -> String {
         return line;
     }
     let mut out = format!("use {path}::{{\n");
+    // Names that all fit on one row may fill the whole width.
+    let all = names.join(", ");
+    if all.len() <= 95 {
+        return out + &format!("    {all},\n}};");
+    }
     let mut row = String::new();
     for name in names {
         if !row.is_empty() && row.len() + name.len() + 2 > 95 {
