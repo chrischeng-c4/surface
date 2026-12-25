@@ -63,6 +63,13 @@ pub(crate) struct Segment {
     pub buffer: Buffer,
 }
 
+impl Segment {
+    /// The color of glyphs that carry none of their own.
+    pub(crate) fn color(&self) -> Option<Color> {
+        None
+    }
+}
+
 struct Row {
     segments: Vec<Segment>,
     /// The last frame that drew the row.
@@ -1607,10 +1614,22 @@ mod tests {
         segments
             .iter()
             .flat_map(|segment| {
-                segment
-                    .buffer
-                    .layout_runs()
-                    .map(move |run| format!("{} {run:?}", segment.column))
+                segment.buffer.layout_runs().map(move |run| {
+                    let glyphs: Vec<String> = run
+                        .glyphs
+                        .iter()
+                        .map(|glyph| {
+                            let mut glyph = glyph.clone();
+                            glyph.color_opt = glyph.color_opt.or_else(|| {
+                                segment
+                                    .color()
+                                    .map(|Color(r, g, b, a)| glyphon::Color::rgba(r, g, b, a))
+                            });
+                            format!("{glyph:?}")
+                        })
+                        .collect();
+                    format!("{} {} {} {glyphs:?}", segment.column, run.text, run.line_y)
+                })
             })
             .collect()
     }
@@ -1839,5 +1858,101 @@ mod tests {
         let (mut text, _) = terminal_text();
         let empty = Buffer::new(&mut text.fonts, glyphon::Metrics::new(20., 25.));
         assert!(!misses_two_cells(&empty, 12.));
+    }
+
+    // Shaped pieces that rows and screens share (issue 650). See "Shared
+    // pieces" in `docs/architecture.md`.
+
+    /// The `cell_run` calls of one frame with this grid.
+    #[cfg(feature = "bundled-fonts")]
+    fn runs_of(rows: &mut Rows, text: &mut TextSystem, grid: &CellGrid) -> u64 {
+        let before = text.cell_runs;
+        prepare(rows, text, grid);
+        text.cell_runs - before
+    }
+
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn a_character_is_shaped_once_for_all_rows_and_screens() {
+        let (mut text, family) = terminal_text();
+        let mut rows = Rows::default();
+        let grid = one_row(wide_row("中文 abc 中"), family.clone());
+        assert_eq!(runs_of(&mut rows, &mut text, &grid), 3, "中, 文, abc");
+        let mut cells = wide_row("文中 xyz");
+        cells[0].foreground = Color::rgb(200, 0, 0);
+        let grid = one_row(cells, family);
+        assert_eq!(runs_of(&mut rows, &mut text, &grid), 1, "only xyz");
+    }
+
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn a_shared_character_is_drawn_in_the_color_of_its_cells() {
+        let (mut text, family) = terminal_text();
+        let mut rows = Rows::default();
+        let red = Color::rgb(200, 0, 0);
+        let mut cells = wide_row("中 a 中");
+        cells[5].foreground = red;
+        let key = prepare(&mut rows, &mut text, &one_row(cells, family))[0].unwrap();
+        let picture = picture(rows.segments(key));
+        let color = |Color(r, g, b, a)| format!("{:?}", Some(glyphon::Color::rgba(r, g, b, a)));
+        assert!(picture[0].contains(&color(INK)), "{picture:?}");
+        assert!(picture[2].contains(&color(red)), "{picture:?}");
+    }
+
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn a_cluster_of_two_colors_is_not_shared() {
+        let (mut text, family) = terminal_text();
+        let mut rows = Rows::default();
+        let toned = |color| {
+            let mut cells = wide_row("中 👍🏽 ab");
+            cells[5].foreground = color;
+            one_row(cells, family.clone())
+        };
+        let first = runs_of(&mut rows, &mut text, &toned(Color::rgb(200, 0, 0)));
+        let second = runs_of(&mut rows, &mut text, &toned(Color::rgb(0, 0, 200)));
+        assert_eq!(first, 3, "中, the cluster, ab");
+        assert_eq!(second, 2, "the cluster and ab");
+    }
+
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn an_added_font_gives_new_rows_new_pieces() {
+        let (mut text, family) = terminal_text();
+        let mut rows = Rows::default();
+        let grid = one_row(wide_row("中 ab"), family.clone());
+        assert_eq!(runs_of(&mut rows, &mut text, &grid), 2);
+        text.add_font(mono_italic_font());
+        let grid = one_row(wide_row("中 cd"), family);
+        assert_eq!(runs_of(&mut rows, &mut text, &grid), 2);
+    }
+
+    /// Twenty rows of the same Chinese characters take little more than one.
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn rows_with_the_same_characters_hold_them_once() {
+        let (mut text, family) = terminal_text();
+        let held = |text: &mut TextSystem, lines: u8| {
+            // Each row has a color of its own, so no row is the same.
+            let mut cells = Vec::new();
+            for line in 0..lines {
+                let mut row = wide_row("一二三四五六七八九十甲乙丙丁戊己庚辛壬癸");
+                for cell in &mut row {
+                    cell.foreground = Color::rgb(line, 90, 90);
+                }
+                cells.extend(row);
+            }
+            let grid = CellGrid::new(40, lines.into(), cells)
+                .unwrap()
+                .font_family(family.clone())
+                .font_size(20.);
+            let mut rows = Rows::default();
+            prepare(&mut rows, text, &grid);
+            assert_eq!(rows.shaped(), u64::from(lines));
+            rows.held_bytes()
+        };
+        let one = held(&mut text, 1);
+        let twenty = held(&mut text, 20);
+        assert!(twenty < 4 * one, "{one} {twenty}");
     }
 }

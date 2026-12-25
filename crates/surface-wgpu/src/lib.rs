@@ -1192,7 +1192,11 @@ impl Renderer {
                     top,
                     scale: space.scale,
                     bounds: space.text_bounds(scissor, top),
-                    default_color: glyphon::Color::rgba(255, 255, 255, 255),
+                    default_color: segment
+                        .color()
+                        .map_or(glyphon::Color::rgba(255, 255, 255, 255), |c| {
+                            glyphon::Color::rgba(c.0, c.1, c.2, c.3)
+                        }),
                     custom_glyphs: &[],
                 })
             });
