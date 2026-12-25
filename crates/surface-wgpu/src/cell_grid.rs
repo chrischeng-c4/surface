@@ -345,11 +345,98 @@ fn shape(
     let last = inks.iter().rposition(Ink::has_glyph).unwrap_or(first);
     let inks = &inks[first..=last];
     let column = column + first as u32;
+    if let Some(at) = probe_at(inks) {
+        // The pieces of the split shape this character in the same way.
+        let end = (at + 2).min(inks.len());
+        let (buffer, _) = run(text, style, cell_width, ligatures, &inks[at..end]);
+        if misses_two_cells(&buffer, cell_width) {
+            let probe = Some((at, buffer));
+            split(text, style, cell_width, ligatures, inks, column, probe, out);
+            return;
+        }
+    }
     let (buffer, aligned) = run(text, style, cell_width, ligatures, inks);
     if aligned || inks.len() == 1 {
         out.push(Segment { column, buffer });
         return;
     }
+    split(text, style, cell_width, ligatures, inks, column, None, out);
+}
+
+/// An ideograph of the two large Han blocks. In a row it is a word of its
+/// own next to another one or next to an ASCII letter or digit.
+fn is_han(c: char) -> bool {
+    matches!(c, '\u{3400}'..='\u{4DBF}' | '\u{4E00}'..='\u{9FFF}')
+}
+
+/// A character of a right-to-left script, or a control of the direction.
+fn may_reorder(c: char) -> bool {
+    matches!(c,
+        '\u{0590}'..='\u{08FF}'
+        | '\u{200E}'..='\u{200F}'
+        | '\u{202A}'..='\u{202E}'
+        | '\u{2066}'..='\u{2069}'
+        | '\u{FB1D}'..='\u{FDFF}'
+        | '\u{FE70}'..='\u{FEFF}'
+        | '\u{10800}'..='\u{10FFF}'
+        | '\u{1E800}'..='\u{1EFFF}')
+}
+
+/// The Han character whose width alone can prove that `inks` cannot be one
+/// run. See "Splitting at once" in `docs/architecture.md`.
+fn probe_at(inks: &[Ink]) -> Option<usize> {
+    let reorders = |ink: &Ink| {
+        may_reorder(ink.character)
+            || ink
+                .extra
+                .as_deref()
+                .is_some_and(|extra| extra.chars().any(may_reorder))
+    };
+    let at = (0..inks.len()).find(|&at| {
+        let ink = &inks[at];
+        if !(is_han(ink.character) && ink.wide && !ink.italic && ink.extra.is_none()) {
+            return false;
+        }
+        // Each side is judged by its nearest glyph. A blank has no extra.
+        let blank = |ink: &&Ink| !ink.has_glyph();
+        let ends_a_word = |ink: &Ink| {
+            ink.extra.is_none() && (is_han(ink.character) || ink.character.is_ascii_alphanumeric())
+        };
+        let left = inks[..at].iter().rev().find(|ink| !blank(ink));
+        let right = inks[at + 1..].iter().find(|ink| !blank(ink));
+        left.is_none_or(ends_a_word) && right.is_some_and(ends_a_word)
+    })?;
+    (!inks.iter().any(reorders)).then_some(at)
+}
+
+/// Whether the one wide character in `buffer` is so far from two cells wide
+/// that whatever follows it in a row is off its column.
+fn misses_two_cells(buffer: &Buffer, cell_width: f32) -> bool {
+    let mut glyphs = buffer.layout_runs().flat_map(|line| line.glyphs).peekable();
+    // Without a font nothing is drawn, and nothing is off its column.
+    if glyphs.peek().is_none() {
+        return false;
+    }
+    let width: f32 = glyphs.map(|glyph| glyph.w).sum();
+    // The character may start off its column by up to the tolerance. The
+    // last term is room for the rounding of the positions in a row.
+    (width - 2. * cell_width).abs() > 2. * COLUMN_TOLERANCE + 0.01
+}
+
+/// Shape a row that cannot be one run: each part starts at its own column.
+/// `inks` starts and ends with a glyph and starts at `column`.
+#[allow(clippy::too_many_arguments)]
+fn split(
+    text: &mut TextSystem,
+    style: &TextStyle,
+    cell_width: f32,
+    ligatures: bool,
+    inks: &[Ink],
+    column: u32,
+    // A character that is already shaped, and where it is in `inks`.
+    mut probe: Option<(usize, Buffer)>,
+    out: &mut Vec<Segment>,
+) {
     let ascii = |ink: &Ink| ink.character.is_ascii() && ink.extra.is_none();
     if inks.iter().all(ascii) {
         // A proportional face: give every character its own cell.
@@ -414,7 +501,10 @@ fn shape(
                     break;
                 }
             }
-            let (buffer, _) = run(text, style, cell_width, ligatures, &inks[start..end]);
+            let buffer = match probe.take_if(|(at, _)| *at == start) {
+                Some((_, buffer)) => buffer,
+                None => run(text, style, cell_width, ligatures, &inks[start..end]).0,
+            };
             out.push(Segment {
                 column: column + start as u32,
                 buffer,
@@ -1481,5 +1571,273 @@ mod tests {
         assert_eq!(rows.shaped(), 180);
         // They are a fraction of the limit: about twenty-four such screens fit.
         assert!(rows.held_bytes() < 12 << 20, "{}", rows.held_bytes());
+    }
+
+    // When a row is split without being shaped whole (issue 650). See
+    // "Splitting at once" in `docs/architecture.md`.
+
+    /// A row of cells. A character from U+2E80 on takes a wide cell, unless
+    /// `edit` changes it.
+    #[cfg(feature = "bundled-fonts")]
+    fn wide_row(line: &str) -> Vec<Cell> {
+        let mut cells = Vec::new();
+        for c in line.chars() {
+            let cell = Cell::new(c, INK, Color::TRANSPARENT);
+            if c >= '\u{2E80}' {
+                cells.push(cell.flags(CellFlags::WIDE));
+                cells.push(Cell::EMPTY);
+            } else {
+                cells.push(cell);
+            }
+        }
+        cells
+    }
+
+    #[cfg(feature = "bundled-fonts")]
+    fn one_row(cells: Vec<Cell>, family: FontFamily) -> CellGrid {
+        CellGrid::new(cells.len() as u32, 1, cells)
+            .unwrap()
+            .font_family(family)
+            .font_size(20.)
+    }
+
+    /// The column and everything that is drawn of each segment.
+    #[cfg(feature = "bundled-fonts")]
+    fn picture(segments: &[Segment]) -> Vec<String> {
+        segments
+            .iter()
+            .flat_map(|segment| {
+                segment
+                    .buffer
+                    .layout_runs()
+                    .map(move |run| format!("{} {run:?}", segment.column))
+            })
+            .collect()
+    }
+
+    /// Shape the first row of `grid` as before issue 650, the whole run
+    /// first, and as now. Both pictures must be equal. Returns the runs that
+    /// were shaped before and now, and the number of segments.
+    #[cfg(feature = "bundled-fonts")]
+    fn before_and_now(text: &mut TextSystem, grid: &CellGrid) -> (u64, u64, usize) {
+        let (style, cell) = metrics(text, grid);
+        let inks = inks(grid, 0);
+        let first = inks.iter().position(Ink::has_glyph).unwrap();
+        let last = inks.iter().rposition(Ink::has_glyph).unwrap();
+        let row = &inks[first..=last];
+        let ligatures = grid.ligatures_enabled();
+
+        let start = text.cell_runs;
+        let mut before = Vec::new();
+        let (buffer, aligned) = run(text, &style, cell.width, ligatures, row);
+        let column = first as u32;
+        if aligned || row.len() == 1 {
+            before.push(Segment { column, buffer });
+        } else {
+            split(
+                text,
+                &style,
+                cell.width,
+                ligatures,
+                row,
+                column,
+                None,
+                &mut before,
+            );
+        }
+        let middle = text.cell_runs;
+        let mut now = Vec::new();
+        shape(text, &style, cell.width, ligatures, &inks, 0, &mut now);
+        let end = text.cell_runs;
+        assert_eq!(picture(&now), picture(&before), "{:?}", grid.text());
+        (middle - start, end - middle, now.len())
+    }
+
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn a_row_that_a_han_character_puts_off_its_columns_is_not_shaped_whole() {
+        let (mut text, family) = terminal_text();
+        for line in [
+            "中文 abc 中文",
+            "中 a",
+            "cargo 中文 build",
+            "錯誤：找不到 file 0x1f",
+            "中文 かな 한글 ＡＢ x",
+            "abc 中  文  42",
+            "龜 x 中👍 y",
+            "㐀㐁 abc",
+        ] {
+            let grid = one_row(wide_row(line), family.clone());
+            let (before, now, _) = before_and_now(&mut text, &grid);
+            assert_eq!(now, before - 1, "{line}");
+        }
+    }
+
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn colors_weights_and_a_block_cursor_do_not_stop_the_split_at_once() {
+        let (mut text, family) = terminal_text();
+        let mut cells = wide_row("中文 ab 中");
+        cells[0].foreground = Color::rgb(200, 0, 0);
+        cells[2].flags |= CellFlags::BOLD;
+        cells[5].flags |= CellFlags::ITALIC;
+        cells.extend(wide_row(" z"));
+        let grid = one_row(cells, family).cursor(Some(CellCursor {
+            column: 0,
+            row: 0,
+            shape: CellCursorShape::Block,
+            color: INK,
+            text_color: Color::rgb(0, 0, 0),
+        }));
+        let (before, now, _) = before_and_now(&mut text, &grid);
+        assert_eq!(now, before - 1);
+    }
+
+    /// Each row misses one condition, so it is shaped whole first, as before.
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn a_row_without_proof_is_shaped_whole_first() {
+        let (mut text, family) = terminal_text();
+        let mut narrow = wide_row("中 ab");
+        narrow[0].flags = Cell::EMPTY.flags;
+        narrow.remove(1);
+        let mut italic = wide_row("中 ab");
+        italic[0].flags |= CellFlags::ITALIC;
+        let mut marked = wide_row("中 ab");
+        marked[0] = marked[0].clone().with_extra("\u{301}");
+        let mut marked_neighbor = wide_row("中 ab");
+        marked_neighbor[3] = marked_neighbor[3].clone().with_extra("\u{301}");
+        let mut joined = wide_row("中 ab");
+        joined[3] = joined[3].clone().with_extra("\u{2060}");
+        for (name, cells) in [
+            ("a narrow cell", narrow),
+            ("italic", italic),
+            ("a combining mark on the character", marked),
+            ("a combining mark beside it", marked_neighbor),
+            ("a joiner beside it", joined),
+            ("the last glyph", wide_row("ab 中")),
+            ("punctuation after", wide_row("中! ab")),
+            ("punctuation before", wide_row("(中 ab")),
+            ("punctuation after blanks", wide_row("中 ! ab")),
+            ("full-width punctuation", wide_row("中，ab")),
+            ("Kana beside it", wide_row("中か ab")),
+            ("Kana", wide_row("かな ab")),
+            ("Hangul", wide_row("한글 ab")),
+            ("full-width forms", wide_row("ＡＢ ab")),
+            ("ideographic punctuation", wide_row("「」 ab")),
+            ("hexagrams", wide_row("䷀䷁ ab")),
+            ("right to left", wide_row("中 ab אבג")),
+            ("a direction control", wide_row("中 a\u{200F}b")),
+        ] {
+            let grid = one_row(cells, family.clone());
+            let (before, now, _) = before_and_now(&mut text, &grid);
+            assert_eq!(now, before, "{name}");
+        }
+    }
+
+    /// The face of `terminal_text` with an advance of `thousandths` of an em.
+    /// With 500 the bundled Han characters are exactly two cells wide.
+    #[cfg(feature = "bundled-fonts")]
+    fn advance_text(thousandths: u32) -> (TextSystem, FontFamily) {
+        let mut bytes = mono_font();
+        let count = u16::from_be_bytes([bytes[4], bytes[5]]) as usize;
+        let records: Vec<usize> = (0..count).map(|i| 12 + 16 * i).collect();
+        let word = |bytes: &[u8], at: usize| {
+            u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap()) as usize
+        };
+        let table = |bytes: &[u8], tag: &[u8; 4]| {
+            let record = records
+                .iter()
+                .find(|record| &bytes[**record..**record + 4] == tag)
+                .expect("font table");
+            word(bytes, record + 8)
+        };
+        let head = table(&bytes, b"head");
+        let units = u16::from_be_bytes([bytes[head + 18], bytes[head + 19]]);
+        let hhea = table(&bytes, b"hhea");
+        let metrics = u16::from_be_bytes([bytes[hhea + 34], bytes[hhea + 35]]) as usize;
+        let hmtx = table(&bytes, b"hmtx");
+        for glyph in 0..metrics {
+            let at = hmtx + 4 * glyph;
+            bytes[at..at + 2]
+                .copy_from_slice(&((u32::from(units) * thousandths / 1000) as u16).to_be_bytes());
+        }
+        for record in &records {
+            if [b"GPOS", b"GSUB", b"kern"]
+                .iter()
+                .any(|tag| &bytes[*record..*record + 4] == *tag)
+            {
+                bytes[*record] = b'z';
+            }
+        }
+        let mut text = TextSystem::default();
+        text.add_font(bytes);
+        (text, FontFamily::Named("Tuffm".into()))
+    }
+
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn a_face_with_han_of_two_cells_keeps_the_whole_run() {
+        let (mut text, family) = advance_text(500);
+        for line in ["中文 abc 中文", "中 a", "cargo 中文 build"] {
+            let grid = one_row(wide_row(line), family.clone());
+            let (before, now, segments) = before_and_now(&mut text, &grid);
+            assert_eq!((before, segments), (1, 1), "{line}");
+            assert_eq!(now, 2, "the character and the whole run: {line}");
+        }
+    }
+
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn a_han_character_within_the_tolerance_keeps_the_whole_run() {
+        // Two cells are 0.2 pixels wider than the character, so what follows
+        // it is still on its column.
+        let (mut text, family) = advance_text(505);
+        let grid = one_row(wide_row("ab 中 cd"), family);
+        let (_, cell) = metrics(&mut text, &grid);
+        let off = 2. * cell.width - 20.;
+        assert!(off > 0.1 && off < COLUMN_TOLERANCE, "{off}");
+        let (before, now, segments) = before_and_now(&mut text, &grid);
+        assert_eq!((before, now, segments), (1, 2, 1));
+    }
+
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn a_character_that_may_reorder_stops_the_split_at_once_wherever_it_is() {
+        let (_, family) = terminal_text();
+        let row = |cells| inks(&one_row(cells, family.clone()), 0);
+        assert_eq!(probe_at(&row(wide_row("中 ab x"))), Some(0));
+        // The first and the last character of each range.
+        for c in [
+            '\u{590}',
+            '\u{8FF}',
+            '\u{200E}',
+            '\u{200F}',
+            '\u{202A}',
+            '\u{202E}',
+            '\u{2066}',
+            '\u{2069}',
+            '\u{FB1D}',
+            '\u{FDFF}',
+            '\u{FE70}',
+            '\u{FEFF}',
+            '\u{10800}',
+            '\u{10FFF}',
+            '\u{1E800}',
+            '\u{1EFFF}',
+        ] {
+            let alone = wide_row(&format!("中 ab {c}"));
+            assert_eq!(probe_at(&row(alone)), None, "{c:?}");
+            let mut combined = wide_row("中 ab x");
+            combined[6] = combined[6].clone().with_extra(c.to_string());
+            assert_eq!(probe_at(&row(combined)), None, "{c:?} as combining text");
+        }
+    }
+
+    #[test]
+    fn a_character_that_is_not_drawn_proves_nothing() {
+        let (mut text, _) = terminal_text();
+        let empty = Buffer::new(&mut text.fonts, glyphon::Metrics::new(20., 25.));
+        assert!(!misses_two_cells(&empty, 12.));
     }
 }

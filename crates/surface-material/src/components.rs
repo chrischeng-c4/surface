@@ -15,6 +15,9 @@ use surface::{
     TextScaling,
 };
 use surface_app::{CursorStyle, DisplayContrast, Roving, SystemContrastColors, View};
+use surface_material_tokens::components::state::{
+    DISABLED_CONTENT_ALPHA, FOCUS_ALPHA, HOVER_ALPHA, PRESSED_ALPHA,
+};
 
 #[derive(Clone, Copy, Debug)]
 pub enum ButtonKind {
@@ -2223,29 +2226,45 @@ impl Theme {
             surface_material_tokens::components::menu::MIN_VISUAL_HEIGHT,
         );
         let pad = self.density.scale_padding(12., 8.);
-        View::new(
-            Node::new(Role::MenuItem, text)
-                .id(id)
-                .disabled(disabled)
-                .styled(
-                    Style::row()
-                        .padding(pad)
-                        .height(Length::Px(item_height))
-                        .align(Align::Center)
-                        .foreground(self.primary),
-                ),
-        )
-        .children([label(
-            text,
-            if disabled {
-                self.outline
-            } else {
-                self.on_container
-            },
-            14.,
-        )])
-        .on_press(message)
-        .suppress_repeated_activation()
+        let ink = if disabled {
+            self.disabled_menu_ink()
+        } else {
+            self.on_container
+        };
+        let node = Node::new(Role::MenuItem, text)
+            .id(id)
+            .disabled(disabled)
+            .styled(
+                Style::row()
+                    .padding(pad)
+                    .height(Length::Px(item_height))
+                    .align(Align::Center)
+                    .foreground(self.primary)
+                    .state_layer(ink),
+            );
+        View::new(self.menu_row_states(node, disabled))
+            .children([label(text, ink, 14.)])
+            .on_press(message)
+            .suppress_repeated_activation()
+    }
+    fn disabled_menu_ink(&self) -> Color {
+        let Color(red, green, blue, _) = self.colors.on_surface;
+        Color(red, green, blue, DISABLED_CONTENT_ALPHA)
+    }
+    /// The state layers, focus ring and ripple of a menu row. They change paint
+    /// only.
+    fn menu_row_states(&self, node: Node, disabled: bool) -> Node {
+        let node = node
+            .focus_color(self.colors.secondary)
+            .focus_outline_width(3.)
+            .state_layer_alphas(HOVER_ALPHA, FOCUS_ALPHA, PRESSED_ALPHA)
+            .keyboard_focus_only()
+            .mouse_hover_only();
+        if disabled {
+            node
+        } else {
+            node.press_ripple(None)
+        }
     }
     pub fn menu_item_with<M>(
         &self,
@@ -2257,14 +2276,14 @@ impl Theme {
         message: M,
     ) -> View<M> {
         let text_color = if state.disabled {
-            self.outline
+            self.disabled_menu_ink()
         } else if state.selected {
             self.colors.on_secondary_container
         } else {
             self.on_container
         };
         let muted = if state.disabled {
-            self.outline
+            self.disabled_menu_ink()
         } else if state.selected {
             self.colors.on_secondary_container
         } else {
@@ -2272,43 +2291,54 @@ impl Theme {
         };
         let mut children = Vec::new();
         if let Some(glyph) = leading {
-            children.push(label(glyph, muted, 24.));
+            // The place is 24 dp wide, so a narrow glyph keeps the labels of
+            // the rows in one column.
+            let mut icon = Style::default().font_size(24.).foreground(muted);
+            icon.min_width = 24.;
+            children.push(View::new(
+                Node::new(Role::Text, glyph).text(glyph).styled(icon),
+            ));
         }
         children.push(label(text, text_color, 14.));
         if let Some(shortcut) = trailing {
             children.push(box_view(Style::default().grow(1.)));
-            children.push(label(shortcut, muted, 14.));
+            children.push(View::new(
+                Node::new(Role::Text, shortcut).text(shortcut).styled(
+                    Style::default()
+                        .with_text_style(typography::LABEL_MEDIUM)
+                        .foreground(muted),
+                ),
+            ));
         }
         let item_height = self.density.scale_height(
             surface_material_tokens::components::menu::ITEM_HEIGHT,
             surface_material_tokens::components::menu::MIN_VISUAL_HEIGHT,
         );
         let pad = self.density.scale_padding(12., 8.);
-        View::new(
-            Node::new(Role::MenuItem, text)
-                .id(id)
-                .selected(state.selected)
-                .disabled(state.disabled)
-                .styled(
-                    Style::row()
-                        .align(Align::Center)
-                        .gap(12.)
-                        .padding(pad)
-                        .height(Length::Px(item_height))
-                        .width(Length::Percent(1.))
-                        .background(if state.selected {
-                            self.colors.secondary_container
-                        } else {
-                            Color::TRANSPARENT
-                        })
-                        .foreground(self.primary)
-                        .state_layer(text_color)
-                        .transition(STATE_CHANGE),
-                ),
-        )
-        .children(children)
-        .on_press(message)
-        .suppress_repeated_activation()
+        let node = Node::new(Role::MenuItem, text)
+            .id(id)
+            .selected(state.selected)
+            .disabled(state.disabled)
+            .styled(
+                Style::row()
+                    .align(Align::Center)
+                    .gap(12.)
+                    .padding(pad)
+                    .height(Length::Px(item_height))
+                    .width(Length::Percent(1.))
+                    .background(if state.selected {
+                        self.colors.secondary_container
+                    } else {
+                        Color::TRANSPARENT
+                    })
+                    .foreground(self.primary)
+                    .state_layer(text_color)
+                    .transition(STATE_CHANGE),
+            );
+        View::new(self.menu_row_states(node, state.disabled))
+            .children(children)
+            .on_press(message)
+            .suppress_repeated_activation()
     }
     pub fn menu_at<M>(
         &self,
@@ -2416,11 +2446,26 @@ impl Theme {
                 })
                 .collect()
         };
+        // Rows reach both sides; the space is above and below only.
+        let items: Vec<View<M>> = if options.direction == LayoutDirection::RightToLeft {
+            items
+                .into_iter()
+                .map(|item| {
+                    if item.node().role() == Role::MenuItem {
+                        item.reverse_row()
+                    } else {
+                        item
+                    }
+                })
+                .collect()
+        } else {
+            items
+        };
         let mut style = Style::column()
             .width(Length::Px(bounds.width))
-            .padding(padding)
+            .padding_edges(Edges::new(0., padding, 0., padding))
             .corners(shape::EXTRA_SMALL)
-            .background(self.colors.surface_container_high)
+            .background(self.colors.surface_container)
             .clip(true)
             .fixed(offset(Length::Px(bounds.x), Length::Px(bounds.y)));
         if crate::command_menu::menu_at_viewport(&options).is_some() {

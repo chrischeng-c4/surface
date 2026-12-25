@@ -21,6 +21,24 @@ revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
   Host web frameworks (such as `faberline/weave`) that embed a Surface canvas
   must pin the same exact `wasm-bindgen` version.
 
+## Changes after v0.23.0
+
+### Text that wraps at words
+
+`Node::text_wrap(TextWrap::words().max_lines(2))` wraps static canvas text at
+word boundaries only, stops at the line limit and ends what it cuts in an
+ellipsis. Nodes without the option are unchanged. See
+[decision 0010](decisions/0010-canvas-text-wraps-at-words.md).
+
+- Canvas tab labels use it at a text scale up to 1: at most two lines, and one
+  line when the tab has an icon. `TabBar::fit_labels` no longer counts a cut
+  label as a fit. Above text scale 1, labels wrap as before.
+- Such a node paints as `ExtendedPaintOp::WrappedText`. A painter of your own
+  that reads extended paint and has a catch-all arm must handle it, or tab
+  labels are missing.
+- A `TextMeasurer` of your own that does not override `measure_wrapped` sizes
+  the box for the line limit, but does not know the painted lines.
+
 ## Changes after v0.22.0
 
 ### Icons as constants
@@ -56,21 +74,77 @@ the file small, search a list of your own, as in the decision.
 `surface_material::MaterialSymbol`, the type of the canvas components, does not
 change.
 
-### Text that wraps at words
+### The close button of the FAB menu
 
-`Node::text_wrap(TextWrap::words().max_lines(2))` wraps static canvas text at
-word boundaries only, stops at the line limit and ends what it cuts in an
-ellipsis. Nodes without the option are unchanged. See
-[decision 0010](decisions/0010-canvas-text-wraps-at-words.md).
+While a FAB menu is open, its button is now a close button
+([issue 509](https://github.com/chrischeng-c4/surface/issues/509)): a circle
+with a 20 px icon in `primary`, `secondary` or `tertiary`, by the family of the
+palette. It keeps the size of the closed button. Take the style sheet and the
+script from this revision.
 
-- Canvas tab labels use it at a text scale up to 1: at most two lines, and one
-  line when the tab has an icon. `TabBar::fit_labels` no longer counts a cut
-  label as a fit. Above text scale 1, labels wrap as before.
-- Such a node paints as `ExtendedPaintOp::WrappedText`. A painter of your own
-  that reads extended paint and has a catch-all arm must handle it, or tab
-  labels are missing.
-- A `TextMeasurer` of your own that does not override `measure_wrapped` sizes
-  the box for the line limit, but does not know the painted lines.
+The name of the button does not change any more. A screen reader hears the
+menu name and "expanded", not "Close menu, expanded". The markup of a
+server-open menu has that name too, so render the markup again with this
+revision: a cached server-open menu keeps "Close menu" after it closes. The
+script does not write `aria-label` any more, so markup of your own must have it.
+Markup of your own with one icon and without the spans
+`.sm-fab-menu__icon-open` and `.sm-fab-menu__icon-close` becomes a circle with
+that icon.
+
+There is no option for the old name. An application that wants it writes
+`aria-label` on the toggle itself each time `aria-expanded` changes.
+
+To keep the old look, add these rules outside a cascade layer. The first is for
+the shape. The others give each palette its closed colors; `Primary`,
+`Secondary` and `Tertiary` need none, because their color does not change.
+
+```css
+.sm-fab-menu__toggle[aria-expanded="true"] { --sm-fab-radius: var(--md-sys-shape-corner-large, 16px); --sm-fab-icon-size: 24px; }
+.sm-fab-menu__toggle.sm-fab--primary-container[aria-expanded="true"]:not(:disabled, [aria-disabled="true"]) { --sm-fab-bg: var(--md-sys-color-primary-container); --sm-fab-color: var(--md-sys-color-on-primary-container); }
+.sm-fab-menu__toggle.sm-fab--secondary-container[aria-expanded="true"]:not(:disabled, [aria-disabled="true"]) { --sm-fab-bg: var(--md-sys-color-secondary-container); --sm-fab-color: var(--md-sys-color-on-secondary-container); }
+.sm-fab-menu__toggle.sm-fab--tertiary-container[aria-expanded="true"]:not(:disabled, [aria-disabled="true"]) { --sm-fab-bg: var(--md-sys-color-tertiary-container); --sm-fab-color: var(--md-sys-color-on-tertiary-container); }
+.sm-fab-menu__toggle.sm-fab--surface[aria-expanded="true"]:not(:disabled, [aria-disabled="true"]) { --sm-fab-bg: var(--md-sys-color-surface-container-high); --sm-fab-color: var(--md-sys-color-primary); }
+```
+
+If you set `FabMenuOptions::close_label`, it is no longer read out. The builder
+still takes it, rejects a blank one and writes it to `data-sm-close-label`. A
+test that finds the open button by that name must use the menu name and
+`aria-expanded="true"`.
+
+### Canvas menus
+
+Canvas menus follow Material 3 more closely
+([issue 511](https://github.com/chrischeng-c4/surface/issues/511)). No public
+name is changed or removed; `View::reverse_row` in `surface-app` is new. What an
+app shows:
+
+| Place | Before | Now |
+| --- | --- | --- |
+| `menu_at`, the split button menu, the web FAB menu and the button group overflow menu | Surface Container High | Surface Container |
+| Rows of these menus | 8 from both sides of the menu | Reach both sides; the space is above and below only |
+| Disabled rows of `menu_item` and `menu_item_with` | Solid outline color | On Surface at 38 % |
+| The same rows in a theme from forced colors | The solid text color | 38 % of the text color |
+| `menu_item` | No hover layer, no focus layer and no press feedback; a focus ring only | Hover 8 %, focus 10 %, pressed 10 %, with a ripple |
+| `menu_item_with` | Hover 8 %, pressed 12 %, no focus layer, no ripple | Hover 8 %, focus 10 %, pressed 10 %, with a ripple |
+| Split button menu rows | Hover 8 %, pressed 12 %, no focus layer, no ripple | Hover 8 %, focus 10 %, pressed 10 %, with a ripple |
+| Focus ring of `menu_item`, `menu_item_with` and split button rows | Also after a pointer opens the menu | Only after keyboard or assistive focus, like the new focus layer. Web FAB rows did this before |
+| Hover layer of `menu_item_with`, split button and web FAB rows | Also without a mouse | With a mouse only, also on `menu_item` |
+| Keyboard focus on a menu row | A 2 wide ring; near black in the split button menu | A 3 wide Secondary ring; with system colors, the system text color |
+| Focus ring under a persistent vertical scrollbar, in any area | Under the bar | Ends beside the bar. Not for a horizontal bar, and not for a focused scroll area itself |
+| Split button and web FAB menu rows | 8 side padding, On Surface icons | 12 side padding, On Surface Variant icons |
+| `menu_item_with` trailing text | Label Large | Label Medium |
+| `menu_item_with` leading icon | As wide as its glyph, so labels can stand at different places | A place of 24 or more. Labels line up while the glyphs fit in 24; with a text scale above 1 a wide glyph can still move its label |
+| `menu_at` with a right-to-left direction | Rows do not mirror | Each item whose root is a `MenuItem` mirrors |
+| Overflow menu with system colors | 14 regular | Label Large |
+| `fab_menu` while open | The button is named `close_label` | The name stays `open_label`; only the expanded state changes |
+
+A test or an assistive script that finds the open FAB menu button by
+`close_label` has to use `open_label`.
+
+In a right-to-left `menu_at`, a wrapped row does not mirror, and a row that
+`reverse_row` already reversed stays reversed. An app that mirrored its rows by
+hand, by the order of the children, must remove that, or the row is mirrored
+twice.
 
 ## Upgrading to v0.22.0
 

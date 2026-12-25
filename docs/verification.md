@@ -837,6 +837,9 @@ families, and the disabled look of FAB menu, search and scroll field.
 `values_581.rs` has the five values of issue 581 that come from Google's
 component tokens, and for the slider bubble from the token table of its spec
 page.
+`fab_close.rs` has the close button of the FAB menu (issue 509); its name,
+keys and motion are in `scripts/lib/fab-close.mjs`, which
+`scripts/elements-js-probe.mjs` runs.
 Links in a dialog, sheet or drawer (issue 553) are checked by behavior in
 `scripts/lib/links.mjs`, which `scripts/elements-js-probe.mjs` runs.
 `rtl.rs` has the right-to-left rows of issue 508 and the mirrored symbols. All

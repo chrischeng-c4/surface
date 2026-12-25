@@ -1,6 +1,7 @@
 //! Tab labels wrap at words only (decision 0010): at most two lines, and one
 //! line when the tab has an icon. Above text scale 1 they wrap as before.
 
+use surface::TextMeasurer;
 use surface::{ExtendedDisplayList, ExtendedPaintOp, Node, PaintOp, Rect, Role, Style, TextWrap};
 use surface_app::{Application, Runtime, View};
 use surface_material::{

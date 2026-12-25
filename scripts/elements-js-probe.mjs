@@ -14,6 +14,7 @@ import { timePickerChecks } from "./lib/time-picker.mjs";
 import { valueWriteChecks } from "./lib/value-write.mjs";
 import { replacedContainerChecks } from "./lib/replaced-container.mjs";
 import { tableGridChecks } from "./lib/table-grid.mjs";
+import { fabCloseChecks } from "./lib/fab-close.mjs";
 
 const root = new URL("../crates/surface-material-html/assets/", import.meta.url);
 const [
@@ -748,6 +749,9 @@ await tableGridChecks({ check, js, css, send, evaluate, press, mouse, center, cl
 
 // Issue 542: a button of a plain server page that sends no form.
 await scriptActionChecks({ check, js, css, send, evaluate });
+
+// Issue 509, item 12: the close button of the FAB menu.
+await fabCloseChecks({ check, family, loadPlain, loadScripted, upgrade, send, evaluate, press, clickOn });
 
 console.log(results.join("\n"));
 await close();

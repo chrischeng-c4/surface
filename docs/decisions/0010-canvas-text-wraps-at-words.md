@@ -99,6 +99,12 @@ ones. This is a known limit.
 
 ### Cost
 
+The lines of a wrapped text are kept in a cache of their own, so layout and
+paint make them once. It holds 512 entries and drops the least recent one, as
+the cache of shaped text does. A node without the option takes the same path as
+before: it makes no entry there, and the shaping that chooses the lines puts
+nothing into the cache of shaped text.
+
 - Text without the option is shaped once, as today, and its cache entries
   stay apart from wrapped ones.
 - Text with the option is shaped once without wrapping, to find the lines, and

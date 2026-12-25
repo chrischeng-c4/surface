@@ -5,12 +5,16 @@
 //! paragraph once without wrapping, chooses the lines from the widths of its
 //! clusters, and shapes those lines.
 
+use crate::text::{shaped_style_key, ShapedStyleKey, SHAPED_CACHE_CAPACITY};
 use crate::TextSystem;
 use glyphon::cosmic_text::{Align, AttrsList, BufferLine, LineEnding};
 use glyphon::{Attrs, Buffer, Shaping, Weight, Wrap};
 use std::borrow::Cow;
+use std::collections::hash_map::DefaultHasher;
+use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 use std::sync::Arc;
-use surface::{TextAlignment, TextMeasurer, TextStyle, TextWrap, WrappedMeasure};
+use surface::{TextAlignment, TextStyle, TextWrap, WrappedMeasure};
 use unicode_linebreak::linebreaks;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -21,10 +25,45 @@ const SLACK: f32 = 0.001;
 const REFITS: usize = 8;
 
 /// The painted lines of a wrapped text.
+#[derive(Clone)]
 pub(crate) struct Wrapped {
     pub(crate) buffer: Arc<Buffer>,
     /// Part of the text is not painted.
     pub(crate) cut: bool,
+}
+
+struct Entry {
+    text: Arc<str>,
+    style: ShapedStyleKey,
+    lines: Option<u16>,
+    wrapped: Wrapped,
+    last_used: u64,
+}
+
+/// The lines of the texts that wrap, shared by layout and paint. It holds as
+/// many entries as the cache of shaped text, and drops the least recent one.
+#[derive(Default)]
+pub(crate) struct WrappedCache {
+    entries: HashMap<u64, Entry>,
+    tick: u64,
+    #[cfg(test)]
+    misses: u64,
+}
+
+impl WrappedCache {
+    pub(crate) fn clear(&mut self) {
+        self.entries.clear();
+    }
+
+    fn insert(&mut self, hash: u64, entry: Entry) {
+        if self.entries.len() >= SHAPED_CACHE_CAPACITY {
+            let oldest = self.entries.iter().min_by_key(|(_, e)| e.last_used);
+            if let Some(oldest) = oldest.map(|(key, _)| *key) {
+                self.entries.remove(&oldest);
+            }
+        }
+        self.entries.insert(hash, entry);
+    }
 }
 
 /// A line before it is shaped.
@@ -137,11 +176,6 @@ impl TextSystem {
         self.wrapped(text, style, wrap, width, alignment).buffer
     }
 
-    /// Without a face nothing has a width, and nothing may be shaped.
-    fn has_font(&mut self, style: &TextStyle) -> bool {
-        self.measure_text("x", style, None).0 > 0.
-    }
-
     pub(crate) fn wrapped(
         &mut self,
         text: &str,
@@ -150,7 +184,44 @@ impl TextSystem {
         width: Option<f32>,
         alignment: Option<TextAlignment>,
     ) -> Wrapped {
-        if !self.has_font(style) {
+        let key = shaped_style_key(style, width, alignment);
+        let lines = wrap.line_limit();
+        let mut hasher = DefaultHasher::new();
+        (text, &key, lines).hash(&mut hasher);
+        let hash = hasher.finish();
+        self.wrapped_cache.tick += 1;
+        let tick = self.wrapped_cache.tick;
+        if let Some(entry) = self.wrapped_cache.entries.get_mut(&hash) {
+            if entry.text.as_ref() == text && entry.style == key && entry.lines == lines {
+                entry.last_used = tick;
+                return entry.wrapped.clone();
+            }
+        }
+        #[cfg(test)]
+        {
+            self.wrapped_cache.misses += 1;
+        }
+        let wrapped = self.make_wrapped(text, style, wrap, width, alignment);
+        let entry = Entry {
+            text: text.into(),
+            style: key,
+            lines,
+            wrapped: wrapped.clone(),
+            last_used: tick,
+        };
+        self.wrapped_cache.insert(hash, entry);
+        wrapped
+    }
+
+    fn make_wrapped(
+        &mut self,
+        text: &str,
+        style: &TextStyle,
+        wrap: TextWrap,
+        width: Option<f32>,
+        alignment: Option<TextAlignment>,
+    ) -> Wrapped {
+        if !self.has_font() {
             return Wrapped {
                 buffer: self.buffer("", style, None),
                 cut: false,
@@ -320,7 +391,8 @@ impl TextSystem {
     /// The width of the paragraph up to each byte, and whether it reads from
     /// right to left.
     fn advances(&mut self, paragraph: &str, style: &TextStyle) -> (Vec<f32>, bool) {
-        let shaped = self.buffer(paragraph, style, None);
+        // Not kept: only the finished lines go into a cache.
+        let shaped = self.shape_buffer(paragraph, style, None, None);
         let mut advance = vec![0f32; paragraph.len() + 1];
         let mut rtl = false;
         for run in shaped.layout_runs() {
@@ -340,7 +412,7 @@ impl TextSystem {
     }
 
     fn natural_width(&mut self, text: &str, style: &TextStyle) -> f32 {
-        self.buffer(text, style, None)
+        self.shape_buffer(text, style, None, None)
             .layout_runs()
             .fold(0f32, |width, run| width.max(run.line_w))
     }
@@ -389,8 +461,6 @@ impl TextSystem {
 
     /// The size of the painted lines. A cut text takes the width that it was
     /// given, so that paint does not wrap it a second time in less.
-    // `TextMeasurer::measure_wrapped` calls this once `text.rs` is free.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn wrapped_measure(
         &mut self,
         text: &str,
@@ -399,7 +469,7 @@ impl TextSystem {
         width: Option<f32>,
     ) -> WrappedMeasure {
         // Without a font each hard line is one row and nothing is wide.
-        if !self.has_font(style) {
+        if !self.has_font() {
             let rows = paragraphs(text).count();
             let limit = wrap.line_limit().map_or(usize::MAX, usize::from);
             let height = rows.min(limit) as f32 * style.line_height_px();
@@ -419,6 +489,7 @@ impl TextSystem {
 
 #[cfg(all(test, feature = "bundled-fonts"))]
 mod tests {
+    use crate::text::SHAPED_CACHE_CAPACITY;
     use crate::TextSystem;
     use surface::{TextMeasurer, TextStyle, TextWrap, WrappedMeasure};
     use unicode_segmentation::UnicodeSegmentation;
@@ -783,6 +854,68 @@ mod tests {
                 "{separator:?}"
             );
         }
+    }
+
+    #[test]
+    fn the_lines_of_a_text_are_made_once_until_a_font_is_added() {
+        let mut system = TextSystem::default();
+        let wrap = TextWrap::words().max_lines(2);
+        for _ in 0..3 {
+            surface::TextMeasurer::measure_wrapped(
+                &mut system,
+                "one two three",
+                &style(),
+                wrap,
+                Some(40.),
+            );
+            system.wrapped_buffer("one two three", &style(), wrap, Some(40.), None);
+        }
+        // One entry for the measure and the paint: both have no alignment.
+        assert_eq!(system.wrapped_cache.misses, 1);
+        system.wrapped_buffer(
+            "one two three",
+            &style(),
+            TextWrap::words(),
+            Some(40.),
+            None,
+        );
+        assert_eq!(system.wrapped_cache.misses, 2);
+        system.add_font(include_bytes!("../assets/Tuffy.ttf").to_vec());
+        assert!(system.wrapped_cache.entries.is_empty());
+    }
+
+    #[test]
+    fn the_cache_of_lines_is_bounded() {
+        let mut system = TextSystem::default();
+        for n in 0..SHAPED_CACHE_CAPACITY + 20 {
+            surface::TextMeasurer::measure_wrapped(
+                &mut system,
+                &n.to_string(),
+                &style(),
+                TextWrap::words(),
+                Some(100.),
+            );
+        }
+        assert_eq!(system.wrapped_cache.entries.len(), SHAPED_CACHE_CAPACITY);
+    }
+
+    #[test]
+    fn plain_text_uses_no_cache_of_lines_and_wrapping_takes_no_room_from_it() {
+        let mut system = TextSystem::default();
+        surface::TextMeasurer::measure_text(&mut system, "A plain label", &style(), Some(200.));
+        system.buffer("A plain label", &style(), Some(200.));
+        assert_eq!(system.wrapped_cache.misses, 0);
+        let plain = system.shaped_cache_len();
+        let wrap = TextWrap::words().max_lines(1);
+        surface::TextMeasurer::measure_wrapped(
+            &mut system,
+            "a text that is cut here",
+            &style(),
+            wrap,
+            Some(60.),
+        );
+        // Only the sample for the metrics and the two ellipsis widths.
+        assert!(system.shaped_cache_len() <= plain + 3);
     }
 
     #[test]

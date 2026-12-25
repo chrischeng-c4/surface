@@ -97,10 +97,10 @@ const CJK_BOLD: &[u8] = include_bytes!("../assets/NotoSansCJKtc-Bold.otf");
 ///   nearest 700 selects the bundled Noto Bold. An exact weight 500 request
 ///   uses bundled Noto Medium when no custom default face supplies it.
 ///   Other weight requests retain the previous nearest-weight behavior.
-const SHAPED_CACHE_CAPACITY: usize = 512;
+pub(crate) const SHAPED_CACHE_CAPACITY: usize = 512;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct ShapedStyleKey {
+pub(crate) struct ShapedStyleKey {
     font_size_bits: u32,
     line_height_bits: u32,
     weight: u16,
@@ -117,7 +117,7 @@ struct ShapedEntry {
     last_used: u64,
 }
 
-fn shaped_style_key(
+pub(crate) fn shaped_style_key(
     style: &TextStyle,
     width: Option<f32>,
     alignment: Option<TextAlignment>,
@@ -159,10 +159,15 @@ pub struct TextSystem {
     /// Bounded LRU cache of shaped `Buffer`s shared across layout and render.
     shaped_cache: HashMap<u64, ShapedEntry>,
     shaped_cache_tick: u64,
+    /// The lines of the texts that wrap at words.
+    pub(crate) wrapped_cache: crate::wrapped_text::WrappedCache,
     #[cfg(all(test, feature = "bundled-fonts"))]
     shaped_cache_hits: u64,
     #[cfg(all(test, feature = "bundled-fonts"))]
     shaped_cache_misses: u64,
+    /// The calls of `cell_run`.
+    #[cfg(test)]
+    pub(crate) cell_runs: u64,
 }
 impl TextSystem {
     fn from_database(
@@ -178,10 +183,13 @@ impl TextSystem {
             default_family,
             shaped_cache: HashMap::new(),
             shaped_cache_tick: 0,
+            wrapped_cache: Default::default(),
             #[cfg(all(test, feature = "bundled-fonts"))]
             shaped_cache_hits: 0,
             #[cfg(all(test, feature = "bundled-fonts"))]
             shaped_cache_misses: 0,
+            #[cfg(test)]
+            cell_runs: 0,
         }
     }
     /// Build the default font database with `cjk` as the CJK face, without
@@ -336,6 +344,7 @@ impl TextSystem {
     }
     fn register_loaded_faces(&mut self, ids: &[glyphon::fontdb::ID]) {
         self.shaped_cache.clear();
+        self.wrapped_cache.clear();
         if self.default_family.is_none() {
             self.default_family = ids.iter().find_map(|id| self.usable_family(*id));
             if let Some(name) = self.default_family.clone() {
@@ -556,6 +565,11 @@ impl TextSystem {
     }
 
     /// Shape `text` with the size, line height, weight and family of `style`.
+    /// Without a face nothing has a width, and nothing may be shaped.
+    pub(crate) fn has_font(&self) -> bool {
+        self.default_family.is_some()
+    }
+
     pub(crate) fn buffer(
         &mut self,
         text: &str,
@@ -627,11 +641,11 @@ impl TextSystem {
     }
 
     #[cfg(all(test, feature = "bundled-fonts"))]
-    fn shaped_cache_len(&self) -> usize {
+    pub(crate) fn shaped_cache_len(&self) -> usize {
         self.shaped_cache.len()
     }
 
-    fn shape_buffer(
+    pub(crate) fn shape_buffer(
         &mut self,
         text: &str,
         style: &TextStyle,
@@ -748,6 +762,10 @@ impl TextSystem {
         ligatures: bool,
         spans: &[(&str, Color, bool, bool)],
     ) -> Buffer {
+        #[cfg(test)]
+        {
+            self.cell_runs += 1;
+        }
         let regular = self.resolve_styled(&style.family, style.weight, false);
         let bold = self.resolve_styled(&style.family, TextStyle::WEIGHT_BOLD, false);
         let italic = self.resolve_styled(&style.family, style.weight, true);
@@ -893,6 +911,15 @@ impl TextMeasurer for TextSystem {
         // Reserve the last fractional pixel before Taffy rounds node bounds.
         // Rounding down here can wrap a word during painting and clip it.
         (width.ceil(), height.ceil())
+    }
+    fn measure_wrapped(
+        &mut self,
+        text: &str,
+        style: &TextStyle,
+        wrap: surface::TextWrap,
+        width: Option<f32>,
+    ) -> surface::WrappedMeasure {
+        self.wrapped_measure(text, style, wrap, width)
     }
     fn measure_spans(
         &mut self,
