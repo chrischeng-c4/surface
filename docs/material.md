@@ -2911,7 +2911,7 @@ exercise the nested menu, then use Escape to return to the trigger.
 
 Canvas menus. The boards are on the canvas
 [Surface Design](https://claude.ai/artifact/9KWLe6EAppxzNHexgVgeTZ), page
-"Changes by issue". The owner has not confirmed them yet.
+"Changes by issue". The owner confirmed them on 2026-12-25.
 Source names: **Compose** and `…Tokens` are files in androidx commit
 [`2a557f0e`](https://github.com/androidx/androidx/tree/2a557f0e20dbad3033b81022a291279effeead1d/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3),
 **material-web** is commit
@@ -2931,6 +2931,7 @@ that stays.
 | Right-to-left | `menu_at` mirrors the icon, label and trailing text of its rows | Material 3 bidirectionality | Planned |
 | Leading icons | On Surface Variant, also in the split button and web FAB menus | `ListTokens` | Planned |
 | Trailing text | Label Medium, as HTML and the recorded menu spec value. Compose's baseline item code uses Label Large | [Menu specs](https://m3.material.io/components/menus/specs), as recorded for [HTML](material-web/menu.md) | Planned |
+| Shortcut order | A shortcut reads in the order of its keys in a right-to-left menu too: "⌘C" and "Ctrl+C" do not turn around. A trailing text takes its direction from its first strong character, so an Arabic or Hebrew text reads right-to-left | Surface rule: the Unicode bidirectional default. No platform source that was read states a rule for shortcuts | Met; guard only |
 | Focus in a menu that scrolls | The focus ring ends at the left edge of the persistent scrollbar | Surface rule | Planned |
 | Height and icons | 48 dp rows, 24 dp icons | Compose `Menu.kt` | Met |
 | Side padding | 12 dp. The split button and web FAB menu rows have 8 today | Compose `Menu.kt` | Planned |
@@ -3401,7 +3402,7 @@ example, Hangar's Auto-Ask notice or workspace error strip).
 - **`BannerSeverity`**: `Info` (default), `Success`, `Warning`, `Error` —
   selects semantic container/content role colors and the default
   `MaterialSymbol` leading icon. The message is a polite status at every
-  severity today. Planned (issue 511): an `Error` banner is announced
+  severity today. Planned (issue 649): an `Error` banner is announced
   assertively.
 - **Layout & actions**: Optional title, wrapping multi-line message, 1–2
   trailing action buttons, and optional dismiss control. Single-line height
@@ -3442,7 +3443,7 @@ single-choice exposed dropdown menu aligned with `surface-material-html::select`
   Escape layer isolation inside dialogs/sheets, and restores focus to the
   select trigger on selection or `Escape`.
 
-### Material rules (issue 511)
+### Material rules (issue 648)
 
 Canvas select. Compose draws it with `OutlinedAutocompleteTokens` and
 `FilledAutocompleteTokens`.
@@ -3457,18 +3458,18 @@ that stays.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
-| Outlined label | A floating label sits on the outline, in a notch, as in the outlined text field | [Text field specs](https://m3.material.io/components/text-fields/specs) | Planned |
-| Empty field | With no value and no placeholder, the label rests inside the field in Body Large | material-web, Compose | Planned |
-| Focused closed field | A 3 dp Primary outline after keyboard or pointer focus, with no focus tint. An error field uses Error. The label keeps its color | material-web says 3 dp, Compose 2 dp; 3 dp is the canvas text field | Planned |
-| Hover | The outline is On Surface. An error field turns the outline and the arrow On Error Container. The label keeps its color | `OutlinedAutocompleteTokens` | Planned |
-| Filled appearance | A bottom line only: 1 dp, 3 dp when open or focused, 38 % when disabled | `FilledAutocompleteTokens`; 3 dp as the canvas filled field | Planned |
-| Open field | No pressed tint stays on the field | Compose | Planned |
-| Spacing | Arrow 12 dp from the edge, supporting text 16 dp, option sides 16 dp | `ExposedDropdownMenu.kt`, material-web | Planned |
-| Popup width | As wide as the field, at least the menu width | Compose `ExposedDropdownMenu` | Planned |
-| Selected option | The check is at the end side, so all labels line up | Surface choice | Planned |
-| Dense rows | 36 dp at density -3 (today 40) | The canvas menu row, 48 less 12. The `menus` row of the [UX contract](md3-ux-contract.md) says 32, which is the HTML value | Planned |
-| Supporting text | It is the description of the combobox | [WAI combobox](https://www.w3.org/WAI/ARIA/apg/patterns/combobox/) | Planned |
-| Forced colors | The popup has an edge. `Theme::from_forced_colors` makes the popup and the page the same color. An edge and GrayText need an additive builder that takes `DisplayContrast` | Surface rule | Planned |
+| Outlined label | A floating label sits on the outline, in a notch, as in the outlined text field | [Text field specs](https://m3.material.io/components/text-fields/specs) | Planned, #648 |
+| Empty field | With no value and no placeholder, the label rests inside the field in Body Large | material-web, Compose | Planned, #648 |
+| Focused closed field | A 3 dp Primary outline after keyboard or pointer focus, with no focus tint. An error field uses Error. The label keeps its color | material-web says 3 dp, Compose 2 dp; 3 dp is the canvas text field | Planned, #648 |
+| Hover | The outline is On Surface. An error field turns the outline and the arrow On Error Container. The label keeps its color | `OutlinedAutocompleteTokens` | Planned, #648 |
+| Filled appearance | A bottom line only: 1 dp, 3 dp when open or focused, 38 % when disabled | `FilledAutocompleteTokens`; 3 dp as the canvas filled field | Planned, #648 |
+| Open field | No pressed tint stays on the field | Compose | Planned, #648 |
+| Spacing | Arrow 12 dp from the edge, supporting text 16 dp, option sides 16 dp | `ExposedDropdownMenu.kt`, material-web | Planned, #648 |
+| Popup width | As wide as the field, at least the menu width | Compose `ExposedDropdownMenu` | Planned, #648 |
+| Selected option | The check is at the end side, so all labels line up | Surface choice | Planned, #648 |
+| Dense rows | 36 dp at density -3 (today 40) | The canvas menu row, 48 less 12. The `menus` row of the [UX contract](md3-ux-contract.md) says 32, which is the HTML value | Planned, #648 |
+| Supporting text | It is the description of the combobox | [WAI combobox](https://www.w3.org/WAI/ARIA/apg/patterns/combobox/) | Planned, #648 |
+| Forced colors | The popup has an edge. `Theme::from_forced_colors` makes the popup and the page the same color. An edge and GrayText need an additive builder that takes `DisplayContrast` | Surface rule | Planned, #648 |
 | Leading icon | The canvas select has none; the HTML select has one | | Recorded |
 | Arrow while open | On Surface Variant | Compose; material-web says Primary | Recorded |
 
@@ -3525,15 +3526,15 @@ direction. Each component gets its record in
 
 The [review of 2026-12-19](md3-review-2026-12-19.md) listed most of these under
 "Low"; issue 511 found the others or took them from another part of it. Each was checked again on 2026-12-25 against the same pins, by reading code.
-"Planned" is corrected by issue 511 or a part of it. "Recorded" stays.
+"Planned" is corrected by [issue 649](https://github.com/chrischeng-c4/surface/issues/649). "Recorded" stays.
 
 | Difference | Decision | State |
 | --- | --- | --- |
-| Tab cell side padding is 8 dp, Google 16 | 16 dp | Planned |
-| A fixed tab bar breaks a label inside a word | A label has at most two lines (one with an icon), breaks between words and ends in an ellipsis. `fit_labels` stops counting a broken word as a fit. The ellipsis needs a core text option | Planned |
-| The modal date picker is 524 dp high; six weeks need more | 568 dp, capped by the viewport. By arithmetic, not rendered | Planned |
-| A docked toolbar packs its actions at the start | Actions are spread over the width | Planned |
-| The overflow menu of a button group with system colors uses 14 dp regular text | Label Large | Planned |
+| Tab cell side padding is 8 dp, Google 16 | 16 dp | Planned, #649 |
+| A fixed tab bar breaks a label inside a word | A label has at most two lines (one with an icon), breaks between words and ends in an ellipsis. `fit_labels` stops counting a broken word as a fit. The ellipsis needs a core text option ([issue 647](https://github.com/chrischeng-c4/surface/issues/647)), which comes first | Planned, #649 |
+| The modal date picker is 524 dp high; six weeks need more | 568 dp, capped by the viewport. By arithmetic, not rendered | Planned, #649 |
+| A docked toolbar packs its actions at the start | Actions are spread over the width | Planned, #649 |
+| The overflow menu of a button group with system colors uses 14 dp regular text | Label Large | Planned, #649 |
 | Button minimum width is 48 dp; Compose 58 | 48, as MDC. material-web says 64 | Recorded |
 | Baseline segmented button changes all corners on press | Surface choice; Compose keeps the shape | Recorded |
 | Baseline navigation bar and rail: the active label is On Surface | As material-web; Compose says Secondary | Recorded |

@@ -21,6 +21,29 @@ revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
   Host web frameworks (such as `faberline/weave`) that embed a Surface canvas
   must pin the same exact `wasm-bindgen` version.
 
+## Changes after v0.22.0
+
+Canvas menus follow Material 3 more closely
+([issue 511](https://github.com/chrischeng-c4/surface/issues/511)). No public
+name changes. What an app shows:
+
+| Place | Before | Now |
+| --- | --- | --- |
+| `menu_at`, the split button menu, the web FAB menu and the button group overflow menu | Surface Container High | Surface Container |
+| Rows of these menus | 8 from both sides of the menu | Reach both sides; the space is above and below only |
+| Disabled rows of `menu_item` and `menu_item_with` | Solid outline color | On Surface at 38 % |
+| `menu_item`, `menu_item_with` | No hover or press feedback; `menu_item_with` pressed at 12 % | Hover 8 %, focus 10 %, pressed 10 %, with a ripple |
+| Keyboard focus on a menu row | A 2 wide ring; near black in the split button menu | A 3 wide Secondary ring |
+| Focus ring in any area with a persistent scrollbar | Under the bar at its right side | Ends beside the bar |
+| Split button and web FAB menu rows | 8 side padding, On Surface icons | 12 side padding, On Surface Variant icons |
+| `menu_item_with` trailing text | Label Large | Label Medium |
+| `menu_at` with a right-to-left direction | Rows do not mirror | Rows mirror |
+| Overflow menu with system colors | 14 regular | Label Large |
+| `fab_menu` while open | The button is named `close_label` | The name stays `open_label`; only the expanded state changes |
+
+A test or an assistive script that finds the open FAB menu button by
+`close_label` has to use `open_label`.
+
 ## Changes after v0.21.0
 
 Five values of the HTML components and of `surface-material-tokens` are now the
