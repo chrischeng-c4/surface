@@ -445,7 +445,7 @@ no Surface crate. The page needs two files:
 
 | Source | Version | Use it for |
 | --- | --- | --- |
-| By tag, for example [`surface-material.css`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.21.0/crates/surface-material-html/assets/css/surface-material.css) and [`surface-elements.js`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.21.0/crates/surface-material-html/assets/js/surface-elements.js) of `v0.21.0` | Fixed | Your application |
+| By tag, for example [`surface-material.css`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.22.0/crates/surface-material-html/assets/css/surface-material.css) and [`surface-elements.js`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.22.0/crates/surface-material-html/assets/js/surface-elements.js) of `v0.22.0` | Fixed | Your application |
 | The files of the docs site: [`surface-material.css`](https://chrischeng-c4.github.io/surface/assets/surface-material.css) and [`surface-elements.js`](https://chrischeng-c4.github.io/surface/assets/surface-elements.js) | They follow `main` and change without notice | A trial, together with markup from the site |
 
 From `v0.18.0` on, each file also has a small copy in the same folder of the
