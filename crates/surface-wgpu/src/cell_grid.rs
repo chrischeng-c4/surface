@@ -350,6 +350,20 @@ fn shape(
         out.push(Segment { column, buffer });
         return;
     }
+    split(text, style, cell_width, ligatures, inks, column, out);
+}
+
+/// Shape a row that cannot be one run: each part starts at its own column.
+/// `inks` starts and ends with a glyph and starts at `column`.
+fn split(
+    text: &mut TextSystem,
+    style: &TextStyle,
+    cell_width: f32,
+    ligatures: bool,
+    inks: &[Ink],
+    column: u32,
+    out: &mut Vec<Segment>,
+) {
     let ascii = |ink: &Ink| ink.character.is_ascii() && ink.extra.is_none();
     if inks.iter().all(ascii) {
         // A proportional face: give every character its own cell.
