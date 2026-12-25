@@ -689,6 +689,10 @@ impl TextSystem {
             }
         }
         buffer.shape_until_scroll(&mut self.fonts, false);
+        #[cfg(test)]
+        {
+            self.wrapped_cache.shapings += 1;
+        }
         buffer
     }
     /// Shape inline styled text spans with per-span weight, italic, monospace,

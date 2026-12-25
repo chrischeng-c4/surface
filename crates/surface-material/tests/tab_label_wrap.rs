@@ -218,43 +218,67 @@ fn fit_labels_keeps_its_answer_for_enlarged_text() {
     assert_eq!(fitted.layout, TabBarLayout::Fixed);
 }
 
-/// `fit_labels` reserves the room that the painted label has, or less.
-#[test]
-fn a_bar_that_fit_labels_keeps_fixed_cuts_no_label() {
-    let labels = ["Schedules", "Appearance", "Messages", "About"];
-    let badged: Vec<_> = items(true, labels)
+fn badged(labels: [&'static str; 4]) -> Vec<surface_material::BadgedTabItem<'static, ()>> {
+    items(true, labels)
         .into_iter()
         .map(|item| surface_material::BadgedTabItem {
             item,
             badge: surface_material::BadgeContent::Hidden,
         })
-        .collect();
-    let mut fonts = TextSystem::default();
-    let natural: Vec<_> = labels
-        .iter()
-        .map(|label| {
-            let style = surface::TextStyle {
-                font_size: 14.,
-                line_height: Some(LINE),
-                weight: 500,
-                letter_spacing: 0.1,
-                family: Default::default(),
+        .collect()
+}
+
+/// `fit_labels` reserves the padding that `tab_bar_with_badges` paints, also
+/// for a hidden badge: a bar turns scrollable no sooner than it must, and a
+/// fixed one paints each label whole.
+#[test]
+fn a_bar_that_fit_labels_keeps_fixed_cuts_no_label() {
+    const NAMES: [&str; 4] = ["Schedules", "Appearance", "Messages", "About"];
+    struct Fitted(f32);
+    impl Application for Fitted {
+        type Message = ();
+        fn update(&mut self, (): ()) {}
+        fn view(&self) -> View<()> {
+            let options = TabBarOptions {
+                available_width: self.0,
+                ..options()
             };
-            (*label, fonts.measure_text(label, &style, None).0)
-        })
-        .collect();
-    let widest = natural.iter().map(|(_, width)| *width).fold(0., f32::max);
-    for extra in [10., 12., 14., 16., 18.] {
+            Theme::light()
+                .tab_bar_with_badges(options, badged(NAMES), &TabBarMotion::default(), |_| ())
+                .unwrap()
+        }
+    }
+    let style = surface::TextStyle {
+        font_size: 14.,
+        line_height: Some(LINE),
+        weight: 500,
+        letter_spacing: 0.1,
+        family: Default::default(),
+    };
+    let mut fonts = TextSystem::default();
+    let natural = NAMES.map(|name| fonts.measure_text(name, &style, None).0);
+    let widest = natural.into_iter().fold(0f32, f32::max);
+    // Six at each side of a cell with a badge slot, so thirteen are enough.
+    for extra in [13., 16., 24.] {
         let available_width = 4. * (widest + extra);
         let fitted = TabBarOptions {
             available_width,
             ..options()
         }
-        .fit_labels(&badged, &mut fonts)
+        .fit_labels(&badged(NAMES), &mut fonts)
         .unwrap();
-        if fitted.layout == TabBarLayout::Fixed {
-            // Eight at each side of the painted cell.
-            assert!(available_width / 4. - 16. >= widest, "{extra}");
+        assert_eq!(fitted.layout, TabBarLayout::Fixed, "{extra}");
+        let mut runtime = Runtime::new(Fitted(available_width)).unwrap();
+        runtime
+            .render_extended(available_width, 200., &mut fonts)
+            .unwrap();
+        for (id, natural) in IDS.into_iter().zip(natural) {
+            let index = runtime.dom().by_id(&format!("{id}-label")).unwrap().index();
+            let painted = runtime.computed().unwrap().nodes[index].bounds.width;
+            assert!(
+                painted + 0.5 >= natural,
+                "{extra} {id}: {painted} {natural}"
+            );
         }
     }
 }

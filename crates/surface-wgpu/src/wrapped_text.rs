@@ -48,6 +48,9 @@ pub(crate) struct WrappedCache {
     tick: u64,
     #[cfg(test)]
     misses: u64,
+    /// The lines that were shaped, here and in the plain path.
+    #[cfg(test)]
+    pub(crate) shapings: u64,
 }
 
 impl WrappedCache {
@@ -306,6 +309,10 @@ impl TextSystem {
             buffer.lines.push(line);
         }
         buffer.shape_until_scroll(&mut self.fonts, false);
+        #[cfg(test)]
+        {
+            self.wrapped_cache.shapings += buffer.lines.len() as u64;
+        }
         Wrapped {
             buffer: Arc::new(buffer),
             cut,
@@ -491,7 +498,7 @@ impl TextSystem {
 mod tests {
     use crate::text::SHAPED_CACHE_CAPACITY;
     use crate::TextSystem;
-    use surface::{TextMeasurer, TextStyle, TextWrap, WrappedMeasure};
+    use surface::{TextAlignment, TextMeasurer, TextStyle, TextWrap, WrappedMeasure};
     use unicode_segmentation::UnicodeSegmentation;
 
     /// After any character but a Chinese, Japanese or Korean one.
@@ -918,18 +925,95 @@ mod tests {
         assert!(system.shaped_cache_len() <= plain + 1);
     }
 
+    /// The shapings that `run` needs.
+    fn shapings(system: &mut TextSystem, run: impl FnOnce(&mut TextSystem)) -> u64 {
+        let before = system.wrapped_cache.shapings;
+        run(system);
+        system.wrapped_cache.shapings - before
+    }
+
+    /// Lines after the limit are not looked at, so their number costs nothing.
     #[test]
     fn the_work_grows_with_the_length_of_the_text() {
         let mut system = TextSystem::default();
         let wrap = TextWrap::words().max_lines(2);
-        for text in [
-            "w".repeat(20_000),
-            "word ".repeat(4_000),
-            "字".repeat(10_000),
-            format!("a{}b", "\u{3000}".repeat(20_000)),
-            "line\n".repeat(4_000),
-        ] {
-            assert!(texts(&mut system, &text, wrap, 120.).len() <= 2);
+        measure(&mut system, "warm the ellipsis up", wrap, 30.);
+        for part in ["w", "word ", "字", "\u{3000}", "line\n"] {
+            let mut count = |times: usize| {
+                let text = format!("a{}b", part.repeat(times));
+                shapings(&mut system, |system| {
+                    assert!(texts(system, &text, wrap, 120.).len() <= 2);
+                })
+            };
+            let (short, long) = (count(500), count(5_000));
+            assert_eq!(short, long, "{part:?}");
+        }
+    }
+
+    /// The paragraph once, to find the breaks, and the painted lines once.
+    #[test]
+    fn a_cut_label_is_shaped_twice_and_then_not_again() {
+        let mut system = TextSystem::default();
+        let wrap = TextWrap::words().max_lines(1);
+        measure(&mut system, "Keyboard shortcuts", wrap, 74.);
+        let mut frame = |system: &mut TextSystem| {
+            assert!(measure(system, "Appearance", wrap, 40.).cut);
+            system.wrapped_buffer(
+                "Appearance",
+                &style(),
+                wrap,
+                Some(40.),
+                Some(TextAlignment::Center),
+            );
+        };
+        assert_eq!(shapings(&mut system, &mut frame), 2);
+        assert_eq!(shapings(&mut system, &mut frame), 0);
+    }
+
+    #[test]
+    fn the_cache_of_lines_holds_a_bounded_number_of_bytes() {
+        let mut system = TextSystem::default();
+        for n in 0..8 {
+            let text = format!("{n} {}", "word ".repeat(12_000));
+            measure(&mut system, &text, TextWrap::words().max_lines(1), 100.);
+        }
+        let held: usize = system
+            .wrapped_cache
+            .entries
+            .values()
+            .map(|entry| entry.text.len())
+            .sum();
+        assert!(held <= 256 << 10, "{held}");
+    }
+
+    #[test]
+    fn a_width_that_is_no_length_does_not_come_back() {
+        let mut system = TextSystem::default();
+        for width in [-5., f32::NAN, f32::INFINITY] {
+            let size = measure(
+                &mut system,
+                "one two three",
+                TextWrap::words().max_lines(1),
+                width,
+            );
+            assert!(
+                size.width >= 0. && size.width.is_finite(),
+                "{width}: {size:?}"
+            );
+        }
+    }
+
+    /// U+001C to U+001E end a bidi paragraph, but no line.
+    #[test]
+    fn information_separators_do_not_shift_the_breaks() {
+        let mut system = TextSystem::default();
+        for c in ['\u{1c}', '\u{1d}', '\u{1e}'] {
+            let text = format!("abc def{c}שלום עולם abc");
+            for width in [30., 45., 60., 90.] {
+                for (line, extent) in lines(&mut system, &text, TextWrap::words(), width) {
+                    assert!(extent <= width + 0.5, "{c:?} {width}: {line:?}");
+                }
+            }
         }
     }
 
