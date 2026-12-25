@@ -974,6 +974,13 @@ fn beside_scrollbar(
     let Some(scrollbars) = scrollbars else {
         return rect;
     };
+    // A fixed node is painted above the areas around it.
+    if dom
+        .get(id)
+        .is_ok_and(|node| node.style().position == crate::Position::Fixed)
+    {
+        return rect;
+    }
     let mut current = dom.get(id).ok().and_then(|node| node.parent());
     while let Some(scroller) = current {
         let Ok(node) = dom.get(scroller) else {

@@ -791,6 +791,15 @@ fn the_overflow_menu_is_surface_container_with_full_width_rows() {
                     "dark={dark}"
                 );
             } else {
+                key(&mut app, EditKey::End);
+                app.set_time(32.);
+                let list = app.render(900., 600., &mut TextMetrics).unwrap();
+                let row = geometry(&app, app.focused().unwrap());
+                assert!(
+                    list.ops.iter().any(|op| matches!(op, surface::PaintOp::Stroke { rect, width, .. } | surface::PaintOp::ShapeStroke { rect, width, .. } if *rect == row && *width == 3.)),
+                    "{:?}",
+                    app.focused()
+                );
                 // Label Large.
                 let style = node(&app, "fourth-label").style();
                 assert_eq!(

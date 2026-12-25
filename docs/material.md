@@ -1472,9 +1472,8 @@ and place the Web anchor near the top or bottom.
 
 ### Name of the trigger (issue 511)
 
-Today the trigger is named `open_label` while closed and `close_label` while
-open, and its expanded state changes too. Planned: the name stays `open_label`
-and only the expanded state changes, as decided for HTML in
+The trigger is named `open_label`, open or closed. Only its expanded state
+changes, as decided for HTML in
 [issue 509](https://github.com/chrischeng-c4/surface/issues/509). Name the menu
 in `open_label` without a verb such as "open". `close_label` stays in
 `FabMenuOptions`, so no caller changes, and no longer names the trigger.
@@ -2923,18 +2922,18 @@ that stays.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
-| Container | `menu_at`, the split button menu (also the web FAB menu) and the button group overflow menu use Surface Container, as the command menu and select do. The Expressive vertical menus keep Surface Container Low or Tertiary Container | `MenuTokens`, material-web, MDC. `StandardMenuTokens` says Surface Container Low for the grouped Expressive form, which Surface has as vertical menus | Planned |
-| Disabled item | Label, icons and trailing text are On Surface at 38 %. No state layer | `StandardMenuTokens`, `ListTokens` | Planned |
-| State layers | Hover 8 %, focus 10 %, pressed 10 % of the label color, with a press ripple, in `menu_item`, `menu_item_with` and the split button menu | material-web `md-comp-menu` | Planned |
-| Focus ring | Secondary, 3 dp, inside the row. Today the split button menu draws it in a fixed dark color, which a dark theme almost hides | `SegmentedMenuTokens`, material-web | Planned |
-| Row width | Rows reach both sides of the menu. The 8 dp space is above and below only | Compose `Menu.kt` | Planned |
-| Right-to-left | `menu_at` mirrors the icon, label and trailing text of its rows | Material 3 bidirectionality | Planned |
-| Leading icons | On Surface Variant, also in the split button and web FAB menus | `ListTokens` | Planned |
-| Trailing text | Label Medium, as HTML and the recorded menu spec value. Compose's baseline item code uses Label Large | [Menu specs](https://m3.material.io/components/menus/specs), as recorded for [HTML](material-web/menu.md) | Planned |
+| Container | `menu_at`, the split button menu (also the web FAB menu) and the button group overflow menu use Surface Container, as the command menu and select do. The Expressive vertical menus keep Surface Container Low or Tertiary Container | `MenuTokens`, material-web, MDC. `StandardMenuTokens` says Surface Container Low for the grouped Expressive form, which Surface has as vertical menus | Met |
+| Disabled item | Label, icons and trailing text are On Surface at 38 %. No state layer | `StandardMenuTokens`, `ListTokens` | Met |
+| State layers | Hover 8 %, focus 10 %, pressed 10 % of the label color, with a press ripple, in `menu_item`, `menu_item_with` and the split button menu | material-web `md-comp-menu` | Met |
+| Focus ring | Secondary, 3 dp, inside the row. With system colors it is Canvas Text | `SegmentedMenuTokens`, material-web | Met |
+| Row width | Rows reach both sides of the menu. The 8 dp space is above and below only | Compose `Menu.kt` | Met |
+| Right-to-left | `menu_at` mirrors the icon, label and trailing text of its rows | Material 3 bidirectionality | Met |
+| Leading icons | On Surface Variant, also in the split button and web FAB menus | `ListTokens` | Met |
+| Trailing text | Label Medium, as HTML and the recorded menu spec value. Compose's baseline item code uses Label Large | [Menu specs](https://m3.material.io/components/menus/specs), as recorded for [HTML](material-web/menu.md) | Met |
 | Shortcut order | A shortcut reads in the order of its keys in a right-to-left menu too: "⌘C" and "Ctrl+C" do not turn around. A trailing text takes its direction from its first strong character, so an Arabic or Hebrew text reads right-to-left | Surface rule: the Unicode bidirectional default. No platform source that was read states a rule for shortcuts | Met; guard only |
-| Focus in a menu that scrolls | The focus ring ends at the left edge of the persistent scrollbar | Surface rule | Planned |
+| Focus in a menu that scrolls | The focus ring ends at the left edge of the persistent scrollbar | Surface rule | Met |
 | Height and icons | 48 dp rows, 24 dp icons | Compose `Menu.kt` | Met |
-| Side padding | 12 dp. The split button and web FAB menu rows have 8 today | Compose `Menu.kt` | Planned |
+| Side padding | 12 dp. Also in the split button and web FAB menu rows | Compose `Menu.kt` | Met |
 | Label role | Label Large in `menu_at`, Body Large in the command, split button and select menus. Compose and material-web disagree | Compose `Menu.kt`, material-web `md-comp-list` | Recorded |
 | Vertical detail menu trailing text | Label Large. The pinned token files now say Label Small; Compose's code does not use them | [Audit](stitch-md3/menus.md) | Recorded |
 | Open motion | The command menu fades and widens from 80 %. Compose scales both directions. `menu_at` and select do not animate | Compose `Menu.kt` | Recorded |

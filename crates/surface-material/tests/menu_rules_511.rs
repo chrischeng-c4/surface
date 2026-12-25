@@ -2,8 +2,8 @@
 //! `docs/material.md`, "Command menus", "Material rules".
 
 use surface::{
-    Color, DisplayList, InteractionState, Node, NodeId, PaintOp, Rect, ScrollbarPaint,
-    TextMeasurer, TextStyle,
+    Color, DisplayList, Insets, InteractionState, LayoutEngine, Length, MicroDom, Node, NodeId,
+    PaintOp, Rect, Role, ScrollbarPaint, ScrollbarPaintEntry, Style, TextMeasurer, TextStyle,
 };
 use surface_app::{Application, Runtime, View};
 use surface_material::{shape::LayoutDirection, ChoiceState, MenuAtOptions, Theme};
@@ -200,6 +200,14 @@ fn a_row_has_the_md3_state_layers_in_its_label_color() {
 }
 
 #[test]
+fn an_enabled_row_has_a_press_ripple() {
+    let runtime = ltr(false);
+    for (row, ripple) in [("a", true), ("b", false), ("c", true), ("d", false)] {
+        assert_eq!(node(&runtime, row).has_press_ripple(), ripple, "{row}");
+    }
+}
+
+#[test]
 fn the_focus_ring_of_a_row_is_secondary_and_3_wide() {
     for dark in [false, true] {
         let runtime = ltr(dark);
@@ -276,4 +284,70 @@ fn a_shortcut_keeps_its_order_in_a_right_to_left_menu() {
         let drawn: String = drawn.iter().map(|c| &shortcut[c.bytes.clone()]).collect();
         assert_eq!(drawn, shortcut);
     }
+}
+
+/// A fixed node is painted above the bar of a scroll area around it, so its
+/// ring keeps the full width.
+#[test]
+fn the_focus_ring_of_a_fixed_node_is_not_cut_by_a_scrollbar() {
+    let mut area = Node::new(Role::Group, "Area")
+        .id("area")
+        .styled(
+            Style::column()
+                .width(Length::Px(200.))
+                .height(Length::Px(100.))
+                .clip(true),
+        )
+        .persistent_scrollbar();
+    let mut dom = MicroDom::new(Node::new(Role::Window, "Demo"));
+    area = area.tab_index(-1);
+    let area = dom.append(dom.root(), area).unwrap();
+    let block = Style::column().height(Length::Px(400.)).shrink(0.);
+    dom.append(area, Node::new(Role::Group, "").styled(block))
+        .unwrap();
+    let inset = Insets {
+        left: Length::Px(150.),
+        top: Length::Px(10.),
+        right: Length::Auto,
+        bottom: Length::Auto,
+    };
+    let fixed = Node::new(Role::Button, "Add")
+        .tab_index(0)
+        .focus_color(Color(0, 0, 0, 255))
+        .focus_outline_width(3.)
+        .styled(
+            Style::column()
+                .fixed(inset)
+                .width(Length::Px(80.))
+                .height(Length::Px(40.)),
+        );
+    let fixed = dom.append(area, fixed).unwrap();
+    let computed = LayoutEngine::default()
+        .compute(&dom, 400., 300., &mut TextSystem::default())
+        .unwrap();
+    let mut scrollbars = ScrollbarPaint::default();
+    scrollbars.bars.insert(
+        area,
+        ScrollbarPaintEntry {
+            alpha: 255,
+            ..Default::default()
+        },
+    );
+    let ops = DisplayList::compile_with_scrollbars(
+        &dom,
+        &computed,
+        Some(fixed),
+        &Default::default(),
+        InteractionState::default(),
+        &scrollbars,
+    )
+    .ops;
+    let ring = ops
+        .iter()
+        .find_map(|op| match op {
+            PaintOp::Stroke { rect, .. } | PaintOp::ShapeStroke { rect, .. } => Some(*rect),
+            _ => None,
+        })
+        .expect("a focus ring");
+    assert_eq!(ring.width, 80.);
 }

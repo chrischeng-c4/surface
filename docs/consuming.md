@@ -25,14 +25,19 @@ revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
 
 Canvas menus follow Material 3 more closely
 ([issue 511](https://github.com/chrischeng-c4/surface/issues/511)). No public
-name changes. What an app shows:
+name is changed or removed; `View::reverse_row` in `surface-app` is new. What an
+app shows:
 
 | Place | Before | Now |
 | --- | --- | --- |
 | `menu_at`, the split button menu, the web FAB menu and the button group overflow menu | Surface Container High | Surface Container |
 | Rows of these menus | 8 from both sides of the menu | Reach both sides; the space is above and below only |
 | Disabled rows of `menu_item` and `menu_item_with` | Solid outline color | On Surface at 38 % |
-| `menu_item`, `menu_item_with` | No hover or press feedback; `menu_item_with` pressed at 12 % | Hover 8 %, focus 10 %, pressed 10 %, with a ripple |
+| `menu_item` | No hover or press feedback | Hover 8 %, focus 10 %, pressed 10 %, with a ripple |
+| `menu_item_with` | Hover 8 %, pressed 12 %, no ripple | Hover 8 %, focus 10 %, pressed 10 %, with a ripple |
+| Split button menu rows | Hover 8 %, pressed 12 %, no ripple | Hover 8 %, focus 10 %, pressed 10 %, with a ripple |
+| Focus ring and focus layer on these rows | Also after a pointer opens the menu | Only after keyboard or assistive focus |
+| Hover layer on these rows | Also without a mouse | With a mouse only |
 | Keyboard focus on a menu row | A 2 wide ring; near black in the split button menu | A 3 wide Secondary ring |
 | Focus ring in any area with a persistent scrollbar | Under the bar at its right side | Ends beside the bar |
 | Split button and web FAB menu rows | 8 side padding, On Surface icons | 12 side padding, On Surface Variant icons |

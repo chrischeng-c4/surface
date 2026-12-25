@@ -47,6 +47,7 @@ struct Example {
     choices: Vec<usize>,
     dismissals: usize,
     motion: SplitButtonMotion,
+    menu_icons: bool,
 }
 
 impl Default for Example {
@@ -68,6 +69,7 @@ impl Default for Example {
             choices: Vec::new(),
             dismissals: 0,
             motion: SplitButtonMotion::default(),
+            menu_icons: false,
         }
     }
 }
@@ -162,7 +164,7 @@ impl Application for Example {
                     .map(|(index, id)| SplitButtonMenuItem {
                         id,
                         label: id,
-                        icon: None,
+                        icon: self.menu_icons.then(icon),
                         disabled: index == 1,
                         on_press: Message::Choice(index),
                     })
@@ -1061,6 +1063,7 @@ fn the_menu_rows_follow_the_menu_rules() {
                 dark,
                 direction,
                 open: true,
+                menu_icons: true,
                 ..Example::default()
             })
             .unwrap();
@@ -1079,17 +1082,20 @@ fn the_menu_rows_follow_the_menu_rules() {
                 node(&app, "pdf").explicit_state_layer_alphas(),
                 Some([20, 26, 26])
             );
-            let label = app
-                .dom()
-                .children(app.dom().by_id("pdf").unwrap())
-                .next()
-                .unwrap();
+            assert!(node(&app, "pdf").has_press_ripple());
+            assert!(!node(&app, "csv").has_press_ripple());
+            let row = rect(&app, "pdf");
+            assert!(paint(&mut app, 16.).ops().iter().any(|op| matches!(op, ExtendedPaintOp::FillPath(path) if path.color() == theme.colors.on_surface_variant && path.rect().y >= row.y && path.rect().y < row.y + row.height)), "dark={dark}");
+            let mut children = app.dom().children(app.dom().by_id("pdf").unwrap());
+            children.next();
+            // The leading icon is inside the side padding, the label after it.
+            let label = children.next().unwrap();
             let label = app.computed().unwrap().nodes[label.index()].bounds;
             let inset = match direction {
                 LayoutDirection::LeftToRight => label.x - row.x,
                 LayoutDirection::RightToLeft => row.x + row.width - (label.x + label.width),
             };
-            assert_eq!(inset, 12., "{direction:?}");
+            assert_eq!(inset, 12. + 24. + 12., "{direction:?}");
         }
     }
 }
