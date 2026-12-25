@@ -370,18 +370,34 @@ fn the_html_preview_has_the_note_of_the_board() {
     ));
 }
 
-/// A canvas label that wraps makes its bar higher than the number.
+/// The canvas bar has the height of the number too: a label of a tab with an
+/// icon has one line.
 #[test]
-fn the_fact_line_gives_secondary_icon_tabs_no_canvas_height() {
+fn an_icon_does_not_change_the_height_of_a_secondary_canvas_tab() {
     let site = site();
     let all: BTreeMap<String, serde_json::Value> =
         serde_json::from_str(site.get("assets/tabs-code.json").unwrap()).unwrap();
-    let facts = |key: &str| all[key]["facts"].as_str().unwrap();
     assert_eq!(
-        facts("1|1|0|0|0|3|0"),
-        "Tabs 36 dp high at density -3 in the HTML version. \
-         On the canvas, a label that wraps makes the bar higher."
+        all["1|1|0|0|0|3|0"]["facts"].as_str(),
+        Some("Tabs 36 dp high at density -3.")
     );
-    assert_eq!(facts("1|0|0|0|0|3|0"), "Tabs 36 dp high at density -3.");
-    assert_eq!(facts("0|1|0|0|0|3|0"), "Tabs 52 dp high at density -3.");
+    let height = |icons: usize, density: usize, id: &str| {
+        let (runtime, _) = run(selection([1, icons, 0, 0, 0], density, false), 390.);
+        let node = runtime.dom().by_id(id).unwrap_or_else(|| panic!("no {id}"));
+        runtime.computed().unwrap().nodes[node.index()]
+            .bounds
+            .height
+    };
+    for density in 0..4 {
+        for bar in BARS {
+            for item in ITEMS {
+                let id = format!("{bar}-{item}");
+                assert_eq!(
+                    height(1, density, &id),
+                    height(0, density, &id),
+                    "{id} at density {density}"
+                );
+            }
+        }
+    }
 }

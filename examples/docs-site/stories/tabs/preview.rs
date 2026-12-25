@@ -251,11 +251,6 @@ fn facts(selection: &Selection) -> Facts {
         "Tabs {height} dp high at density {}.",
         -(selection.density as i32)
     );
-    // Such a label can wrap on the canvas, and the number is then too low.
-    if selection.chosen(PAGE, "appearance") == 1 && selection.chosen(PAGE, "icons") == 1 {
-        text.pop();
-        text += " in the HTML version. On the canvas, a label that wraps makes the bar higher.";
-    }
     if selection.chosen(PAGE, "badge") == 1 {
         text += " The badge shows in the HTML version only.";
     }
