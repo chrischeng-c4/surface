@@ -202,6 +202,29 @@ impl AlignedTextPaint {
     }
 }
 
+/// Static text that wraps at words. It keeps the whole string; the renderer
+/// cuts it while it shapes the lines.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WrappedTextPaint {
+    run: PaintOp,
+    alignment: Option<TextAlignment>,
+    wrap: crate::TextWrap,
+}
+
+impl WrappedTextPaint {
+    pub fn run(&self) -> &PaintOp {
+        &self.run
+    }
+
+    pub fn alignment(&self) -> Option<TextAlignment> {
+        self.alignment
+    }
+
+    pub fn wrap(&self) -> crate::TextWrap {
+        self.wrap
+    }
+}
+
 /// Map an isolated paint group from a source rectangle to a destination.
 ///
 /// All geometry uses logical pixels, in the same coordinates as the display
@@ -278,6 +301,8 @@ pub enum ExtendedPaintOp {
     TextSelection(TextSelectionPaint),
     /// Inline styled text spans (#106).
     RichText(RichTextPaint),
+    /// Static text that wraps at words, with a line limit and an ellipsis.
+    WrappedText(WrappedTextPaint),
     /// A live resource. Use a screenshot to export its rendered pixels.
     /// Serializing an extended list that contains this operation returns an error.
     #[serde(skip)]

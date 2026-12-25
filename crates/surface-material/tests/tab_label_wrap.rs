@@ -1,0 +1,177 @@
+//! Tab labels wrap at words only (decision 0010): at most two lines, and one
+//! line when the tab has an icon.
+
+use surface::{ExtendedDisplayList, ExtendedPaintOp, Node, PaintOp, Rect, Role, Style, TextWrap};
+use surface_app::{Application, Runtime, View};
+use surface_material::{
+    shape::LayoutDirection, Density, TabActivation, TabBarKind, TabBarLayout, TabBarMotion,
+    TabBarOptions, TabItem, Theme, VectorIcon,
+};
+use surface_wgpu::TextSystem;
+
+const IDS: [&str; 4] = ["general", "appearance", "keyboard", "about"];
+const PANELS: [&str; 4] = ["p-general", "p-appearance", "p-keyboard", "p-about"];
+const LABELS: [&str; 4] = ["General", "Appearance", "Keyboard shortcuts", "About"];
+const SHORT: [&str; 4] = ["A", "B", "C", "D"];
+const WIDTH: f32 = 360.;
+const LINE: f32 = 20.;
+
+struct Bar {
+    kind: TabBarKind,
+    icon: bool,
+    density: Density,
+    labels: [&'static str; 4],
+}
+
+fn options() -> TabBarOptions<'static> {
+    TabBarOptions {
+        id: "tabs",
+        name: "Settings",
+        kind: TabBarKind::Primary,
+        layout: TabBarLayout::Fixed,
+        direction: LayoutDirection::LeftToRight,
+        available_width: WIDTH,
+        text_scale: 1.,
+        selected: Some(IDS[0]),
+        activation: TabActivation::Manual,
+    }
+}
+
+fn items(icon: bool, labels: [&'static str; 4]) -> Vec<TabItem<'static, ()>> {
+    (0..4)
+        .map(|i| TabItem {
+            id: IDS[i],
+            label: labels[i],
+            name: None,
+            icon: icon.then(|| VectorIcon::new([[2., 2.], [22., 2.], [12., 22.]]).unwrap()),
+            disabled: false,
+            panel_id: PANELS[i],
+            on_select: (),
+        })
+        .collect()
+}
+
+impl Application for Bar {
+    type Message = ();
+
+    fn update(&mut self, (): ()) {}
+
+    fn view(&self) -> View<()> {
+        let theme = Theme::light().with_density(self.density);
+        let bar = theme
+            .tab_bar(
+                TabBarOptions {
+                    kind: self.kind,
+                    ..options()
+                },
+                items(self.icon, self.labels),
+                &TabBarMotion::default(),
+                |_| (),
+            )
+            .unwrap();
+        let panel = theme.tab_panel(
+            PANELS[0],
+            "tabs",
+            IDS[0],
+            Default::default(),
+            View::new(Node::new(Role::Text, "").text("Panel")),
+        );
+        View::new(Node::new(Role::Group, "").styled(Style::column())).children([bar, panel])
+    }
+}
+
+fn render(bar: Bar) -> (Runtime<Bar>, ExtendedDisplayList) {
+    let mut fonts = TextSystem::default();
+    let mut runtime = Runtime::new(bar).unwrap();
+    let list = runtime.render_extended(WIDTH, 520., &mut fonts).unwrap();
+    (runtime, list)
+}
+
+fn bounds(runtime: &Runtime<Bar>, id: &str) -> Rect {
+    runtime.computed().unwrap().nodes[runtime.dom().by_id(id).unwrap().index()].bounds
+}
+
+/// The line limit of the paint of `text`, if it wraps at words.
+fn line_limit(list: &ExtendedDisplayList, label: &str) -> Option<Option<u16>> {
+    list.ops().iter().find_map(|op| match op {
+        ExtendedPaintOp::WrappedText(wrapped) => match wrapped.run() {
+            PaintOp::Text { text, .. } | PaintOp::StyledText { text, .. } if text == label => {
+                Some(wrapped.wrap().line_limit())
+            }
+            _ => None,
+        },
+        _ => None,
+    })
+}
+
+#[test]
+fn a_tab_with_an_icon_has_a_label_of_one_line_and_density_sets_the_height() {
+    let mut heights = Vec::new();
+    for density in [Density::Standard, Density::Dense] {
+        let bar = |labels| Bar {
+            kind: TabBarKind::Primary,
+            icon: true,
+            density,
+            labels,
+        };
+        let (short, _) = render(bar(SHORT));
+        let (long, list) = render(bar(LABELS));
+        for (id, label) in IDS.into_iter().zip(LABELS) {
+            let node = format!("{id}-label");
+            assert_eq!(bounds(&long, &node).height, LINE, "{label} {density:?}");
+            assert_eq!(line_limit(&list, label), Some(Some(1)), "{label}");
+            assert_eq!(
+                long.dom()
+                    .get(long.dom().by_id(&node).unwrap())
+                    .unwrap()
+                    .text_value(),
+                Some(label)
+            );
+        }
+        let height = bounds(&long, "tabs").height;
+        assert_eq!(height, bounds(&short, "tabs").height, "{density:?}");
+        heights.push(height);
+    }
+    assert!(heights[1] < heights[0], "{heights:?}");
+}
+
+#[test]
+fn a_tab_without_an_icon_has_at_most_two_lines() {
+    for kind in [TabBarKind::Primary, TabBarKind::Secondary] {
+        let (runtime, list) = render(Bar {
+            kind,
+            icon: false,
+            density: Density::Standard,
+            labels: LABELS,
+        });
+        for (id, label) in IDS.into_iter().zip(LABELS) {
+            let height = bounds(&runtime, &format!("{id}-label")).height;
+            assert!(height <= 2. * LINE, "{label}: {height}");
+            assert_eq!(line_limit(&list, label), Some(Some(2)), "{label}");
+        }
+        assert_eq!(bounds(&runtime, "keyboard-label").height, 2. * LINE);
+        assert_eq!(bounds(&runtime, "about-label").height, LINE);
+    }
+}
+
+#[test]
+fn the_option_that_tabs_use_is_words_only() {
+    let wrap = TextWrap::words().max_lines(2);
+    assert_eq!(wrap.line_limit(), Some(2));
+    assert_eq!(TextWrap::words().line_limit(), None);
+}
+
+#[test]
+fn fit_labels_does_not_count_a_cut_word_as_a_fit() {
+    let mut fonts = TextSystem::default();
+    let labels = ["Internationalization", "B", "C", "D"];
+    let badged: Vec<_> = items(false, labels)
+        .into_iter()
+        .map(|item| surface_material::BadgedTabItem {
+            item,
+            badge: surface_material::BadgeContent::Hidden,
+        })
+        .collect();
+    let fitted = options().fit_labels(&badged, &mut fonts).unwrap();
+    assert_eq!(fitted.layout, TabBarLayout::Scrollable);
+}

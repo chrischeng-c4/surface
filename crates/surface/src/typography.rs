@@ -27,6 +27,51 @@ impl TextScaling {
     }
 }
 
+/// How static text wraps: at word boundaries only, up to an optional number
+/// of lines. What does not fit ends in an ellipsis. Set it with
+/// [`crate::Node::text_wrap`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct TextWrap {
+    max_lines: u16,
+}
+
+impl TextWrap {
+    /// Wrap at word boundaries only, with no line limit.
+    pub const fn words() -> Self {
+        Self { max_lines: 0 }
+    }
+
+    /// Stop after `lines` lines. Zero means no limit.
+    pub const fn max_lines(mut self, lines: u16) -> Self {
+        self.max_lines = lines;
+        self
+    }
+
+    /// The line limit, if there is one.
+    pub const fn line_limit(self) -> Option<u16> {
+        match self.max_lines {
+            0 => None,
+            lines => Some(lines),
+        }
+    }
+}
+
+/// The size of a wrapped text.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct WrappedMeasure {
+    pub width: f32,
+    pub height: f32,
+    /// Part of the text is not painted.
+    pub cut: bool,
+}
+
+impl WrappedMeasure {
+    pub const fn new(width: f32, height: f32, cut: bool) -> Self {
+        Self { width, height, cut }
+    }
+}
+
 /// The complete set of text attributes a renderer needs to shape a run.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TextStyle {

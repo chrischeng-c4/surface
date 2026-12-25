@@ -33,6 +33,20 @@ pub trait TextMeasurer {
         let joined: String = spans.iter().map(|s| s.text.as_str()).collect();
         self.measure_text(&joined, style, width)
     }
+    /// Measure text that wraps at words, for a node with
+    /// [`crate::Node::text_wrap`]. A renderer that paints such text must use
+    /// the same lines. The default measures as usual, limits the height to the
+    /// line limit and reports no cut.
+    fn measure_wrapped(
+        &mut self,
+        text: &str,
+        style: &TextStyle,
+        _wrap: crate::TextWrap,
+        width: Option<f32>,
+    ) -> crate::WrappedMeasure {
+        let (width, height) = self.measure_text(text, style, width);
+        crate::WrappedMeasure::new(width, height, false)
+    }
     /// The cell size of a character grid shaped with `style`, from
     /// [`crate::CellGrid::text_style`]. The width is the advance of "0" and
     /// the height is the style's line height. A renderer that draws grids
