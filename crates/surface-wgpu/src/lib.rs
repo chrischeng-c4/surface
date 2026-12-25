@@ -59,14 +59,12 @@ pub enum ExtendedRenderError {
     RasterTooLarge { width: u32, height: u32, max: u32 },
 }
 
+/// The alignment of a text run, and its option if it wraps at words.
+type TextPaint = (Option<TextAlignment>, Option<surface::TextWrap>);
+
 /// The run of a wrapped text with the alignment and the option that paint it.
 /// `None` for what the renderer cannot paint: it paints static text only.
-fn wrapped_run(
-    text: &surface::WrappedTextPaint,
-) -> Option<(
-    TextRun<'_>,
-    (Option<TextAlignment>, Option<surface::TextWrap>),
-)> {
+fn wrapped_run(text: &surface::WrappedTextPaint) -> Option<(TextRun<'_>, TextPaint)> {
     let fixed = matches!(
         text.run(),
         PaintOp::Text { .. }
@@ -1255,7 +1253,7 @@ impl Renderer {
         &mut self,
         space: RasterSpace,
         run: &TextRun<'_>,
-        (alignment, wrap): (Option<TextAlignment>, Option<surface::TextWrap>),
+        (alignment, wrap): TextPaint,
         regions: impl IntoIterator<Item = ([u32; 4], Color)>,
         next_renderer: &mut usize,
         draws: &mut Vec<Draw>,
