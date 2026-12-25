@@ -21,6 +21,26 @@ revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
   Host web frameworks (such as `faberline/weave`) that embed a Surface canvas
   must pin the same exact `wasm-bindgen` version.
 
+## Changes after v0.21.0
+
+Three states of the HTML components are now shown
+([issue 642](https://github.com/chrischeng-c4/surface/issues/642)). A style
+rule won over the state rule. Take the style sheet from this revision. The
+markup and the script do not change.
+
+| Place | Before | Now |
+| --- | --- | --- |
+| Selected row of a segmented list | The fill and the 8 px corner of the other rows | `secondary-container`, corner 16, as in the other list styles |
+| Selected item of a connected button group, when it is a link or the group has no selection | Corner 8 | Full corners |
+| Disabled mixed checkbox in forced colors, without the script | `Highlight` | `GrayText` |
+
+The rules `.sm-list--segmented .sm-list__item` and
+`.sm-button-group--connected .sm-button-group__item` now have the specificity of
+one class (the style class is inside `:where()`). If your own rules are outside
+a layer, or in a layer after `surface-material`, they win as before. A rule of
+yours inside the layer `surface-material` with the specificity of one class now
+competes with these two by source order.
+
 ## Upgrading to v0.21.0
 
 Most Rust code needs no change. The public Rust API grew, and lost one function.
