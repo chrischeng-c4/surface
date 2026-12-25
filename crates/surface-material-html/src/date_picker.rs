@@ -6,7 +6,7 @@ use std::borrow::Cow;
 use surface_material_tokens::{Density, MaterialSymbol};
 
 use crate::host::Host;
-use crate::icon::{icon_node, IconSource};
+use crate::icon::{icon_node, outlined, IconSource};
 use crate::node::{is_valid_id, Element, Event, Node};
 
 /// Validated Gregorian calendar date (`year`, `month: 1..=12`, `day: 1..=days_in_month`).
@@ -765,7 +765,7 @@ pub fn date_range_picker<H: Host>(options: DateRangePickerOptions<'_, H>) -> Opt
         .attr("aria-controls", panel_id.clone())
         .flag("data-sm-date-toggle", true)
         .child(icon_node(
-            &IconSource::Symbol(MaterialSymbol::CalendarToday),
+            &outlined(const { MaterialSymbol::CalendarToday.outlined_path() }),
             Some("sm-date-picker__toggle-icon"),
         ));
     if options.disabled {
@@ -938,7 +938,7 @@ fn build_single_date_picker<H: Host>(
         .attr("aria-controls", panel_id.clone())
         .flag("data-sm-date-toggle", true)
         .child(icon_node(
-            &IconSource::Symbol(MaterialSymbol::CalendarToday),
+            &outlined(const { MaterialSymbol::CalendarToday.outlined_path() }),
             Some("sm-date-picker__toggle-icon"),
         ));
     if disabled {
@@ -1462,9 +1462,7 @@ fn build_calendar_panel<H: Host>(
 fn mode_toggle<H: Host>(texts: &DatePickerTexts<'_>) -> Node<H> {
     let to_input = text_or(texts.input_mode_label, "Switch to text input");
     let to_calendar = text_or(texts.calendar_mode_label, "Switch to calendar");
-    let icon = |symbol: MaterialSymbol, class: &'static str| {
-        icon_node(&IconSource::Symbol(symbol), Some(class))
-    };
+    let icon = |path: &'static str, class: &'static str| icon_node(&outlined(path), Some(class));
     Element::new("button")
         .attr("type", "button")
         .attr("class", "sm-date-picker__mode")
@@ -1473,11 +1471,11 @@ fn mode_toggle<H: Host>(texts: &DatePickerTexts<'_>) -> Node<H> {
         .attr("data-sm-label-input", to_input)
         .attr("data-sm-label-calendar", to_calendar)
         .child(icon(
-            MaterialSymbol::Edit,
+            const { MaterialSymbol::Edit.outlined_path() },
             "sm-date-picker__mode-icon sm-date-picker__mode-edit",
         ))
         .child(icon(
-            MaterialSymbol::CalendarToday,
+            const { MaterialSymbol::CalendarToday.outlined_path() },
             "sm-date-picker__mode-icon sm-date-picker__mode-calendar",
         ))
         .into_node()
