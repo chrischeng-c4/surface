@@ -54,5 +54,12 @@ start was never extended.
 A cosmic-text line that holds paragraph separators takes the direction of its
 first paragraph, and a line wholly at the highest bidi level is not reordered.
 
+The local cosmic-text also adds `Buffer::discard_shaping` and
+`Buffer::heap_bytes`. The first drops all that `Buffer::layout_runs` does not
+read: the shaping scratch, the attributes, the shaped words and the spare
+capacity. Such a buffer can be drawn and hit tested, and must not be shaped or
+laid out again. The second counts the bytes it still holds. `surface-wgpu`
+uses both for the shaped rows of a character grid.
+
 The published rustybuzz stays in the dependency tree through
 `glyphon-upstream`, which is used for its error types only.
