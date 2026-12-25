@@ -48,13 +48,24 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
 
-/// Words of 7 columns, each with a color of its own. The first `wide` words
-/// of each row are three Chinese characters, the others six hex digits. At
-/// 200x60 this is the screen that Rusterm measured (rusterm issue 321).
+/// Which words of a row are three Chinese characters. The others are six hex
+/// digits.
+#[derive(Clone, Copy)]
+enum Chinese {
+    None,
+    /// The first half of the row, as in the first screen that Rusterm
+    /// measured (rusterm issue 321).
+    FirstHalf,
+    /// Each second word, as in the second one.
+    EachSecond,
+    All,
+}
+
+/// Words of 7 columns, each with a color of its own.
 fn screen(
     (columns, rows): (usize, usize),
     seed: usize,
-    wide: usize,
+    chinese: Chinese,
     family: &FontFamily,
 ) -> CellGrid {
     let mut x = seed as u32 * 7919 + 1;
@@ -68,7 +79,13 @@ fn screen(
                 (x >> 16) as u8 | 64,
                 (x >> 8) as u8 | 64,
             );
-            if word < wide {
+            let wide = match chinese {
+                Chinese::None => false,
+                Chinese::FirstHalf => word < columns / 14,
+                Chinese::EachSecond => word % 2 == 0,
+                Chinese::All => true,
+            };
+            if wide {
                 for by in [8, 12, 16] {
                     let c = char::from_u32(0x4e00 + (x >> by) % 3000).unwrap();
                     row.push(Cell::new(c, color, Color::TRANSPARENT).flags(CellFlags::WIDE));
@@ -101,26 +118,26 @@ fn main() {
     };
     let size = (number(200), number(60));
     let (columns, rows) = size;
-    let half = columns / 14;
     let mut text = TextSystem::default();
     text.add_font_file(&file).expect("font file");
 
     // Faces, shape plans and font matches are loaded once.
     drop(cached_grid_rows(
         &mut text,
-        &[screen(size, 0, half, &family)],
+        &[screen(size, 0, Chinese::All, &family)],
     ));
 
     println!("screen {columns}x{rows}, lowest of {RUNS} runs, font {file}");
-    for (name, wide) in [
-        ("ASCII", 0),
-        ("half Chinese", half),
-        ("all Chinese", columns / 7),
+    for (name, chinese) in [
+        ("ASCII", Chinese::None),
+        ("first half Chinese", Chinese::FirstHalf),
+        ("each second Chinese", Chinese::EachSecond),
+        ("all Chinese", Chinese::All),
     ] {
         let mut best = f64::MAX;
         let (mut allocations, mut bytes, mut kept) = (0, 0, 0);
         for run in 0..RUNS {
-            let grid = [screen(size, 1 + run, wide, &family)];
+            let grid = [screen(size, 1 + run, chinese, &family)];
             let before = (ALLOCATIONS.load(Relaxed), BYTES.load(Relaxed));
             let start = Instant::now();
             let (held, cache) = cached_grid_rows(&mut text, &grid);
@@ -134,7 +151,7 @@ fn main() {
             drop(cache);
         }
         println!(
-            "{name:>13}: {best:6.2} ms, {allocations:6} allocations ({:5.1} MB), {:5.0} KB kept",
+            "{name:>19}: {best:6.2} ms, {allocations:6} allocations ({:5.1} MB), {:5.0} KB kept",
             bytes as f64 / 1e6,
             kept as f64 / 1e3,
         );
