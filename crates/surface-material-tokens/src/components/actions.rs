@@ -245,7 +245,7 @@ pub mod fab {
     pub const EXTENDED_MIN_WIDTH: f32 = 80.;
     pub const EXTENDED_PADDING_INLINE: f32 = 16.;
     pub const EXTENDED_MIN_PADDING_INLINE: f32 = 12.;
-    pub const EXTENDED_GAP: f32 = 12.;
+    pub const EXTENDED_GAP: f32 = 8.;
     pub const EXTENDED_ICON_SIZE: f32 = 24.;
     pub const EXTENDED_CORNER_RADIUS: f32 = shape::RADIUS_LARGE;
     pub const EXTENDED_TYPE_ROLE: TypeRole = TypeRole::LabelLarge;

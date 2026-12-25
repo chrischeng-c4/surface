@@ -26,6 +26,7 @@ mod tabs;
 mod text_field;
 mod time_picker;
 mod tooltip;
+mod values_581;
 
 use std::{env, error::Error, fs, path::PathBuf};
 
@@ -56,6 +57,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         scroll_field::family(),
         state_rules::family(),
         date_picker::family(),
+        values_581::family(),
         // Uses the pages above.
         shared::family(),
     ];

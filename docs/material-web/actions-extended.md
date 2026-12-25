@@ -276,13 +276,15 @@ Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
+| Standard, gap | 8 between icon and label ([issue 581](https://github.com/chrischeng-c4/surface/issues/581); it was 12) | `ExtendedFabSmallTokens.IconLabelSpace`, canvas `extended_fab.rs` | Met |
 | Medium | 80 high, corner 20, icon 28, side space 26, gap 12, Title Large | `ExtendedFabMediumTokens`, canvas `extended_fab.rs` | Met |
 | Large | 96 high, corner 28, icon 36, side space 28, gap 16, Headline Small | `ExtendedFabLargeTokens`, canvas `extended_fab.rs` | Met |
 | Density | Height follows the FAB rule: Medium not under 68, Large not under 84 (`fab::*_MIN_VISUAL_HEIGHT`) | Contract, pillar 2 | Met |
 | Collapsed | A square of the size's height with the size's icon | Canvas | Met |
 | Long label | Wraps inside the face and the face grows | [Canvas board record](../stitch-md3/extended-fab.md) | Met |
 
-The standard size does not change. Markup does not change.
+Issue 505 did not change the standard size. Its gap changed later, with issue 581.
+Markup does not change.
 
 ### Right-to-left and forced colors
 
