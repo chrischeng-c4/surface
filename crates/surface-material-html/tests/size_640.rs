@@ -31,25 +31,36 @@ fn paths() -> Vec<(String, &'static str)> {
     paths
 }
 
-/// The paths that `module` holds, without a path that is only a part of one of
-/// the `expected` ones.
+/// Where `mark` begins in `module`.
+fn places<'a>(module: &'a [u8], mark: &'a [u8]) -> impl Iterator<Item = usize> + 'a {
+    module
+        .windows(mark.len())
+        .enumerate()
+        .filter(move |(_, part)| *part == mark)
+        .map(|(place, _)| place)
+}
+
+/// The paths that `module` holds. A path that is only a part of one of the
+/// `expected` ones counts when the module also has it outside of them: a filled
+/// path can be the start of the outlined path of its symbol.
 fn held(module: &[u8], expected: &[&str]) -> Vec<String> {
-    let parts: Vec<&str> = paths()
+    let paths = paths();
+    let covered: Vec<(usize, usize)> = paths
         .iter()
         .filter(|(label, _)| expected.contains(&label.as_str()))
-        .map(|(_, path)| *path)
+        .flat_map(|(_, path)| {
+            places(module, path.as_bytes()).map(|start| (start, start + path.len()))
+        })
         .collect();
-    assert_eq!(
-        parts.len(),
-        expected.len(),
-        "an expected path has no symbol"
-    );
-    paths()
+    paths
         .into_iter()
         .filter(|(label, path)| {
-            wasm::has(module, path.as_bytes())
-                && (expected.contains(&label.as_str())
-                    || !parts.iter().any(|part| part.contains(path)))
+            places(module, path.as_bytes()).any(|start| {
+                expected.contains(&label.as_str())
+                    || !covered
+                        .iter()
+                        .any(|&(from, to)| from <= start && start + path.len() <= to)
+            })
         })
         .map(|(label, _)| label)
         .collect()
@@ -85,15 +96,24 @@ fn a_banner_brings_the_outlined_paths_of_its_four_icons() {
     assert_eq!(held(&module("size_probe_banner"), &expected), expected);
 }
 
-/// A date picker draws each of its icons outlined.
+/// The icons of a date picker, all outlined.
+const DATE_PICKER: [&str; 5] = [
+    "arrow_drop_down outlined",
+    "calendar_today outlined",
+    "chevron_left outlined",
+    "chevron_right outlined",
+    "edit outlined",
+];
+
 #[test]
 fn a_date_picker_brings_outlined_paths_only() {
-    let expected = [
-        "arrow_drop_down outlined",
-        "calendar_today outlined",
-        "chevron_left outlined",
-        "chevron_right outlined",
-        "edit outlined",
-    ];
-    assert_eq!(held(&module("size_probe_date_picker"), &expected), expected);
+    let module = module("size_probe_date_picker");
+    assert_eq!(held(&module, &DATE_PICKER), DATE_PICKER);
+}
+
+/// The range picker draws its own calendar button.
+#[test]
+fn a_date_range_picker_brings_outlined_paths_only() {
+    let module = module("size_probe_date_range_picker");
+    assert_eq!(held(&module, &DATE_PICKER), DATE_PICKER);
 }

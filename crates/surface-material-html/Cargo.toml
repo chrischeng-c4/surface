@@ -42,3 +42,7 @@ crate-type = ["cdylib"]
 [[example]]
 name = "size_probe_date_picker"
 crate-type = ["cdylib"]
+
+[[example]]
+name = "size_probe_date_range_picker"
+crate-type = ["cdylib"]
