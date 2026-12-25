@@ -23,6 +23,7 @@ use std::net::TcpStream;
 use std::path::Path;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
+use tokio::io::AsyncWriteExt as _;
 use tokio::process::{Child, Command};
 
 use crate::check::step;
@@ -202,8 +203,8 @@ async fn run_headless_in(env: &Env, bin: &Path, folder: &Path) -> Result<()> {
         let (scaled, _) = Screenshot::from_reply(&result)?;
         let session_arg = session_path.to_str().context("non-UTF-8 session path")?;
         let mut transcript = String::new();
-        let cli_png = screenshot_cli(&tool, session_arg, folder, &mut transcript)?;
-        let mcp = mcp_session(&tool, session_arg, &mut transcript)?;
+        let cli_png = screenshot_cli(&tool, session_arg, folder, &mut transcript).await?;
+        let mcp = mcp_session(&tool, session_arg, &mut transcript).await?;
         let mcp_png = screenshot_mcp(&mcp)?;
         check!(scaled.png == cli_png, "raw and CLI headless PNGs differ");
         check!(scaled.png == mcp_png, "raw and MCP headless PNGs differ");
@@ -399,16 +400,15 @@ async fn run_in(env: &Env, bin: &Path, folder: &Path) -> Result<()> {
             "the surface-devtools CLI: capabilities, snapshot, query, activate",
         );
         let session_arg = devtools_file.to_string_lossy().to_string();
-        let run =
-            |transcript: &mut String, args: &[&str]| cli(&tool, &session_arg, args, transcript);
-        let (code, out, _) = run(&mut transcripts, &["capabilities"])?;
+        let (code, out, _) = cli(&tool, &session_arg, &["capabilities"], &mut transcripts).await?;
         check_eq!(code, 0, "cli capabilities exit");
         let caps_cli: Value = serde_json::from_str(&out).context("cli capabilities output")?;
         check!(
             caps_cli["methods"] == caps["methods"],
             "cli capabilities differ from raw TCP: {caps_cli}"
         );
-        let (code, out, _) = run(&mut transcripts, &["dom", "snapshot"])?;
+        let (code, out, _) =
+            cli(&tool, &session_arg, &["dom", "snapshot"], &mut transcripts).await?;
         check_eq!(code, 0, "cli snapshot exit");
         let cli_before: Value = serde_json::from_str(&out).context("cli snapshot output")?;
         check_eq!(cli_before["version"].as_u64(), Some(1), "cli dom version");
@@ -417,7 +417,13 @@ async fn run_in(env: &Env, bin: &Path, folder: &Path) -> Result<()> {
             json!(false),
             "check before the CLI activate"
         );
-        let (code, out, _) = run(&mut transcripts, &["dom", "query", "--id", "check"])?;
+        let (code, out, _) = cli(
+            &tool,
+            &session_arg,
+            &["dom", "query", "--id", "check"],
+            &mut transcripts,
+        )
+        .await?;
         check_eq!(code, 0, "cli query exit");
         let found: Value = serde_json::from_str(&out).context("cli query output")?;
         check_eq!(
@@ -425,11 +431,17 @@ async fn run_in(env: &Env, bin: &Path, folder: &Path) -> Result<()> {
             Some(1),
             "query matches"
         );
-        let (code, out, _) = run(&mut transcripts, &["action", "activate", "check"])?;
+        let (code, out, _) = cli(
+            &tool,
+            &session_arg,
+            &["action", "activate", "check"],
+            &mut transcripts,
+        )
+        .await?;
         check_eq!(code, 0, "cli activate exit");
         let activated: Value = serde_json::from_str(&out).context("cli activate output")?;
         check_eq!(activated["changed"], json!(true), "cli activate changed");
-        let (_, out, _) = run(&mut transcripts, &["dom", "snapshot"])?;
+        let (_, out, _) = cli(&tool, &session_arg, &["dom", "snapshot"], &mut transcripts).await?;
         let cli_after: Value = serde_json::from_str(&out)?;
         check_eq!(
             node(&cli_after, "check")?["checked"],
@@ -437,10 +449,11 @@ async fn run_in(env: &Env, bin: &Path, folder: &Path) -> Result<()> {
             "check after the CLI activate"
         );
         // The session file can also come from the environment.
-        let from_env = std::process::Command::new(&tool)
+        let from_env = waited(&tool)
             .env("SURFACE_DEVTOOLS_SESSION", &devtools_file)
             .arg("capabilities")
-            .output()?;
+            .output()
+            .await?;
         check!(
             from_env.status.success(),
             "capabilities through SURFACE_DEVTOOLS_SESSION failed"
@@ -450,7 +463,7 @@ async fn run_in(env: &Env, bin: &Path, folder: &Path) -> Result<()> {
             "DN12",
             "MCP over stdio: initialize, tools/list, DOM snapshot and screenshot",
         );
-        let mcp = mcp_session(&tool, &session_arg, &mut transcripts)?;
+        let mcp = mcp_session(&tool, &session_arg, &mut transcripts).await?;
         check_eq!(
             mcp[0]["result"]["serverInfo"]["name"].as_str(),
             Some("surface-devtools"),
@@ -493,11 +506,23 @@ async fn run_in(env: &Env, bin: &Path, folder: &Path) -> Result<()> {
             "DN13",
             "protocol error exits 1 with the code on stderr; a usage error exits 2",
         );
-        let (code, out, errors) = run(&mut transcripts, &["action", "activate", "missing-node"])?;
+        let (code, out, errors) = cli(
+            &tool,
+            &session_arg,
+            &["action", "activate", "missing-node"],
+            &mut transcripts,
+        )
+        .await?;
         check_eq!(code, 1, "protocol error exit code");
         check!(out.is_empty(), "stdout on a protocol error: {out}");
         check!(errors.contains("missing_node"), "stderr: {errors}");
-        let (code, _, _) = run(&mut transcripts, &["action", "fill", "only-an-id"])?;
+        let (code, _, _) = cli(
+            &tool,
+            &session_arg,
+            &["action", "fill", "only-an-id"],
+            &mut transcripts,
+        )
+        .await?;
         check_eq!(code, 2, "usage error exit code");
 
         let mut client = Connection::open(&endpoint, &token)?;
@@ -507,7 +532,7 @@ async fn run_in(env: &Env, bin: &Path, folder: &Path) -> Result<()> {
             "DN16",
             "CLI screenshot outputs JSON or creates a private PNG once",
         );
-        let cli_png = screenshot_cli(&tool, &session_arg, folder, &mut transcripts)?;
+        let cli_png = screenshot_cli(&tool, &session_arg, folder, &mut transcripts).await?;
         step("DN17", "MCP page_screenshot returns a native PNG image");
         let mcp_png = screenshot_mcp(&mcp)?;
         std::fs::write(
@@ -525,15 +550,22 @@ async fn run_in(env: &Env, bin: &Path, folder: &Path) -> Result<()> {
             "raw and MCP PNGs differ for the same frame"
         );
         step("DN18", "CLI trace start, act, read (with Present) and stop");
-        let (code, out, _) = run(&mut transcripts, &["trace", "start"])?;
+        let (code, out, _) =
+            cli(&tool, &session_arg, &["trace", "start"], &mut transcripts).await?;
         check_eq!(code, 0, "CLI trace start exit code");
         let started: Value = serde_json::from_str(&out).context("CLI trace start JSON")?;
         check_eq!(started["started"], json!(true), "trace started");
 
-        let (code, _, _) = run(&mut transcripts, &["action", "activate", "section-1"])?;
+        let (code, _, _) = cli(
+            &tool,
+            &session_arg,
+            &["action", "activate", "section-1"],
+            &mut transcripts,
+        )
+        .await?;
         check_eq!(code, 0, "CLI action during trace exit code");
 
-        let (code, out, _) = run(&mut transcripts, &["trace", "read"])?;
+        let (code, out, _) = cli(&tool, &session_arg, &["trace", "read"], &mut transcripts).await?;
         check_eq!(code, 0, "CLI trace read exit code");
         let trace_read: Value = serde_json::from_str(&out).context("CLI trace read JSON")?;
         let trace_records = trace_read["records"]
@@ -550,12 +582,13 @@ async fn run_in(env: &Env, bin: &Path, folder: &Path) -> Result<()> {
             "protocol-started trace is missing Input record: {trace_read}"
         );
 
-        let (code, out, _) = run(&mut transcripts, &["trace", "stop"])?;
+        let (code, out, _) = cli(&tool, &session_arg, &["trace", "stop"], &mut transcripts).await?;
         check_eq!(code, 0, "CLI trace stop exit code");
         let stopped: Value = serde_json::from_str(&out).context("CLI trace stop JSON")?;
         check_eq!(stopped["stopped"], json!(true), "trace stopped");
 
-        let (code, _, errors) = run(&mut transcripts, &["trace", "read"])?;
+        let (code, _, errors) =
+            cli(&tool, &session_arg, &["trace", "read"], &mut transcripts).await?;
         check_eq!(code, 1, "CLI trace read after stop exit code");
         check!(
             errors.contains("not_ready"),
@@ -566,7 +599,13 @@ async fn run_in(env: &Env, bin: &Path, folder: &Path) -> Result<()> {
             "DN19",
             "CLI layout text-lines returns line boxes from real font metrics",
         );
-        let (code, out, _) = run(&mut transcripts, &["layout", "text-lines"])?;
+        let (code, out, _) = cli(
+            &tool,
+            &session_arg,
+            &["layout", "text-lines"],
+            &mut transcripts,
+        )
+        .await?;
         check_eq!(code, 0, "CLI layout text-lines exit code");
         let text_lines: Value = serde_json::from_str(&out).context("CLI layout text-lines JSON")?;
         let text_nodes = text_lines["nodes"]
@@ -620,7 +659,8 @@ async fn run_in(env: &Env, bin: &Path, folder: &Path) -> Result<()> {
         &stale_copy.to_string_lossy(),
         &["capabilities"],
         &mut ignored,
-    )?;
+    )
+    .await?;
     check_eq!(code, 3, "stale session exit code");
     check!(out.is_empty(), "stdout on a stale session: {out}");
     check!(
@@ -687,19 +727,29 @@ async fn run_in(env: &Env, bin: &Path, folder: &Path) -> Result<()> {
     Ok(())
 }
 
+/// A run of the client that this program waits for. It must not block: a
+/// signal stops the run also during the wait, and then the client is ended too
+/// (issue 621).
+fn waited(tool: &Path) -> Command {
+    let mut command = Command::new(tool);
+    command.stdin(Stdio::null()).kill_on_drop(true);
+    command
+}
+
 /// Run the client with `--session <file> <args>`. Returns exit code, stdout
 /// and stderr. Everything it printed is appended to `transcript`.
-fn cli(
+async fn cli(
     tool: &Path,
     session: &str,
     args: &[&str],
     transcript: &mut String,
 ) -> Result<(i32, String, String)> {
-    let output = std::process::Command::new(tool)
+    let output = waited(tool)
         .arg("--session")
         .arg(session)
         .args(args)
         .output()
+        .await
         .with_context(|| format!("running {}", tool.display()))?;
     let out = String::from_utf8_lossy(&output.stdout).into_owned();
     let err = String::from_utf8_lossy(&output.stderr).into_owned();
@@ -709,8 +759,8 @@ fn cli(
 }
 
 /// Initialize, list tools and call two methods through `surface-devtools mcp`.
-fn mcp_session(tool: &Path, session: &str, transcript: &mut String) -> Result<Vec<Value>> {
-    let mut child = std::process::Command::new(tool)
+async fn mcp_session(tool: &Path, session: &str, transcript: &mut String) -> Result<Vec<Value>> {
+    let mut child = waited(tool)
         .args(["--session", session, "mcp"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -731,10 +781,10 @@ fn mcp_session(tool: &Path, session: &str, transcript: &mut String) -> Result<Ve
     {
         let mut stdin = child.stdin.take().context("no stdin")?;
         for request in requests {
-            writeln!(stdin, "{request}")?;
+            stdin.write_all(format!("{request}\n").as_bytes()).await?;
         }
     }
-    let output = child.wait_with_output()?;
+    let output = child.wait_with_output().await?;
     let out = String::from_utf8_lossy(&output.stdout).into_owned();
     transcript.push_str(&out);
     transcript.push_str(&String::from_utf8_lossy(&output.stderr));
@@ -924,7 +974,7 @@ fn screenshot_protocol(client: &mut Connection, env: &Env) -> Result<Value> {
     }))
 }
 
-fn screenshot_cli(
+async fn screenshot_cli(
     tool: &Path,
     session: &str,
     folder: &Path,
@@ -935,7 +985,8 @@ fn screenshot_cli(
         session,
         &["page", "screenshot", "--max-side", "400"],
         transcript,
-    )?;
+    )
+    .await?;
     check_eq!(code, 0, "CLI screenshot JSON exit code");
     let result = serde_json::from_str(&out).context("CLI screenshot JSON")?;
     let (stdout, _) = Screenshot::from_reply(&result)?;
@@ -944,7 +995,7 @@ fn screenshot_cli(
     let path = folder.join("cli-screenshot.png");
     let dest = path.to_str().context("non-UTF-8 test output path")?;
     let args = ["page", "screenshot", "--max-side", "400", "--out", dest];
-    let (code, out, _) = cli(tool, session, &args, transcript)?;
+    let (code, out, _) = cli(tool, session, &args, transcript).await?;
     check_eq!(code, 0, "CLI screenshot file exit code");
     let metadata: Value = serde_json::from_str(&out).context("CLI PNG file metadata")?;
     check_eq!(metadata["path"], json!(dest), "CLI screenshot output path");
@@ -966,7 +1017,7 @@ fn screenshot_cli(
         check_eq!(mode, 0o600, "PNG file mode");
     }
     let args = ["page", "screenshot", "--max-side", "200", "--out", dest];
-    let (code, out, _) = cli(tool, session, &args, transcript)?;
+    let (code, out, _) = cli(tool, session, &args, transcript).await?;
     check_eq!(code, 3, "CLI screenshot refuses an existing path");
     check!(
         out.is_empty(),

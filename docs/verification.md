@@ -596,9 +596,11 @@ start their own headless Chrome. When one of them gets `SIGINT`, `SIGTERM` or
 
 1. It closes each browser that it started. A browser that does not end within
    1 second is ended by force.
-2. It waits for the helper processes of that browser, a Node probe 5 seconds at
-   most. They end a moment later, and a file that they still write would bring a
-   removed folder back. Then it removes the temporary profile folder.
+2. It waits for the helper processes of that browser. They end a moment later,
+   and a file that they still write would bring a removed folder back. A Node
+   probe waits for all of them, 5 seconds at most. `surface-e2e` waits only for
+   those that have the profile folder in their command line. Then it removes the
+   temporary profile folder.
 3. It ends with the usual exit code: 130 for `SIGINT`, 143 for `SIGTERM`, 129
    for `SIGHUP`.
 
@@ -608,6 +610,11 @@ process group of their own. A signal can still end one of them while it starts
 (on macOS the group is set only once the program is loaded); then it runs again,
 for 1 second at most. When `ps` does not succeed, `surface-e2e` does not take
 that as "no browser is left": it says that the folder is left.
+
+A signal also stops `surface-e2e` while it waits for `surface-devtools` to end
+(issue 621), and it ends that program by force. A read from the app under test
+over TCP is different: it has a limit of its own, 10 seconds at most, and a
+signal waits for it.
 
 After a hangup the terminal is gone, so each write to it fails. That does not
 stop the steps above. A failed write never changes how a run ends, also not when
@@ -625,8 +632,10 @@ none, but does not remove it. For `bridge-web`, where the `jet-bridge` program
 starts Chrome, `surface-e2e` gives that program its own folder as `TMPDIR`.
 
 A run that is not stopped removes the profile folder too, also when a check
-fails. One exception: a Node probe that breaks off, for example at its own time
-limit, closes its browser but leaves the folder.
+fails. The exception is a Node probe that breaks off after its browser has
+started, at its own time limit or on an error that it does not catch: it sends
+the browser `SIGTERM`, does not wait for its end, and leaves the folder. The
+docs site probe catches the errors of its run and removes the folder.
 
 Not covered:
 
@@ -660,11 +669,15 @@ also close the Chrome that you work in.
 
 | Test | What it shows |
 | --- | --- |
-| `scripts/lib/stopped.test.mjs` | Each probe gets each signal while its browser starts and while it runs. Also a signal inside the launch, a helper process that writes after the end of the browser, and a terminal that closes |
-| `e2e/tests/stopped.rs` | The same for `surface-e2e`, with and without the `jet-bridge` program, a closed output, further signals to the process group, and a `ps` or `kill` that a signal ends or that fails |
+| `scripts/lib/stopped.test.mjs` | Each probe gets each signal while its browser starts and while it runs. Also a signal inside the launch, a helper process that writes after the end of the browser, a terminal that closes, and a launch after the signal or one that breaks off |
+| `e2e/tests/stopped.rs` | The same for `surface-e2e`, with and without the `jet-bridge` program, a closed output, further signals to the process group, a `ps` or `kill` that a signal ends once, a `ps` that it ends each time or that fails, and a `surface-devtools` that does not end |
 
 Both use a stand-in for Chrome, so they need no browser and run in CI.
 `scripts/lib/hangup.py` gives them a real terminal that closes.
+
+The Node tests wait 30 seconds at most for a probe to end. Then they end the
+probe and its browsers by their pids, and the test fails with what took too
+long.
 
 ### Shards in CI
 
@@ -980,6 +993,83 @@ A new kind of check is a variant of `Expect` in `case.rs`, its branch in
 `measure` in the runner, and a runner test that shows it pass and fail.
 
 
+
+## macOS tests in CI
+
+The other CI jobs run on Linux. The workflow `.github/workflows/macos.yml`
+(issue #611) runs on a `macos-26` arm64 runner the macOS accessibility tests,
+which only a Mac can run. It is not a required check, and `browser-e2e` does
+not depend on it.
+
+### What it runs
+
+```sh
+export RUSTUP_TOOLCHAIN=1.96.1 CARGO_BUILD_JOBS=2
+cargo test --locked -p accesskit_macos
+cargo test --locked -p surface-platform --features macos-accessibility --lib -- macos host_config::
+```
+
+The first command runs the unit tests of `third-party/accesskit-macos` and its
+two tests, `expanded_changed` and `menu_item_mark_char`. The second command
+runs the tests of `surface-platform` that have `macos` in their path, and
+`host_config`. The log names each test.
+
+These are the same commands on a Mac. They open no window, use no GPU and need
+no accessibility permission.
+
+A new test that needs macOS must have `macos` in its path (module or test
+name). If it does not, add it to the filter of the second command.
+
+### When it runs
+
+It runs when a person starts it by hand, and for a pull request that changes
+one of these paths. It does not run on a push to `main`.
+
+| Path | Why |
+|---|---|
+| `third-party/accesskit-macos/**` | The adapter. |
+| `third-party/accesskit-winit/**` | It connects the adapter to the window. |
+| `crates/surface-platform/**` | The macOS code and its tests. |
+| `crates/surface/src/**`, `crates/surface-app/src/**` and their `Cargo.toml` | The adapter reads these types. A new role can stop its build, and Linux does not build it. |
+| `crates/surface-material/src/**` and its `Cargo.toml` | The adapter tests build views with it. |
+| `Cargo.toml`, `Cargo.lock` | The versions of the dependencies. |
+| `.github/workflows/macos.yml`, `scripts/macos-ci-needed.mjs`, `scripts/macos-ci.test.mjs` | The job itself. |
+
+`surface-wgpu` and the vendored text crates are not in the list. The job builds
+them, but a change there does not start it.
+
+A release changes `Cargo.toml` and `Cargo.lock` only to set the version of our
+own packages. `scripts/macos-ci-needed.mjs` checks this. When nothing else in
+the list changed, and the two files differ only in that version, the job runs
+no Rust step: it ends after the checks of its own rules. Any other change of the two files runs the tests, also for
+a dependency that the adapter does not use.
+
+To start it by hand (the workflow file must be on `main`):
+
+```sh
+gh workflow run macos.yml --ref <branch>
+```
+
+The job first runs `node --test scripts/macos-ci.test.mjs`, which checks the
+rules above. No other job runs it. So a change of the Rust version in `ci.yml`
+must change `macos.yml` too: that change does not start this job.
+
+The build is cached. A pull request can read the cache of `main`, and `main`
+gets one only from a run by hand. So the first run of a pull request can be a
+full build.
+
+### What it does not cover
+
+- The macOS tests of `surface-wgpu` (fonts and emoji, in `src/text.rs`). No CI
+  job runs them.
+- `third-party/cosmic-text/src/font/fallback/macos.rs`: only macOS compiles it,
+  and a change to it does not start the job.
+- VoiceOver. The tests show what the adapter reports and posts, not what a
+  screen reader says.
+- A window: menus, the title bar, file opening from the Finder, live layers.
+- The GPU. The ignored tests do not run here.
+- The test that writes the real clipboard. It is ignored.
+- x86_64 Macs.
 
 ## Remaining qualification
 

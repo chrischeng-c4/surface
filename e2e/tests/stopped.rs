@@ -3,18 +3,22 @@
 //! answers for its protocol, so no browser is needed.
 #![cfg(unix)]
 
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde_json::{json, Value};
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 use tungstenite::Message;
 
 /// For the start and for the end of a run, on a busy machine.
 const LIMIT: Duration = Duration::from_secs(60);
+/// For the end of a stopped run where the criterion is "within a few seconds":
+/// its own steps take 1 second at most each.
+const SOON: Duration = Duration::from_secs(10);
 
 /// Writes its pid and arguments to the log, then runs until a signal ends it.
 /// Not for ever: a test that is ended by force cannot stop it.
@@ -104,7 +108,8 @@ impl Run {
             .args(flag("--web-root", "web"))
             .args(flag("--bridge-web", "bridge"))
             .args(flag("--artifacts", "artifacts"))
-            .arg(suite)
+            // More than one, in this order, with spaces between them.
+            .args(suite.split(' '))
             .env("TMPDIR", home.join("tmp"))
             .env("STAND_IN_LOG", home.join("log"))
             .env_remove("SURFACE_CHROME_ARGS")
@@ -134,9 +139,14 @@ impl Run {
 
     /// The pids that the browsers wrote themselves.
     fn browsers(&self) -> Vec<u32> {
+        self.pids("browser")
+    }
+
+    /// The pids that the programs of the line `word` wrote.
+    fn pids(&self, word: &str) -> Vec<u32> {
         self.log()
             .iter()
-            .filter_map(|line| line.strip_prefix("browser "))
+            .filter_map(|line| line.strip_prefix(word)?.strip_prefix(' '))
             .map(|line| line.split(' ').next().unwrap().parse().unwrap())
             .collect()
     }
@@ -198,9 +208,15 @@ impl Drop for Run {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
-        for pid in self.browsers() {
+        for pid in ["browser", "app", "tool"]
+            .map(|word| self.pids(word))
+            .concat()
+        {
             if alive(pid) {
-                kill("KILL", pid);
+                // It can end in between, and a panic here would hide the first.
+                let _ = Command::new("kill")
+                    .args(["-KILL", &pid.to_string()])
+                    .status();
             }
         }
         let _ = std::fs::remove_dir_all(&self.home);
@@ -614,4 +630,167 @@ impl Drop for Other {
 fn our_folder(tmp: &Path) -> PathBuf {
     let mut folders = std::fs::read_dir(tmp).unwrap();
     folders.next().expect("no folder").unwrap().path()
+}
+
+/// A signal ends `ps` each time it runs, so it never gives the list.
+#[test]
+fn a_ps_that_a_signal_always_ends_does_not_keep_the_run() {
+    let programs = Programs::new("always", &[("ps", "#!/bin/sh\nkill -INT $$\n")]);
+    let mut run = Run::start_with(
+        programs.run_program(),
+        "always",
+        CHROME,
+        JET_BRIDGE,
+        "smoke",
+    );
+    run.wait_for("browser ");
+    kill("TERM", run.child.id());
+    let status = ends_soon(&mut run.child, "with a ps that a signal always ends");
+    assert_eq!(status.code(), Some(143), "{status}");
+    let mut buffer = [0; 4096];
+    let count = run.child.stderr.take().unwrap().read(&mut buffer).unwrap();
+    let errors = String::from_utf8_lossy(&buffer[..count]);
+    assert!(errors.contains(" is left: ps failed"), "{errors}");
+}
+
+/// The end of a run that has been stopped, within a few seconds.
+fn ends_soon(child: &mut Child, when: &str) -> ExitStatus {
+    let sent = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            return status;
+        }
+        assert!(
+            sent.elapsed() < SOON,
+            "surface-e2e did not end within {SOON:?} after SIGTERM {when}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Stands in for the native app of `devtools-headless`: it writes the session
+/// file with the endpoint of this test, and runs until it is ended.
+const APP: &str = r#"#!/bin/sh
+echo "app $$" >> "$STAND_IN_LOG"
+printf '{"pid":%s,"endpoint":"ENDPOINT","token":"stand-in"}' $$ > "$SURFACE_DEVTOOLS_SESSION"
+exec sleep 60
+"#;
+
+/// Stands in for `surface-devtools` and does not end.
+const HANGING_DEVTOOLS: &str = r#"#!/bin/sh
+echo "tool $$ $*" >> "$STAND_IN_LOG"
+exec sleep 60
+"#;
+
+/// Stands in for `surface-devtools`: the screenshot commands work, `mcp` does
+/// not end.
+const DEVTOOLS_WITH_HANGING_MCP: &str = r#"#!/bin/sh
+here=$(dirname "$0")
+case "$*" in
+  *" mcp") echo "tool $$ mcp" >> "$STAND_IN_LOG"; exec sleep 60 ;;
+  *" --out "*)
+    for dest; do :; done
+    [ -e "$dest" ] && exit 3
+    cp "$here/small.png" "$dest" && chmod 600 "$dest"
+    printf '{"format":"png","width":400,"height":356,"scale":0.5,"path":"%s"}' "$dest" ;;
+  *) cat "$here/small.json" ;;
+esac
+"#;
+
+/// A PNG with a black background and one white pixel, and the reply with it.
+fn screenshot(width: u32, height: u32, scale: f64) -> (Vec<u8>, Value) {
+    let mut pixels = [0, 0, 0, 255].repeat((width * height) as usize);
+    let last = pixels.len() - 4;
+    pixels[last..].fill(255);
+    let mut png = Vec::new();
+    let mut encoder = png::Encoder::new(&mut png, width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder
+        .write_header()
+        .unwrap()
+        .write_image_data(&pixels)
+        .unwrap();
+    let reply = json!({"data_base64": STANDARD.encode(&png), "format": "png",
+        "width": width, "height": height, "scale": scale});
+    (png, reply)
+}
+
+/// Answer for the native app on one connection, until the run closes it.
+fn answer_devtools(listener: TcpListener) {
+    std::thread::spawn(move || {
+        let stream = accept(&listener);
+        let mut out = stream.try_clone().unwrap();
+        for line in BufReader::new(stream).lines() {
+            let Ok(line) = line else { return };
+            let call: Value = serde_json::from_str(&line).unwrap();
+            let result = match call["method"].as_str().unwrap() {
+                "Devtools.capabilities" => json!({"version": 1,
+                    "methods": ["DOM.snapshot", "Action.activate", "Page.screenshot"]}),
+                "Action.activate" => json!({"changed": true}),
+                "DOM.snapshot" => json!({
+                    "layout": {"viewport": {"width": 720, "height": 640}},
+                    "dom": {"nodes": [{"stable_id": "filled"},
+                        {"stable_id": "surface-page", "style": {"background": [0, 0, 0, 255]}}]}}),
+                _ if call["params"]["max_side"].is_null() => screenshot(720, 640, 1.0).1,
+                _ => screenshot(400, 356, 0.5).1,
+            };
+            let reply = json!({"id": call["id"], "ok": true, "result": result});
+            if writeln!(out, "{reply}").is_err() {
+                return;
+            }
+        }
+    });
+}
+
+/// `surface-e2e` waits for a `surface-devtools` that does not end (issue 621).
+/// `smoke` runs first and fails, so its browser is still there. SIGTERM must
+/// end the run, the browser, the app and the program.
+fn stopped_while_devtools_hangs(name: &str, devtools: &str) {
+    let programs = Programs::new(name, &[("surface-devtools", devtools)]);
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = listener.local_addr().unwrap().to_string();
+    let app = programs.0.join("app");
+    std::fs::write(&app, APP.replace("ENDPOINT", &endpoint)).unwrap();
+    std::fs::set_permissions(&app, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let (png, reply) = screenshot(400, 356, 0.5);
+    std::fs::write(programs.0.join("small.png"), png).unwrap();
+    std::fs::write(programs.0.join("small.json"), reply.to_string()).unwrap();
+    answer_devtools(listener);
+
+    let mut program = Command::new(env!("CARGO_BIN_EXE_surface-e2e"));
+    program
+        .arg("--devtools-bin")
+        .arg(programs.0.join("surface-devtools"))
+        .arg("--native-bin")
+        .arg(&app);
+    let mut run = Run::start_with(program, name, CHROME, JET_BRIDGE, "smoke devtools-headless");
+    let browser = run.wait_for("browser ");
+    let smoke = std::thread::spawn(move || serve(&browser, &no_page()));
+    run.wait_for("tool ");
+    kill("TERM", run.child.id());
+    let status = ends_soon(&mut run.child, "while surface-devtools hung");
+    let started = [run.pids("app"), run.pids("tool")].concat();
+    assert_eq!(started.len(), 2, "{:?}", run.log());
+    let deadline = Instant::now() + SOON;
+    while started.iter().any(|pid| alive(*pid)) {
+        assert!(
+            Instant::now() < deadline,
+            "the app or surface-devtools is left after {SOON:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(status.code(), Some(143), "{status}");
+    run.check_end(143);
+    drop(smoke.join());
+}
+
+#[test]
+fn sigterm_while_the_devtools_cli_hangs() {
+    stopped_while_devtools_hangs("devtools-cli", HANGING_DEVTOOLS);
+}
+
+#[test]
+fn sigterm_while_the_devtools_mcp_hangs() {
+    stopped_while_devtools_hangs("devtools-mcp", DEVTOOLS_WITH_HANGING_MCP);
 }

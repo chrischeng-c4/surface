@@ -4,7 +4,7 @@
 // depend on luck.
 import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 // What Chrome 159 answers to a pending call when the page navigates.
@@ -79,6 +79,12 @@ export const connect = (page) => {
 const lib = new URL(".", import.meta.url);
 
 /**
+ * How long a test waits for a probe to end. The steps of a probe to close its
+ * browser take 7 seconds at most.
+ */
+const LIMIT = 30_000;
+
+/**
  * Start a probe as a program of its own, with the stand-in. `page` is the text
  * of a JavaScript expression that makes the page. Its temporary folder is
  * `tmp`, which is empty when the probe left nothing behind. `atSpawn` is a
@@ -100,6 +106,7 @@ import childProcess from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
 import { connect, NAVIGATED, OTHER } from ${JSON.stringify(new URL("stand-in.mjs", lib).href)};
 const log = (line) => appendFileSync(${JSON.stringify(log)}, line + "\\n");
+log("probe " + process.pid);
 connect(() => (${page}));
 if (${terminal}) {
   setInterval(() => {
@@ -114,7 +121,7 @@ if (${JSON.stringify(atSpawn ?? null)}) {
     const child = spawn(...args);
     // Until the stand-in has written its pid, 60 s at most.
     const pause = new Int32Array(new SharedArrayBuffer(4));
-    for (let i = 0; i < 6000 && !readFileSync(${JSON.stringify(log)}, "utf8").includes("\\n"); i += 1) Atomics.wait(pause, 0, 0, 10);
+    for (let i = 0; i < 6000 && !readFileSync(${JSON.stringify(log)}, "utf8").includes("browser "); i += 1) Atomics.wait(pause, 0, 0, 10);
     process.kill(process.pid, ${JSON.stringify(atSpawn ?? null)});
     return child;
   };
@@ -123,25 +130,51 @@ if (${JSON.stringify(atSpawn ?? null)}) {
 `
   );
   let program;
-  const done = new Promise((resolve) => {
-    const command = [process.execPath, "--import", pathToFileURL(preload).href, fileURLToPath(new URL(`../${script}`, lib)), ...args];
+  let over;
+  const done = new Promise((settle) => {
+    const command = [process.execPath, "--import", pathToFileURL(preload).href, resolve(fileURLToPath(lib), "..", script), ...args];
     if (terminal) command.unshift("python3", fileURLToPath(new URL("hangup.py", lib)));
     program = execFile(
       command[0],
       command.slice(1),
       { env: { ...process.env, TMPDIR: tmp, CHROME: standInChrome(dir, chrome), STAND_IN_LOG: log, ...env } },
-      (error, stdout, stderr) => resolve({ code: program.exitCode, signal: program.signalCode, out: stdout + stderr })
+      (error, stdout, stderr) => settle((over = { code: program.exitCode, signal: program.signalCode, out: stdout + stderr }))
     );
   });
   const lines = (word) => readFileSync(log, "utf8").split("\n").filter((line) => line.startsWith(word));
   const browsers = () => lines("browser ").map((line) => line.split(" ")).map(([, pid, profile]) => ({ pid: Number(pid), profile }));
-  /** End what a failed test left, by the pids that its own stand-ins wrote. */
+  /** End the probe and its browsers, by the pids that they wrote themselves. */
+  const end = () => {
+    const running = program.exitCode === null && program.signalCode === null;
+    // In a terminal the probe is a child of `program`, which ends right after
+    // it: only while `program` runs is the pid of the probe taken as its own.
+    if (terminal && running) for (const line of lines("probe ")) kill(Number(line.split(" ")[1]));
+    for (const { pid } of browsers()) kill(pid);
+    if (running) program.kill("SIGKILL");
+  };
+  /**
+   * How the program ended. When it takes longer than `limit` ms, it and its
+   * browsers are ended and this fails: no test waits without a limit.
+   */
+  const ended = async (what, limit = LIMIT) => {
+    let timer;
+    const late = new Promise((r) => (timer = setTimeout(r, limit)));
+    const result = await Promise.race([done, late]);
+    clearTimeout(timer);
+    if (result) return result;
+    end();
+    throw new Error(`${what} did not end within ${limit / 1000} s`);
+  };
+  /** End what a failed test left. */
   const clean = () => {
-    for (const { pid } of browsers()) if (isAlive(pid)) process.kill(pid, "SIGKILL");
-    if (program.exitCode === null && program.signalCode === null) program.kill("SIGKILL");
+    end();
     rmSync(home, { recursive: true, force: true });
   };
-  return { program, done, lines, browsers, tmp, clean };
+  return { program, ended, over: () => over, lines, browsers, tmp, clean };
+};
+
+const kill = (pid) => {
+  if (isAlive(pid)) process.kill(pid, "SIGKILL");
 };
 
 export const isAlive = (pid) => {
