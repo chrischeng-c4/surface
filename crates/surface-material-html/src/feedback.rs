@@ -8,7 +8,7 @@ use surface_material_tokens::{Density, MaterialSymbol};
 use crate::button::SubmitAction;
 use crate::host::Host;
 use crate::href::Href;
-use crate::icon::{icon_element, icon_node, IconSource};
+use crate::icon::{icon_element, icon_node, outlined, IconSource};
 use crate::live::{first, Bindings, Live};
 use crate::node::{is_valid_id, Element, Event, Node};
 
@@ -689,13 +689,13 @@ impl BannerSeverity {
         }
     }
 
-    fn default_icon(self) -> MaterialSymbol {
-        match self {
-            Self::Info => MaterialSymbol::Info,
-            Self::Success => MaterialSymbol::CheckCircle,
-            Self::Warning => MaterialSymbol::Warning,
-            Self::Error => MaterialSymbol::Error,
-        }
+    fn default_icon(self) -> IconSource {
+        outlined(match self {
+            Self::Info => const { MaterialSymbol::Info.outlined_path() },
+            Self::Success => const { MaterialSymbol::CheckCircle.outlined_path() },
+            Self::Warning => const { MaterialSymbol::Warning.outlined_path() },
+            Self::Error => const { MaterialSymbol::Error.outlined_path() },
+        })
     }
 }
 
@@ -811,7 +811,7 @@ pub fn banner<H: Host>(options: BannerOptions<'_, H>) -> Option<Node<H>> {
     if options.show_icon {
         let icon_src = options
             .icon
-            .unwrap_or_else(|| IconSource::Symbol(options.severity.default_icon()));
+            .unwrap_or_else(|| options.severity.default_icon());
         root.push_child(
             Element::new("span")
                 .attr("class", "sm-banner__icon")

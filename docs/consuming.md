@@ -23,6 +23,39 @@ revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
 
 ## Changes after v0.22.0
 
+### Icons as constants
+
+`surface_material_tokens::MaterialSymbol` is no longer an enum. Each symbol is
+an associated constant, so that a browser file holds only the icons that your
+code names ([decision 0009](decisions/0009-icons-as-constants.md)).
+`MaterialSymbol::Add` and the HTML builders compile as before. The HTML is the
+same.
+
+Code that can stop compiling:
+
+- `use MaterialSymbol::Add;` and `use MaterialSymbol::*;`. Write
+  `MaterialSymbol::Add`, or `use surface_material_tokens::MaterialSymbol as S;`
+  and `S::Add`.
+- A cast such as `symbol as usize`, `as u8` or `as i32`. Use `symbol.index()`.
+- A `match` or `matches!` on a symbol in a `const fn` or in the value of a
+  `const` (error E0658). Compare `symbol.index()` with constants such as
+  `const ADD: usize = MaterialSymbol::Add.index();`.
+- A `match` or `matches!` on a `&MaterialSymbol`. A constant pattern does not
+  look through a reference, so match the value: `match *symbol`.
+- The same on an `Option<&MaterialSymbol>`: match `found.copied()`.
+- `std::mem::discriminant` of a symbol. The type is not an enum.
+
+Where the size of the file counts, compare `symbol.index()` in your own `match`,
+not the symbols: a pattern such as `MaterialSymbol::Home` brings both paths of
+that icon into your file.
+
+`MaterialSymbol::ALL` and `MaterialSymbol::from_name` still work, and they bring
+the paths of all 109 icons into your file. To pick an icon at run time and keep
+the file small, search a list of your own, as in the decision.
+
+`surface_material::MaterialSymbol`, the type of the canvas components, does not
+change.
+
 ### The close button of the FAB menu
 
 While a FAB menu is open, its button is now a close button

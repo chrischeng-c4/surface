@@ -145,7 +145,8 @@ Do the split in two steps:
    optional and can go one family at a time.
 
 The symbol table moves as raw path text. The `MaterialSymbol` enum stays in
-`surface-material`. The import script and `docs/provenance.json` then need
+`surface-material`. The type of the same name in the token crate is another one
+([decision 0009](decisions/0009-icons-as-constants.md)). The import script and `docs/provenance.json` then need
 a new output path, so this is a change of its own.
 
 ## The node type
@@ -572,7 +573,10 @@ are then missing. Forms and links still work.
   Weave's policy.
 - Icons are inline `<svg>` with `fill="currentColor"`,
   `aria-hidden="true"` and `focusable="false"`. They use the path text of
-  the 109 built-in symbols, or a path from the caller.
+  the 109 built-in symbols, or a path from the caller. A symbol is a constant
+  that carries its paths, so a browser file holds only the icons that the
+  application and its components name
+  ([decision 0009](decisions/0009-icons-as-constants.md)).
 - The Material Symbols font is not used. It is large, and its icon names
   show as text until it loads.
 
