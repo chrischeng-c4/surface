@@ -23,6 +23,78 @@ revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
 
 ## Changes after v0.22.0
 
+### Icons as constants
+
+`surface_material_tokens::MaterialSymbol` is no longer an enum. Each symbol is
+an associated constant, so that a browser file holds only the icons that your
+code names ([decision 0009](decisions/0009-icons-as-constants.md)).
+`MaterialSymbol::Add` and the HTML builders compile as before. The HTML is the
+same.
+
+Code that can stop compiling:
+
+- `use MaterialSymbol::Add;` and `use MaterialSymbol::*;`. Write
+  `MaterialSymbol::Add`, or `use surface_material_tokens::MaterialSymbol as S;`
+  and `S::Add`.
+- A cast such as `symbol as usize`, `as u8` or `as i32`. Use `symbol.index()`.
+- A `match` or `matches!` on a symbol in a `const fn` or in the value of a
+  `const` (error E0658). Compare `symbol.index()` with constants such as
+  `const ADD: usize = MaterialSymbol::Add.index();`.
+- A `match` or `matches!` on a `&MaterialSymbol`. A constant pattern does not
+  look through a reference, so match the value: `match *symbol`.
+- The same on an `Option<&MaterialSymbol>`: match `found.copied()`.
+- `std::mem::discriminant` of a symbol. The type is not an enum.
+
+Where the size of the file counts, compare `symbol.index()` in your own `match`,
+not the symbols: a pattern such as `MaterialSymbol::Home` brings both paths of
+that icon into your file.
+
+`MaterialSymbol::ALL` and `MaterialSymbol::from_name` still work, and they bring
+the paths of all 109 icons into your file. To pick an icon at run time and keep
+the file small, search a list of your own, as in the decision.
+
+`surface_material::MaterialSymbol`, the type of the canvas components, does not
+change.
+
+### The close button of the FAB menu
+
+While a FAB menu is open, its button is now a close button
+([issue 509](https://github.com/chrischeng-c4/surface/issues/509)): a circle
+with a 20 px icon in `primary`, `secondary` or `tertiary`, by the family of the
+palette. It keeps the size of the closed button. Take the style sheet and the
+script from this revision.
+
+The name of the button does not change any more. A screen reader hears the
+menu name and "expanded", not "Close menu, expanded". The markup of a
+server-open menu has that name too, so render the markup again with this
+revision: a cached server-open menu keeps "Close menu" after it closes. The
+script does not write `aria-label` any more, so markup of your own must have it.
+Markup of your own with one icon and without the spans
+`.sm-fab-menu__icon-open` and `.sm-fab-menu__icon-close` becomes a circle with
+that icon.
+
+There is no option for the old name. An application that wants it writes
+`aria-label` on the toggle itself each time `aria-expanded` changes.
+
+To keep the old look, add these rules outside a cascade layer. The first is for
+the shape. The others give each palette its closed colors; `Primary`,
+`Secondary` and `Tertiary` need none, because their color does not change.
+
+```css
+.sm-fab-menu__toggle[aria-expanded="true"] { --sm-fab-radius: var(--md-sys-shape-corner-large, 16px); --sm-fab-icon-size: 24px; }
+.sm-fab-menu__toggle.sm-fab--primary-container[aria-expanded="true"]:not(:disabled, [aria-disabled="true"]) { --sm-fab-bg: var(--md-sys-color-primary-container); --sm-fab-color: var(--md-sys-color-on-primary-container); }
+.sm-fab-menu__toggle.sm-fab--secondary-container[aria-expanded="true"]:not(:disabled, [aria-disabled="true"]) { --sm-fab-bg: var(--md-sys-color-secondary-container); --sm-fab-color: var(--md-sys-color-on-secondary-container); }
+.sm-fab-menu__toggle.sm-fab--tertiary-container[aria-expanded="true"]:not(:disabled, [aria-disabled="true"]) { --sm-fab-bg: var(--md-sys-color-tertiary-container); --sm-fab-color: var(--md-sys-color-on-tertiary-container); }
+.sm-fab-menu__toggle.sm-fab--surface[aria-expanded="true"]:not(:disabled, [aria-disabled="true"]) { --sm-fab-bg: var(--md-sys-color-surface-container-high); --sm-fab-color: var(--md-sys-color-primary); }
+```
+
+If you set `FabMenuOptions::close_label`, it is no longer read out. The builder
+still takes it, rejects a blank one and writes it to `data-sm-close-label`. A
+test that finds the open button by that name must use the menu name and
+`aria-expanded="true"`.
+
+### Canvas menus
+
 Canvas menus follow Material 3 more closely
 ([issue 511](https://github.com/chrischeng-c4/surface/issues/511)). No public
 name is changed or removed; `View::reverse_row` in `surface-app` is new. What an

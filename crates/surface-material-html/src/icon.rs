@@ -44,33 +44,26 @@ impl IconSource {
     }
 }
 
+/// The icon of a component that draws it outlined only. The path is taken when
+/// the program is compiled, so the page does not hold the filled path of the
+/// symbol. Not for a symbol that mirrors: a path says no direction.
+pub(crate) const fn outlined(path: &'static str) -> IconSource {
+    IconSource::Path(Cow::Borrowed(path))
+}
+
 impl From<MaterialSymbol> for IconSource {
     fn from(symbol: MaterialSymbol) -> Self {
         Self::Symbol(symbol)
     }
 }
 
-/// Whether a symbol has a direction, so that it mirrors in right-to-left. The
-/// list is in `docs/md3-ux-contract.md`, "Mirrored symbols".
+/// Whether an icon mirrors in right-to-left. The symbol says it: a list of
+/// symbols here would bring the data of each one into every page with an icon.
 fn mirrors(source: &IconSource) -> bool {
-    use MaterialSymbol as S;
     matches!(
         source,
         IconSource::Symbol(symbol) | IconSource::SymbolFilled(symbol)
-            if matches!(
-                symbol,
-                S::ArrowBack
-                    | S::ArrowForward
-                    | S::ChevronLeft
-                    | S::ChevronRight
-                    | S::Send
-                    | S::Undo
-                    | S::Redo
-                    | S::OpenInNew
-                    | S::List
-                    | S::Sort
-                    | S::Label
-            )
+            if symbol.mirrors_in_rtl()
     )
 }
 

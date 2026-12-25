@@ -6,6 +6,13 @@ defineSurfaceElements();
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 
+// The state cards are pictures: out of the Tab order. An element of the library
+// sets its own Tab stop when it starts, so call this after it.
+const unstop = (root) => {
+  for (const node of root.querySelectorAll("button, input, a, select, textarea, [tabindex]")) node.tabIndex = -1;
+};
+for (const picture of $$(".stc .stp")) unstop(picture);
+
 // Copy buttons: data-copy names the element with the text.
 for (const button of $$("[data-copy]")) {
   const label = button.querySelector("span");
@@ -173,8 +180,9 @@ if (demo) {
           node.setAttribute(name, node.getAttribute(name).split(" ").map((id) => `${id}-${card.dataset.state}`).join(" "));
         }
       }
+      // Radio inputs with one name outside a form are one group.
+      for (const node of copy.querySelectorAll('input[type="radio"][name]')) node.name += `-${card.dataset.state}`;
       const controls = copy.querySelectorAll("button, input, a, select, textarea, [tabindex]");
-      for (const node of controls) node.tabIndex = -1;
       if (card.dataset.class) controls[0]?.classList.add(card.dataset.class);
       if (card.dataset.value) {
         for (const node of copy.querySelectorAll("input")) {
@@ -182,6 +190,7 @@ if (demo) {
         }
       }
       card.querySelector(".stp").replaceChildren(copy);
+      unstop(card.querySelector(".stp"));
       const width = card.querySelector(".stp").firstElementChild.firstElementChild.getBoundingClientRect().width;
       card.style.setProperty("--cw", `${Math.max(190, Math.ceil(width) + 40)}px`);
     }
@@ -192,15 +201,21 @@ if (demo) {
   const fields = "input:not([type=checkbox], [type=radio], [type=hidden], [type=button], [type=submit], [type=reset], [type=file]), textarea";
   const typed = new Map();
   // It also keeps an item that the reader selected, such as a tab, when the
-  // new preview has it and it is not off.
+  // new preview has it and it is not off. Where more than one item can be
+  // selected, it keeps an item that the reader deselected too.
   const selectedIds = () => [...preview.querySelectorAll('[aria-selected="true"][id]')].map((item) => item.id);
   const chosen = new Set();
+  const cleared = new Set();
+  const many = (item) => !!item.closest('[aria-multiselectable="true"]');
   let rendered = preview ? selectedIds() : [];
   const replace = () => {
     for (const item of preview.querySelectorAll("[aria-selected][id]")) {
       const on = item.getAttribute("aria-selected") === "true";
-      if (on === rendered.includes(item.id)) chosen.delete(item.id);
-      else if (on) chosen.add(item.id);
+      if (on === rendered.includes(item.id)) {
+        chosen.delete(item.id);
+        cleared.delete(item.id);
+      } else if (on) chosen.add(item.id);
+      else if (many(item)) cleared.add(item.id);
     }
     for (const field of preview.querySelectorAll(fields)) {
       if (field.value === field.defaultValue) typed.delete(field.id);
@@ -212,6 +227,10 @@ if (demo) {
       const item = preview.querySelector(`#${CSS.escape(id)}`);
       // The component selects it itself, as for a click of the reader.
       if (item?.getAttribute("aria-selected") === "false" && !item.matches(':disabled, [aria-disabled="true"]')) item.click();
+    }
+    for (const id of cleared) {
+      const item = preview.querySelector(`#${CSS.escape(id)}`);
+      if (item?.getAttribute("aria-selected") === "true" && many(item) && !item.matches(':disabled, [aria-disabled="true"]')) item.click();
     }
     for (const field of preview.querySelectorAll(fields)) {
       if (!typed.has(field.id)) continue;

@@ -416,6 +416,10 @@ impl<'a, H: Host> FabMenuOptions<'a, H> {
         self
     }
 
+    /// Written to `data-sm-close-label` of the toggle. It is not read out: the
+    /// toggle keeps `accessible_name` while the menu is open, and
+    /// `aria-expanded` says which state it has (issue 509). The builder still
+    /// rejects a blank one.
     pub fn close_label(mut self, label: &'a str) -> Self {
         self.close_label = label;
         self
@@ -552,14 +556,8 @@ pub fn fab_menu<H: Host>(options: FabMenuOptions<'_, H>) -> Option<Node<H>> {
                 options.palette.class_name()
             ),
         )
-        .attr(
-            "aria-label",
-            if options.open {
-                options.close_label.to_owned()
-            } else {
-                options.accessible_name.to_owned()
-            },
-        )
+        // The name stays while the menu is open; `aria-expanded` says so.
+        .attr("aria-label", options.accessible_name.to_owned())
         .attr("aria-haspopup", "menu")
         .flag("aria-expanded", options.open)
         .attr("aria-controls", list_id)

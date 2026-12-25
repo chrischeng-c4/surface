@@ -1,0 +1,3 @@
+/* A card takes the width of its parent: give the previews and the state cards one. */
+#html-preview > .sm-card-host { display: block; width: min(100%, 320px); }
+.stp .sm-card-host { display: block; width: 240px; max-width: 100%; }

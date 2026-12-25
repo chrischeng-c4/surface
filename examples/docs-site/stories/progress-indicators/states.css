@@ -1,0 +1,2 @@
+/* A linear indicator takes the width of its box, and a state card has none. */
+.stp .sm-progress--linear{inline-size:200px}
