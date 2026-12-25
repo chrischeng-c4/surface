@@ -70,6 +70,7 @@ pub struct FabMenuOptions<'a> {
     /// Stable ID of the square anchor. The action uses `{id}-trigger`.
     pub id: &'a str,
     pub open_label: &'a str,
+    /// Kept for callers. The trigger is named `open_label`, open or closed.
     pub close_label: &'a str,
     pub menu_label: &'a str,
     pub presentation: FabMenuPresentation,
@@ -344,12 +345,8 @@ impl MenuContext<'_> {
             .anchor
             .and_then(|anchor| place_fab_menu_trigger(anchor, geometry.side, options.direction));
         let id = format!("{}-trigger", options.id);
-        let label = if open {
-            options.close_label
-        } else {
-            options.open_label
-        };
-        let fab = self.trigger_options(&id, label);
+        // The name stays while the menu is open; the expanded state tells it.
+        let fab = self.trigger_options(&id, options.open_label);
         let closed = fab_colors(self.theme, fab);
         let close = fab_colors(
             self.theme,
