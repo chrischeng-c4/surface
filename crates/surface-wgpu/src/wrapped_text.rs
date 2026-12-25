@@ -1066,6 +1066,28 @@ mod tests {
         assert_eq!(system.shaped_cache_len(), plain);
     }
 
+    /// The widths of the paragraph do not hold for a line that is shaped
+    /// alone, so a cut line is checked and cut again.
+    #[test]
+    fn a_cut_line_that_shapes_wider_than_its_paragraph_is_cut_again() {
+        let mut system = TextSystem::default();
+        let spaced = TextStyle {
+            letter_spacing: 2.,
+            ..style()
+        };
+        let width = 128.48;
+        let buffer = system.wrapped_buffer(
+            "שלום abc עולם 123 def",
+            &spaced,
+            TextWrap::words().max_lines(2),
+            Some(width),
+            None,
+        );
+        let widths: Vec<_> = buffer.layout_runs().map(|run| run.line_w).collect();
+        assert_eq!(widths.len(), 2);
+        assert!(widths.iter().all(|w| *w <= width + 0.5), "{widths:?}");
+    }
+
     /// The shapings that `run` needs.
     fn shapings(system: &mut TextSystem, run: impl FnOnce(&mut TextSystem)) -> u64 {
         let before = system.wrapped_cache.shapings;

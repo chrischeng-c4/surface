@@ -102,12 +102,15 @@ ones. This is a known limit.
 A node without the option takes the same path as before: it makes no entry in
 the cache of lines.
 
-A cut label is shaped twice on its first frame, for one width: the paragraph
-without wrapping, to find the breaks, and the painted lines. Neither can be
-left out: the first gives the widths of the whole text, and the second is what
-is drawn. A layout that also asks for the widest size shapes once more. The
-ellipsis is shaped once for each style. An unchanged frame shapes nothing,
-except for the very long texts below. The alignment does not choose the lines,
+A cut text is shaped twice for one width: the paragraph without wrapping, to
+find the breaks, and the painted lines. Neither can be left out: the first
+gives the widths of the whole text, and the second is what is drawn. Layout
+asks a tab label for its smallest width, its widest and its real width, so a
+tab bar with four cut labels takes 21 shapings on its first frame: 5 for each
+label and one for `...`. Paint adds none, and a second unchanged frame takes
+none, except for the very long texts below. Such a label takes about four
+cache entries, so about 128 labels fill the 512.
+The alignment does not choose the lines,
 so measure and paint share them, and paint only lays them out again. A cut line
 that is still too wide, because shapes change at the cut, is shaped at most
 eight more times, nine in all. No step measures the text again for each
@@ -132,6 +135,14 @@ So `surface-wgpu` makes the lines itself. It shapes the paragraph without
 wrapping, takes the width of each cluster, finds the break points with the
 `unicode-linebreak` crate that cosmic-text already uses, and shapes the lines
 it chose. No function in `third-party/` changes.
+
+### Known limit
+
+With a strong negative letter spacing, paint at the measured width can add a
+line that the box clips. It was seen at -6 at 14 px, not at -0.5, 0, 0.1 or 2,
+and no component uses it. Example: "General Appearance Keyboard shortcuts
+About" with no line limit measures 3 lines and 78 wide at width 81.03, and at
+78 it paints 4.
 
 ## Tabs
 
