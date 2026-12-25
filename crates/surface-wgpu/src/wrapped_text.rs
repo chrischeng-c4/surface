@@ -257,6 +257,10 @@ impl TextSystem {
         boundary[paragraph.len()] = true;
         let mut start = 0;
         let mut end = 0;
+        // Where the last visible character before the current break ends. Each
+        // segment is read once, however many breaks a run of blanks has.
+        let mut shown = 0;
+        let mut read = 0;
         let mut push = |from: usize, to: usize| {
             let kept = paragraph[from..to].trim_end();
             lines.push(Line {
@@ -272,8 +276,12 @@ impl TextSystem {
             if !boundary[at] || (at < paragraph.len() && paragraph[..at].ends_with('\u{ad}')) {
                 continue;
             }
-            let kept = paragraph[..at].trim_end().len().max(start);
-            if end > start && measure(start, kept) > width + SLACK {
+            let segment = paragraph[read..at].trim_end();
+            if !segment.is_empty() {
+                shown = read + segment.len();
+            }
+            read = at;
+            if end > start && measure(start, shown.max(start)) > width + SLACK {
                 if push(start, end) {
                     return;
                 }
@@ -744,5 +752,84 @@ mod tests {
                 "{separator:?}"
             );
         }
+    }
+
+    #[test]
+    fn the_work_grows_with_the_length_of_the_text() {
+        let mut system = TextSystem::default();
+        let wrap = TextWrap::words().max_lines(2);
+        for text in [
+            "w".repeat(20_000),
+            "word ".repeat(4_000),
+            "字".repeat(10_000),
+            format!("a{}b", "\u{3000}".repeat(20_000)),
+            "line\n".repeat(4_000),
+        ] {
+            assert!(texts(&mut system, &text, wrap, 120.).len() <= 2);
+        }
+    }
+
+    #[test]
+    fn letter_spacing_adds_no_gap_after_the_last_cluster_of_a_line() {
+        let mut system = TextSystem::default();
+        for spacing in [0.1, 2., -0.5] {
+            let spaced = TextStyle {
+                letter_spacing: spacing,
+                ..style()
+            };
+            let word = system.measure_text("aaaa", &spaced, None).0;
+            let size = system.wrapped_measure("aaaa bbbb", &spaced, TextWrap::words(), Some(word));
+            assert!(!size.cut, "spacing {spacing}");
+            assert_eq!(size.height, (2. * spaced.line_height_px()).ceil());
+        }
+    }
+
+    #[test]
+    fn a_line_without_letters_keeps_the_direction_of_its_paragraph() {
+        let mut system = TextSystem::default();
+        let width = natural(&mut system, "שלום עולם") + 1.;
+        for (text, wrap, width) in [
+            ("שלום עולם 2024.", TextWrap::words(), width),
+            ("שלום עולם", TextWrap::words().max_lines(1), 1.),
+        ] {
+            let buffer = system.wrapped_buffer(text, &style(), wrap, Some(width), None);
+            assert!(buffer.layout_runs().all(|run| run.rtl), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_tab_is_painted_as_one_space() {
+        let mut system = TextSystem::default();
+        let shown = texts(&mut system, "a\tb\tc", TextWrap::words(), 200.);
+        assert_eq!(shown, ["a b c"]);
+    }
+
+    #[test]
+    fn blanks_at_the_start_do_not_use_up_a_line() {
+        let mut system = TextSystem::default();
+        let width = natural(&mut system, "Appearance") + 1.;
+        let shown = texts(
+            &mut system,
+            "    Appearance settings",
+            TextWrap::words().max_lines(2),
+            width,
+        );
+        assert_eq!(shown, ["Appearance", "settings"]);
+    }
+}
+
+#[cfg(all(test, not(feature = "bundled-fonts")))]
+mod tests_without_fonts {
+    use crate::TextSystem;
+    use surface::{TextStyle, TextWrap};
+
+    #[test]
+    fn each_hard_line_is_one_row_up_to_the_limit() {
+        let mut system = TextSystem::default();
+        let style = TextStyle::new(14.);
+        let wrap = TextWrap::words().max_lines(2);
+        let size = system.wrapped_measure("a\nb\nc", &style, wrap, Some(100.));
+        assert!(size.cut);
+        assert_eq!(size.height, (2. * style.line_height_px()).ceil());
     }
 }

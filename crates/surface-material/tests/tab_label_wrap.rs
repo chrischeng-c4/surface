@@ -214,3 +214,44 @@ fn fit_labels_keeps_its_answer_for_enlarged_text() {
     let fitted = enlarged.fit_labels(&badged, &mut fonts).unwrap();
     assert_eq!(fitted.layout, TabBarLayout::Fixed);
 }
+
+/// `fit_labels` reserves the room that the painted label has, or less.
+#[test]
+fn a_bar_that_fit_labels_keeps_fixed_cuts_no_label() {
+    let labels = ["Schedules", "Appearance", "Messages", "About"];
+    let badged: Vec<_> = items(true, labels)
+        .into_iter()
+        .map(|item| surface_material::BadgedTabItem {
+            item,
+            badge: surface_material::BadgeContent::Hidden,
+        })
+        .collect();
+    let mut fonts = TextSystem::default();
+    let natural: Vec<_> = labels
+        .iter()
+        .map(|label| {
+            let style = surface::TextStyle {
+                font_size: 14.,
+                line_height: Some(LINE),
+                weight: 500,
+                letter_spacing: 0.1,
+                family: Default::default(),
+            };
+            (*label, fonts.measure_text(label, &style, None).0)
+        })
+        .collect();
+    let widest = natural.iter().map(|(_, width)| *width).fold(0., f32::max);
+    for extra in [10., 12., 14., 16., 18.] {
+        let available_width = 4. * (widest + extra);
+        let fitted = TabBarOptions {
+            available_width,
+            ..options()
+        }
+        .fit_labels(&badged, &mut fonts)
+        .unwrap();
+        if fitted.layout == TabBarLayout::Fixed {
+            // Eight at each side of the painted cell.
+            assert!(available_width / 4. - 16. >= widest, "{extra}");
+        }
+    }
+}
