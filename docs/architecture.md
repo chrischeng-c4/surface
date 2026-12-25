@@ -628,6 +628,32 @@ from `CellGrid::text`, still holds the character.
 A `Renderer` keeps the shaped rows of all its grids in one cache, so that an
 unchanged row is not shaped again.
 
+- **How a row is shaped.** A row is one run when its glyphs land on the cell
+  columns. Otherwise it is split, and each part starts at its own column:
+  each ASCII stretch, and each character or emoji cluster that is not ASCII.
+  In a row that is all ASCII, as with a proportional face, each character is
+  a part of its own.
+- **Splitting at once.** With Chinese from a fallback face the whole run is
+  nearly always thrown away, and shaping it cost about 43 % of a new screen
+  with half of the words Chinese. So the renderer first shapes one Han
+  character of the row. When that alone proves that the whole run cannot be
+  kept, the row is split at once, and the shaped character is used in it. The
+  picture does not change. It is proof only when all of this is true; in every
+  other row the whole run is shaped first:
+  - The character is in U+3400–U+4DBF or U+4E00–U+9FFF. Kana, Hangul,
+    full-width forms, punctuation and the other ideograph blocks are not.
+  - Its cell is wide and not italic, and has no combining text. An italic run
+    can change its face because of another character of the row.
+  - It is a word of its own, because words are shaped one at a time: on each
+    side, blanks aside, is another such ideograph or an ASCII letter or digit,
+    also without combining text. On the left the row can also start there.
+  - Something follows it in the row: it is not the last glyph.
+  - The row holds no right-to-left character and no direction control.
+  - Its width differs from two cells by more than twice the tolerance of a
+    column. Then the glyph after it is off its column, wherever it starts.
+
+  A face in which these ideographs are exactly two cells wide keeps the whole
+  run, at the cost of shaping one more character for the row.
 - **What a row holds.** For each run of the row: its text and the positioned
   glyphs, which is all that drawing reads. What only shaping and a new layout
   need is dropped as soon as the row is shaped (`Buffer::discard_shaping` in
