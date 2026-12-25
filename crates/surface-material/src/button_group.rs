@@ -836,7 +836,6 @@ fn overflow_menu<M: Clone>(
                     .disabled(item.disabled)
                     .focus_color(colors.canvas.foreground)
                     .focus_outline_width(3.)
-                    .focus_outline_radius(12.)
                     .styled(
                         Style::row()
                             .padding(12.)
