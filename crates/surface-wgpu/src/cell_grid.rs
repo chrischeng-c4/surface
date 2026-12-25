@@ -29,7 +29,7 @@ use crate::{cell_shapes, TextSystem};
 const COLUMN_TOLERANCE: f32 = 0.25;
 /// The bytes that the cached rows may hold. Over it, the rows that no grid
 /// has drawn for the longest time go.
-const CACHE_LIMIT_BYTES: usize = 32 << 20;
+const CACHE_LIMIT_BYTES: usize = 64 << 20;
 
 /// What one column contributes to the glyphs of its row.
 #[derive(Clone, PartialEq)]
