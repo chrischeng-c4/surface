@@ -71,17 +71,16 @@ with rows of `menu_item`, does not change. Your calls do not change.
 ### Shaped rows of a character grid
 
 `surface-wgpu` keeps the shaped rows of `CellGrid` in a cache of each
-`Renderer`. The cache now has a limit of 32 MiB in place of a limit of 4096
+`Renderer`. The cache now has a limit of 64 MiB in place of a limit of 4096
 rows ([issue 632](https://github.com/chrischeng-c4/surface/issues/632)). A
 cached row is also about four to five times smaller. Your application needs no
 change and cannot set the limit.
 
 A terminal with many tabs can notice this:
 
-- About twelve screens of 200x60 cells with half of the words Chinese fit, or
-  about thirty of 200 columns of ASCII text. With a proportional face as the
-  face of the grid, fewer fit: about five and three screens of 200x60 and
-  250x70.
+- About twenty-four screens of 200x60 cells with half of the words Chinese fit,
+  or about sixty of 200 columns of ASCII text. With a proportional face as the
+  face of the grid, fewer fit: about ten and six screens of 200x60 and 250x70.
 - Rows that no grid has drawn for the longest time go first. A tab that was not
   drawn for a long time is shaped again when it comes back. A new screen of
   200x60 half Chinese can then take more than one frame at 60 Hz. It was
