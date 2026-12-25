@@ -308,18 +308,18 @@ The board is `project/html-behavior.dc.html` on the canvas
 confirmed it on 2026-12-21.
 
 The [shared rules](../md3-ux-contract.md#behavior-and-keyboard-issue-509)
-apply. Today an open toggle swaps its icon and name, and keeps the FAB's shape
-and color: 56 px, corner 16.
+apply. A closed toggle is a FAB (56 px, corner 16); an open one is a close
+button and keeps its name.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
-| Close button | While open, the toggle is a 56 px circle with a 20 px close icon | Compose `ToggleFloatingActionButton`, `FabMenuBaselineTokens` CloseButton; canvas `fab_menu` | Planned |
-| Color while open | Filled color of the palette's family with its `on` color: `primary` for the primary and surface palettes, `secondary` or `tertiary` for the others | Canvas `fab_menu`; Compose `containerColor` | Planned |
-| Motion | Shape and color change with spatial fast; at once under reduced motion | Contract, pillar 1 | Planned |
+| Close button | While open, the toggle is a 56 px circle with a 20 px close icon | Compose `ToggleFloatingActionButton`, `FabMenuBaselineTokens` CloseButton; canvas `fab_menu` | Met |
+| Color while open | Filled color of the palette's family with its `on` color: `primary` for the primary and surface palettes, `secondary` or `tertiary` for the others | Canvas `fab_menu`; Compose `containerColor` | Met |
+| Motion | Shape and color change with spatial fast; at once under reduced motion | Contract, pillar 1 | Met |
 | Without the script | The server writes no `tabindex="-1"` on entries: each enabled entry of a server-open menu is a Tab stop | Pillar 6 | Met |
-| Close button without the script | A server-open menu shows the close button shape; it cannot close | Pillar 6 | Planned |
+| Close button without the script | A server-open menu shows the close button shape; it cannot close | Pillar 6 | Met |
 | With the script | One roving stop; Escape closes and returns focus to the toggle | APG menu button | Met |
-| Forced colors | The circle has an edge; the icon says open or closed | Platform | Planned |
+| Forced colors | The circle has an edge; the icon says open or closed | Platform | Met |
 | Right-to-left | The toggle keeps its side rule; the close icon is symmetric | Surface rule | Met |
 
 No builder option changes. The `close_icon` and `close_label` options stay.
@@ -334,9 +334,9 @@ owner confirmed it on 2026-12-25.
 | --- | --- | --- | --- |
 | Place | The close button stays in the box of the closed FAB | Compose `FloatingActionButtonMenu` (top end of the FAB's box); [Material 3 FAB menu specs](https://m3.material.io/components/fab-menu/specs) | Met |
 | Size under density | The close button has the size of the closed FAB: 56, 52 or 48 px. Material 3 says always 56 dp; the FAB density clamp of the contract wins, so the button does not change size when it opens. A recorded difference | [Density table](../md3-ux-contract.md), "toggle FAB follows FAB clamp" | Met |
-| Style key | The open shape follows `aria-expanded="true"` of the toggle, so a server-open menu and a host that shows the list ([decision 0007](../decisions/0007-host-changes-in-surface-elements.md)) get it too | Surface rule | Planned |
-| Motion | Shape, color and icon size use `--sm-motion-spatial-fast`. Under reduced motion they change at once | Compose `ToggleFloatingActionButton` (one `FastSpatial` progress); contract, pillar 1 | Planned |
-| Accessible name | The name stays `accessible_name` while open; only `aria-expanded` changes. Today both change, which says the state twice ("Close menu, expanded") and drops the name of the menu. `close_label` stays in the builder and in `data-sm-close-label`; no screen reader hears it, see [consuming](../consuming.md#changes-after-v0210) | [APG menu button](https://www.w3.org/WAI/ARIA/apg/patterns/menu-button/) signals the state with `aria-expanded`; Compose sample (one constant label and a state) | Planned |
+| Style key | The open shape follows `aria-expanded="true"` of the toggle, so a server-open menu and a host that shows the list ([decision 0007](../decisions/0007-host-changes-in-surface-elements.md)) get it too | Surface rule | Met |
+| Motion | Shape, color and icon size use `--sm-motion-spatial-fast`. Under reduced motion they change at once | Compose `ToggleFloatingActionButton` (one `FastSpatial` progress); contract, pillar 1 | Met |
+| Accessible name | The name stays `accessible_name` while open; only `aria-expanded` changes. Before item 12 both changed, which said the state twice ("Close menu, expanded") and dropped the name of the menu. `close_label` stays in the builder and in `data-sm-close-label`; no screen reader hears it, see [consuming](../consuming.md#changes-after-v0210) | [APG menu button](https://www.w3.org/WAI/ARIA/apg/patterns/menu-button/) signals the state with `aria-expanded`; Compose sample (one constant label and a state) | Met |
 | Focus on open | The first enabled entry, as today. Material 3 keeps focus on the close button; a `role="menu"` follows APG | [APG menu button](https://www.w3.org/WAI/ARIA/apg/patterns/menu-button/); [Material 3 FAB menu accessibility](https://m3.material.io/components/fab-menu/accessibility) | Met, a recorded difference |
 | Without the script | A closed menu cannot be opened and a server-open one cannot be closed, as [pillar 6](../md3-ux-contract.md#pillar-6-progressive-enhancement--strict-csp-safety-html-track) says for every closed menu. A server-open menu shows the close button shape. Item 12 does not change what works | Contract, pillar 6 | Met |
 
