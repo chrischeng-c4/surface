@@ -103,9 +103,18 @@ Code that can stop compiling:
 - `use MaterialSymbol::Add;` and `use MaterialSymbol::*;`. Write
   `MaterialSymbol::Add`, or `use surface_material_tokens::MaterialSymbol as S;`
   and `S::Add`.
-- `symbol as usize`. Use `symbol.index()`.
+- A cast such as `symbol as usize`, `as u8` or `as i32`. Use `symbol.index()`.
+- A `match` or `matches!` on a symbol in a `const fn` or in the value of a
+  `const` (error E0658). Compare `symbol.index()` with constants such as
+  `const ADD: usize = MaterialSymbol::Add.index();`.
 - A `match` or `matches!` on a `&MaterialSymbol`. A constant pattern does not
   look through a reference, so match the value: `match *symbol`.
+- The same on an `Option<&MaterialSymbol>`: match `found.copied()`.
+- `std::mem::discriminant` of a symbol. The type is not an enum.
+
+Where the size of the file counts, compare `symbol.index()` in your own `match`,
+not the symbols: a pattern such as `MaterialSymbol::Home` brings both paths of
+that icon into your file.
 
 `MaterialSymbol::ALL` and `MaterialSymbol::from_name` still work, and they bring
 the paths of all 109 icons into your file. To pick an icon at run time and keep
