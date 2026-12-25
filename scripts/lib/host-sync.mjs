@@ -554,7 +554,7 @@ export const hostSyncTasks = ({ task, js, MODALS, drawerMarkup }) => {
     await setup(tab, bar(button("one")) + `<div class="page">${split}${fab}</div>`);
     await run(tab, `$("one").focus(); $("sp-list").hidden = false; $("fm-list").hidden = false`);
     const STATE = `[$("sp").matches(".sm-split-button--open"), $("sp-trigger").getAttribute("aria-expanded"), $("fm").matches(".sm-fab-menu--open"), $("fm-trigger").getAttribute("aria-expanded"), $("fm-trigger").getAttribute("aria-label"), !document.querySelector(".sm-fab-menu__icon-close").hidden, ${FOCUS}].join()`;
-    await is("split button and FAB menu shown", STATE, "true,true,true,true,Close,true,one");
+    await is("split button and FAB menu shown", STATE, "true,true,true,true,Create,true,one");
     await run(tab, `$("sp-list").hidden = true; $("fm-list").hidden = true`);
     await is("split button and FAB menu hidden", STATE, "false,false,false,false,Create,false,one");
   });

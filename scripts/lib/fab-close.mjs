@@ -1,0 +1,68 @@
+// Issue 509, item 12: the button of an open FAB menu is a close button. It
+// keeps its name; `aria-expanded` and the look say that the menu is open. The
+// colors of each palette are in the computed style check, family `fab-close`.
+import { sleep } from "./cdp.mjs";
+
+const TOGGLE = `document.querySelector("[data-sm-fab-toggle]")`;
+/** Name, expanded, corner, icon size, width and height of the toggle. */
+const STATE = `(() => { const b = ${TOGGLE}, r = b.getBoundingClientRect(), i = b.querySelector("span:not([hidden]) > svg"); return [b.getAttribute("aria-label"), b.getAttribute("aria-expanded"), getComputedStyle(b).borderTopLeftRadius, getComputedStyle(i).width, r.width, r.height].join(); })()`;
+const CLOSED = "Create,false,16px,24px,56,56";
+const OPEN = "Create,true,28px,20px,56,56";
+const PLACE = `(({ x, y }) => [x, y].join())(${TOGGLE}.getBoundingClientRect())`;
+/** The running transitions of the shape, the color and the icon. */
+const MOVING = `[...new Set(${TOGGLE}.getAnimations({ subtree: true }).map((a) => a.transitionProperty).filter((p) => ["border-top-left-radius", "background-color", "width"].includes(p)))].sort().join(" ")`;
+
+export const fabCloseChecks = async ({ check, family, loadPlain, loadScripted, send, evaluate, press, clickOn }) => {
+  const reader = (name) => async (expected, script = STATE) => {
+    await sleep(30);
+    const got = await evaluate(script);
+    check(`509 FAB close: ${name}`, got === expected, got === expected ? "" : `got "${got}", expected "${expected}"`);
+  };
+  const motion = (value) =>
+    send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value }] });
+  // The states are read at their end.
+  await motion("reduce");
+
+  await loadPlain(family["fab-menu-closed"]);
+  await reader("closed without the script")(CLOSED);
+  await loadPlain(family["fab-menu"]);
+  await reader("open by the server, without the script")(OPEN);
+
+  await loadScripted(family["fab-menu-closed"]);
+  await reader("closed")(CLOSED);
+  const place = await evaluate(PLACE);
+  await clickOn("[data-sm-fab-toggle]");
+  await reader("opened by a click")(OPEN);
+  await reader("the close button is where the FAB was")(place, PLACE);
+  await clickOn("[data-sm-fab-toggle]");
+  await reader("closed by a click")(CLOSED);
+  await evaluate(`${TOGGLE}.focus(); true`);
+  await press("ArrowDown");
+  await reader("opened by a key")(OPEN);
+  await press("Escape");
+  await reader("closed by Escape")(CLOSED);
+
+  await loadScripted(family["fab-menu"]);
+  await reader("open by the server")(OPEN);
+  await clickOn("[data-sm-fab-toggle]");
+  await reader("open by the server, closed by a click")(CLOSED);
+
+  // Decision 0007: the application shows or hides the list.
+  await loadScripted(family["fab-menu-closed"]);
+  await evaluate(`document.querySelector('[role="menu"]').hidden = false; true`);
+  await reader("shown by the application")(OPEN);
+  await evaluate(`document.querySelector('[role="menu"]').hidden = true; true`);
+  await reader("hidden by the application")(CLOSED);
+
+  for (const [value, expected, name] of [
+    ["no-preference", "background-color border-top-left-radius width", "shape, color and icon move"],
+    ["reduce", "", "reduced motion changes them at once"],
+  ]) {
+    await motion(value);
+    await loadScripted(family["fab-menu-closed"]);
+    await evaluate(`${TOGGLE}.click(); getComputedStyle(${TOGGLE}).borderTopLeftRadius; true`);
+    const got = await evaluate(MOVING);
+    check(`509 FAB close: ${name}`, got === expected, got === expected ? "" : `got "${got}", expected "${expected}"`);
+  }
+  await send("Emulation.setEmulatedMedia", { features: [] });
+};

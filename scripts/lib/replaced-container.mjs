@@ -27,7 +27,7 @@ const elements = [
   ["list-options", "#ls", [], focus("ls-2"), ["ArrowDown", "Home", "Enter"], STOPS, "ls-2:1 ls-4:1 ls-1:1 ls-1:1"],
   ["menu-closed", "#mn", ["[role=menu]", "[data-sm-menu-trigger]", "#mn-trigger"], focus("mn-trigger"), ["ArrowDown", "End", "Home", "Escape"], STOPS, "mn-trigger:1 mn-1:2 mn-3:2 mn-1:2 mn-trigger:1"],
   ["split-button-closed", "#sp", ["[role=menu]", "[data-sm-split-trigger]"], focus("sp-trailing"), ["ArrowDown", "End", "Escape"], STOPS, "sp-trailing:2 sp-1:3 sp-3:3 sp-trailing:2"],
-  ["fab-menu-closed", "#fm", ["[role=menu]", "[data-sm-fab-toggle]"], `host.querySelector("[data-sm-fab-toggle]").focus()`, ["ArrowDown", "End", "Escape"], `host.querySelector("[data-sm-fab-toggle]").getAttribute("aria-label")`, "toggle:Create fm-1:Close menu fm-3:Close menu toggle:Create"],
+  ["fab-menu-closed", "#fm", ["[role=menu]", "[data-sm-fab-toggle]"], `host.querySelector("[data-sm-fab-toggle]").focus()`, ["ArrowDown", "End", "Escape"], `host.querySelector("[data-sm-fab-toggle]").getAttribute("aria-label") + host.querySelector("[data-sm-fab-toggle]").getAttribute("aria-expanded")`, "toggle:Createfalse fm-1:Createtrue fm-3:Createtrue toggle:Createfalse"],
   ["segmented-single", "#sg", [], focus("sg-2"), ["ArrowRight", "Home"], STOPS, "sg-2:1 sg-4:1 sg-1:1"],
   ["segmented-multi", "#sm", [], focus("sm-2"), ["ArrowRight", "Home"], STOPS, "sm-2:1 sm-4:1 sm-1:1"],
   ["button-group", "#bg", [], focus("bg-2"), ["ArrowRight", "Home"], STOPS, "bg-2:1 bg-3:1 bg-1:1"],
@@ -219,7 +219,7 @@ export const replacedContainerChecks = async ({ check, js, css, send, evaluate, 
   await load("fab-menu-closed");
   await evaluate(`host.querySelector("[data-sm-fab-toggle]").click(); swap("[data-sm-fab-toggle]"); true`);
   await sleep(20);
-  is("fab-menu: a new toggle has the name and icon of the open menu", await evaluate(`host.querySelector("[data-sm-fab-toggle]").getAttribute("aria-label") + host.querySelector(".sm-fab-menu__icon-close").hidden`), "Close menufalse");
+  is("fab-menu: a new toggle has the state and icon of the open menu", await evaluate(`host.querySelector("[data-sm-fab-toggle]").getAttribute("aria-label") + host.querySelector("[data-sm-fab-toggle]").getAttribute("aria-expanded") + host.querySelector(".sm-fab-menu__icon-close").hidden`), "Createtruefalse");
   await load("search");
   await evaluate(`host.querySelector(".sm-search__input").focus(); true`);
   await press("ArrowDown");
