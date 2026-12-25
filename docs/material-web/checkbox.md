@@ -88,5 +88,5 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
 | Right-to-left | Box before the label, from the right | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
-| Forced colors | Checked and mixed use `Highlight`, disabled uses `GrayText` | Platform | Met |
+| Forced colors | Checked and mixed use `Highlight`, disabled uses `GrayText`, also a disabled mixed box without the script | Platform | Met |
 | Error, forced colors | The box looks like the normal box; the error text carries the state | Platform | Stays: the system palette has no error color |

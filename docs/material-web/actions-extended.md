@@ -142,6 +142,7 @@ apply.
 - Builder: `button_group<H: Host>(options: ButtonGroupOptions<'_, H>) -> Option<Node<H>>`
 - Host wrapper: `<surface-button-group class="sm-button-group-host">`
 - `ButtonGroupKind`: `Standard` (spaced expressive row, default) or `Connected` (shared inner corners that morph on selection)
+- A selected item of a connected group has full corners. This holds also for a link and for a group without selection, which have no `aria-pressed`. While pressed it has the pressed corner.
 - `ButtonGroupSelection`: `None` (commands), `Single`, or `Multiple`
 
 ### `ButtonGroupOptions<'a, H>`

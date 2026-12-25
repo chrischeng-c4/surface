@@ -90,6 +90,26 @@ bubble has weight 400 and letter spacing 0.5, where `LabelLarge` has 500 and
 `app_bar::ACTION_GAP` is the space between the 48 px touch targets of the
 actions, not between the 40 px buttons. The HTML app bar looks as before.
 
+### States that did not show
+
+Three states of the HTML components are now shown
+([issue 642](https://github.com/chrischeng-c4/surface/issues/642)). A rule of a
+style, or of the mixed state, won over the rule of the state. Take the style
+sheet from this revision. The markup and the script do not change.
+
+| Place | Before | Now |
+| --- | --- | --- |
+| Selected row of a segmented list | The fill and the 8 px corner of the other rows | `secondary-container`, corner 16, as in the other list styles |
+| Selected item of a connected button group, when it is a link or the group has no selection | Corner 8 where two items meet | Full corners |
+| Disabled mixed checkbox in forced colors, without the script | `Highlight` | `GrayText` |
+
+The rules `.sm-list--segmented .sm-list__item` and
+`.sm-button-group--connected .sm-button-group__item` now have the specificity of
+one class (the style class is inside `:where()`). If your own rules are outside
+a layer, or in a layer after `surface-material`, they win as before. A rule of
+yours inside the layer `surface-material` with the specificity of one class now
+competes with these two by source order.
+
 ### The close button of the FAB menu
 
 While a FAB menu is open, its button is now a close button
