@@ -962,6 +962,53 @@ fn node_depth(dom: &MicroDom, mut id: NodeId) -> usize {
     depth
 }
 
+/// The focus stroke of a node under a persistent vertical scrollbar ends at the
+/// left edge of the bar, which is painted over the node.
+fn beside_scrollbar(
+    dom: &MicroDom,
+    computed: &ComputedDom,
+    id: NodeId,
+    mut rect: Rect,
+    scrollbars: Option<&crate::ScrollbarPaint>,
+) -> Rect {
+    let Some(scrollbars) = scrollbars else {
+        return rect;
+    };
+    // A fixed node is painted above the areas around it.
+    if dom
+        .get(id)
+        .is_ok_and(|node| node.style().position == crate::Position::Fixed)
+    {
+        return rect;
+    }
+    let mut current = dom.get(id).ok().and_then(|node| node.parent());
+    while let Some(scroller) = current {
+        let Ok(node) = dom.get(scroller) else {
+            break;
+        };
+        let painted = node.has_persistent_scrollbar()
+            && scrollbars
+                .bars
+                .get(&scroller)
+                .is_some_and(|entry| entry.alpha > 0);
+        if let Some(bar) = painted
+            .then(|| crate::scrollbar_layout(dom, computed, scroller, scrollbars.metrics))
+            .flatten()
+            .and_then(|layout| layout.vertical)
+        {
+            let left = bar.track.x;
+            if left > rect.x && left < rect.x + rect.width {
+                rect.width = left - rect.x;
+            }
+        }
+        if node.style().position == crate::Position::Fixed {
+            break;
+        }
+        current = node.parent();
+    }
+    rect
+}
+
 /// Schedule each active scroller to paint right after its last non-fixed
 /// descendant in `computed.paint_order` (`emit_at = last_index + 1`), ordered
 /// innermost-first when multiple scrollers end at the same index.
@@ -1423,7 +1470,7 @@ fn compile_into<Op: CompileOp>(
                 Outline::from_corners(Corners::all(radius).resolve(g.bounds.width, g.bounds.height))
             });
             FocusPaint {
-                rect: g.bounds,
+                rect: beside_scrollbar(dom, computed, *id, g.bounds, options.scrollbars),
                 clip: g.clip,
                 color,
                 stroke: (corners.is_some() || width.is_some() || radius.is_some())

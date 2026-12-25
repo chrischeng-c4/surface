@@ -413,6 +413,13 @@ impl<M> View<M> {
         self.without_interaction(None)
     }
 
+    /// Lay out the root row of this view from right to left, for builders that
+    /// wrap views made elsewhere. See [`Node::reverse_row`].
+    pub fn reverse_row(mut self) -> Self {
+        self.node = self.node.reverse_row();
+        self
+    }
+
     /// Report whether the part that this button or menu item shows is open.
     /// It is no menu popup. Other roles get no state.
     pub fn disclosure_expanded(mut self, expanded: bool) -> Self {

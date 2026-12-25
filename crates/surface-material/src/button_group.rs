@@ -1,7 +1,7 @@
 //! Standard and connected Material 3 Expressive button groups.
 
 use surface::{
-    Align, Color, Corners, FillContour, Insets, Length, Node, Rect, Role, Style, TextStyle,
+    Align, Color, Corners, Edges, FillContour, Insets, Length, Node, Rect, Role, Style, TextStyle,
 };
 use surface_app::{CursorStyle, Roving, SystemContrastColors, View};
 
@@ -786,14 +786,12 @@ fn overflow_menu<M: Clone>(
     let mut style = Style::column()
         .width(Length::Px(width))
         .height(Length::Px(height))
-        .padding(8.)
+        .padding_edges(Edges::new(0., 8., 0., 8.))
         .corners(shape::EXTRA_SMALL)
         .clip(true)
-        .background(
-            system.map_or(theme.colors.surface_container_high, |colors| {
-                colors.canvas.background
-            }),
-        )
+        .background(system.map_or(theme.colors.surface_container, |colors| {
+            colors.canvas.background
+        }))
         .fixed(Insets {
             left: Length::Px(x),
             top: Length::Px(y),
@@ -837,6 +835,7 @@ fn overflow_menu<M: Clone>(
                     .id(item.id)
                     .disabled(item.disabled)
                     .focus_color(colors.canvas.foreground)
+                    .focus_outline_width(3.)
                     .styled(
                         Style::row()
                             .padding(12.)
@@ -851,7 +850,7 @@ fn overflow_menu<M: Clone>(
                     .styled(
                         Style::column()
                             .foreground(ink)
-                            .with_text_style(TextStyle::new(14.)),
+                            .with_text_style(typography::LABEL_LARGE),
                     );
                 View::new(row)
                     .children([View::new(label).without_interaction(None)])

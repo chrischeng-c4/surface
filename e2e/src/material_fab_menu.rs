@@ -17,7 +17,6 @@ const PANEL: &str = "fab-menu-demo-menu";
 const LIST: &str = "fab-menu-demo-list";
 const OUTSIDE: &str = "fab-menu-demo-outside";
 const OPENER_NAME: &str = "開啟新增項目選單";
-const CLOSER_NAME: &str = "關閉動作選單";
 const MENU_NAME: &str = "動作選單";
 const LABELS: [&str; 6] = [
     "筆記",
@@ -888,7 +887,7 @@ async fn floating_interaction(env: &Env, tab: &Tab) -> Result<Value> {
     trigger_focus(env, tab, "floating").await?;
     open_key(tab, TRIGGER).await?;
     floating_pill_press(env, tab).await?;
-    let close_ax = accessibility(tab, "button", CLOSER_NAME).await?;
+    let close_ax = accessibility(tab, "button", OPENER_NAME).await?;
     check_eq!(
         ax_property(&close_ax, "expanded"),
         Some(&json!(true)),

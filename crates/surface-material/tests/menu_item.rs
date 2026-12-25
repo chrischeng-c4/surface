@@ -95,8 +95,8 @@ fn item_is_48_high_and_fills_the_menu_width() {
     for id in ["a", "b", "c"] {
         assert_eq!(bounds(&r, id).height, 48., "item {id}");
     }
-    // The menu has 8 dp padding on each side.
-    assert_eq!(bounds(&r, "a").width, bounds(&r, "menu").width - 16.);
+    // The menu has 8 dp padding above and below only (issue 511).
+    assert_eq!(bounds(&r, "a").width, bounds(&r, "menu").width);
 }
 
 #[test]
@@ -148,7 +148,10 @@ fn text_colors_use_tokens_in_both_themes() {
         );
         assert_eq!(
             text_foreground(&r, "c", "Paste"),
-            theme.outline,
+            {
+                let Color(red, green, blue, _) = theme.colors.on_surface;
+                Color(red, green, blue, 97)
+            },
             "disabled label dark={dark}"
         );
         assert_eq!(

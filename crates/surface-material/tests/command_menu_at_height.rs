@@ -3,8 +3,8 @@
 
 use surface::{Color, DisplayList, Length, Node, PaintOp, Rect, Role, Style, TextSpan, TextStyle};
 use surface_app::{
-    AnimationFrame, AnimationUpdate, Application, EditKey, Event, Runtime, ScrollbarVisibility,
-    View,
+    AnimationFrame, AnimationUpdate, Application, EditKey, Event, Key, KeyPress, Modifiers,
+    Runtime, ScrollbarVisibility, View,
 };
 use surface_material::{
     shape::LayoutDirection, CommandMenuEntry, CommandMenuItem, CommandMenuMeasurement,
@@ -535,4 +535,111 @@ fn a_menu_that_does_not_scroll_is_not_laid_out_again_in_later_frames() {
     }
     println!("text measurements in frames 1 to 3: {counts:?}");
     assert_eq!(&counts[1..], [0, 0], "frames 2 and 3 measure nothing");
+}
+
+/// The persistent scrollbar is drawn over the right side of a row. The focus
+/// ring ends beside it (issue 511).
+#[test]
+fn the_focus_ring_of_a_row_ends_beside_the_scrollbar() {
+    for direction in [LayoutDirection::LeftToRight, LayoutDirection::RightToLeft] {
+        let (mut runtime, mut text, _) = start(App {
+            window: LOW,
+            direction,
+            ..App::new(LONG)
+        });
+        runtime
+            .dispatch(Event::Edit {
+                key: EditKey::Down,
+                extend: false,
+                by_word: false,
+            })
+            .unwrap();
+        frame(&mut runtime, &mut text);
+        let list = frame(&mut runtime, &mut text);
+        let row = bounds(&runtime, runtime.focused().unwrap());
+        let bar_left = scrollbar(&list)[0].x;
+        let ring = list
+            .ops
+            .iter()
+            .find_map(|op| match op {
+                PaintOp::Stroke {
+                    rect, width: 3., ..
+                }
+                | PaintOp::ShapeStroke {
+                    rect, width: 3., ..
+                } => Some(*rect),
+                _ => None,
+            })
+            .expect("a focus ring");
+        assert_eq!(ring.x, row.x, "{direction:?}");
+        assert_eq!(ring.x + ring.width, bar_left, "{direction:?}");
+    }
+}
+
+fn press(runtime: &mut Runtime<App>, text: &mut TextSystem, key: EditKey) {
+    runtime
+        .dispatch(Event::Edit {
+            key,
+            extend: false,
+            by_word: false,
+        })
+        .unwrap();
+    frame(runtime, text);
+    frame(runtime, text);
+}
+
+fn focused_row_is_inside(runtime: &Runtime<App>, what: &str) {
+    let focused = runtime.focused().expect("a focused row");
+    assert_inside(bounds(runtime, focused), bounds(runtime, "menu"), what);
+}
+
+/// Left by issue 601: each way to move the focus brings a hidden row into view.
+#[test]
+fn arrows_home_and_typeahead_bring_a_hidden_row_into_view() {
+    let (mut runtime, mut text, _) = start(App {
+        form: Form::Typeahead,
+        window: LOW,
+        ..App::new(LONG)
+    });
+    for _ in 1..LONG.len() {
+        press(&mut runtime, &mut text, EditKey::Down);
+        focused_row_is_inside(&runtime, "after Down");
+    }
+    assert_eq!(runtime.focused(), Some("close"));
+    press(&mut runtime, &mut text, EditKey::Home);
+    assert_eq!(runtime.focused(), Some("settings"));
+    focused_row_is_inside(&runtime, "after Home");
+    runtime
+        .key(&KeyPress::new(
+            Key::Character("c".into()),
+            Modifiers::default(),
+        ))
+        .unwrap();
+    frame(&mut runtime, &mut text);
+    frame(&mut runtime, &mut text);
+    assert_eq!(runtime.focused(), Some("close"));
+    focused_row_is_inside(&runtime, "after typing");
+}
+
+/// Left by issue 601: a window that becomes lower or higher while the menu is
+/// scrolled.
+#[test]
+fn a_scrolled_menu_follows_a_new_window_size() {
+    let (mut runtime, mut text, _) = start(App {
+        window: LOW,
+        ..App::new(LONG)
+    });
+    press(&mut runtime, &mut text, EditKey::End);
+    for (window, scrolls) in [(WINDOW, false), (LOW, true)] {
+        runtime.set_viewport(window.0, window.1).unwrap();
+        runtime.render(window.0, window.1, &mut text).unwrap();
+        let list = runtime.render(window.0, window.1, &mut text).unwrap();
+        let menu = bounds(&runtime, "menu");
+        if !scrolls {
+            // The menu keeps the window of its options.
+            assert!(menu.height <= LOW.1, "{menu:?}");
+        }
+        assert_eq!(scrollbar(&list).len(), 2, "{window:?}");
+        focused_row_is_inside(&runtime, "after a new size");
+    }
 }

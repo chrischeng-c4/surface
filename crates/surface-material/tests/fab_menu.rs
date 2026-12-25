@@ -324,7 +324,9 @@ fn native_sizes_palettes_and_anchor_are_exact_for_two_through_six_actions() {
                     near(next.y - (prior.y + prior.height), 4.);
                 }
                 assert_eq!(a.focused(), Some(TRIGGER));
-                assert_eq!(a.dom().by_role_name(Role::Button, CLOSE_LABEL).len(), 1);
+                // The name stays while the menu is open (issue 511).
+                assert_eq!(a.dom().by_role_name(Role::Button, OPEN_LABEL).len(), 1);
+                assert!(a.dom().by_role_name(Role::Button, CLOSE_LABEL).is_empty());
                 assert_eq!(node(&a, TRIGGER).expanded_state(), Some(true));
                 assert!(!node(&a, TRIGGER).has_menu_popup());
                 assert_eq!(node(&a, "fab-menu-trigger-face").style().background, solid);

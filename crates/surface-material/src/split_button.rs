@@ -1,7 +1,8 @@
 //! The Material 3 Expressive split button and its optional command menu.
 
-use surface::{Align, Color, Corners, Insets, Length, Node, Rect, Role, Style, TextStyle};
+use surface::{Align, Color, Corners, Edges, Insets, Length, Node, Rect, Role, Style, TextStyle};
 use surface_app::{CursorStyle, Key, Roving, SystemContrastColors, View};
+use surface_material_tokens::components::state::{FOCUS_ALPHA, HOVER_ALPHA, PRESSED_ALPHA};
 
 use crate::{
     motion::STATE_CHANGE,
@@ -894,7 +895,7 @@ pub(super) fn anchored_menu<'a, M>(
             .styled(
                 Style::column()
                     .width(Length::Percent(1.))
-                    .padding(MENU_PADDING),
+                    .padding_edges(Edges::new(0., MENU_PADDING, 0., MENU_PADDING)),
             ),
     )
     .children(
@@ -935,7 +936,7 @@ fn menu_style(theme: &Theme, rect: Rect) -> Style {
             ..Insets::default()
         })
         .clip(true)
-        .background(theme.colors.surface_container_high)
+        .background(theme.colors.surface_container)
         .corners(shape::EXTRA_SMALL);
     style.z_index = 1001;
     style
@@ -961,12 +962,20 @@ fn menu_item<M>(
     };
     let mut style = Style::row()
         .width(Length::Percent(1.))
-        .padding(8.)
+        .padding_edges(Edges::new(12., 8., 12., 8.))
         .gap(12.)
         .align(Align::Center)
         .state_layer(ink);
     style.min_height = TOUCH;
-    let icon = item.icon.as_ref().map(|icon| icon_view(icon, 24., ink));
+    let icon_ink = if colors.is_none() && !item.disabled {
+        theme.colors.on_surface_variant
+    } else {
+        ink
+    };
+    let icon = item
+        .icon
+        .as_ref()
+        .map(|icon| icon_view(icon, 24., icon_ink));
     let label = View::new(
         Node::new(Role::Text, item.label)
             .text(item.label)
@@ -981,15 +990,16 @@ fn menu_item<M>(
         .id(item.id)
         .disabled(item.disabled)
         .styled(style);
-    let node = if options.web_fab {
-        node.keyboard_focus_only()
-            .focus_color(colors.map_or(theme.colors.secondary, |c| c.canvas.foreground))
-            .state_layer_alphas(20, 26, 26)
-            .press_ripple(None)
-    } else if let Some(c) = colors {
-        node.focus_color(c.canvas.foreground)
-    } else {
+    let node = node
+        .focus_color(colors.map_or(theme.colors.secondary, |c| c.canvas.foreground))
+        .focus_outline_width(3.)
+        .state_layer_alphas(HOVER_ALPHA, FOCUS_ALPHA, PRESSED_ALPHA)
+        .keyboard_focus_only()
+        .mouse_hover_only();
+    let node = if item.disabled {
         node
+    } else {
+        node.press_ripple(None)
     };
     let control = View::new(directed(node, direction))
         .children(
