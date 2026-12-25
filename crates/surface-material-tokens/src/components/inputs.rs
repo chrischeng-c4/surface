@@ -129,6 +129,10 @@ pub mod slider {
     pub const VALUE_INDICATOR_MIN_WIDTH: f32 = 48.;
     pub const VALUE_INDICATOR_CORNER_RADIUS: f32 = shape::RADIUS_FULL_CSS;
 
+    /// The type role of the value bubble, for its size and line height (14/20).
+    /// The bubble has weight 400 and letter spacing 0.5, not the role's 500 and
+    /// 0.1: the token table of Google's spec page gives these. Compose's token
+    /// file names Label Large as a whole, but no code of Google draws it.
     pub const VALUE_TYPE_ROLE: TypeRole = TypeRole::LabelLarge;
 }
 

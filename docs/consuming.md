@@ -35,11 +35,11 @@ What an existing page shows:
 | --- | --- | --- |
 | Small extended FAB, between icon and label | 12 | 8. Medium and large stay 12 and 16 |
 | Date picker, weekday names | Body Small size (12), weight 500 | Body Large (16/24), weight 400 |
-| Slider, value bubble | Label Medium (12) | Label Large (14/20), weight 500, letter spacing 0.1 |
+| Slider, value bubble | Label Medium (12) | 14/20, weight 400, letter spacing 0.5 |
 | Navigation rail, between destinations | 12 | 4 |
 
 So the row of weekday names is higher, the bubble text is larger, and a
-navigation rail is 8 px shorter for each destination after the first.
+navigation rail list is 8 px shorter for each destination after the first.
 
 There is no custom property for one of these values alone. To keep an old look,
 add your own rule. The rules of the style sheet are in the cascade layer
@@ -82,6 +82,10 @@ number in your code.
 | `slider::VALUE_TYPE_ROLE` | `LabelMedium` | `LabelLarge` |
 | `nav_rail::ITEM_GAP` | 12 | 4 |
 | `app_bar::ACTION_GAP` | 4 | 0 |
+
+`slider::VALUE_TYPE_ROLE` gives the size and line height of the bubble only. The
+bubble has weight 400 and letter spacing 0.5, where `LabelLarge` has 500 and
+0.1. Code that draws this text from the role has to set these two itself.
 
 `app_bar::ACTION_GAP` is the space between the 48 px touch targets of the
 actions, not between the 40 px buttons. The HTML app bar looks as before.

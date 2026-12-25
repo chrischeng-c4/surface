@@ -6046,8 +6046,10 @@
     font-family: var(--md-sys-typescale-label-large-font);
     font-size: var(--md-sys-typescale-label-large-size);
     line-height: var(--md-sys-typescale-label-large-line-height);
-    letter-spacing: var(--md-sys-typescale-label-large-tracking);
-    font-weight: var(--md-sys-typescale-label-large-weight);
+    /* Not the weight and tracking of Label Large: the token table of
+       Google's spec page has these for the bubble. */
+    letter-spacing: 0.5px;
+    font-weight: 400;
     opacity: 0;
     pointer-events: none;
     transition: opacity var(--sm-motion-effects-fast, 100ms linear);
