@@ -1665,6 +1665,7 @@ mod tests {
             "中文 かな 한글 ＡＢ x",
             "abc 中  文  42",
             "龜 x 中👍 y",
+            "㐀㐁 abc",
         ] {
             let grid = one_row(wide_row(line), family.clone());
             let (before, now, _) = before_and_now(&mut text, &grid);
@@ -1734,10 +1735,10 @@ mod tests {
         }
     }
 
-    /// The face of `terminal_text` with an advance of half an em, so that the
-    /// bundled Han characters are exactly two cells wide.
+    /// The face of `terminal_text` with an advance of `thousandths` of an em.
+    /// With 500 the bundled Han characters are exactly two cells wide.
     #[cfg(feature = "bundled-fonts")]
-    fn half_em_text() -> (TextSystem, FontFamily) {
+    fn advance_text(thousandths: u32) -> (TextSystem, FontFamily) {
         let mut bytes = mono_font();
         let count = u16::from_be_bytes([bytes[4], bytes[5]]) as usize;
         let records: Vec<usize> = (0..count).map(|i| 12 + 16 * i).collect();
@@ -1758,7 +1759,8 @@ mod tests {
         let hmtx = table(&bytes, b"hmtx");
         for glyph in 0..metrics {
             let at = hmtx + 4 * glyph;
-            bytes[at..at + 2].copy_from_slice(&(units / 2).to_be_bytes());
+            bytes[at..at + 2]
+                .copy_from_slice(&((u32::from(units) * thousandths / 1000) as u16).to_be_bytes());
         }
         for record in &records {
             if [b"GPOS", b"GSUB", b"kern"]
@@ -1776,12 +1778,66 @@ mod tests {
     #[cfg(feature = "bundled-fonts")]
     #[test]
     fn a_face_with_han_of_two_cells_keeps_the_whole_run() {
-        let (mut text, family) = half_em_text();
+        let (mut text, family) = advance_text(500);
         for line in ["中文 abc 中文", "中 a", "cargo 中文 build"] {
             let grid = one_row(wide_row(line), family.clone());
             let (before, now, segments) = before_and_now(&mut text, &grid);
             assert_eq!((before, segments), (1, 1), "{line}");
-            assert!(now <= 2, "the character and the whole run: {line}");
+            assert_eq!(now, 2, "the character and the whole run: {line}");
         }
+    }
+
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn a_han_character_within_the_tolerance_keeps_the_whole_run() {
+        // Two cells are 0.2 pixels wider than the character, so what follows
+        // it is still on its column.
+        let (mut text, family) = advance_text(505);
+        let grid = one_row(wide_row("ab 中 cd"), family);
+        let (_, cell) = metrics(&mut text, &grid);
+        let off = 2. * cell.width - 20.;
+        assert!(off > 0.1 && off < COLUMN_TOLERANCE, "{off}");
+        let (before, now, segments) = before_and_now(&mut text, &grid);
+        assert_eq!((before, now, segments), (1, 2, 1));
+    }
+
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn a_character_that_may_reorder_stops_the_split_at_once_wherever_it_is() {
+        let (_, family) = terminal_text();
+        let row = |cells| inks(&one_row(cells, family.clone()), 0);
+        assert_eq!(probe_at(&row(wide_row("中 ab x"))), Some(0));
+        // The first and the last character of each range.
+        for c in [
+            '\u{590}',
+            '\u{8FF}',
+            '\u{200E}',
+            '\u{200F}',
+            '\u{202A}',
+            '\u{202E}',
+            '\u{2066}',
+            '\u{2069}',
+            '\u{FB1D}',
+            '\u{FDFF}',
+            '\u{FE70}',
+            '\u{FEFF}',
+            '\u{10800}',
+            '\u{10FFF}',
+            '\u{1E800}',
+            '\u{1EFFF}',
+        ] {
+            let alone = wide_row(&format!("中 ab {c}"));
+            assert_eq!(probe_at(&row(alone)), None, "{c:?}");
+            let mut combined = wide_row("中 ab x");
+            combined[6] = combined[6].clone().with_extra(c.to_string());
+            assert_eq!(probe_at(&row(combined)), None, "{c:?} as combining text");
+        }
+    }
+
+    #[test]
+    fn a_character_that_is_not_drawn_proves_nothing() {
+        let (mut text, _) = terminal_text();
+        let empty = Buffer::new(&mut text.fonts, glyphon::Metrics::new(20., 25.));
+        assert!(!misses_two_cells(&empty, 12.));
     }
 }

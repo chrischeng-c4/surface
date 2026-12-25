@@ -631,6 +631,8 @@ unchanged row is not shaped again.
 - **How a row is shaped.** A row is one run when its glyphs land on the cell
   columns. Otherwise it is split, and each part starts at its own column:
   each ASCII stretch, and each character or emoji cluster that is not ASCII.
+  In a row that is all ASCII, as with a proportional face, each character is
+  a part of its own.
 - **Splitting at once.** With Chinese from a fallback face the whole run is
   nearly always thrown away, and shaping it cost about 43 % of a new screen
   with half of the words Chinese. So the renderer first shapes one Han
