@@ -257,8 +257,9 @@ see [button](button.md#options).
     </ul>
     <button type="button" class="sm-fab sm-fab--standard sm-fab--primary-container sm-fab-menu__toggle"
             aria-label="Create" aria-haspopup="menu" aria-expanded="false" aria-controls="create-fab-list"
-            data-sm-fab-toggle>
-      <svg class="sm-fab__icon" aria-hidden="true" focusable="false"><path d="..."/></svg>
+            data-sm-fab-toggle="true" data-sm-open-label="Create" data-sm-close-label="Close menu">
+      <span class="sm-fab-menu__icon-open"><svg class="sm-fab__icon" aria-hidden="true" focusable="false"><path d="..."/></svg></span>
+      <span class="sm-fab-menu__icon-close" hidden><svg class="sm-fab__icon" aria-hidden="true" focusable="false"><path d="..."/></svg></span>
     </button>
   </div>
 </surface-fab-menu>
@@ -319,6 +320,26 @@ and color: 56 px, corner 16.
 | Right-to-left | The toggle keeps its side rule; the close icon is symmetric | Surface rule | Met |
 
 No builder option changes. The `close_icon` and `close_label` options stay.
+
+#### Close button, details (item 12)
+
+The board `project/fab-menu-close-509.dc.html` on the same canvas draws the
+close button with the builder's markup and this repository's style sheet. It
+waits for the owner. The rows marked Proposed need an answer first.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Place | The close button stays in the box of the closed FAB | Compose `FloatingActionButtonMenu` (top end of the FAB's box); [Material 3 FAB menu specs](https://m3.material.io/components/fab-menu/specs) | Met |
+| Size under density | The close button has the size of the closed FAB: 56, 52 or 48 px. Material 3 says always 56 dp; the FAB density clamp of the contract wins, so the button does not change size when it opens | [Density table](../md3-ux-contract.md), "toggle FAB follows FAB clamp" | Proposed |
+| Style key | The open shape follows `aria-expanded="true"` of the toggle, so a server-open menu and a host that shows the list ([decision 0007](../decisions/0007-host-changes-in-surface-elements.md)) get it too | Surface rule | Planned |
+| Motion | Shape, color and icon size use `--sm-motion-spatial-fast`. Under reduced motion they change at once | Compose `ToggleFloatingActionButton` (one `FastSpatial` progress); contract, pillar 1 | Planned |
+| Accessible name | The name stays `accessible_name` while open; only `aria-expanded` changes. Today both change, which says the state twice ("Close menu, expanded") and drops the name of the menu. `close_label` stays in the builder and is no longer the name | [APG menu button](https://www.w3.org/WAI/ARIA/apg/patterns/menu-button/) signals the state with `aria-expanded`; Compose sample (one constant label and a state) | Proposed |
+| Focus on open | The first enabled entry, as today. Material 3 keeps focus on the close button; a `role="menu"` follows APG | [APG menu button](https://www.w3.org/WAI/ARIA/apg/patterns/menu-button/); [Material 3 FAB menu accessibility](https://m3.material.io/components/fab-menu/accessibility) | Met, a recorded difference |
+| Without the script | A closed menu cannot be opened and a server-open one cannot be closed, as [pillar 6](../md3-ux-contract.md#pillar-6-progressive-enhancement--strict-csp-safety-html-track) says for every closed menu. Item 12 does not change it | Contract, pillar 6 | Met |
+
+Not part of item 12: the entries stay `primary-container` in every palette,
+use Label Large and elevation level 2. Compose uses Title Medium and level 0,
+and Material 3 has a color set for each family.
 
 ## CSS & CSP
 
