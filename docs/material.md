@@ -331,7 +331,7 @@ does not change application state.
 | `menu_at` / `menu_item` | Point popup placed by `place_menu_at_point` inside the runtime viewport (`surface_app::view_viewport`, or `MenuAtOptions::with_viewport`) with automatic edge flip (`Below ↔ Above`, `Trailing ↔ Leading`), vertical keyboard navigation, `Home`/`End`, 500 ms typeahead on `MenuItem` rows (kept per menu ID across rebuilds), disabled skip, density scaling, and dismiss with focus restore |
 | `menu_item_with` | Menu item with optional leading glyph, trailing text, selected and disabled state |
 | `select` | Exposed Dropdown Menu (`Outlined` / `Filled`) anchored via `place_menu` with automatic edge flip, 500 ms typeahead (`select_with_typeahead`), `ArrowUp`/`ArrowDown`/`Escape` focus restore, and density support (Phase 3B, 40-family parity) |
-| `banner` | MD3 Banner with `BannerSeverity` (`Info`, `Success`, `Warning`, `Error`), leading icon, multi-line message, 1–2 action buttons, optional dismiss, Expressive Spatial expand transition, and density support (Phase 3B, 40-family parity) |
+| `banner` | MD3 Banner with `BannerSeverity` (`Info`, `Success`, `Warning`, `Error`), leading icon, multi-line message, 1–2 action buttons, optional dismiss, press corner morph on the actions, and density support (Phase 3B, 40-family parity) |
 | `data_table` | MD3 DataTable with Density `0..-3`, sortable column headers (`aria-sort`), select-all (`Mixed` indeterminate) and row selection checkboxes, right-aligned numeric cells, and keyboard row navigation (Phase 3B, 40-family parity) |
 | `divider` | One-pixel semantic separator |
 | `decorative_divider` / `decorative_divider_with_weight` | Full, leading-inset, middle-inset and vertical Material lines. Regular is 1 dp. Heavy is 8 dp. Both use `outline_variant`. |
@@ -2898,6 +2898,36 @@ exercise the nested menu, then use Escape to return to the trigger.
 [WAI menu keyboard guidance](https://www.w3.org/WAI/ARIA/apg/patterns/menubar/) ·
 [W3C system colors](https://www.w3.org/TR/css-color-4/#css-system-colors)
 
+### Material rules (issue 511)
+
+Canvas menus. The boards are on the canvas
+[Surface Design](https://claude.ai/artifact/9KWLe6EAppxzNHexgVgeTZ), page
+"Changes by issue". The owner has not confirmed them yet.
+Source names: **Compose** and `…Tokens` are files in androidx commit
+[`2a557f0e`](https://github.com/androidx/androidx/tree/2a557f0e20dbad3033b81022a291279effeead1d/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3),
+**material-web** is commit
+[`86a9ab8b`](https://github.com/material-components/material-web/tree/86a9ab8b346eb38c333f1fa81d870ef52587fc12/tokens),
+**MDC** is material-components-android commit
+[`66c334b7`](https://github.com/material-components/material-components-android/tree/66c334b7946dabf33adfe1a2b7cad6bcaa4ea3ad).
+A rule marked "planned" is not met by the code yet. "Recorded" is a difference
+that stays.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Container | `menu_at`, the split button menu (also the web FAB menu) and the button group overflow menu use Surface Container, as the command menu and select do. The Expressive vertical menus keep Surface Container Low or Tertiary Container | `MenuTokens`, material-web, MDC. `StandardMenuTokens` says Surface Container Low for the grouped Expressive form, which Surface has as vertical menus | Planned |
+| Disabled item | Label, icons and trailing text are On Surface at 38 %. No state layer | `StandardMenuTokens`, `ListTokens` | Planned |
+| State layers | Hover 8 %, focus 10 %, pressed 10 % of the label color, with a press ripple, in `menu_item`, `menu_item_with` and the split button menu | material-web `md-comp-menu` | Planned |
+| Focus ring | Secondary, 3 dp, inside the row. Today the split button menu draws it in a fixed dark color, which a dark theme almost hides | `SegmentedMenuTokens`, material-web | Planned |
+| Row width | Rows reach both sides of the menu. The 8 dp space is above and below only | Compose `Menu.kt` | Planned |
+| Right-to-left | `menu_at` mirrors the icon, label and trailing text of its rows | Material 3 bidirectionality | Planned |
+| Leading icons | On Surface Variant, also in the split button and web FAB menus | `ListTokens` | Planned |
+| Trailing text | Label Medium, as HTML and the recorded menu spec value. Compose's baseline item code uses Label Large | [Menu specs](https://m3.material.io/components/menus/specs), as recorded for [HTML](material-web/menu.md) | Planned |
+| Focus in a menu that scrolls | The focus ring ends at the left edge of the persistent scrollbar | Surface rule | Planned |
+| Height, padding, icons | 48 dp rows, 12 dp side padding, 24 dp icons | Compose `Menu.kt` | Met |
+| Label role | Label Large in `menu_at`, Body Large in the command, split button and select menus. Compose and material-web disagree | Compose `Menu.kt`, material-web `md-comp-list` | Recorded |
+| Vertical detail menu trailing text | Label Large. The pinned token files now say Label Small; Compose's code does not use them | [Audit](stitch-md3/menus.md) | Recorded |
+| Open motion | The command menu fades and widens from 80 %. Compose scales both directions. `menu_at` and select do not animate | Compose `Menu.kt` | Recorded |
+
 ## Dividers
 
 Use `Theme::decorative_divider` to separate adjacent content with a 1 dp
@@ -3074,6 +3104,32 @@ The size, color and elevation come from the [pinned tokens](https://github.com/m
 Vertical touch movement that begins in sheet content scrolls the body while the heading, panel and modal scrim stay in place. A normal release keeps the new content offset. Cancellation restores the offset from the start of that contact. Horizontal movement toward the logical dismiss edge can still close the sheet. Browser touch evidence uses Chrome emulation; physical-device touch and spoken VoiceOver were not tested.
 
 [Exact Side Sheets verification](https://github.com/chrischeng-c4/surface-old/tree/fadea28428d4717f9421d858c0da8ea9a126fd16/docs/evidence/md3/side-sheets-v01110-local)
+### Material rules (issue 511)
+
+Canvas side sheets, compared on 2026-12-25 with MDC's side sheet tokens, styles
+and behavior and with Compose's `SheetSideTokens` and `ScrimTokens`. The code
+needs no change. Nothing was rendered for this comparison.
+Source names: **Compose** and `…Tokens` are files in androidx commit
+[`2a557f0e`](https://github.com/androidx/androidx/tree/2a557f0e20dbad3033b81022a291279effeead1d/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3),
+**material-web** is commit
+[`86a9ab8b`](https://github.com/material-components/material-web/tree/86a9ab8b346eb38c333f1fa81d870ef52587fc12/tokens),
+**MDC** is material-components-android commit
+[`66c334b7`](https://github.com/material-components/material-components-android/tree/66c334b7946dabf33adfe1a2b7cad6bcaa4ea3ad).
+A rule marked "planned" is not met by the code yet. "Recorded" is a difference
+that stays.
+
+| Part | Rule | State |
+| --- | --- | --- |
+| Width and margin | 256 dp; a detached sheet keeps 16 dp | Met |
+| Shape, color, elevation | As the MDC docked, detached, modal and standard styles. The corners on the docked edge are square | Met |
+| Scrim | 32 % | Met |
+| Motion and drag | 275 ms emphasized; the MDC release rules | Met |
+| Fling threshold | 500 logical px/s. MDC counts physical pixels | Recorded |
+| Right-to-left | Mirrored | Met |
+| Divider, back button, bottom actions | Optional parts of the anatomy. Not offered | Recorded |
+| Predictive back | Not offered | Recorded |
+| 400 dp maximum width | Only in the [recorded audit](stitch-md3/side-sheets.md). The canvas has no width option | Recorded |
+
 ## Motion
 
 `surface_material::motion` holds the Material 3 motion tokens, copied from
@@ -3333,13 +3389,15 @@ present a prominent, non-blocking inline message with optional actions (for
 example, Hangar's Auto-Ask notice or workspace error strip).
 
 - **`BannerSeverity`**: `Info` (default), `Success`, `Warning`, `Error` —
-  selects semantic container/content role colors, default `MaterialSymbol`
-  leading icon, and polite (`status`) vs assertive (`alert`) announcement.
+  selects semantic container/content role colors and the default
+  `MaterialSymbol` leading icon. The message is a polite status at every
+  severity today. Planned (issue 511): an `Error` banner is announced
+  assertively.
 - **Layout & actions**: Optional title, wrapping multi-line message, 1–2
   trailing action buttons, and optional dismiss control. Single-line height
   scales with `Density` (`52 dp` at `0` down to `36 dp` at `-3`).
-- **Motion**: Expand/collapse uses `MotionScheme::Expressive` Spatial Default
-  (`380 / 0.8`) and settles immediately under Reduce Motion.
+- **Motion**: The banner appears and disappears at once. Its action buttons
+  morph their corners on press with the theme Fast Spatial spring.
 
 ## Data table
 
@@ -3363,8 +3421,8 @@ Use `Theme::select` (Phase 3B, `crates/surface-material/src/select.rs`) for a
 single-choice exposed dropdown menu aligned with `surface-material-html::select`.
 
 - **Appearance & density**: Supports `SelectAppearance::Outlined` (default)
-  and `Filled`, optional leading icon, placeholder, supporting/error text, and
-  disabled state. Face height scales with `Density` (`56 → 40 dp`); popup rows
+  and `Filled`, placeholder, supporting/error text, and
+  disabled state. The canvas select has no leading icon. Face height scales with `Density` (`56 → 40 dp`); popup rows
   follow `menus` (`48 → 32 dp`).
 - **Popup & keyboard UX**: Anchors its option list through `place_menu` with
   automatic `Below ↔ Above` and `Trailing ↔ Leading` viewport edge flipping,
@@ -3373,6 +3431,36 @@ single-choice exposed dropdown menu aligned with `surface-material-html::select`
   **500 ms typeahead** kept across rebuilds, respects
   Escape layer isolation inside dialogs/sheets, and restores focus to the
   select trigger on selection or `Escape`.
+
+### Material rules (issue 511)
+
+Canvas select. Compose draws it with `OutlinedAutocompleteTokens` and
+`FilledAutocompleteTokens`.
+Source names: **Compose** and `…Tokens` are files in androidx commit
+[`2a557f0e`](https://github.com/androidx/androidx/tree/2a557f0e20dbad3033b81022a291279effeead1d/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3),
+**material-web** is commit
+[`86a9ab8b`](https://github.com/material-components/material-web/tree/86a9ab8b346eb38c333f1fa81d870ef52587fc12/tokens),
+**MDC** is material-components-android commit
+[`66c334b7`](https://github.com/material-components/material-components-android/tree/66c334b7946dabf33adfe1a2b7cad6bcaa4ea3ad).
+A rule marked "planned" is not met by the code yet. "Recorded" is a difference
+that stays.
+
+| Part | Rule | Source | State |
+| --- | --- | --- | --- |
+| Outlined label | A floating label sits on the outline, in a notch, as in the outlined text field | [Text field specs](https://m3.material.io/components/text-fields/specs) | Planned |
+| Empty field | With no value and no placeholder, the label rests inside the field in Body Large | material-web, Compose | Planned |
+| Focused closed field | A 3 dp Primary outline after keyboard or pointer focus, with no focus tint. An error field uses Error. The label keeps its color | material-web says 3 dp, Compose 2 dp; 3 dp is the canvas text field | Planned |
+| Hover | The outline is On Surface. An error field turns the outline and the arrow On Error Container. The label keeps its color | `OutlinedAutocompleteTokens` | Planned |
+| Filled appearance | A bottom line only: 1 dp, 3 dp when open or focused, 38 % when disabled | `FilledAutocompleteTokens`; 3 dp as the canvas filled field | Planned |
+| Open field | No pressed tint stays on the field | Compose | Planned |
+| Spacing | Arrow 12 dp from the edge, supporting text 16 dp, option sides 16 dp | `ExposedDropdownMenu.kt`, material-web | Planned |
+| Popup width | As wide as the field, at least the menu width | Compose `ExposedDropdownMenu` | Planned |
+| Selected option | The check is at the end side, so all labels line up | Surface choice | Planned |
+| Dense rows | 36 dp at density -3 (today 40) | [UX contract](md3-ux-contract.md) | Planned |
+| Supporting text | It is the description of the combobox | [WAI combobox](https://www.w3.org/WAI/ARIA/apg/patterns/combobox/) | Planned |
+| Forced colors | The popup has an edge. `Theme::from_forced_colors` makes the popup and the page the same color. An edge and GrayText need an additive builder that takes `DisplayContrast` | Surface rule | Planned |
+| Leading icon | The canvas select has none; the HTML select has one | | Recorded |
+| Arrow while open | On Surface Variant | Compose; material-web says Primary | Recorded |
 
 ## Planned: batch A of #523
 
@@ -3422,6 +3510,28 @@ and headless captures in light and dark that are compared with the boards. One
 test shows that `pagination` sits below `data_table` with the same density and
 direction. Each component gets its record in
 [`material-coverage.json`](material-coverage.json).
+
+## Small canvas differences (issue 511)
+
+The [review of 2026-12-19](md3-review-2026-12-19.md) listed these under "Low".
+Each was checked again on 2026-12-25 against the same pins, by reading code.
+"Planned" is corrected by issue 511 or a part of it. "Recorded" stays.
+
+| Difference | Decision | State |
+| --- | --- | --- |
+| Tab cell side padding is 8 dp, Google 16 | 16 dp | Planned |
+| A fixed tab bar breaks a label inside a word | A label has at most two lines, breaks between words and ends in an ellipsis. `fit_labels` stops counting a broken word as a fit. The ellipsis needs a core text option | Planned |
+| The modal date picker is 524 dp high; six weeks need more | 568 dp, capped by the viewport. By arithmetic, not rendered | Planned |
+| A docked toolbar packs its actions at the start | Actions are spread over the width | Planned |
+| The overflow menu of a button group with system colors uses 14 dp regular text | Label Large | Planned |
+| Button minimum width is 48 dp; Compose 58 | 48, as MDC. material-web says 64 | Recorded |
+| Baseline segmented button changes all corners on press | Surface choice; Compose keeps the shape | Recorded |
+| Baseline navigation bar and rail: the active label is On Surface | As material-web; Compose says Secondary | Recorded |
+| Bottom sheet fling threshold is 500; Compose 125 dp/s | As MDC, also the 56 dp positional threshold | Recorded |
+| Selected switch icon is Primary | As current material-web; Compose uses On Primary Container | Recorded |
+| Plain tooltip is up to 320 dp wide | As the [audit](stitch-md3/tooltips.md) | Recorded |
+| Radio group has no error state | Not a Material radio state; only HTML adds it | Recorded |
+| Carousel settles in 300 ms; app bar color and snap; tooltip springs do not follow the motion scheme | Surface choices | Recorded |
 
 ## Gallery and evidence
 
