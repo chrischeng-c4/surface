@@ -113,6 +113,7 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
+| Weekday names | Body Large ([issue 581](https://github.com/chrischeng-c4/surface/issues/581); it was Body Small at weight 500). In a panel of 288 px at 200% text the seven names stay inside the panel | `DatePickerModalTokens.WeekdaysLabelTextFont` | Met |
 | Right-to-left, grid | The calendar grid mirrors and the arrow keys follow it | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Right-to-left, chevrons | Previous and next month chevrons mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Selected day, forced colors | Selected day: computed `forced-color-adjust: none`, `color: HighlightText`, `background-color: Highlight`; pixels: the glyph pixels differ from the fill | Platform | Met |

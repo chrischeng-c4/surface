@@ -168,6 +168,23 @@ impl PartialEq for MeasuredGroup {
     }
 }
 
+type FixedPlace = dyn Fn((f32, f32), Rect) -> Rect + Send + Sync;
+
+#[derive(Clone)]
+pub(crate) struct FixedPlacement(pub(crate) Arc<FixedPlace>);
+
+impl std::fmt::Debug for FixedPlacement {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("FixedPlacement")
+    }
+}
+
+impl PartialEq for FixedPlacement {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum LayoutError {
     #[error("viewport must be finite and positive")]
@@ -718,14 +735,25 @@ impl LayoutEngine {
             } else {
                 (0., 0., viewport)
             };
-            let (local_y, height) = placement
+            // A fixed node with a placement is placed from its own size.
+            let fixed = match n.fixed_placement() {
+                Some(place) => {
+                    let rect = place((layout.size.width, layout.size.height), viewport);
+                    if !valid_placement(rect) {
+                        return Err(LayoutError::InvalidStyle(id.index()));
+                    }
+                    Some(rect)
+                }
+                None => None,
+            };
+            let placed = fixed.or(placement);
+            let (local_y, height) = placed
                 .map_or((layout.location.y, layout.size.height), |rect| {
                     (rect.y, rect.height)
                 });
-            let (local_x, width) = placement
-                .map_or((layout.location.x, layout.size.width), |rect| {
-                    (rect.x, rect.width)
-                });
+            let (local_x, width) = placed.map_or((layout.location.x, layout.size.width), |rect| {
+                (rect.x, rect.width)
+            });
             let mut bounds = Rect::new(
                 x + local_x + n.horizontal_slide() * width,
                 y + local_y,

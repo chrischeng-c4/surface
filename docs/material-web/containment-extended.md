@@ -262,6 +262,7 @@ Target for [issue 505](https://github.com/chrischeng-c4/surface/issues/505). The
 | Focus ring | 3 around the whole row, also under the pointer | Canvas | Met |
 | Nested rows | The hit area ends at the row; an expanded subtree keeps its own rows | Canvas | Met |
 | Disabled | No part of the row activates | Canvas | Met; guard only |
+| Selected row | In every list style, with single and multiple selection: `secondary-container` with `on-secondary-container`, corner 16. It keeps the corner under the pointer, on focus, pressed and disabled. Under the pointer the fill is the hover layer of an unselected row | Corner: canvas list (`row_corners` in `crates/surface-material/src/list.rs`). Colors: the other HTML list styles | Met |
 
 Markup does not change. The action gets a pseudo element that covers `.sm-list__row`.
 

@@ -24,7 +24,7 @@ pub mod date_picker {
     pub const NAV_BAR_HEIGHT: f32 = 48.;
 
     pub const DAY_TYPE_ROLE: TypeRole = TypeRole::BodyLarge;
-    pub const WEEKDAY_TYPE_ROLE: TypeRole = TypeRole::BodySmall;
+    pub const WEEKDAY_TYPE_ROLE: TypeRole = TypeRole::BodyLarge;
     pub const HEADLINE_TYPE_ROLE: TypeRole = TypeRole::HeadlineLarge;
 }
 

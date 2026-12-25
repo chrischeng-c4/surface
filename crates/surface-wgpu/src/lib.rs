@@ -1,6 +1,8 @@
 //! One ordered wgpu renderer for native GPU surfaces and browser WebGPU.
 mod buffers;
 mod cell_grid;
+#[doc(hidden)]
+pub use cell_grid::cached_grid_rows;
 mod cell_shapes;
 mod opacity;
 mod path;
