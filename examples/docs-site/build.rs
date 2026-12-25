@@ -184,11 +184,11 @@ fn story_code(
             .collect();
         for builder in found {
             let form = format!("Form::{:?}", krate.form);
-            if !any && calls(base, &builder.name) {
+            if calls(base, &builder.name) {
                 any = true;
                 if krate.form == Form::Html {
                     let css = code::style(&builder.file);
-                    if root.join(&css).is_file() {
+                    if root.join(&css).is_file() && !styles.contains(&css) {
                         styles.push(css);
                     }
                 }

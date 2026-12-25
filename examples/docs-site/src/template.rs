@@ -588,7 +588,22 @@ mod page {
             }
             out = next;
         }
-        out
+        // Radio inputs with one name outside a form are one group.
+        let mut parts = out.split("<input ");
+        let mut named = parts.next().unwrap_or_default().to_owned();
+        for part in parts {
+            let end = part.find('>').expect("a closed tag");
+            let mut tag = part[..end].to_owned();
+            if tag.contains("type=\"radio\"") {
+                if let Some(at) = tag.find("name=\"") {
+                    let from = at + "name=\"".len();
+                    let to = from + tag[from..].find('"').expect("a closing quote");
+                    tag.insert_str(to, &format!("-{suffix}"));
+                }
+            }
+            write!(named, "<input {tag}{}", &part[end..]).unwrap();
+        }
+        named
     }
 
     /// The markup of a state card: its IDs do not repeat the live ones, and
