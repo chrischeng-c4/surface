@@ -596,9 +596,11 @@ start their own headless Chrome. When one of them gets `SIGINT`, `SIGTERM` or
 
 1. It closes each browser that it started. A browser that does not end within
    1 second is ended by force.
-2. It waits for the helper processes of that browser, a Node probe 5 seconds at
-   most. They end a moment later, and a file that they still write would bring a
-   removed folder back. Then it removes the temporary profile folder.
+2. It waits for the helper processes of that browser. They end a moment later,
+   and a file that they still write would bring a removed folder back. A Node
+   probe waits for all of them, 5 seconds at most. `surface-e2e` waits only for
+   those that have the profile folder in their command line. Then it removes the
+   temporary profile folder.
 3. It ends with the usual exit code: 130 for `SIGINT`, 143 for `SIGTERM`, 129
    for `SIGHUP`.
 
@@ -608,6 +610,11 @@ process group of their own. A signal can still end one of them while it starts
 (on macOS the group is set only once the program is loaded); then it runs again,
 for 1 second at most. When `ps` does not succeed, `surface-e2e` does not take
 that as "no browser is left": it says that the folder is left.
+
+A signal also stops `surface-e2e` while it waits for `surface-devtools` to end
+(issue 621), and it ends that program by force. A read from the app under test
+over TCP is different: it has a limit of its own, 10 seconds at most, and a
+signal waits for it.
 
 After a hangup the terminal is gone, so each write to it fails. That does not
 stop the steps above. A failed write never changes how a run ends, also not when
@@ -625,8 +632,10 @@ none, but does not remove it. For `bridge-web`, where the `jet-bridge` program
 starts Chrome, `surface-e2e` gives that program its own folder as `TMPDIR`.
 
 A run that is not stopped removes the profile folder too, also when a check
-fails. One exception: a Node probe that breaks off, for example at its own time
-limit, closes its browser but leaves the folder.
+fails. The exception is a Node probe that breaks off after its browser has
+started, at its own time limit or on an error that it does not catch: it sends
+the browser `SIGTERM`, does not wait for its end, and leaves the folder. The
+docs site probe catches the errors of its run and removes the folder.
 
 Not covered:
 
@@ -660,11 +669,15 @@ also close the Chrome that you work in.
 
 | Test | What it shows |
 | --- | --- |
-| `scripts/lib/stopped.test.mjs` | Each probe gets each signal while its browser starts and while it runs. Also a signal inside the launch, a helper process that writes after the end of the browser, and a terminal that closes |
-| `e2e/tests/stopped.rs` | The same for `surface-e2e`, with and without the `jet-bridge` program, a closed output, further signals to the process group, and a `ps` or `kill` that a signal ends or that fails |
+| `scripts/lib/stopped.test.mjs` | Each probe gets each signal while its browser starts and while it runs. Also a signal inside the launch, a helper process that writes after the end of the browser, a terminal that closes, and a launch after the signal or one that breaks off |
+| `e2e/tests/stopped.rs` | The same for `surface-e2e`, with and without the `jet-bridge` program, a closed output, further signals to the process group, a `ps` or `kill` that a signal ends once, a `ps` that it ends each time or that fails, and a `surface-devtools` that does not end |
 
 Both use a stand-in for Chrome, so they need no browser and run in CI.
 `scripts/lib/hangup.py` gives them a real terminal that closes.
+
+The Node tests wait 30 seconds at most for a probe to end. Then they end the
+probe and its browsers by their pids, and the test fails with what took too
+long.
 
 ### Shards in CI
 

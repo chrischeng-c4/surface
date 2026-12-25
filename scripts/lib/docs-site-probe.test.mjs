@@ -42,7 +42,7 @@ const page = ({ loading = "null", navigates = true, failing }) => `{
 const stopsWith = async (options) => {
   const probe = startProbe(dir, "docs-site-probe.mjs", [dir], page(options));
   try {
-    const { code, out } = await probe.done;
+    const { code, out } = await probe.ended("the docs site probe");
     assert.equal(code, 1, out);
     assert.deepEqual(leftovers(probe), []);
     assert.deepEqual(readdirSync(probe.tmp), []);

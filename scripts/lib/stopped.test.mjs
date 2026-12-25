@@ -42,15 +42,13 @@ const SILENT = `{
 const stop = async ([script, args], ready, signals, chrome) => {
   const probe = startProbe(dir, script, args, SILENT, chrome);
   try {
-    let early;
-    probe.done.then((end) => (early = end));
-    await until(`${script} to have its browser`, () => early || ready(probe), 60_000);
-    if (early) assert.fail(`${script} ended with ${early.code}: ${early.out}`);
+    await until(`${script} to have its browser`, () => probe.over() || ready(probe), 60_000);
+    if (probe.over()) assert.fail(`${script} ended with ${probe.over().code}: ${probe.over().out}`);
     for (const signal of signals) {
       probe.program.kill(signal);
       await new Promise((r) => setTimeout(r, 100));
     }
-    const { code, signal, out } = await probe.done;
+    const { code, signal, out } = await probe.ended(`${script} after ${signals.join(" and ")}`);
     if (chrome?.helper) await until("the helper to end", () => probe.lines("helper").length === 1, 60_000);
     assert.deepEqual(leftovers(probe), [], "a browser or its folder is left");
     assert.deepEqual(readdirSync(probe.tmp), []);
@@ -81,7 +79,7 @@ describe("a stopped probe leaves no browser and no folder", { concurrency: 2 }, 
     test(`${signal} before the start of the browser has returned`, async () => {
       const probe = startProbe(dir, "small-assets-probe.mjs", [], SILENT, { atSpawn: signal });
       try {
-        const { code, out } = await probe.done;
+        const { code, out } = await probe.ended(`the probe that got ${signal} in its launch`);
         assert.equal(probe.browsers().length, 1, out);
         assert.deepEqual(leftovers(probe), [], "a browser or its folder is left");
         assert.equal(code, CODES[signal], out);
@@ -97,7 +95,7 @@ describe("a stopped probe leaves no browser and no folder", { concurrency: 2 }, 
       await until("the probe to have its browser", () => probe.lines("asked").length === 1, 60_000);
       const wrote = probe.lines("wrote").length;
       probe.program.stdin.end();
-      const { out } = await probe.done;
+      const { out } = await probe.ended("the probe after its terminal closed");
       assert.deepEqual(leftovers(probe), [], "a browser or its folder is left");
       assert.match(out, /\nended with 129\n$/);
       // The browser takes a second to end, so there were writes that failed.
@@ -110,7 +108,7 @@ describe("a stopped probe leaves no browser and no folder", { concurrency: 2 }, 
   test("a browser that cannot start leaves no folder", async () => {
     const probe = startProbe(dir, "small-assets-probe.mjs", [], SILENT, { env: { CHROME: join(dir, "no-chrome") } });
     try {
-      const { code, out } = await probe.done;
+      const { code, out } = await probe.ended("the probe without a browser");
       assert.equal(code, 1, out);
       assert.match(out, /ENOENT/);
       assert.deepEqual(readdirSync(probe.tmp), []);
@@ -118,6 +116,77 @@ describe("a stopped probe leaves no browser and no folder", { concurrency: 2 }, 
       probe.clean();
     }
   });
+
+  /** A probe of this test: it has one browser, waits for an answer, and then does `body`. */
+  const ownProbe = (name, body) => {
+    const path = join(dir, name);
+    writeFileSync(
+      path,
+      `import { appendFileSync } from "node:fs";
+import { launch } from ${JSON.stringify(new URL("cdp.mjs", import.meta.url).href)};
+const log = (line) => appendFileSync(process.env.STAND_IN_LOG, line + "\\n");
+const first = await launch({ name: "surface-first" });
+${body}
+`
+    );
+    return path;
+  };
+  const asked = ({ lines }) => lines("asked").length === 1;
+
+  test("a browser that is launched after the signal does not start", async () => {
+    // The listener of the driver came first, so the probe is stopping here.
+    const script = ownProbe(
+      "launch-after.mjs",
+      `process.on("SIGTERM", () => launch({ name: "surface-second" }));
+await first.evaluate("1");`
+    );
+    // The first browser takes a second to end, so a second one would have started.
+    await stop([script, []], asked, ["SIGTERM"], { stubborn: true });
+  });
+
+  test("a launch that breaks off while the probe stops does not end it early", async () => {
+    // The second browser does not ignore SIGTERM, so it ends long before the
+    // first one. Its connection fails when the signal comes.
+    const script = ownProbe(
+      "launch-breaks.mjs",
+      `process.env.CHROME = ${JSON.stringify(standInChrome(dir))};
+globalThis.WebSocket = class extends EventTarget {
+  constructor() {
+    super();
+    process.once("SIGTERM", () => this.dispatchEvent(new Event("error")));
+    log("connecting");
+  }
+};
+await launch({ name: "surface-second" });`
+    );
+    await stop([script, []], ({ browsers, lines }) => browsers().length === 2 && lines("connecting").length === 1, ["SIGTERM"], { stubborn: true });
+  });
+
+  // A probe that hangs when it is stopped must fail its test, not the CI job.
+  for (const terminal of [false, true]) {
+    test(`a stopped probe that hangs ${terminal ? "in a terminal " : ""}fails within a limit, and its processes end`, async () => {
+      const script = ownProbe(
+        `hangs${terminal ? "-terminal" : ""}.mjs`,
+        `for (const signal of ["SIGHUP", "SIGTERM"]) {
+  process.removeAllListeners(signal);
+  process.on(signal, () => {});
+}
+await first.evaluate("1");`
+      );
+      const probe = startProbe(dir, script, [], SILENT, { terminal });
+      try {
+        await until("the probe to have its browser", () => asked(probe), 60_000);
+        if (terminal) probe.program.stdin.end();
+        else probe.program.kill("SIGTERM");
+        await assert.rejects(probe.ended("the probe that hangs", 2000), /the probe that hangs did not end within 2 s/);
+        const pids = [...probe.lines("probe ").map((line) => Number(line.split(" ")[1])), ...probe.browsers().map(({ pid }) => pid)];
+        assert.equal(pids.length, 2);
+        await until("the probe and its browser to be gone", () => !pids.some(isAlive), 5000);
+      } finally {
+        probe.clean();
+      }
+    });
+  }
 
   test("a browser that the probe did not start stays", async () => {
     const home = join(dir, "other");
