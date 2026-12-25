@@ -1,6 +1,6 @@
 # HTML Card
 
-Status: accepted on 2026-12-12, not built. Read the [shared design](../material-web.md) first.
+Status: accepted on 2026-12-12, built. Read the [shared design](../material-web.md) first.
 
 A card groups content about one subject. The numbers come from
 [`card.rs`](../../crates/surface-material/src/card.rs) and the
@@ -40,12 +40,12 @@ The space between cards belongs to the page. Google uses up to 8 px.
 | `name` | Required | Optional if there is a title | The title names the card |
 | `kind` | Yes | Same | |
 | `title`, `subtitle`, `supporting` | Optional text | Same | |
-| `heading_level` | - | 2 to 6, default 3 | HTML headings need a level |
+| `heading_level` | - | 1 to 6, default 3 | HTML headings need a level |
 | `media` | Optional view | Optional slot | |
 | `body` | Optional view | Optional slot | Not in a press or toggle card |
 | `actions` | List of views | List of slots | |
 | Action | `Press`, `Toggle` | `Link`, `Press`, `Toggle` | A browser has links |
-| `disabled` | Any card | Press and toggle cards only | HTML cannot disable a group |
+| `disabled` | Any card | Link, press and toggle cards only | HTML cannot disable a group |
 | `direction` | Yes | Removed | `dir` on the page |
 | `interaction` | Yes | Removed | CSS finds hover, focus and press. No drag in the first batch |
 | `restore_focus_to` | Yes | Removed | Needs JavaScript |
@@ -197,6 +197,55 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | --- | --- | --- | --- |
 | Right-to-left | Content, actions and the selection mark mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Forced colors | Every card has an edge; the selection mark uses `Highlight`; a disabled card uses `GrayText` | Platform | Met |
+
+## Usage
+
+A card groups content about one subject.
+
+- **Pick the use.** A passive card (no action) holds content and its own
+  controls. `link` opens a URL. `press` does one thing. `toggle` turns one
+  choice on or off.
+- **Name.** Give a `title`, or a `name` for a card without one. A link card
+  always needs a `title`.
+- **Headings.** In passive and link cards the title is a heading. It is `h3` by
+  default. Set `heading_level` to fit the page.
+- **Press and toggle cards** take no `body` and no `actions`. Media in them
+  should be an image with `alt=""`. The builder cannot check what is in a slot.
+- **The server keeps the toggle state.** A click does not change
+  `aria-pressed` by itself. After a submit or a command, the application must
+  render the card again with the new value.
+- **Without JavaScript** a link works, and so does a `Submit` press or toggle
+  card inside a form. A `Command` card needs JavaScript and a host that handles
+  it.
+- **The builder returns None** for a blank ID, an ID with a space, a heading
+  level outside 1 to 6, a card with no title and no name, a link card without a
+  title, a press or toggle card with a body or actions, and a bad `form` ID or
+  `data-*` attribute.
+- **Not supported.** There is no drag, no error state and no `direction`
+  option. `disabled` does nothing on a passive card. The space between cards
+  belongs to the page.
+
+## Accessibility
+
+- **Passive card.** By default it is `role="group"`. Its name is the title, or
+  `name` if you give one. With `CardTag::Article` or `CardTag::Section` it uses
+  that element and no role. The card is not in the Tab order. Its controls are.
+- **Link card.** The link is in the title, and its name is the title, or `name`.
+  A click on the card follows the link, but not a click in the body or the
+  actions area. Enter follows the link. Text under the link area cannot be
+  selected.
+- **Press and toggle card.** The whole card is one native button. Enter and
+  Space activate it. Without `name`, the text inside is its name, so keep it
+  short.
+- **Toggle state.** `aria-pressed` gives the state, and a check mark shows it.
+  Keep the name the same when the state changes.
+- **Disabled.** A press or toggle button gets `disabled`. A link card loses its
+  `href` and gets `aria-disabled="true"`. Neither is in the Tab order. Controls
+  in the body or actions of a disabled link card stay enabled; disable them
+  yourself.
+- **Focus.** Keyboard focus shows a 3 px ring around the whole card.
+- **Forced colors.** Every card keeps an edge. A disabled card uses `GrayText`.
+- **Right-to-left.** Set `dir` on the page. Content and actions follow it.
 
 ## Acceptance
 

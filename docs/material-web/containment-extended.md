@@ -181,8 +181,8 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | `overline`, `supporting_text` | `None` | Optional overline and 1–2 line supporting copy |
 | `leading`, `trailing` | `None` | Optional `H::Slot` (icon, avatar, thumbnail, badge, trailing text, or checkbox/switch) |
 | `action` | `None` | Interactive primary row action |
-| `selected`, `disabled` | `false` | Adds `.sm-list__item--selected` / `--disabled` and `aria-selected` / `aria-disabled` |
-| `expanded`, `children` | `None`, `[]` | Optional inline disclosure subtree (`<details>` fallback or `aria-expanded` button) |
+| `selected`, `disabled` | `false` | Adds `.sm-list__item--selected` / `--disabled` and, in a selectable list, `aria-selected` / `aria-disabled` |
+| `expanded`, `children` | `None`, `[]` | Optional inline disclosure subtree (a native `<details>`) |
 | `data_attrs` | `[]` | Validated `data-*` on `<li>` |
 
 ### `ListOptions<'a, H>`
@@ -193,7 +193,7 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 | `style` | `Standard` | `.sm-list--standard`, `--expressive`, `--segmented` |
 | `selection` | `None` | Uses `role="listbox"` + `role="option"` when selectable; `<ul>` / `<li>` otherwise |
 | `items` | `[]` | Non-empty `Vec<ListItem>` |
-| `dividers` | `false` | Inserts inset dividers between rows |
+| `dividers` | `false` | Inserts full-width dividers between rows |
 | `density` | `None` | Optional `data-sm-density` (1-line 56→36dp, 2-line 72→52dp, 3-line 88→64dp) |
 | `data_attrs` | `[]` | Validated `data-*` on `.sm-list` |
 
@@ -204,6 +204,52 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 
 The roving stop and the keys of this row hold only with the script. Without it,
 Tab reaches each enabled row action and each enabled option.
+
+### Usage
+
+A list shows rows of related content. A row can run an action or be selected.
+
+- **Rows.** Give the list and each row an `id` without spaces, a `label` for
+  the list and a `headline` for each row. The list needs at least one row, and
+  row IDs must differ. If not, `list` returns `None`.
+- **Actions.** Use `Link` to go to a page and `Submit` to send a form. Put the
+  `<form>` around the list, or set `form` on the `SubmitAction`. `Command`
+  needs a host with event handlers; `Plain` cannot build it.
+- **Selection.** Set `selection` to `Single` or `Multiple`, and mark rows with
+  `.selected(true)`. In a `Single` list, mark one row at most; the builder does
+  not check this. Give these rows no action: a row with an action cannot be
+  selected from the keyboard.
+- **The application keeps the choice.** The list has no form name or value.
+  Listen for `change` on the list and read `aria-selected` on the rows.
+- **Icons.** Set the `width` and `height` of a leading or trailing SVG icon.
+  The list CSS does not size it.
+- **Without JavaScript**, links, submit rows and expandable rows work.
+  Selection does not change.
+- **Not supported.** The builder draws no radio or checkbox mark on a selected
+  row; only the fill and shape change. It has no options for media rows, swipe
+  actions or reordering. `Expressive` looks the same as `Standard`.
+
+### Accessibility
+
+- A list without selection is a native `<ul>` with `<li>` rows. `label` is its
+  `aria-label`; it is not visible text.
+- A selectable list has `role="listbox"`, and each row has `role="option"` and
+  `aria-selected`. `Multiple` adds `aria-multiselectable="true"`. Keep other
+  controls out of these rows.
+- Without JavaScript, `Tab` reaches each enabled row action, and each enabled
+  option without an action.
+- With `surface-elements.js`, the row actions and options share one `Tab` stop.
+  `Up`, `Down`, `Home` and `End` move between them. A control in a leading or
+  trailing slot keeps its own stop.
+- `Enter`, `Space` or a click selects an option in a `Single` list, and turns
+  it on or off in a `Multiple` list. There are no range shortcuts and no
+  type-ahead.
+- An expandable row has a native `<summary>` with its own `Tab` stop. In a
+  list without selection, `Enter` or `Space` on it opens or closes the row.
+- With the script, `Right` opens an expandable row and `Left` closes it, when
+  the focus is on its action or option. In right-to-left, the two keys swap.
+- A disabled action is not usable, and a disabled option has `aria-disabled`.
+  A disabled row with no action in a list without selection only looks dimmed.
 
 ### Material rules
 
