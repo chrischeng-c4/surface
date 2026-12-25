@@ -184,7 +184,7 @@ fn gpu_offscreen_cell_grid_drops_old_rows_over_the_limit() {
     pollster::block_on(async {
         let mut renderer = renderer().await;
         // Each "a" is a run of its own in the bundled face, so a row of 200
-        // is more than 100 KB and twenty screens are over the limit.
+        // is more than 100 KB and forty screens are over the limit of 64 MiB.
         let screen = |seed: u32| {
             let cells: Vec<Cell> = (0..200 * 60)
                 .map(|at| {
@@ -206,10 +206,10 @@ fn gpu_offscreen_cell_grid_drops_old_rows_over_the_limit() {
         let rows = draw(&mut renderer, 0);
         assert!(rows > 0);
         assert_eq!(draw(&mut renderer, 0), 0, "drawn from the cache");
-        for seed in 1..=20 {
+        for seed in 1..=40 {
             draw(&mut renderer, seed);
         }
-        assert_eq!(draw(&mut renderer, 20), 0, "the newest screen stays");
+        assert_eq!(draw(&mut renderer, 40), 0, "the newest screen stays");
         assert_eq!(draw(&mut renderer, 0), rows, "the oldest screen is gone");
     });
 }

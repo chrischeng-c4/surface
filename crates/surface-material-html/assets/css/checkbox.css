@@ -221,7 +221,8 @@
     }
 
     .sm-checkbox--disabled .sm-checkbox__input:checked + .sm-checkbox__box,
-    .sm-checkbox--disabled .sm-checkbox__input:indeterminate + .sm-checkbox__box {
+    .sm-checkbox--disabled .sm-checkbox__input:indeterminate + .sm-checkbox__box,
+    .sm-checkbox--disabled.sm-checkbox--indeterminate .sm-checkbox__box {
       border-color: GrayText;
       background-color: GrayText;
     }
