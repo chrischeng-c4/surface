@@ -5,7 +5,8 @@ Date: 2026-12-25
 Issue: #647
 
 A static text node can ask to wrap at word boundaries only, to stop after a
-number of lines, and to end what it cuts with "…". A node that does not ask
+number of lines, and to end what it cuts with an ellipsis. A node that does not
+ask
 is measured and painted as before.
 
 ## Context
@@ -41,18 +42,28 @@ Node::text_wrap(TextWrap::words().max_lines(2)) // and at most two lines
 
 - `TextMeasurer::measure_wrapped` is a new method with a default. It returns
   the size and whether text was cut. The default measures as before, limits
-  the height to the line limit and reports no cut. `TextSystem` overrides it.
-  A measurer of an application that does not override it sizes the box for
-  the limit but cannot report a cut.
-- The layout calls it only for a node with the option.
+  the height to the line limit and reports a cut when the height was limited.
+  So a measurer of an application that does not override it sizes the box for
+  the limit, and `fit_labels` still sees a label that is too long. Only
+  `TextSystem` knows the painted lines.
+- The layout calls it for a node that it measures itself. A component that
+  measures its own children (a measured group) must call it for a child with
+  the option.
 - The paint is a new `ExtendedPaintOp::WrappedText`. `ExtendedPaintOp` is
-  `#[non_exhaustive]`, so no caller breaks. It carries the whole string, the
+  `#[non_exhaustive]`, so no build breaks. It carries the whole string, the
   alignment and the option. The renderer cuts while it shapes.
+- A painter of an application that reads extended ops and has a catch-all arm
+  does not know the new op. Material tab labels use it, so such a painter must
+  learn it. `docs/consuming.md` says so.
 - A width that was cut is reported as the width that was given, so paint does
-  not wrap a second time in a narrower box.
-- The legacy `DisplayList` has no place for the option. It holds the whole
-  string, as it does for alignment.
-- The option is part of the key of the shaped text cache.
+  not wrap a second time in a narrower box. With no given width it is the
+  widest painted line. A child of a row needs a width or
+  `shrink_to_fit_width`, or the row gives it the width of the whole text.
+- The legacy `DisplayList` has no place for the option, as for alignment. It
+  holds the whole string and paints it as before, so a word can break and
+  lines can be clipped in a box that was sized for the option.
+- The option is part of the layout input and of the key of the shaped text
+  cache.
 
 ### What a reader gets
 
@@ -68,17 +79,19 @@ ones. This is a known limit.
 
 | Case | Rule | Why |
 | --- | --- | --- |
-| What a word is | A line breaks only where [UAX #14](https://www.unicode.org/reports/tr14/) allows it, for example at a space or after a hyphen. | It is the standard the shaper already uses. |
-| Chinese, Japanese, Korean | A line may break between characters. It does not start with a closing mark such as "。" or end with an opening one such as "「". | UAX #14, with its default rules. |
+| What a word is | A line breaks only where [UAX #14](https://www.unicode.org/reports/tr14/) allows it in the whole paragraph, for example at a space or after a hyphen. A change of writing direction is not a break. | It is the standard the shaper uses. |
+| Soft hyphen (U+00AD) | No break there. | A break would split the word, and no hyphen would be drawn. |
+| Chinese, Japanese, Korean | A line may break between characters. It does not start with a closing mark such as "。" or end with an opening one such as "「". | UAX #14, with its default rules. Korean words can break too. |
 | Thai and other scripts that need a dictionary | A run without spaces counts as one word and is cut. | There is no dictionary. This is a limit. |
-| A word wider than the box | It gets a line of its own, is cut and ends in "…". It does not continue on the next line. Later words do, up to the line limit. | CSS `text-overflow: ellipsis` works line by line ([CSS Overflow 3](https://www.w3.org/TR/css-overflow-3/#text-overflow)). |
-| Text left after the last line | The last line takes as much of the rest of its paragraph as fits, then "…". | It reads as one line with `text-overflow: ellipsis`, which board item 12 shows. |
+| A word wider than the box | It gets a line of its own, is cut and ends in an ellipsis. It does not continue on the next line. Later words do, up to the line limit. | CSS `text-overflow: ellipsis` works line by line ([CSS Overflow 3](https://www.w3.org/TR/css-overflow-3/#text-overflow)). |
+| Text left after the last line | The last line takes as much of the rest of its paragraph as fits, then the ellipsis. It can end inside a word. | It reads as one line with `text-overflow: ellipsis`, which board item 12 shows. CSS line clamp ends at a word instead; this hides less. |
 | Where a line is cut | Between grapheme clusters only ([UAX #29](https://www.unicode.org/reports/tr29/)), so never inside an emoji or between a letter and its combining mark. | |
-| Spaces before the cut | Removed. Spaces at the end of the text never cause "…". | Nothing that can be seen is lost. |
-| Right-to-left and mixed text | "…" follows the last kept character in reading order and takes the direction of the paragraph, so it is at the end of the reading direction. | |
-| Explicit line breaks | Each one starts a line, and all lines count. The last allowed line ends in "…" only if something visible follows. | |
-| A box narrower than "…" | The line is "…" alone and the node's clip cuts it. It does not wrap. | |
-| The font has no "…" | The shaper takes it from another font. If no font has it, "..." is used. | |
+| Which ellipsis | "…" after a Chinese, Japanese or Korean character, three periods after any other. | The default font is a Traditional Chinese one. Its "…" is one em wide and at half height, which is right for Chinese and wrong after Latin text. |
+| Spaces before the cut | Removed. Spaces and line breaks at the end of the text never cause an ellipsis. | Nothing that can be seen is lost. |
+| Right-to-left and mixed text | Each line keeps the direction of its paragraph. The ellipsis is at the end edge of the line: the left edge of a right-to-left paragraph. | |
+| Explicit line breaks | LF, CR, CR LF, VT, FF, U+0085, U+2028 and U+2029 each start a line, and all lines count. The last allowed line ends in an ellipsis only if something visible follows. | The mandatory breaks of UAX #14. |
+| A line that is too wide after the ellipsis is added | More clusters are removed until it fits. | Shapes can change at the cut, for example in Arabic. |
+| A box narrower than the ellipsis | The line is the ellipsis alone and the node's clip cuts it. It does not wrap. | CSS clips the first character instead. The ellipsis says that there is text. |
 | No font at all | Each hard line is one row, and the line limit applies. | As today. |
 | Text fields | Selection and caret do not change. | |
 
@@ -86,24 +99,31 @@ ones. This is a known limit.
 
 - Text without the option is shaped once, as today, and its cache entries
   stay apart from wrapped ones.
-- Text with the option is laid out once. A line that must be cut is shaped
-  one more time. No step measures the text again for each character.
+- Text with the option is shaped once without wrapping, to find the lines, and
+  once as those lines. Removing clusters to make a cut line fit has a fixed
+  bound. No step measures the text again for each character.
 
-### The shaper
+### How the lines are made
 
-cosmic-text 0.12.1 has `Wrap::Word`, which gives a word that is too wide a
-line of its own and lets it overflow. It has no line limit and no ellipsis.
-`surface-wgpu` adds both after the layout: it finds the lines to cut and
-replaces them. If the local copy needs a new method for that, it is an
-addition only and is listed in `third-party/TEXT-SOURCES.md`.
+cosmic-text 0.12.1 has `Wrap::Word`, but no line limit and no ellipsis. It also
+looks for break points in each run of one direction on its own, so a word can
+be split at a change of direction.
+
+So `surface-wgpu` makes the lines itself. It shapes the paragraph without
+wrapping, takes the width of each cluster, finds the break points with the
+`unicode-linebreak` crate that cosmic-text already uses, and shapes the lines
+it chose. No function in `third-party/` changes.
 
 ## Tabs
 
 - A label has at most two lines, and one line when the tab has an icon.
 - It never breaks inside a word.
-- `TabBar::fit_labels` does not count a cut label as a fit.
+- `TabBar::fit_labels` does not count a cut label as a fit. With an icon that
+  means one line, so a fixed bar turns into a scrollable one sooner.
 - A fixed bar 360 wide cuts long labels sooner than a scrollable one. An
-  application that must show whole labels uses the scrollable layout.
+  application that must show whole labels uses `fit_labels` or the scrollable
+  layout. This matters at large text sizes: a fixed bar with icons at 200%
+  cuts most labels on a phone. The accessible name stays whole.
 
 ## Alternatives
 
