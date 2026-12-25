@@ -914,8 +914,8 @@ mod tests {
             wrap,
             Some(60.),
         );
-        // Only the sample for the metrics and the two ellipsis widths.
-        assert!(system.shaped_cache_len() <= plain + 3);
+        // Only the sample for the metrics.
+        assert!(system.shaped_cache_len() <= plain + 1);
     }
 
     #[test]

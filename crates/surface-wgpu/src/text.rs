@@ -564,12 +564,12 @@ impl TextSystem {
         (family, weight, Style::Normal, CacheKeyFlags::FAKE_ITALIC)
     }
 
-    /// Shape `text` with the size, line height, weight and family of `style`.
     /// Without a face nothing has a width, and nothing may be shaped.
     pub(crate) fn has_font(&self) -> bool {
         self.default_family.is_some()
     }
 
+    /// Shape `text` with the size, line height, weight and family of `style`.
     pub(crate) fn buffer(
         &mut self,
         text: &str,
