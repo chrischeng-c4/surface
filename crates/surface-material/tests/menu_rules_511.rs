@@ -374,3 +374,112 @@ fn a_leading_icon_has_a_24_dp_place_beside_the_label() {
         }
     }
 }
+
+/// A `menu_item` row shows focus only after keyboard or assistive focus, and
+/// hover only for a mouse.
+#[test]
+fn a_row_shows_keyboard_focus_and_mouse_hover_only() {
+    let runtime = ltr(false);
+    for row in ["a", "c"] {
+        let node = node(&runtime, row);
+        assert!(node.uses_keyboard_focus_feedback(), "{row}");
+        assert!(node.requires_mouse_for_hover(), "{row}");
+    }
+}
+
+/// The focus stroke of `target` with a shown bar of `alpha` on `scroller`.
+fn ring_beside(dom: &MicroDom, scroller: NodeId, target: NodeId, alpha: u8) -> Rect {
+    let computed = LayoutEngine::default()
+        .compute(dom, 400., 300., &mut TextSystem::default())
+        .unwrap();
+    let mut scrollbars = ScrollbarPaint::default();
+    scrollbars.bars.insert(
+        scroller,
+        ScrollbarPaintEntry {
+            alpha,
+            ..Default::default()
+        },
+    );
+    DisplayList::compile_with_scrollbars(
+        dom,
+        &computed,
+        Some(target),
+        &Default::default(),
+        InteractionState::default(),
+        &scrollbars,
+    )
+    .ops
+    .iter()
+    .find_map(|op| match op {
+        PaintOp::Stroke { rect, .. } | PaintOp::ShapeStroke { rect, .. } => Some(*rect),
+        _ => None,
+    })
+    .expect("a focus ring")
+}
+
+/// A 200 by 100 scroll area with a persistent bar over content 400 high.
+fn scroll_area() -> (MicroDom, NodeId) {
+    let mut dom = MicroDom::new(Node::new(Role::Window, "Demo"));
+    let area = Node::new(Role::Group, "Area")
+        .id("area")
+        .tab_index(-1)
+        .styled(
+            Style::column()
+                .width(Length::Px(200.))
+                .height(Length::Px(100.))
+                .clip(true),
+        )
+        .persistent_scrollbar();
+    let area = dom.append(dom.root(), area).unwrap();
+    (dom, area)
+}
+
+fn button(width: f32) -> Node {
+    Node::new(Role::Button, "Add")
+        .tab_index(0)
+        .focus_color(Color(0, 0, 0, 255))
+        .focus_outline_width(3.)
+        .styled(
+            Style::column()
+                .width(Length::Px(width))
+                .height(Length::Px(40.))
+                .shrink(0.),
+        )
+}
+
+fn tall() -> Node {
+    Node::new(Role::Group, "").styled(Style::column().height(Length::Px(400.)).shrink(0.))
+}
+
+/// A faded bar is not painted, so it does not cut the ring.
+#[test]
+fn a_faded_scrollbar_does_not_cut_the_focus_ring() {
+    let (mut dom, area) = scroll_area();
+    let target = dom.append(area, button(200.)).unwrap();
+    dom.append(area, tall()).unwrap();
+    assert!(ring_beside(&dom, area, target, 255).width < 200.);
+    assert_eq!(ring_beside(&dom, area, target, 0).width, 200.);
+}
+
+/// A node inside a fixed panel is painted above the bar of a scroll area
+/// around the panel.
+#[test]
+fn a_scrollbar_outside_a_fixed_ancestor_does_not_cut_the_focus_ring() {
+    let (mut dom, area) = scroll_area();
+    let inset = Insets {
+        left: Length::Px(150.),
+        top: Length::Px(10.),
+        right: Length::Auto,
+        bottom: Length::Auto,
+    };
+    let panel = Node::new(Role::Group, "Panel").styled(
+        Style::column()
+            .fixed(inset)
+            .width(Length::Px(80.))
+            .height(Length::Px(40.)),
+    );
+    let panel = dom.append(area, panel).unwrap();
+    let target = dom.append(panel, button(80.)).unwrap();
+    dom.append(area, tall()).unwrap();
+    assert_eq!(ring_beside(&dom, area, target, 255).width, 80.);
+}

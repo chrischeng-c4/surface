@@ -1084,6 +1084,9 @@ fn the_menu_rows_follow_the_menu_rules() {
             );
             assert!(node(&app, "pdf").has_press_ripple());
             assert!(!node(&app, "csv").has_press_ripple());
+            // Focus after keyboard or assistive focus, hover for a mouse.
+            assert!(node(&app, "pdf").uses_keyboard_focus_feedback());
+            assert!(node(&app, "pdf").requires_mouse_for_hover());
             let row = rect(&app, "pdf");
             assert!(paint(&mut app, 16.).ops().iter().any(|op| matches!(op, ExtendedPaintOp::FillPath(path) if path.color() == theme.colors.on_surface_variant && path.rect().y >= row.y && path.rect().y < row.y + row.height)), "dark={dark}");
             let mut children = app.dom().children(app.dom().by_id("pdf").unwrap());
