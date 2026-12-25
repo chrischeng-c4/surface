@@ -658,8 +658,8 @@ unchanged row is not shaped again.
   the local `cosmic-text`, see
   [`third-party/TEXT-SOURCES.md`](../third-party/TEXT-SOURCES.md)). This
   makes a row about four to five times smaller. The picture does not change.
-- **The limit.** 32 MiB, counted from the capacities of what the rows hold.
-  Each `Renderer` has its own cache, so two windows have 32 MiB each. An
+- **The limit.** 64 MiB, counted from the capacities of what the rows hold.
+  Each `Renderer` has its own cache, so two windows have 64 MiB each. An
   application cannot change the number.
 - **Which rows go.** At the end of a frame over the limit, the rows that no
   grid has drawn for the longest time go first, only as many as needed. The
@@ -667,16 +667,21 @@ unchanged row is not shaped again.
   therefore drops about as many bytes as it added, and there is no pause to
   empty the cache. The one exception is the frame after a frame that alone
   was over the limit: it drops the rest of that one.
-- **Why 32 MiB.** Shaping a screen of 200x60 cells with half of the words
+- **Why 64 MiB.** Rusterm measured the limit in its own windows
+  ([chrischeng-c4/rusterm#321](https://github.com/chrischeng-c4/rusterm/issues/321#issuecomment-8059892796)).
+  In a window of 287x158 cells a full screen of ASCII text has 3.5 MiB and
+  one with half of the words Chinese 9.1 MiB, so 32 MiB was too low for a
+  large window. Shaping a screen of 200x60 cells with half of the words
   Chinese took about 20 ms on an M1 Max, which is more than one frame at
-  60 Hz. The machine was busy, so this time is not final. So the limit is
-  chosen to hold the last screens: such a screen holds about 2.6 MB
-  and about twelve fit; about thirty screens of 200 columns of ASCII text
+  60 Hz, and much more in the larger window. The machine was busy, so these
+  times are not final. So the limit is chosen to hold the last screens: of
+  200x60 with half of the words Chinese, a screen holds about 2.6 MB and
+  about twenty-four fit; about sixty screens of 200 columns of ASCII text
   fit. A terminal that goes back and forth between a few tabs shapes nothing
   again. A tab that was not drawn for longer is shaped once more.
   These numbers are for a monospace face. With a proportional face each
   ASCII character is a run of its own, a row is several times larger and
-  fewer screens fit: about five of 200x60, and about three of 250x70.
+  fewer screens fit: about ten of 200x60, and about six of 250x70.
 
 ## Upstream references
 
