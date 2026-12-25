@@ -4,12 +4,13 @@
 
 use surface_material_html::{
     button, list, ButtonAction, ButtonAppearance, ButtonOptions, Href, ListItem, ListItemAction,
-    ListOptions, ListStyle, Node, Plain, SubmitAction,
+    ListOptions, ListSelection, ListStyle, Node, Plain, SubmitAction,
 };
 use surface_material_tokens::components::state;
 
 use crate::case::{
-    role, Check, Expect, Family, Mode, Rule, State, DENSE, LIGHT, NARROW, RTL, SCHEMES,
+    role, role_at, Check, Expect, Family, Mode, Rule, State, DENSE, FORCED, LIGHT, NARROW, RTL,
+    SCHEMES,
 };
 
 const ROW: Rule = Rule::met("Row hit area: a click anywhere on a row runs its action");
@@ -17,6 +18,7 @@ const SLOT: Rule = Rule::met("Row hit area: a slot control keeps its own click")
 const RING: Rule = Rule::met("Focus ring: 3 around the whole row, also under the pointer");
 const NESTED: Rule = Rule::met("Nested rows: the hit area ends at the row");
 const DISABLED: Rule = Rule::met("Disabled: no part of the row activates");
+const SELECTED: Rule = Rule::met("Selected row: the same look in every list style");
 
 fn link() -> ListItemAction<Plain> {
     ListItemAction::Link(Href::new("#go").expect("a valid href"))
@@ -90,6 +92,7 @@ pub fn family() -> Family {
     ring_cases(&mut family);
     nested_cases(&mut family);
     disabled_cases(&mut family);
+    selected_cases(&mut family);
     family
 }
 
@@ -250,4 +253,134 @@ fn disabled_cases(family: &mut Family) {
             equals: "0.38",
         },
     ));
+}
+
+/// Issue 642: a selected row in each list style, with single and multiple
+/// selection. The corner is the one of the canvas list (`row_corners`).
+fn selected_cases(family: &mut Family) {
+    use ListSelection::{Multiple, Single};
+    use ListStyle::{Expressive, Segmented, Standard};
+    for (page, style, selection) in [
+        ("list-sel-standard", Standard, Single),
+        ("list-sel-standard-multi", Standard, Multiple),
+        ("list-sel-expressive", Expressive, Single),
+        ("list-sel-expressive-multi", Expressive, Multiple),
+        ("list-sel-segmented", Segmented, Single),
+        ("list-sel-segmented-multi", Segmented, Multiple),
+    ] {
+        let options = ListOptions::new("l", "Files")
+            .style(style)
+            .selection(selection)
+            .item(ListItem::new("sel", "Reports").selected(true))
+            .item(ListItem::new("other", "Notes"))
+            .item(
+                ListItem::new("seloff", "Drafts")
+                    .selected(true)
+                    .disabled(true),
+            );
+        let node: Node<Plain> = list(options).expect("a valid list");
+        family.page(page, &[node]);
+        selected_row(family, page);
+        if style == Segmented {
+            unselected_segmented_row(family, page);
+        }
+    }
+}
+
+const CORNER: &str = "border-top-left-radius";
+
+fn selected_row(family: &mut Family, page: &'static str) {
+    let states = [
+        ("rest", State::Rest),
+        ("hover", State::Hover),
+        ("focus", State::Focus),
+        ("pressed", State::Pressed),
+    ];
+    for (name, state) in states {
+        let id = |part: &str| format!("{page}-{name}-{part}");
+        let mut add = |part: &str, expect: Expect, modes: &[Mode]| {
+            family.check(
+                Check::new(SELECTED, id(part), page, "#sel", expect)
+                    .state(state)
+                    .modes(modes),
+            );
+        };
+        add("corner", Expect::px(CORNER, 16.0), SCHEMES);
+        add("corner-forced", Expect::px(CORNER, 16.0), FORCED);
+        add(
+            "color",
+            Expect::color("color", role("on-secondary-container")),
+            SCHEMES,
+        );
+        add(
+            "color-forced",
+            Expect::color("color", "HighlightText"),
+            FORCED,
+        );
+        // Under the pointer every row has the hover layer, in all styles.
+        let fill = match state {
+            State::Hover | State::Pressed => role_at("on-surface", 0.08),
+            _ => role("secondary-container"),
+        };
+        add("fill", Expect::color("background-color", fill), SCHEMES);
+        add(
+            "fill-forced",
+            Expect::color("background-color", "Highlight"),
+            FORCED,
+        );
+    }
+    for (part, expect) in [
+        ("corner", Expect::px(CORNER, 16.0)),
+        (
+            "fill",
+            Expect::color("background-color", role("secondary-container")),
+        ),
+        (
+            "color",
+            Expect::color("color", role("on-secondary-container")),
+        ),
+    ] {
+        family.check(
+            Check::new(
+                SELECTED,
+                format!("{page}-disabled-{part}"),
+                page,
+                "#seloff",
+                expect,
+            )
+            .modes(SCHEMES),
+        );
+    }
+    family.check(
+        Check::new(
+            SELECTED,
+            format!("{page}-disabled-corner-forced"),
+            page,
+            "#seloff",
+            Expect::px(CORNER, 16.0),
+        )
+        .modes(FORCED),
+    );
+}
+
+/// The rows that are not selected keep the look of the segmented style.
+fn unselected_segmented_row(family: &mut Family, page: &'static str) {
+    for (part, expect) in [
+        ("corner", Expect::px(CORNER, 8.0)),
+        (
+            "fill",
+            Expect::color("background-color", role("surface-container-low")),
+        ),
+    ] {
+        family.check(
+            Check::new(
+                SELECTED,
+                format!("{page}-unselected-{part}"),
+                page,
+                "#other",
+                expect,
+            )
+            .modes(SCHEMES),
+        );
+    }
 }
