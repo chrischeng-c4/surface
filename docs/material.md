@@ -3533,7 +3533,7 @@ The [review of 2026-12-19](md3-review-2026-12-19.md) listed most of these under
 | A fixed tab bar breaks a label inside a word | A label has at most two lines (one with an icon), breaks between words and ends in an ellipsis. `fit_labels` stops counting a broken word as a fit. The ellipsis needs a core text option ([issue 647](https://github.com/chrischeng-c4/surface/issues/647)), which comes first | Planned, #649 |
 | The modal date picker is 524 dp high; six weeks need more | 568 dp, capped by the viewport. By arithmetic, not rendered | Planned, #649 |
 | A docked toolbar packs its actions at the start | Actions are spread over the width | Planned, #649 |
-| The overflow menu of a button group with system colors uses 14 dp regular text | Label Large | Planned, #649 |
+| The overflow menu of a button group with system colors used 14 dp regular text | Label Large | Met, with the menus of issue 511 |
 | Button minimum width is 48 dp; Compose 58 | 48, as MDC. material-web says 64 | Recorded |
 | Baseline segmented button changes all corners on press | Surface choice; Compose keeps the shape | Recorded |
 | Baseline navigation bar and rail: the active label is On Surface | As material-web; Compose says Secondary | Recorded |
