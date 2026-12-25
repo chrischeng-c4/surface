@@ -105,22 +105,28 @@ app shows:
 | `menu_at`, the split button menu, the web FAB menu and the button group overflow menu | Surface Container High | Surface Container |
 | Rows of these menus | 8 from both sides of the menu | Reach both sides; the space is above and below only |
 | Disabled rows of `menu_item` and `menu_item_with` | Solid outline color | On Surface at 38 % |
-| `menu_item` | No hover or press feedback | Hover 8 %, focus 10 %, pressed 10 %, with a ripple |
-| `menu_item_with` | Hover 8 %, pressed 12 %, no ripple | Hover 8 %, focus 10 %, pressed 10 %, with a ripple |
-| Split button menu rows | Hover 8 %, pressed 12 %, no ripple | Hover 8 %, focus 10 %, pressed 10 %, with a ripple |
-| Focus ring and focus layer on these rows | Also after a pointer opens the menu | Only after keyboard or assistive focus |
-| Hover layer on these rows | Also without a mouse | With a mouse only |
-| Keyboard focus on a menu row | A 2 wide ring; near black in the split button menu | A 3 wide Secondary ring |
-| Focus ring in any area with a persistent scrollbar | Under the bar at its right side | Ends beside the bar |
+| The same rows in a theme from forced colors | The solid text color | 38 % of the text color |
+| `menu_item` | No hover layer, no focus layer and no press feedback; a focus ring only | Hover 8 %, focus 10 %, pressed 10 %, with a ripple |
+| `menu_item_with` | Hover 8 %, pressed 12 %, no focus layer, no ripple | Hover 8 %, focus 10 %, pressed 10 %, with a ripple |
+| Split button menu rows | Hover 8 %, pressed 12 %, no focus layer, no ripple | Hover 8 %, focus 10 %, pressed 10 %, with a ripple |
+| Focus ring of `menu_item`, `menu_item_with` and split button rows | Also after a pointer opens the menu | Only after keyboard or assistive focus, like the new focus layer. Web FAB rows did this before |
+| Hover layer of `menu_item_with`, split button and web FAB rows | Also without a mouse | With a mouse only, also on `menu_item` |
+| Keyboard focus on a menu row | A 2 wide ring; near black in the split button menu | A 3 wide Secondary ring; with system colors, the system text color |
+| Focus ring under a persistent vertical scrollbar, in any area | Under the bar | Ends beside the bar. Not for a horizontal bar, and not for a focused scroll area itself |
 | Split button and web FAB menu rows | 8 side padding, On Surface icons | 12 side padding, On Surface Variant icons |
 | `menu_item_with` trailing text | Label Large | Label Medium |
-| `menu_item_with` leading icon | As wide as its glyph, so labels can stand at different places | A place of 24 or more, so a narrow glyph keeps the labels in one column |
-| `menu_at` with a right-to-left direction | Rows do not mirror | Rows mirror |
+| `menu_item_with` leading icon | As wide as its glyph, so labels can stand at different places | A place of 24 or more. Labels line up while the glyphs fit in 24; with a text scale above 1 a wide glyph can still move its label |
+| `menu_at` with a right-to-left direction | Rows do not mirror | Each item whose root is a `MenuItem` mirrors |
 | Overflow menu with system colors | 14 regular | Label Large |
 | `fab_menu` while open | The button is named `close_label` | The name stays `open_label`; only the expanded state changes |
 
 A test or an assistive script that finds the open FAB menu button by
 `close_label` has to use `open_label`.
+
+In a right-to-left `menu_at`, a wrapped row does not mirror, and a row that
+`reverse_row` already reversed stays reversed. An app that mirrored its rows by
+hand, by the order of the children, must remove that, or the row is mirrored
+twice.
 
 ## Upgrading to v0.22.0
 
