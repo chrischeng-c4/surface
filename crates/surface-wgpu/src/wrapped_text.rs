@@ -1078,7 +1078,11 @@ mod tests {
     fn the_work_grows_with_the_length_of_the_text() {
         let mut system = TextSystem::default();
         let wrap = TextWrap::words().max_lines(2);
-        measure(&mut system, "warm the ellipsis up", wrap, 30.);
+        // Each ellipsis is shaped once for the style: the dots after Latin
+        // text, the single character after Chinese.
+        for text in ["warm the ellipsis up", "先量過一次刪節號再開始"] {
+            measure(&mut system, text, wrap, 30.);
+        }
         for part in ["w", "word ", "字", "\u{3000}", "line\n"] {
             let mut count = |times: usize| {
                 let text = format!("a{}b", part.repeat(times));
