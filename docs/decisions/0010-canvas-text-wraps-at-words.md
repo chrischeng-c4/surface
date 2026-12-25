@@ -102,22 +102,25 @@ ones. This is a known limit.
 A node without the option takes the same path as before: it makes no entry in
 the cache of lines.
 
-A cut label is shaped twice on its first frame: the paragraph without
-wrapping, to find the breaks, and the painted lines. Neither can be left out:
-the first gives the widths of the whole text, and the second is what is drawn.
-The ellipsis is shaped once for each style. An unchanged frame shapes nothing.
-The alignment does not choose the lines, so measure and paint share them, and
-paint only lays them out again. A cut line that is still too wide, because
-shapes change at the cut, is shaped again, at most nine times. No step
-measures the text again for each character, and paragraphs after the line
-limit are not shaped.
+A cut label is shaped twice on its first frame, for one width: the paragraph
+without wrapping, to find the breaks, and the painted lines. Neither can be
+left out: the first gives the widths of the whole text, and the second is what
+is drawn. A layout that also asks for the widest size shapes once more. The
+ellipsis is shaped once for each style. An unchanged frame shapes nothing,
+except for the very long texts below. The alignment does not choose the lines,
+so measure and paint share them, and paint only lays them out again. A cut line
+that is still too wide, because shapes change at the cut, is shaped at most
+eight more times, nine in all. No step measures the text again for each
+character, and paragraphs after the line limit are not shaped.
 
 The lines are kept in a cache of their own. It holds 512 entries and 256 KiB of
 text, and drops the least recent entry first. The two newest entries stay even
 when they are larger, so the measure and the paint of one very long text are
 not shaped again on each frame. In the worst case the cache therefore holds
-those two, or 256 KiB of text and the glyphs of its painted lines. Two very
-long wrapped texts on one screen shape each other out on every frame.
+those two, or 256 KiB of text and the glyphs of its painted lines. A very long
+aligned text takes two entries, one for measure and one for paint, so two of
+them on one screen shape each other out on every frame. Two unaligned ones both
+stay, and three push each other out.
 
 ### How the lines are made
 

@@ -1073,9 +1073,10 @@ mod tests {
         system.wrapped_cache.shapings - before
     }
 
-    /// Lines after the limit are not looked at, so their number costs nothing.
+    /// Lines after the limit are not shaped. Copying and hashing the text are
+    /// still linear in its length.
     #[test]
-    fn the_work_grows_with_the_length_of_the_text() {
+    fn the_number_of_shapings_does_not_depend_on_the_length() {
         let mut system = TextSystem::default();
         let wrap = TextWrap::words().max_lines(2);
         // Each ellipsis is shaped once for the style: the dots after Latin

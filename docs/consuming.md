@@ -32,7 +32,10 @@ ellipsis. Nodes without the option are unchanged. See
 
 - Canvas tab labels use it at a text scale up to 1: at most two lines, and one
   line when the tab has an icon. `TabBarOptions::fit_labels` no longer counts a cut
-  label as a fit. Above text scale 1, labels wrap as before.
+  label as a fit. Above text scale 1, labels wrap as before. It reserves the
+  padding of `tab_bar_with_badges`: with `tab_bar` and
+  `tab_bar_with_display_contrast`, a primary icon label within 4 dp of the limit
+  can still be cut.
 - Such a node paints as `ExtendedPaintOp::WrappedText`. A painter of your own
   that reads extended paint and has a catch-all arm must handle it, or tab
   labels are missing.

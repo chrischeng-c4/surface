@@ -59,9 +59,15 @@ pub enum ExtendedRenderError {
     RasterTooLarge { width: u32, height: u32, max: u32 },
 }
 
-/// Whether the renderer can paint this wrapped run: static text only.
-fn paints_wrapped(text: &surface::WrappedTextPaint) -> bool {
-    matches!(
+/// The run of a wrapped text with the alignment and the option that paint it.
+/// `None` for what the renderer cannot paint: it paints static text only.
+fn wrapped_run(
+    text: &surface::WrappedTextPaint,
+) -> Option<(
+    TextRun<'_>,
+    (Option<TextAlignment>, Option<surface::TextWrap>),
+)> {
+    let fixed = matches!(
         text.run(),
         PaintOp::Text { .. }
             | PaintOp::StyledText {
@@ -69,7 +75,9 @@ fn paints_wrapped(text: &surface::WrappedTextPaint) -> bool {
                 editable: false,
                 ..
             }
-    )
+    );
+    let run = text_run(text.run()).filter(|_| fixed)?;
+    Some((run, (text.alignment(), Some(text.wrap()))))
 }
 
 /// Largest width or height `Renderer::capture` accepts.
@@ -686,7 +694,7 @@ impl Renderer {
                 {
                     Ok(RenderOp::Paint(text.run(), Some(text.alignment())))
                 }
-                ExtendedPaintOp::WrappedText(text) if paints_wrapped(text) => {
+                ExtendedPaintOp::WrappedText(text) if wrapped_run(text).is_some() => {
                     Ok(RenderOp::WrappedText(text))
                 }
                 ExtendedPaintOp::FillPath(fill) => Ok(RenderOp::Fill(fill)),
@@ -781,12 +789,12 @@ impl Renderer {
                 _ if schedule.hidden() => continue,
                 RenderOp::Paint(op, alignment) => (op, alignment),
                 RenderOp::WrappedText(text) => {
-                    let run = text_run(text.run()).expect("validated static text run");
+                    let (run, paint) = wrapped_run(text).expect("validated static text run");
                     if let Some(scissor) = space.scissor(*run.clip) {
                         self.prepare_text_run(
                             space,
                             &run,
-                            (text.alignment(), Some(text.wrap())),
+                            paint,
                             [(scissor, *run.color)],
                             &mut next_text_renderer,
                             &mut draws,
@@ -1331,14 +1339,13 @@ mod wrapped_paint {
                 _ => None,
             })
             .expect("the node paints as wrapped text");
-        assert!(paints_wrapped(wrapped));
-        let run = text_run(wrapped.run()).expect("a text run");
+        let (run, (alignment, wrap)) = wrapped_run(wrapped).expect("a static text run");
         let buffer = system.run_buffer(
             run.text,
             &run.style,
             run.wrap.then_some(run.rect.width),
-            wrapped.alignment(),
-            Some(wrapped.wrap()),
+            alignment,
+            wrap,
         );
         let lines: Vec<_> = buffer.lines.iter().map(|line| line.text()).collect();
         assert_eq!(lines.len(), 2, "{lines:?}");
