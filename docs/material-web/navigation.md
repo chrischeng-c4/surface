@@ -47,6 +47,7 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
+| Gap between actions | 8 between the 40 px buttons. `app_bar::ACTION_GAP` is 0: it is the space between the 48 px touch targets, and two targets side by side show their buttons 8 apart ([issue 581](https://github.com/chrischeng-c4/surface/issues/581)) | `AppBarTokens.IconButtonSpace`. Its meaning is inferred from the layout of Compose, which puts the targets side by side; no definition of the token was found | Met |
 | Right-to-left | Leading, title and actions mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Back arrow, right-to-left | `ArrowBack` is a [mirrored symbol](../md3-ux-contract.md#right-to-left-and-forced-colors-issue-508), so it points right, also when the caller passes it | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Forced colors | `CanvasText` bottom edge | Platform | Met |
@@ -65,6 +66,7 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
+| Gap between destinations | 4 ([issue 581](https://github.com/chrischeng-c4/surface/issues/581); it was 12) | `NavigationRailCollapsedTokens.ItemVerticalSpace` | Met |
 | Right-to-left | The rail is on the right | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Active, forced colors | `Highlight` edge on the indicator | Platform | Met |
 | Link items, forced colors | Icon and label use `LinkText`. This is the platform rule for links and stays | Platform | Met |

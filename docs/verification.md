@@ -834,6 +834,9 @@ and `shared.rs` for the shared rules that need one check in many families.
 `forced_colors.rs` has the forced colors rows of issue 508 for the other
 families, and the disabled look of FAB menu, search and scroll field.
 `drawer.rs` has the modal drawer of issue 509, with and without the script.
+`values_581.rs` has the five values of issue 581 that come from Google's
+component tokens, and for the slider bubble from the token table of its spec
+page.
 Links in a dialog, sheet or drawer (issue 553) are checked by behavior in
 `scripts/lib/links.mjs`, which `scripts/elements-js-probe.mjs` runs.
 `rtl.rs` has the right-to-left rows of issue 508 and the mirrored symbols. All

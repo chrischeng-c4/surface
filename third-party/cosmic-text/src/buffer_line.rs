@@ -270,6 +270,34 @@ impl BufferLine {
         &self.layout_opt
     }
 
+    /// See [`crate::Buffer::discard_shaping`].
+    pub(crate) fn discard_shaping(&mut self) {
+        self.text.shrink_to_fit();
+        self.attrs_list = AttrsList::new(crate::Attrs::new());
+        // `layout_runs` reads the direction of the shaped line.
+        if let Some(shape) = &mut self.shape_opt {
+            shape.spans = Vec::new();
+        }
+        if let Some(layout) = &mut self.layout_opt {
+            for line in layout.iter_mut() {
+                line.glyphs.shrink_to_fit();
+            }
+            layout.shrink_to_fit();
+        }
+    }
+
+    /// See [`crate::Buffer::heap_bytes`].
+    pub(crate) fn heap_bytes(&self) -> usize {
+        let layout = self.layout_opt.as_ref().map_or(0, |layout| {
+            layout.capacity() * core::mem::size_of::<LayoutLine>()
+                + layout
+                    .iter()
+                    .map(|line| line.glyphs.capacity() * core::mem::size_of::<crate::LayoutGlyph>())
+                    .sum::<usize>()
+        });
+        self.text.capacity() + layout
+    }
+
     /// Get line metadata. This will be None if [`BufferLine::set_metadata`] has not been called
     /// after the last reset of shaping and layout caches
     pub fn metadata(&self) -> Option<usize> {
