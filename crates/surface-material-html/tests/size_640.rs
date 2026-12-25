@@ -84,3 +84,16 @@ fn a_banner_brings_the_outlined_paths_of_its_four_icons() {
     ];
     assert_eq!(held(&module("size_probe_banner"), &expected), expected);
 }
+
+/// A date picker draws each of its icons outlined.
+#[test]
+fn a_date_picker_brings_outlined_paths_only() {
+    let expected = [
+        "arrow_drop_down outlined",
+        "calendar_today outlined",
+        "chevron_left outlined",
+        "chevron_right outlined",
+        "edit outlined",
+    ];
+    assert_eq!(held(&module("size_probe_date_picker"), &expected), expected);
+}
