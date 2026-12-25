@@ -46,8 +46,9 @@ change of `surface-elements.js`, and the markup does not change. Read
 This is for the canvas: `command_menu_at`, `command_menu_at_with_typeahead`,
 `command_menu_at_with_typeahead_state` and
 `command_menu_overlay_with_typeahead_state`
-([issue 601](https://github.com/chrischeng-c4/surface/issues/601)). Your calls
-do not change.
+([issue 601](https://github.com/chrischeng-c4/surface/issues/601)). A context
+menu that you build from menu entries with these is one of them. `menu_at`,
+with rows of `menu_item`, does not change. Your calls do not change.
 
 - A menu is as high as its rows, and it is placed with that height in the same
   frame. Before, a wrapped label cut off the last entries, and so did
