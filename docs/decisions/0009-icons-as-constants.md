@@ -37,12 +37,13 @@ symbols is an associated constant, such as `MaterialSymbol::Add`.
    `from_name` bring all 109 icons with both paths.
 5. **A symbol brings both its paths.** A page with `MaterialSymbol::Favorite`
    holds the filled path too, also when it draws only the outlined one. Of the
-   109 symbols, 60 have a filled path of their own; these have 208 bytes on
+   109 symbols, 60 have a filled path of their own; these have 209 bytes on
    average. Two types, one for each form, would break
    `IconSource::SymbolFilled(MaterialSymbol::..)`.
 6. **A component that only draws an outlined icon takes the outlined path
-   alone,** where the filled one is not empty and this is one line: the icons of
-   a banner and the calendar of the date picker.
+   alone,** where the symbol has a filled path of its own: the four icons of a
+   banner and the icons of the date picker's toggles. Such an icon is taken as
+   `IconSource::Path`, which has no direction; none of these mirrors.
 
 ## Code that changes
 
@@ -50,9 +51,10 @@ symbols is an associated constant, such as `MaterialSymbol::Add`.
 | --- | --- |
 | `use MaterialSymbol::Add;` or `use MaterialSymbol::*;` | A constant of a type cannot be imported. Write `MaterialSymbol::Add`, or `use surface_material_tokens::MaterialSymbol as S;` and `S::Add` |
 | `symbol as usize` | `symbol.index()` |
+| `match` or `matches!` on a `&MaterialSymbol`, as in `ALL.iter().filter(\|s\| matches!(s, MaterialSymbol::Add))` | A constant pattern does not look through a reference. Match the value: `matches!(*s, MaterialSymbol::Add)` |
 | `size_of::<MaterialSymbol>()` is 1 | It is the size of a reference |
 
-`MaterialSymbol::Add`, a `match` with a wildcard arm (needed before, too,
+`MaterialSymbol::Add`, a `match` on a value with a wildcard arm (needed before, too,
 because the enum was `#[non_exhaustive]`), `icon_node`, `IconSource::Symbol`,
 `IconSource::SymbolFilled`, `IconSource::custom_path`, `name`, `from_name` and
 `ALL` compile as before.

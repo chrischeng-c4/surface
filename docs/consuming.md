@@ -35,6 +35,8 @@ Code that can stop compiling:
   `MaterialSymbol::Add`, or `use surface_material_tokens::MaterialSymbol as S;`
   and `S::Add`.
 - `symbol as usize`. Use `symbol.index()`.
+- A `match` or `matches!` on a `&MaterialSymbol`. A constant pattern does not
+  look through a reference, so match the value: `match *symbol`.
 
 `MaterialSymbol::ALL` and `MaterialSymbol::from_name` still work, and they bring
 the paths of all 109 icons into your file. To pick an icon at run time and keep
