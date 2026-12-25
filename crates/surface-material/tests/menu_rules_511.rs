@@ -351,3 +351,26 @@ fn the_focus_ring_of_a_fixed_node_is_not_cut_by_a_scrollbar() {
         .expect("a focus ring");
     assert_eq!(ring.width, 80.);
 }
+
+/// A leading icon has a 24 dp place, so a narrow glyph does not move the label
+/// of its row to the side.
+#[test]
+fn a_leading_icon_has_a_24_dp_place_beside_the_label() {
+    for direction in [LayoutDirection::LeftToRight, LayoutDirection::RightToLeft] {
+        let runtime = render(false, direction, "Ctrl+X");
+        for (row, glyph, text) in [("a", "X", "Cut"), ("b", "Y", "Copy")] {
+            let icon = bounds(&runtime, part(&runtime, row, glyph));
+            let label = bounds(&runtime, part(&runtime, row, text));
+            // From the start of the icon to the start of the label: 24 dp of
+            // icon and 12 dp of space.
+            let step = match direction {
+                LayoutDirection::LeftToRight => label.x - icon.x,
+                LayoutDirection::RightToLeft => icon.x + icon.width - (label.x + label.width),
+            };
+            assert!(
+                (step - 36.).abs() < 0.5,
+                "{row} {direction:?}: {step} {icon:?} {label:?}"
+            );
+        }
+    }
+}
