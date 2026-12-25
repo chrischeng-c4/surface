@@ -41,8 +41,8 @@ Most Rust code needs no change. Some uses of
 `surface_material_tokens::MaterialSymbol` is no longer an enum. Each symbol is
 an associated constant, so that a browser file holds only the icons that your
 code names ([decision 0009](decisions/0009-icons-as-constants.md)).
-`MaterialSymbol::Add` and the HTML builders compile as before. The HTML is the
-same.
+`MaterialSymbol::Add` and the HTML builders compile as before. The icons give the
+same HTML.
 
 Code that can stop compiling:
 
@@ -50,10 +50,10 @@ Code that can stop compiling:
   `MaterialSymbol::Add`, or `use surface_material_tokens::MaterialSymbol as S;`
   and `S::Add`.
 - A cast such as `symbol as usize`, `as u8` or `as i32`. Use `symbol.index()`.
-- A `match` or `matches!` on a symbol in a `const fn` or in the value of a
+- A `match`, `matches!`, `if let` or `let else` on a symbol in a `const fn` or in the value of a
   `const` (error E0658). Compare `symbol.index()` with constants such as
   `const ADD: usize = MaterialSymbol::Add.index();`.
-- A `match` or `matches!` on a `&MaterialSymbol`. A constant pattern does not
+- A `match`, `matches!`, `if let` or `let else` on a `&MaterialSymbol`. A constant pattern does not
   look through a reference, so match the value: `match *symbol`.
 - The same on an `Option<&MaterialSymbol>`: match `found.copied()`.
 - `std::mem::discriminant` of a symbol. The type is not an enum, and a lint
@@ -77,8 +77,8 @@ change.
 
 While a FAB menu is open, its button is now a close button
 ([issue 509](https://github.com/chrischeng-c4/surface/issues/509)): a circle
-with a 20 px icon in `primary`, `secondary` or `tertiary`, by the family of the
-palette. It keeps the size of the closed button. Take the style sheet and the
+filled with `primary`, `secondary` or `tertiary`, by the family of the
+palette, with a 20 px icon in the matching `on-` color. It keeps the size of the closed button. Take the style sheet and the
 script from this revision.
 
 The name of the button does not change any more. A screen reader hears the
@@ -120,7 +120,7 @@ app shows:
 | Place | Before | Now |
 | --- | --- | --- |
 | `menu_at`, the split button menu, the web FAB menu and the button group overflow menu | Surface Container High | Surface Container |
-| Rows of these menus | 8 from both sides of the menu | Reach both sides; the space is above and below only |
+| Rows of these menus | The menu padding (8 at the default density) from both sides | Reach both sides; the space is above and below only |
 | Disabled rows of `menu_item` and `menu_item_with` | Solid outline color | On Surface at 38 % |
 | The same rows in a theme from forced colors | The solid text color | 38 % of the text color |
 | `menu_item` | No hover layer, no focus layer and no press feedback; a focus ring only | Hover 8 %, focus 10 %, pressed 10 %, with a ripple |
