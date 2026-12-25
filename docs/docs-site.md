@@ -916,7 +916,8 @@ one story, and the reader would have two places to look.
 
 A control change writes the HTML preview again. A radio button, a select value
 or an icon toggle that the reader changed there does not stay, as for Checkbox
-and Switch. A list row that the reader selected stays, as a tab does. The canvas
+and Switch. A list row that the reader selected stays, as a tab does, and in
+Multi select a row that the reader deselected stays off. The canvas
 keeps the choice until the control that sets it changes.
 
 The gaps that the pages state have their own issues: [634](https://github.com/chrischeng-c4/surface/issues/634), [635](https://github.com/chrischeng-c4/surface/issues/635), [636](https://github.com/chrischeng-c4/surface/issues/636), [637](https://github.com/chrischeng-c4/surface/issues/637), [638](https://github.com/chrischeng-c4/surface/issues/638), [639](https://github.com/chrischeng-c4/surface/issues/639), and for

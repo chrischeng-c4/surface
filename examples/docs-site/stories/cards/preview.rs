@@ -237,6 +237,9 @@ fn facts(selection: &Selection) -> Facts {
     if selection.density != 0 {
         text += " The canvas card ignores density.";
     }
+    if used == TOGGLE {
+        text += " On the canvas, a card that is off looks as a passive one.";
+    }
     if used == LINK {
         text += " Link changes the HTML version only.";
     }
@@ -263,7 +266,7 @@ const STATES: [State; 4] = [
 
 pub static TEXT: PageText = PageText {
     html_note: "A passive card is a group, and it ignores <span class=\"mono\">disabled</span>. A link card holds a link, and a press or toggle card is a <span class=\"mono\">&lt;button&gt;</span> with no body or actions. A click does not flip the HTML toggle: the server writes the new value.",
-    canvas_note: "With Toggle or Selected, click the top card, or move to it with Tab and press Space. The canvas has no link card and no heading level. Its card ignores Density. Its selection mark is beside the title; in HTML it is above the title.",
+    canvas_note: "With Toggle or Selected, click the top card, or move to it with Tab and press Space. With Toggle it is off and looks as a passive card until you turn it on. The canvas has no link card and no heading level. Its card ignores Density. Its selection mark is beside the title; in HTML it is above the title.",
     canvas_label: "A live trip card, with an enabled and a disabled one below it",
     code_intro: "Follows the controls above. The application keeps the selected value of a canvas card.",
     states_intro: "The HTML version. Only states that options set, with the kind and supporting text above. To see hover, focus and pressed, use the previews.",

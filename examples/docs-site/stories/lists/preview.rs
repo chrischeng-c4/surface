@@ -215,13 +215,13 @@ fn sizes() -> Sizes {
             ("Side padding", tokens::PADDING_INLINE),
             ("Slot gap, HTML", tokens::GAP),
             ("Slot gap, canvas", 12.),
-            ("Icon, HTML", tokens::LEADING_ICON_SIZE),
+            ("Icon, HTML, set by the sample", tokens::LEADING_ICON_SIZE),
             ("Icon, canvas", 20.),
             ("Segment gap, HTML", 4.),
             ("Segment gap, canvas", SEGMENT_GAP),
         ],
     );
-    sizes.note = "Row heights, side padding, and the HTML slot gap and icon come from <span class=\"mono\">crates/surface-material-tokens/src/components/containment.rs</span>. The canvas slot gap, icon and segment gap come from <span class=\"mono\">crates/surface-material/src/list.rs</span>, and the HTML segment gap from <span class=\"mono\">crates/surface-material-html/assets/css/list.css</span>.".to_owned();
+    sizes.note = "Row heights, side padding, and the HTML slot gap come from <span class=\"mono\">crates/surface-material-tokens/src/components/containment.rs</span>. The list CSS gives a leading icon no size: the sample sets its width and height to the token. The canvas slot gap, icon and segment gap come from <span class=\"mono\">crates/surface-material/src/list.rs</span>, and the HTML segment gap from <span class=\"mono\">crates/surface-material-html/assets/css/list.css</span>.".to_owned();
     sizes
 }
 

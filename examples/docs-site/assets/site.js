@@ -201,15 +201,21 @@ if (demo) {
   const fields = "input:not([type=checkbox], [type=radio], [type=hidden], [type=button], [type=submit], [type=reset], [type=file]), textarea";
   const typed = new Map();
   // It also keeps an item that the reader selected, such as a tab, when the
-  // new preview has it and it is not off.
+  // new preview has it and it is not off. Where more than one item can be
+  // selected, it keeps an item that the reader deselected too.
   const selectedIds = () => [...preview.querySelectorAll('[aria-selected="true"][id]')].map((item) => item.id);
   const chosen = new Set();
+  const cleared = new Set();
+  const many = (item) => !!item.closest('[aria-multiselectable="true"]');
   let rendered = preview ? selectedIds() : [];
   const replace = () => {
     for (const item of preview.querySelectorAll("[aria-selected][id]")) {
       const on = item.getAttribute("aria-selected") === "true";
-      if (on === rendered.includes(item.id)) chosen.delete(item.id);
-      else if (on) chosen.add(item.id);
+      if (on === rendered.includes(item.id)) {
+        chosen.delete(item.id);
+        cleared.delete(item.id);
+      } else if (on) chosen.add(item.id);
+      else if (many(item)) cleared.add(item.id);
     }
     for (const field of preview.querySelectorAll(fields)) {
       if (field.value === field.defaultValue) typed.delete(field.id);
@@ -221,6 +227,10 @@ if (demo) {
       const item = preview.querySelector(`#${CSS.escape(id)}`);
       // The component selects it itself, as for a click of the reader.
       if (item?.getAttribute("aria-selected") === "false" && !item.matches(':disabled, [aria-disabled="true"]')) item.click();
+    }
+    for (const id of cleared) {
+      const item = preview.querySelector(`#${CSS.escape(id)}`);
+      if (item?.getAttribute("aria-selected") === "true" && many(item) && !item.matches(':disabled, [aria-disabled="true"]')) item.click();
     }
     for (const field of preview.querySelectorAll(fields)) {
       if (!typed.has(field.id)) continue;

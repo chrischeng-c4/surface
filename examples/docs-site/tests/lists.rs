@@ -111,7 +111,7 @@ fn the_page_comes_from_its_story() {
         ("Side padding", 16),
         ("Slot gap, HTML", 16),
         ("Slot gap, canvas", 12),
-        ("Icon, HTML", 24),
+        ("Icon, HTML, set by the sample", 24),
         ("Icon, canvas", 20),
         ("Segment gap, HTML", 4),
         ("Segment gap, canvas", 2),
