@@ -48,7 +48,8 @@
     border-block-start: 1px solid var(--md-sys-color-outline-variant);
   }
 
-  .sm-list--segmented .sm-list__item {
+  /* One class of weight, so that the state rules below win. */
+  :where(.sm-list--segmented) .sm-list__item {
     border-radius: var(--md-sys-shape-corner-small, 8px);
     background-color: var(--md-sys-color-surface-container-low);
   }

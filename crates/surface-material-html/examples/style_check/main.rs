@@ -20,6 +20,7 @@ mod shared;
 mod sheet;
 mod slider;
 mod snackbar;
+mod state_rules;
 mod switch;
 mod tabs;
 mod text_field;
@@ -54,6 +55,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         forced_colors::family(),
         rtl::family(),
         scroll_field::family(),
+        state_rules::family(),
         date_picker::family(),
         values_581::family(),
         // Uses the pages above.
