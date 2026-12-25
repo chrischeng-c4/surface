@@ -177,6 +177,43 @@ fn gpu_offscreen_cell_grid_draws_cells_cursor_and_reuses_rows() {
     });
 }
 
+/// The frames of the renderer drive the limit of the row cache.
+#[test]
+#[ignore = "requires a native GPU; run explicitly, never skip a missing adapter"]
+fn gpu_offscreen_cell_grid_drops_old_rows_over_the_limit() {
+    pollster::block_on(async {
+        let mut renderer = renderer().await;
+        // Each "a" is a run of its own in the bundled face, so a row of 200
+        // is more than 100 KB and twenty screens are over the limit.
+        let screen = |seed: u32| {
+            let cells: Vec<Cell> = (0..200 * 60)
+                .map(|at| {
+                    let color = Color::rgb(seed as u8, (at / 200) as u8, 200);
+                    Cell::new('a', color, Color::TRANSPARENT)
+                })
+                .collect();
+            let grid = CellGrid::new(200, 60, cells).unwrap().font_size(4.);
+            frame(grid, VIEWPORT, VIEWPORT)
+        };
+        // Only the rows inside the viewport are shaped.
+        let draw = |renderer: &mut Renderer, seed: u32| {
+            let before = renderer.cell_grid_rows_shaped();
+            renderer
+                .capture_extended(&screen(seed), WIDTH, HEIGHT, 1.)
+                .unwrap();
+            renderer.cell_grid_rows_shaped() - before
+        };
+        let rows = draw(&mut renderer, 0);
+        assert!(rows > 0);
+        assert_eq!(draw(&mut renderer, 0), 0, "drawn from the cache");
+        for seed in 1..=20 {
+            draw(&mut renderer, seed);
+        }
+        assert_eq!(draw(&mut renderer, 20), 0, "the newest screen stays");
+        assert_eq!(draw(&mut renderer, 0), rows, "the oldest screen is gone");
+    });
+}
+
 /// Prints the time to draw a terminal screen. It asserts nothing about time.
 #[test]
 #[ignore = "requires a native GPU; run explicitly, never skip a missing adapter"]

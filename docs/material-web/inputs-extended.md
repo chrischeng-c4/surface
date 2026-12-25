@@ -119,6 +119,7 @@ See [right-to-left and forced colors](../md3-ux-contract.md#right-to-left-and-fo
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
+| Bubble type | 14/20, weight 400, letter spacing 0.5 ([issue 581](https://github.com/chrischeng-c4/surface/issues/581); it was Label Medium). Compose's token file differs: it names Label Large (500, 0.1), which none of Google's own code draws. Surface follows the spec page, and the canvas draws the same text | `md.comp.slider.value-indicator.label.label-text.*` in the [spec page token table](https://m3.material.io/components/sliders/specs) | Met |
 | Right-to-left, track | The active part starts at the right and ends at the handle; the stop colors follow it | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Right-to-left, input | Handle, end icons and native arrow keys mirror | [Material 3 bidirectionality](https://m3.material.io/foundations/layout/understanding-layout/bidirectionality-rtl) | Met |
 | Active part, forced colors | `Highlight`; the inactive part keeps a `CanvasText` edge | Platform | Met |
