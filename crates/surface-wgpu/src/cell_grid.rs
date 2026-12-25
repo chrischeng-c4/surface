@@ -1470,4 +1470,215 @@ mod tests {
         // They are a fraction of the limit: about twelve such screens fit.
         assert!(rows.held_bytes() < 12 << 20, "{}", rows.held_bytes());
     }
+
+    // When a row is split without being shaped whole (issue 650). See
+    // "Splitting at once" in `docs/architecture.md`.
+
+    /// A row of cells. A character from U+2E80 on takes a wide cell, unless
+    /// `edit` changes it.
+    #[cfg(feature = "bundled-fonts")]
+    fn wide_row(line: &str) -> Vec<Cell> {
+        let mut cells = Vec::new();
+        for c in line.chars() {
+            let cell = Cell::new(c, INK, Color::TRANSPARENT);
+            if c >= '\u{2E80}' {
+                cells.push(cell.flags(CellFlags::WIDE));
+                cells.push(Cell::EMPTY);
+            } else {
+                cells.push(cell);
+            }
+        }
+        cells
+    }
+
+    #[cfg(feature = "bundled-fonts")]
+    fn one_row(cells: Vec<Cell>, family: FontFamily) -> CellGrid {
+        CellGrid::new(cells.len() as u32, 1, cells)
+            .unwrap()
+            .font_family(family)
+            .font_size(20.)
+    }
+
+    /// The column and everything that is drawn of each segment.
+    #[cfg(feature = "bundled-fonts")]
+    fn picture(segments: &[Segment]) -> Vec<String> {
+        segments
+            .iter()
+            .flat_map(|segment| {
+                segment
+                    .buffer
+                    .layout_runs()
+                    .map(move |run| format!("{} {run:?}", segment.column))
+            })
+            .collect()
+    }
+
+    /// Shape the first row of `grid` as before issue 650, the whole run
+    /// first, and as now. Both pictures must be equal. Returns the runs that
+    /// were shaped before and now, and the number of segments.
+    #[cfg(feature = "bundled-fonts")]
+    fn before_and_now(text: &mut TextSystem, grid: &CellGrid) -> (u64, u64, usize) {
+        let (style, cell) = metrics(text, grid);
+        let inks = inks(grid, 0);
+        let first = inks.iter().position(Ink::has_glyph).unwrap();
+        let last = inks.iter().rposition(Ink::has_glyph).unwrap();
+        let row = &inks[first..=last];
+        let ligatures = grid.ligatures_enabled();
+
+        let start = text.cell_runs;
+        let mut before = Vec::new();
+        let (buffer, aligned) = run(text, &style, cell.width, ligatures, row);
+        let column = first as u32;
+        if aligned || row.len() == 1 {
+            before.push(Segment { column, buffer });
+        } else {
+            split(
+                text,
+                &style,
+                cell.width,
+                ligatures,
+                row,
+                column,
+                &mut before,
+            );
+        }
+        let middle = text.cell_runs;
+        let mut now = Vec::new();
+        shape(text, &style, cell.width, ligatures, &inks, 0, &mut now);
+        let end = text.cell_runs;
+        assert_eq!(picture(&now), picture(&before), "{:?}", grid.text());
+        (middle - start, end - middle, now.len())
+    }
+
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn a_row_that_a_han_character_puts_off_its_columns_is_not_shaped_whole() {
+        let (mut text, family) = terminal_text();
+        for line in [
+            "中文 abc 中文",
+            "中 a",
+            "cargo 中文 build",
+            "錯誤：找不到 file 0x1f",
+            "中文 かな 한글 ＡＢ x",
+            "abc 中  文  42",
+            "龜 x 中👍 y",
+        ] {
+            let grid = one_row(wide_row(line), family.clone());
+            let (before, now, _) = before_and_now(&mut text, &grid);
+            assert_eq!(now, before - 1, "{line}");
+        }
+    }
+
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn colors_weights_and_a_block_cursor_do_not_stop_the_split_at_once() {
+        let (mut text, family) = terminal_text();
+        let mut cells = wide_row("中文 ab 中");
+        cells[0].foreground = Color::rgb(200, 0, 0);
+        cells[2].flags |= CellFlags::BOLD;
+        cells[5].flags |= CellFlags::ITALIC;
+        cells.extend(wide_row(" z"));
+        let grid = one_row(cells, family).cursor(Some(CellCursor {
+            column: 0,
+            row: 0,
+            shape: CellCursorShape::Block,
+            color: INK,
+            text_color: Color::rgb(0, 0, 0),
+        }));
+        let (before, now, _) = before_and_now(&mut text, &grid);
+        assert_eq!(now, before - 1);
+    }
+
+    /// Each row misses one condition, so it is shaped whole first, as before.
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn a_row_without_proof_is_shaped_whole_first() {
+        let (mut text, family) = terminal_text();
+        let mut narrow = wide_row("中 ab");
+        narrow[0].flags = Cell::EMPTY.flags;
+        narrow.remove(1);
+        let mut italic = wide_row("中 ab");
+        italic[0].flags |= CellFlags::ITALIC;
+        let mut marked = wide_row("中 ab");
+        marked[0] = marked[0].clone().with_extra("\u{301}");
+        let mut marked_neighbor = wide_row("中 ab");
+        marked_neighbor[3] = marked_neighbor[3].clone().with_extra("\u{301}");
+        let mut joined_blank = wide_row("中 ab");
+        joined_blank[2] = joined_blank[2].clone().with_extra("\u{2060}");
+        for (name, cells) in [
+            ("a narrow cell", narrow),
+            ("italic", italic),
+            ("a combining mark on the character", marked),
+            ("a combining mark beside it", marked_neighbor),
+            ("a joiner on the blank", joined_blank),
+            ("the last glyph", wide_row("ab 中")),
+            ("punctuation after", wide_row("中! ab")),
+            ("punctuation before", wide_row("(中 ab")),
+            ("punctuation after blanks", wide_row("中 ! ab")),
+            ("full-width punctuation", wide_row("中，ab")),
+            ("Kana beside it", wide_row("中か ab")),
+            ("Kana", wide_row("かな ab")),
+            ("Hangul", wide_row("한글 ab")),
+            ("full-width forms", wide_row("ＡＢ ab")),
+            ("ideographic punctuation", wide_row("「」 ab")),
+            ("hexagrams", wide_row("䷀䷁ ab")),
+            ("right to left", wide_row("中 ab אבג")),
+            ("a direction control", wide_row("中 a\u{200F}b")),
+        ] {
+            let grid = one_row(cells, family.clone());
+            let (before, now, _) = before_and_now(&mut text, &grid);
+            assert_eq!(now, before, "{name}");
+        }
+    }
+
+    /// The face of `terminal_text` with an advance of half an em, so that the
+    /// bundled Han characters are exactly two cells wide.
+    #[cfg(feature = "bundled-fonts")]
+    fn half_em_text() -> (TextSystem, FontFamily) {
+        let mut bytes = mono_font();
+        let count = u16::from_be_bytes([bytes[4], bytes[5]]) as usize;
+        let records: Vec<usize> = (0..count).map(|i| 12 + 16 * i).collect();
+        let word = |bytes: &[u8], at: usize| {
+            u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap()) as usize
+        };
+        let table = |bytes: &[u8], tag: &[u8; 4]| {
+            let record = records
+                .iter()
+                .find(|record| &bytes[**record..**record + 4] == tag)
+                .expect("font table");
+            word(bytes, record + 8)
+        };
+        let head = table(&bytes, b"head");
+        let units = u16::from_be_bytes([bytes[head + 18], bytes[head + 19]]);
+        let hhea = table(&bytes, b"hhea");
+        let metrics = u16::from_be_bytes([bytes[hhea + 34], bytes[hhea + 35]]) as usize;
+        let hmtx = table(&bytes, b"hmtx");
+        for glyph in 0..metrics {
+            let at = hmtx + 4 * glyph;
+            bytes[at..at + 2].copy_from_slice(&(units / 2).to_be_bytes());
+        }
+        for record in &records {
+            if [b"GPOS", b"GSUB", b"kern"]
+                .iter()
+                .any(|tag| &bytes[*record..*record + 4] == *tag)
+            {
+                bytes[*record] = b'z';
+            }
+        }
+        let mut text = TextSystem::default();
+        text.add_font(bytes);
+        (text, FontFamily::Named("Tuffm".into()))
+    }
+
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn a_face_with_han_of_two_cells_keeps_the_whole_run() {
+        let (mut text, family) = half_em_text();
+        for line in ["中文 abc 中文", "中 a", "cargo 中文 build"] {
+            let grid = one_row(wide_row(line), family.clone());
+            let (before, now, segments) = before_and_now(&mut text, &grid);
+            assert_eq!((before, segments), (1, 1), "{line}");
+            assert!(now <= 2, "the character and the whole run: {line}");
+        }
+    }
 }
