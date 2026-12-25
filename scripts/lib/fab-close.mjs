@@ -14,7 +14,7 @@ const PLACE = `(({ x, y }) => [x, y].join())(${TOGGLE}.getBoundingClientRect())`
 const CLICK_MOVING = `(() => { const b = ${TOGGLE}; getComputedStyle(b).borderTopLeftRadius; b.click(); getComputedStyle(b).borderTopLeftRadius; return [...new Set(b.getAnimations().map((a) => a.transitionProperty).filter((p) => ["border-top-left-radius", "background-color", "color"].includes(p)))].sort().join(" "); })()`;
 const FILL = `getComputedStyle(${TOGGLE}).backgroundColor`;
 
-export const fabCloseChecks = async ({ check, family, loadPlain, loadScripted, send, evaluate, press, clickOn }) => {
+export const fabCloseChecks = async ({ check, family, loadPlain, loadScripted, upgrade, send, evaluate, press, clickOn }) => {
   const reader = (name) => async (expected, script = STATE) => {
     await sleep(30);
     const got = await evaluate(script);
@@ -56,6 +56,11 @@ export const fabCloseChecks = async ({ check, family, loadPlain, loadScripted, s
   await evaluate(`document.querySelector('[role="menu"]').hidden = true; true`);
   await reader("hidden by the application")(CLOSED);
 
+  await loadPlain(family["fab-menu-closed"]);
+  await evaluate(`document.querySelector('[role="menu"]').hidden = false; true`);
+  await upgrade();
+  await reader("shown by the application before the element starts")(OPEN);
+
   // A host may disable the button while its menu is open.
   await loadScripted(family["fab-menu-closed"]);
   await evaluate(`${TOGGLE}.disabled = true; true`);
@@ -63,6 +68,9 @@ export const fabCloseChecks = async ({ check, family, loadPlain, loadScripted, s
   await loadScripted(family["fab-menu"]);
   await evaluate(`${TOGGLE}.disabled = true; true`);
   await reader("a disabled open button looks disabled")(disabled, FILL);
+  await loadScripted(family["fab-menu"]);
+  await evaluate(`${TOGGLE}.setAttribute("aria-disabled", "true"); true`);
+  await reader("an open button with aria-disabled looks disabled")(disabled, FILL);
 
   for (const [value, expected, name] of [
     ["no-preference", "background-color border-top-left-radius color", "shape and colors move"],

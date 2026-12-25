@@ -8,7 +8,7 @@ use surface_material_html::{
 };
 use surface_material_tokens::MaterialSymbol;
 
-use crate::case::{role, Action, Check, Expect, Family, Rule, DENSE, FORCED, SCHEMES};
+use crate::case::{role, Action, Check, Expect, Family, Mode, Rule, DENSE, FORCED, LIGHT, SCHEMES};
 
 const SHAPE: Rule = Rule::met("FAB menu: an open toggle is a circle with a 20 px icon");
 const COLOR: Rule = Rule::met("FAB menu: an open toggle has the strong color of its family");
@@ -37,6 +37,24 @@ const PALETTES: &[(&str, FabPalette, &str)] = &[
     ("fabc-tertiary", FabPalette::Tertiary, "tertiary"),
     ("fabc-surface", FabPalette::Surface, "primary"),
 ];
+
+const DENSE_1: Mode = Mode {
+    density: Some(-1),
+    ..LIGHT
+};
+const DENSE_2: Mode = Mode {
+    density: Some(-2),
+    ..LIGHT
+};
+
+/// The rules of `docs/consuming.md` that keep the look of v0.22.0.
+const OLD_LOOK: &str = r#"
+.sm-fab-menu__toggle[aria-expanded="true"] { --sm-fab-radius: var(--md-sys-shape-corner-large, 16px); --sm-fab-icon-size: 24px; }
+.sm-fab-menu__toggle.sm-fab--primary-container[aria-expanded="true"]:not(:disabled, [aria-disabled="true"]) { --sm-fab-bg: var(--md-sys-color-primary-container); --sm-fab-color: var(--md-sys-color-on-primary-container); }
+.sm-fab-menu__toggle.sm-fab--secondary-container[aria-expanded="true"]:not(:disabled, [aria-disabled="true"]) { --sm-fab-bg: var(--md-sys-color-secondary-container); --sm-fab-color: var(--md-sys-color-on-secondary-container); }
+.sm-fab-menu__toggle.sm-fab--tertiary-container[aria-expanded="true"]:not(:disabled, [aria-disabled="true"]) { --sm-fab-bg: var(--md-sys-color-tertiary-container); --sm-fab-color: var(--md-sys-color-on-tertiary-container); }
+.sm-fab-menu__toggle.sm-fab--surface[aria-expanded="true"]:not(:disabled, [aria-disabled="true"]) { --sm-fab-bg: var(--md-sys-color-surface-container-high); --sm-fab-color: var(--md-sys-color-primary); }
+"#;
 
 const PLACE: &str = "surface-fab-menu { margin-block-start: 90px; margin-inline-start: 40px; }";
 
@@ -112,16 +130,24 @@ pub fn family() -> Family {
             .modes(FORCED),
         );
     }
-    f.check(
-        Check::new(
-            DENSITY,
-            "open-dense",
-            "fabc-open",
-            toggle,
-            Expect::px("rect.width", 48.0),
-        )
-        .modes(&[DENSE]),
-    );
+    for (mode, name, size) in [
+        (DENSE_1, "1", 52.0),
+        (DENSE_2, "2", 48.0),
+        (DENSE, "3", 48.0),
+    ] {
+        for side in ["width", "height"] {
+            f.check(
+                Check::new(
+                    DENSITY,
+                    format!("open-dense-{name}-{side}"),
+                    "fabc-open",
+                    toggle,
+                    Expect::px(&format!("rect.{side}"), size),
+                )
+                .modes(&[mode]),
+            );
+        }
+    }
 
     f.page_with_css(
         "fabc-closed",
@@ -177,5 +203,51 @@ pub fn family() -> Family {
         )
         .before(Action::Click("#fabc-shut .sm-fab-menu__toggle")),
     );
+
+    f.page_with_css(
+        "fabc-old-look",
+        &format!("{PLACE}{OLD_LOOK}"),
+        &[
+            menu("fabc-old-1", FabPalette::PrimaryContainer, true),
+            menu("fabc-old-2", FabPalette::SecondaryContainer, true),
+            menu("fabc-old-3", FabPalette::TertiaryContainer, true),
+            menu("fabc-old-4", FabPalette::Surface, true),
+        ],
+    );
+    for (id, fill, color) in [
+        ("fabc-old-1", "primary-container", "on-primary-container"),
+        (
+            "fabc-old-2",
+            "secondary-container",
+            "on-secondary-container",
+        ),
+        ("fabc-old-3", "tertiary-container", "on-tertiary-container"),
+        ("fabc-old-4", "surface-container-high", "primary"),
+    ] {
+        let toggle = format!("#{id} .sm-fab-menu__toggle");
+        for (name, expect) in [
+            ("fill", Expect::color("background-color", role(fill))),
+            ("color", Expect::color("color", role(color))),
+            ("corner", Expect::px("border-top-left-radius", 16.0)),
+        ] {
+            f.check(
+                Check::new(
+                    CLOSED,
+                    format!("{id}-{name}"),
+                    "fabc-old-look",
+                    toggle.clone(),
+                    expect,
+                )
+                .modes(SCHEMES),
+            );
+        }
+        f.check(Check::new(
+            CLOSED,
+            format!("{id}-icon"),
+            "fabc-old-look",
+            format!("#{id} .sm-fab-menu__icon-close svg"),
+            Expect::px("rect.width", 24.0),
+        ));
+    }
     f
 }

@@ -751,7 +751,7 @@ await tableGridChecks({ check, js, css, send, evaluate, press, mouse, center, cl
 await scriptActionChecks({ check, js, css, send, evaluate });
 
 // Issue 509, item 12: the close button of the FAB menu.
-await fabCloseChecks({ check, family, loadPlain, loadScripted, send, evaluate, press, clickOn });
+await fabCloseChecks({ check, family, loadPlain, loadScripted, upgrade, send, evaluate, press, clickOn });
 
 console.log(results.join("\n"));
 await close();
