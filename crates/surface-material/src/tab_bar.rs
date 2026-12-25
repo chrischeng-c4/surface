@@ -148,7 +148,8 @@ impl<'a> TabBarOptions<'a> {
     /// Each item reserves its companion badge ID even when that badge is hidden.
     ///
     /// Up to text scale 1 a label wraps at words only, on at most two lines
-    /// (one with an icon), and a label that would be cut does not fit.
+    /// (one with an icon), and a label that would be cut does not fit. The
+    /// room is that of `tab_bar_with_badges`.
     ///
     /// If even a scrollable cell cannot fit its full label, this reports the
     /// tab ID. The caller can supply a shorter visible label and keep its full
@@ -182,8 +183,7 @@ impl<'a> TabBarOptions<'a> {
                 } else {
                     0.
                 };
-                // Without a badge slot: the plain builders paint these cells.
-                2. * self.cell_padding(has_icon, entry.badge != BadgeContent::Hidden) + icon + badge
+                2. * self.cell_padding(has_icon, true) + icon + badge
             })
             .collect();
         let mut first_unfit = |cell_width: f32| {

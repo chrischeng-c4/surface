@@ -258,7 +258,7 @@ impl Default for TextSystem {
 }
 /// cosmic-text rejects a zero line height. Layout validation already refuses
 /// one, but direct callers get the default instead of a panic.
-fn usable_line_height(style: &TextStyle) -> f32 {
+pub(crate) fn usable_line_height(style: &TextStyle) -> f32 {
     let line_height = style.line_height_px();
     if line_height.is_finite() && line_height > 0. {
         line_height

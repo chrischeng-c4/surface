@@ -59,6 +59,19 @@ pub enum ExtendedRenderError {
     RasterTooLarge { width: u32, height: u32, max: u32 },
 }
 
+/// Whether the renderer can paint this wrapped run: static text only.
+fn paints_wrapped(text: &surface::WrappedTextPaint) -> bool {
+    matches!(
+        text.run(),
+        PaintOp::Text { .. }
+            | PaintOp::StyledText {
+                multiline: true,
+                editable: false,
+                ..
+            }
+    )
+}
+
 /// Largest width or height `Renderer::capture` accepts.
 pub const MAX_CAPTURE_SIDE: u32 = 8192;
 /// Tightly packed RGBA8 pixels, row 0 at the top.
@@ -673,17 +686,7 @@ impl Renderer {
                 {
                     Ok(RenderOp::Paint(text.run(), Some(text.alignment())))
                 }
-                ExtendedPaintOp::WrappedText(text)
-                    if matches!(
-                        text.run(),
-                        PaintOp::Text { .. }
-                            | PaintOp::StyledText {
-                                multiline: true,
-                                editable: false,
-                                ..
-                            }
-                    ) =>
-                {
+                ExtendedPaintOp::WrappedText(text) if paints_wrapped(text) => {
                     Ok(RenderOp::WrappedText(text))
                 }
                 ExtendedPaintOp::FillPath(fill) => Ok(RenderOp::Fill(fill)),
@@ -1252,14 +1255,9 @@ impl Renderer {
         // Shape the complete run before splitting ink. Glyphon keeps its
         // prepared vertices, so every region can borrow the same buffer.
         let width = run.wrap.then_some(run.rect.width);
-        let buffer = match wrap {
-            Some(wrap) => self
-                .text
-                .wrapped_buffer(run.text, &run.style, wrap, width, alignment),
-            None => self
-                .text
-                .buffer_with_alignment(run.text, &run.style, width, alignment),
-        };
+        let buffer = self
+            .text
+            .run_buffer(run.text, &run.style, width, alignment, wrap);
         let left = (run.rect.x - run.scroll.0) * space.scale;
         let top = (run.rect.y - run.scroll.1) * space.scale;
         for (scissor, color) in regions {
@@ -1293,5 +1291,57 @@ impl Renderer {
             draws.push(Draw::Text { index, scissor });
         }
         Ok(())
+    }
+}
+
+/// The paint of a wrapped node, from the compiled list to the chosen buffer.
+/// Needs no adapter.
+#[cfg(all(test, feature = "bundled-fonts"))]
+mod wrapped_paint {
+    use super::*;
+    use surface::{InteractionState, LayoutEngine, MicroDom, Node, Role, Style, TextWrap};
+
+    #[test]
+    fn a_compiled_wrapped_node_is_painted_with_its_lines() {
+        let text = "General settings for the whole application";
+        let style = Style::column().width(surface::Length::Px(100.));
+        let node = Node::new(Role::Text, text)
+            .text(text)
+            .text_wrap(TextWrap::words().max_lines(2))
+            .styled(style);
+        let mut dom = MicroDom::new(Node::new(Role::Group, "").styled(Style::column()));
+        let root = dom.root();
+        dom.append(root, node).unwrap();
+        let mut system = TextSystem::default();
+        let computed = LayoutEngine::default()
+            .compute(&dom, 400., 400., &mut system)
+            .unwrap();
+        let list = surface::ExtendedDisplayList::compile_with_interaction(
+            &dom,
+            &computed,
+            None,
+            &Default::default(),
+            InteractionState::default(),
+        );
+        let wrapped = list
+            .ops()
+            .iter()
+            .find_map(|op| match op {
+                ExtendedPaintOp::WrappedText(wrapped) => Some(wrapped),
+                _ => None,
+            })
+            .expect("the node paints as wrapped text");
+        assert!(paints_wrapped(wrapped));
+        let run = text_run(wrapped.run()).expect("a text run");
+        let buffer = system.run_buffer(
+            run.text,
+            &run.style,
+            run.wrap.then_some(run.rect.width),
+            wrapped.alignment(),
+            Some(wrapped.wrap()),
+        );
+        let lines: Vec<_> = buffer.lines.iter().map(|line| line.text()).collect();
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(lines[1].ends_with("..."), "{lines:?}");
     }
 }

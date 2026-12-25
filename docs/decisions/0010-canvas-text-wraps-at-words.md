@@ -62,8 +62,8 @@ Node::text_wrap(TextWrap::words().max_lines(2)) // and at most two lines
 - The legacy `DisplayList` has no place for the option, as for alignment. It
   holds the whole string and paints it as before, so a word can break and
   lines can be clipped in a box that was sized for the option.
-- The option is part of the layout input and of the key of the shaped text
-  cache.
+- The option is part of the layout input and of the key of the cache of lines.
+  The cache of shaped text does not know it.
 
 ### What a reader gets
 
@@ -99,17 +99,25 @@ ones. This is a known limit.
 
 ### Cost
 
-The lines of a wrapped text are kept in a cache of their own, so layout and
-paint make them once. It holds 512 entries and drops the least recent one, as
-the cache of shaped text does. A node without the option takes the same path as
-before: it makes no entry there, and the shaping that chooses the lines puts
-nothing into the cache of shaped text.
+A node without the option takes the same path as before: it makes no entry in
+the cache of lines.
 
-- Text without the option is shaped once, as today, and its cache entries
-  stay apart from wrapped ones.
-- Text with the option is shaped once without wrapping, to find the lines, and
-  once as those lines. Removing clusters to make a cut line fit has a fixed
-  bound. No step measures the text again for each character.
+A cut label is shaped twice on its first frame: the paragraph without
+wrapping, to find the breaks, and the painted lines. Neither can be left out:
+the first gives the widths of the whole text, and the second is what is drawn.
+The ellipsis is shaped once for each style. An unchanged frame shapes nothing.
+The alignment does not choose the lines, so measure and paint share them, and
+paint only lays them out again. A cut line that is still too wide, because
+shapes change at the cut, is shaped again, at most nine times. No step
+measures the text again for each character, and paragraphs after the line
+limit are not shaped.
+
+The lines are kept in a cache of their own. It holds 512 entries and 256 KiB of
+text, and drops the least recent entry first. The two newest entries stay even
+when they are larger, so the measure and the paint of one very long text are
+not shaped again on each frame. In the worst case the cache therefore holds
+those two, or 256 KiB of text and the glyphs of its painted lines. Two very
+long wrapped texts on one screen shape each other out on every frame.
 
 ### How the lines are made
 
@@ -130,8 +138,11 @@ A person who needs large text must not see less than before
 
 - At a text scale up to 1: a label has at most two lines, and one line when the
   tab has an icon. It never breaks inside a word, and ends in an ellipsis when
-  it does not fit. `TabBar::fit_labels` does not count a cut label as a fit, so
-  a fixed bar turns into a scrollable one sooner.
+  it does not fit. `TabBarOptions::fit_labels` does not count a cut label as a fit, so
+  a fixed bar turns into a scrollable one sooner. It reserves the padding of
+  `tab_bar_with_badges`. A primary icon tab of `tab_bar` has 2 dp more padding
+  on each side, so there a label within 4 dp of the limit can still be cut
+  (issue 649).
 - Above 1: a label wraps as before, also inside a word, and the bar grows.
   `fit_labels` answers as before.
 
