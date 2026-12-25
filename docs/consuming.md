@@ -21,15 +21,28 @@ revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
   Host web frameworks (such as `faberline/weave`) that embed a Surface canvas
   must pin the same exact `wasm-bindgen` version.
 
-## Changes after v0.22.0
+## Upgrading to v0.23.0
+
+Most Rust code needs no change. Some uses of
+`surface_material_tokens::MaterialSymbol` stop compiling; read
+[icons as constants](#icons-as-constants) first. From an older version, read
+[v0.22.0](#upgrading-to-v0220) too.
+
+- With the HTML components, take the style sheet and the script from this tag,
+  together. The first line of the style sheet names `v0.23.0`.
+- The [button of an open FAB menu](#the-close-button-of-the-fab-menu) of the
+  HTML components is a close button, and it keeps its name. In HTML markup of
+  your own, this button needs an `aria-label`.
+- [Canvas menus](#canvas-menus) look different, and the open button of the
+  canvas FAB menu keeps its name too.
 
 ### Icons as constants
 
 `surface_material_tokens::MaterialSymbol` is no longer an enum. Each symbol is
 an associated constant, so that a browser file holds only the icons that your
 code names ([decision 0009](decisions/0009-icons-as-constants.md)).
-`MaterialSymbol::Add` and the HTML builders compile as before. The HTML is the
-same.
+`MaterialSymbol::Add` and the HTML builders compile as before. The icons give the
+same HTML.
 
 Code that can stop compiling:
 
@@ -37,13 +50,17 @@ Code that can stop compiling:
   `MaterialSymbol::Add`, or `use surface_material_tokens::MaterialSymbol as S;`
   and `S::Add`.
 - A cast such as `symbol as usize`, `as u8` or `as i32`. Use `symbol.index()`.
-- A `match` or `matches!` on a symbol in a `const fn` or in the value of a
+- A `match`, `matches!`, `if let` or `let else` on a symbol in a `const fn` or in the value of a
   `const` (error E0658). Compare `symbol.index()` with constants such as
   `const ADD: usize = MaterialSymbol::Add.index();`.
-- A `match` or `matches!` on a `&MaterialSymbol`. A constant pattern does not
+- A `match`, `matches!`, `if let` or `let else` on a `&MaterialSymbol`. A constant pattern does not
   look through a reference, so match the value: `match *symbol`.
 - The same on an `Option<&MaterialSymbol>`: match `found.copied()`.
-- `std::mem::discriminant` of a symbol. The type is not an enum.
+- `std::mem::discriminant` of a symbol. The type is not an enum, and a lint
+  that is deny by default refuses it.
+- `std::mem::transmute` between a symbol and a small integer (error E0512). A
+  symbol now has the size of a reference. Use `symbol.index()`, or
+  `MaterialSymbol::ALL[index]` for the other way.
 
 Where the size of the file counts, compare `symbol.index()` in your own `match`,
 not the symbols: a pattern such as `MaterialSymbol::Home` brings both paths of
@@ -60,8 +77,8 @@ change.
 
 While a FAB menu is open, its button is now a close button
 ([issue 509](https://github.com/chrischeng-c4/surface/issues/509)): a circle
-with a 20 px icon in `primary`, `secondary` or `tertiary`, by the family of the
-palette. It keeps the size of the closed button. Take the style sheet and the
+filled with `primary`, `secondary` or `tertiary`, by the family of the
+palette, with a 20 px icon in the matching `on-` color. It keeps the size of the closed button. Take the style sheet and the
 script from this revision.
 
 The name of the button does not change any more. A screen reader hears the
@@ -103,7 +120,7 @@ app shows:
 | Place | Before | Now |
 | --- | --- | --- |
 | `menu_at`, the split button menu, the web FAB menu and the button group overflow menu | Surface Container High | Surface Container |
-| Rows of these menus | 8 from both sides of the menu | Reach both sides; the space is above and below only |
+| Rows of these menus | The menu padding (8 at the default density) from both sides | Reach both sides; the space is above and below only |
 | Disabled rows of `menu_item` and `menu_item_with` | Solid outline color | On Surface at 38 % |
 | The same rows in a theme from forced colors | The solid text color | 38 % of the text color |
 | `menu_item` | No hover layer, no focus layer and no press feedback; a focus ring only | Hover 8 %, focus 10 %, pressed 10 %, with a ripple |
@@ -127,6 +144,14 @@ In a right-to-left `menu_at`, a wrapped row does not mirror, and a row that
 `reverse_row` already reversed stays reversed. An app that mirrored its rows by
 hand, by the order of the children, must remove that, or the row is mirrored
 twice.
+
+### Rows of a character grid with Chinese text
+
+`surface-wgpu` now splits many rows of `CellGrid` with Han characters at once,
+without first shaping the whole row
+([issue 650](https://github.com/chrischeng-c4/surface/issues/650)). Your
+application needs no change, and the picture is the same. See
+[shaped grid rows](architecture.md#shaped-grid-rows).
 
 ## Upgrading to v0.22.0
 
@@ -619,7 +644,7 @@ no Surface crate. The page needs two files:
 
 | Source | Version | Use it for |
 | --- | --- | --- |
-| By tag, for example [`surface-material.css`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.22.0/crates/surface-material-html/assets/css/surface-material.css) and [`surface-elements.js`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.22.0/crates/surface-material-html/assets/js/surface-elements.js) of `v0.22.0` | Fixed | Your application |
+| By tag, for example [`surface-material.css`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.23.0/crates/surface-material-html/assets/css/surface-material.css) and [`surface-elements.js`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.23.0/crates/surface-material-html/assets/js/surface-elements.js) of `v0.23.0` | Fixed | Your application |
 | The files of the docs site: [`surface-material.css`](https://chrischeng-c4.github.io/surface/assets/surface-material.css) and [`surface-elements.js`](https://chrischeng-c4.github.io/surface/assets/surface-elements.js) | They follow `main` and change without notice | A trial, together with markup from the site |
 
 From `v0.18.0` on, each file also has a small copy in the same folder of the
