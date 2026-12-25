@@ -24,14 +24,14 @@ revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
 ## Changes after v0.21.0
 
 Three states of the HTML components are now shown
-([issue 642](https://github.com/chrischeng-c4/surface/issues/642)). A style
-rule won over the state rule. Take the style sheet from this revision. The
+([issue 642](https://github.com/chrischeng-c4/surface/issues/642)). A rule of a
+style, or of the mixed state, won over the rule of the state. Take the style sheet from this revision. The
 markup and the script do not change.
 
 | Place | Before | Now |
 | --- | --- | --- |
 | Selected row of a segmented list | The fill and the 8 px corner of the other rows | `secondary-container`, corner 16, as in the other list styles |
-| Selected item of a connected button group, when it is a link or the group has no selection | Corner 8 | Full corners |
+| Selected item of a connected button group, when it is a link or the group has no selection | Corner 8 where two items meet | Full corners |
 | Disabled mixed checkbox in forced colors, without the script | `Highlight` | `GrayText` |
 
 The rules `.sm-list--segmented .sm-list__item` and

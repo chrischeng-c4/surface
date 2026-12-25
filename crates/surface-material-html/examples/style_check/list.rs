@@ -361,6 +361,21 @@ fn selected_row(family: &mut Family, page: &'static str) {
         )
         .modes(FORCED),
     );
+    for (part, prop, value) in [
+        ("fill", "background-color", "Canvas"),
+        ("color", "color", "GrayText"),
+    ] {
+        family.check(
+            Check::new(
+                SELECTED,
+                format!("{page}-disabled-{part}-forced"),
+                page,
+                "#seloff",
+                Expect::color(prop, value),
+            )
+            .modes(FORCED),
+        );
+    }
 }
 
 /// The rows that are not selected keep the look of the segmented style.
