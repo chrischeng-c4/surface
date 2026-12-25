@@ -654,13 +654,25 @@ unchanged row is not shaped again.
 
   A face in which these ideographs are exactly two cells wide keeps the whole
   run, at the cost of shaping one more character for the row.
+- **Shared pieces.** A part that is not ASCII, and whose cells have one
+  color, bold and italic, is shaped without a color. It is kept by its text,
+  bold, italic, the style of the grid and the set of fonts, and all rows and
+  screens use it. The color of the cells is given when the part is drawn, so
+  the picture does not change. A part with two colors or styles, such as an
+  emoji with a skin tone of another color, is shaped for its row only. ASCII
+  stretches and whole runs are not shared. After a font is added, new rows
+  get new pieces; a row that is already cached keeps what it has.
 - **What a row holds.** For each run of the row: its text and the positioned
   glyphs, which is all that drawing reads. What only shaping and a new layout
   need is dropped as soon as the row is shaped (`Buffer::discard_shaping` in
   the local `cosmic-text`, see
   [`third-party/TEXT-SOURCES.md`](../third-party/TEXT-SOURCES.md)). This
   makes a row about four to five times smaller. The picture does not change.
-- **The limit.** 64 MiB, counted from the capacities of what the rows hold.
+- **The limit.** 64 MiB, counted from the capacities of what the rows and
+  the shared pieces hold. The pieces have no limit of their own, so the cache
+  as a whole holds no more than before. A piece goes only when no row holds
+  it, so the count stays true. Over the limit, the rows and the unused pieces
+  that were not needed for the longest time go first.
   Each `Renderer` has its own cache, so two windows have 64 MiB each. An
   application cannot change the number.
 - **Which rows go.** At the end of a frame over the limit, the rows that no
