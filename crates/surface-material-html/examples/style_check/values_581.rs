@@ -4,9 +4,11 @@
 //!
 //! The expected numbers are written here as Google's token files have them, at
 //! the commit that `cargo xtask material-tokens` pins. So a case does not pass
-//! because a constant and the style sheet are wrong together. The app bar case
-//! is the exception: it states what `ACTION_GAP` means, and `material-tokens`
-//! compares that constant with Google's.
+//! because a constant and the style sheet are wrong together. Two are
+//! exceptions. The app bar case states what `ACTION_GAP` means, and
+//! `material-tokens` compares that constant with Google's. The bubble cases
+//! have the token table of Google's spec page, which differs from Compose's
+//! token file.
 
 use surface_material_html::{
     date_picker, extended_fab, icon_button, nav_rail, slider, top_app_bar, ButtonAction,
@@ -25,7 +27,7 @@ const FAB: Rule = Rule::met("Small extended FAB: 8 between icon and label");
 const WEEKDAY: Rule = Rule::met("Date picker: weekday names in Body Large");
 const NARROW_TEXT: Rule =
     Rule::met("Date picker: at 200% text the weekday names fit a panel of 288");
-const BUBBLE: Rule = Rule::met("Slider: the value bubble in Label Large");
+const BUBBLE: Rule = Rule::met("Slider: the value bubble at 14/20, weight 400, spacing 0.5");
 const RAIL: Rule = Rule::met("Navigation rail: 4 between destinations");
 const APP_BAR: Rule = Rule::met("App bar: ACTION_GAP is the gap between the 48 targets");
 
@@ -123,13 +125,22 @@ pub fn family() -> Family {
             SliderOptions::new("v581-volume", "v", "Volume").value(40.0),
         )),
     );
-    f.check(Check::new(
-        BUBBLE,
-        "bubble-type",
-        "v581-slider",
-        ".sm-slider__bubble",
-        Expect::Type(TypeRole::LabelLarge),
-    ));
+    // No type role is 14/20 with weight 400 and letter spacing 0.5, and a
+    // `length` allows 0.5, so each part is compared exactly.
+    for (id, prop, equals) in [
+        ("bubble-size", "font-size", "14px"),
+        ("bubble-line-height", "line-height", "20px"),
+        ("bubble-weight", "font-weight", "400"),
+        ("bubble-spacing", "letter-spacing", "0.5px"),
+    ] {
+        f.check(Check::new(
+            BUBBLE,
+            id,
+            "v581-slider",
+            ".sm-slider__bubble",
+            Expect::Style { prop, equals },
+        ));
+    }
 
     let destination = |id: &'static str| {
         NavDestination::new(
