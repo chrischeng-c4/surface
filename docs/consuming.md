@@ -120,7 +120,8 @@ script from this revision.
 
 The name of the button does not change any more. A screen reader hears the
 menu name and "expanded", not "Close menu, expanded". The markup of a
-server-open menu has that name too.
+server-open menu has that name too. The script does not write `aria-label` any
+more, so markup of your own must have it.
 
 If you set `FabMenuOptions::close_label`, it is no longer read out. The builder
 still takes it, rejects a blank one and writes it to `data-sm-close-label`. A
