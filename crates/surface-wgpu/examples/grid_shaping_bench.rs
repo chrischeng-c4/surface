@@ -1,0 +1,128 @@
+//! What it costs to shape a new screen of a character grid (issue 650).
+//!
+//! It draws nothing and needs no GPU: it fills the row cache, as a frame
+//! does before it prepares the text. It counts the allocations and takes the
+//! lowest time of many short runs.
+//!
+//! `cargo run --release -p surface-wgpu --example grid_shaping_bench -- \
+//! [font file [family]]`
+
+use std::{
+    alloc::{GlobalAlloc, Layout, System},
+    sync::atomic::{AtomicU64, Ordering::Relaxed},
+    time::Instant,
+};
+
+use surface::{Cell, CellFlags, CellGrid, Color, FontFamily};
+use surface_wgpu::{cached_grid_rows, TextSystem};
+
+const COLUMNS: usize = 200;
+const ROWS: usize = 60;
+const RUNS: usize = 15;
+
+static ALLOCATIONS: AtomicU64 = AtomicU64::new(0);
+static BYTES: AtomicU64 = AtomicU64::new(0);
+
+struct Counting;
+
+fn add(bytes: usize) {
+    ALLOCATIONS.fetch_add(1, Relaxed);
+    BYTES.fetch_add(bytes as u64, Relaxed);
+}
+
+// SAFETY: every call goes to the system allocator with the same arguments.
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        add(layout.size());
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(pointer, layout) }
+    }
+
+    unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        add(size);
+        unsafe { System.realloc(pointer, layout, size) }
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: Counting = Counting;
+
+/// 28 words of 7 columns in each row, each with a color of its own. `wide`
+/// words of each row are three Chinese characters, the others six hex digits.
+/// This is the screen that Rusterm measured (rusterm issue 321).
+fn screen(seed: usize, wide: usize, family: &FontFamily) -> CellGrid {
+    let mut x = seed as u32 * 7919 + 1;
+    let mut cells = Vec::new();
+    for _ in 0..ROWS {
+        let mut row = Vec::new();
+        for word in 0..28 {
+            x = x.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            let color = Color::rgb(
+                (x >> 24) as u8 | 64,
+                (x >> 16) as u8 | 64,
+                (x >> 8) as u8 | 64,
+            );
+            if word < wide {
+                for by in [8, 12, 16] {
+                    let c = char::from_u32(0x4e00 + (x >> by) % 3000).unwrap();
+                    row.push(Cell::new(c, color, Color::TRANSPARENT).flags(CellFlags::WIDE));
+                    row.push(Cell::new(' ', color, Color::TRANSPARENT));
+                }
+            } else {
+                let hex = format!("{:06x}", x >> 8);
+                row.extend(
+                    hex.chars()
+                        .map(|c| Cell::new(c, color, Color::TRANSPARENT)),
+                );
+            }
+            row.push(Cell::EMPTY);
+        }
+        row.resize(COLUMNS, Cell::EMPTY);
+        cells.extend(row);
+    }
+    CellGrid::new(COLUMNS as u32, ROWS as u32, cells)
+        .unwrap()
+        .font_family(family.clone())
+        .ligatures(false)
+}
+
+fn main() {
+    let mut args = std::env::args().skip(1);
+    let file = args
+        .next()
+        .unwrap_or_else(|| "/System/Library/Fonts/Menlo.ttc".to_owned());
+    let family = FontFamily::Named(args.next().unwrap_or_else(|| "Menlo".to_owned()));
+    let mut text = TextSystem::default();
+    text.add_font_file(&file).expect("font file");
+
+    // Faces, shape plans and font matches are loaded once.
+    drop(cached_grid_rows(&mut text, &[screen(0, 14, &family)]));
+
+    println!("screen {COLUMNS}x{ROWS}, lowest of {RUNS} runs, font {file}");
+    for (name, wide) in [("ASCII", 0), ("half Chinese", 14), ("all Chinese", 28)] {
+        let mut best = f64::MAX;
+        let (mut allocations, mut bytes, mut kept) = (0, 0, 0);
+        for run in 0..RUNS {
+            let grid = [screen(1 + run, wide, &family)];
+            let before = (ALLOCATIONS.load(Relaxed), BYTES.load(Relaxed));
+            let start = Instant::now();
+            let (held, rows) = cached_grid_rows(&mut text, &grid);
+            let time = start.elapsed().as_secs_f64() * 1000.;
+            if run == 0 {
+                allocations = ALLOCATIONS.load(Relaxed) - before.0;
+                bytes = BYTES.load(Relaxed) - before.1;
+                kept = held;
+            }
+            best = best.min(time);
+            drop(rows);
+        }
+        println!(
+            "{name:>13}: {best:6.2} ms, {allocations:6} allocations ({:5.1} MB), {:5.0} KB kept",
+            bytes as f64 / 1e6,
+            kept as f64 / 1e3,
+        );
+    }
+}
