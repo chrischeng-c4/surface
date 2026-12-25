@@ -10,6 +10,7 @@ mod date_picker;
 mod dialog;
 mod drawer;
 mod extended_fab;
+mod fab_close;
 mod forced_colors;
 mod list;
 mod menu;
@@ -52,6 +53,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         tooltip::family(),
         slider::family(),
         extended_fab::family(),
+        fab_close::family(),
         forced_colors::family(),
         rtl::family(),
         scroll_field::family(),

@@ -695,11 +695,10 @@ function attachMenuController(cfg) {
   };
 
   trigger.setAttribute("aria-expanded", isOpen() ? "true" : "false");
-  if (again) {
-    // Only one part may be new; the others follow the list.
-    root.classList.toggle(openClass, isOpen());
-    onOpenChange?.(isOpen());
-  }
+  // Only one part may be new; the others follow the list.
+  if (again) root.classList.toggle(openClass, isOpen());
+  // The application may have shown the list before the element started.
+  onOpenChange?.(isOpen());
   followFocus(host, signal);
   // The application shows or hides the list. The focus does not move into it.
   const ownWrites = followHost(list, signal, { attributeFilter: ["hidden"] }, (records) => {
@@ -3514,8 +3513,8 @@ export class SurfaceSplitButtonElement extends SurfaceElement {
 }
 
 /**
- * `<surface-fab-menu>`: Expandable FAB speed-dial menu with icon/label swap,
- * roving tabindex, 500ms typeahead, viewport flip, and Escape focus restoration.
+ * `<surface-fab-menu>`: Expandable FAB speed-dial menu with icon swap (the
+ * toggle keeps its name; `aria-expanded` says open), roving tabindex, 500ms typeahead, viewport flip, and Escape focus restoration.
  */
 export class SurfaceFabMenuElement extends SurfaceElement {
   static parts = [".sm-fab-menu", "[data-sm-fab-toggle]", '[role="menu"]'];
@@ -3533,8 +3532,6 @@ export class SurfaceFabMenuElement extends SurfaceElement {
 
     const openIcon = trigger.querySelector(".sm-fab-menu__icon-open");
     const closeIcon = trigger.querySelector(".sm-fab-menu__icon-close");
-    const openLabel = trigger.getAttribute("data-sm-open-label") || "Open menu";
-    const closeLabel = trigger.getAttribute("data-sm-close-label") || "Close menu";
 
     this._menu = attachMenuController({
       host: this,
@@ -3547,7 +3544,6 @@ export class SurfaceFabMenuElement extends SurfaceElement {
       onOpenChange: (open) => {
         if (openIcon instanceof HTMLElement) openIcon.hidden = open;
         if (closeIcon instanceof HTMLElement) closeIcon.hidden = !open;
-        trigger.setAttribute("aria-label", open ? closeLabel : openLabel);
       },
       signal,
       again,
