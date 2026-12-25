@@ -800,6 +800,11 @@ fn the_overflow_menu_is_surface_container_with_full_width_rows() {
                     "{:?}",
                     app.focused()
                 );
+                // The ring is square, as on every other menu row.
+                assert!(
+                    list.ops.iter().any(|op| matches!(op, surface::PaintOp::Stroke { rect, radius, width, .. } if *rect == row && *radius == 0. && *width == 3.)),
+                    "square ring, dark={dark}"
+                );
                 // Label Large.
                 let style = node(&app, "fourth-label").style();
                 assert_eq!(
