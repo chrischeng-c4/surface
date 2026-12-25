@@ -308,13 +308,13 @@ The board is `project/html-behavior.dc.html` on the canvas
 confirmed it on 2026-12-21.
 
 The [shared rules](../md3-ux-contract.md#behavior-and-keyboard-issue-509)
-apply. A closed toggle is a FAB (56 px, corner 16); an open one is a close
-button and keeps its name.
+apply. A closed toggle is a FAB (56 px and corner 16 at the default density); an
+open one is a close button and keeps its name.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
-| Close button | While open, the toggle is a 56 px circle with a 20 px close icon | Compose `ToggleFloatingActionButton`, `FabMenuBaselineTokens` CloseButton; canvas `fab_menu` | Met |
-| Color while open | Filled color of the palette's family with its `on` color: `primary` for the primary and surface palettes, `secondary` or `tertiary` for the others | Canvas `fab_menu`; Compose `containerColor` | Met |
+| Close button | While open, the toggle is a circle of the size of the closed FAB (56 px at the default density) with a 20 px close icon | Compose `ToggleFloatingActionButton`, `FabMenuBaselineTokens` CloseButton; canvas `fab_menu` | Met |
+| Color while open | Filled color of the palette's family with its `on` color: `primary` for the primary and surface palettes, `secondary` or `tertiary` for the others. A disabled button keeps the disabled colors | Canvas `fab_menu`; Compose `containerColor` | Met |
 | Motion | Shape and color change with spatial fast; at once under reduced motion | Contract, pillar 1 | Met |
 | Without the script | The server writes no `tabindex="-1"` on entries: each enabled entry of a server-open menu is a Tab stop | Pillar 6 | Met |
 | Close button without the script | A server-open menu shows the close button shape; it cannot close | Pillar 6 | Met |

@@ -5799,25 +5799,23 @@
       border-radius var(--sm-motion-spatial-fast, 150ms cubic-bezier(0.38, 1.21, 0.22, 1));
   }
 
-  .sm-fab-menu__toggle .sm-fab__icon {
-    transition:
-      inline-size var(--sm-motion-spatial-fast, 150ms cubic-bezier(0.38, 1.21, 0.22, 1)),
-      block-size var(--sm-motion-spatial-fast, 150ms cubic-bezier(0.38, 1.21, 0.22, 1));
-  }
-
   .sm-fab-menu__toggle[aria-expanded="true"] {
     --sm-fab-radius: calc(max(var(--sm-fab-size), var(--sm-fab-min-size)) / 2);
     --sm-fab-icon-size: 20px;
+  }
+
+  /* A disabled button keeps the colors of a disabled FAB. */
+  .sm-fab-menu__toggle[aria-expanded="true"]:not(:disabled, [aria-disabled="true"]) {
     --sm-fab-bg: var(--md-sys-color-primary);
     --sm-fab-color: var(--md-sys-color-on-primary);
   }
 
-  .sm-fab-menu__toggle:is(.sm-fab--secondary-container, .sm-fab--secondary)[aria-expanded="true"] {
+  .sm-fab-menu__toggle:is(.sm-fab--secondary-container, .sm-fab--secondary)[aria-expanded="true"]:not(:disabled, [aria-disabled="true"]) {
     --sm-fab-bg: var(--md-sys-color-secondary);
     --sm-fab-color: var(--md-sys-color-on-secondary);
   }
 
-  .sm-fab-menu__toggle:is(.sm-fab--tertiary-container, .sm-fab--tertiary)[aria-expanded="true"] {
+  .sm-fab-menu__toggle:is(.sm-fab--tertiary-container, .sm-fab--tertiary)[aria-expanded="true"]:not(:disabled, [aria-disabled="true"]) {
     --sm-fab-bg: var(--md-sys-color-tertiary);
     --sm-fab-color: var(--md-sys-color-on-tertiary);
   }
