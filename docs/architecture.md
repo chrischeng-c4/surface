@@ -533,13 +533,118 @@ that waits for each drawable. A layer without a window always gives a drawable,
 so a test without a window cannot show the wait for the display.
 
 A GPU that never finishes a frame leaves the old picture on screen. Input is
-still handled. There is no time limit.
+still handled. There is no time limit. An application can ask to be told: see
+[When a frame is late](#when-a-frame-is-late).
 
 Another option is to render on a thread that owns the renderer and the
 surface. It helps with every kind of GPU wait. It is not built: the display
 list would be copied for each frame, `TextSystem` would need a lock or a
 second copy of the fonts, resize and the macOS layer would have to stay in
 step across two threads, and the web would keep a second path.
+
+### When a frame is late
+
+While the GPU or the display is late, the window goes on and the picture stands
+still. `HostConfig::with_late_frames(limit, report)` tells the application, on
+native hosts only (issue 614). `report` gets a `LateFrame`:
+
+- When a frame is shown later than `limit` after it was wanted: one report, with
+  `presented`. A frame that needed 1 s or more is always reported, also when
+  `limit` is longer.
+- When a frame is still not shown 1 s after it was wanted: one report without
+  `presented`. It needs no event. When that frame comes, the report with
+  `presented` follows.
+
+The report without `presented` needs a turn of the event loop. While the window's
+thread is blocked or busy, it comes later. When the frame is shown before the loop
+turns, only the report with `presented` comes. A thread that never comes back
+reports nothing. So no report does not prove that nothing stood still: the
+application must watch its own thread too. On Windows the loop has no turn while
+the user drags an edge.
+
+A frame is wanted from the start of the first redraw that the picture on screen
+does not have yet, before that redraw can be put off. It ends when `present()`
+returned. Two times are outside of this:
+
+- The time before the redraw, while the window's thread is busy. The application
+  can measure its own thread.
+- The time from `present()` to the light on the screen. wgpu 24 does not give it.
+
+What the times say, and what they do not say. All of them are the time that
+passed, not the work that was done. **A thread that does not get the CPU makes
+each of them longer, and the report cannot show that.** So a long `gpu` or
+`drawable` alone does not prove that the GPU or the display was late. Compare it
+with the load of the computer.
+
+- `gpu` is the time in which the frame limit held the frame: 2 frames were not
+  done, or 1 before the surface is configured. It ends when the host sees that a
+  frame is done. The host looks every 4 ms, and only while the window's thread
+  runs. So a thread that was busy meanwhile, or did not get the CPU, makes this
+  time longer than the work of the GPU was.
+- `drawable` is the time in which a request for a drawable had no answer. On
+  macOS the thread `surface-acquire` takes the time of the answer itself, so a
+  busy window's thread does not make it longer. On other systems it is the time
+  of `get_current_texture` on the window's thread. It does not say why there was
+  no drawable. The display can still show the old ones, the GPU can still draw
+  into them, the system can hold them back, or the thread did not get the CPU.
+- `drawable_call` is the part of `drawable` inside `get_current_texture`. The rest
+  is the time until the thread `surface-acquire` started the call. That part is
+  not the display. The other way round it proves nothing: when both are about the
+  same, the display can be late, or the thread did not get the CPU inside the
+  call, also after the drawable was there. On other systems both are the same.
+- `skipped` counts the redraws that ran layout and no GPU work, also those that
+  got an error instead of a drawable and are tried again. A redraw that was put
+  off did not run and is not counted. The redraw that shows the frame is not
+  counted either.
+- `configured` and `configure` say how often the surface was configured, for a
+  new size or because it was lost or outdated, and how long that took on the
+  window's thread. wgpu 24 waits in it until the device is idle. On Windows a late
+  GPU can be in this time. On other systems the host configures only when no frame
+  is in flight, so a long time here is not a late frame of the GPU.
+- `draw` is the time to render, submit and present on the window's thread, with
+  the update of a native layer. It is zero while the frame is not shown. It is
+  not the time in which the GPU draws.
+- All values count only from `wanted` on, also when a request was already open
+  then. Several waits of one frame are added up. `gpu` can run at the same time as
+  `drawable`, when the size changes while a request is open, and as `configure` on
+  Windows. So the sum can be longer than the whole time.
+- The rest of the time belongs to no field. Examples are the layout, a window's
+  thread that is busy or without the CPU between two redraws, and the time from
+  the answer of `surface-acquire` until the window's thread takes the drawable.
+
+There is no report for a frame when the window was hidden, minimized or covered
+at any time since the frame was wanted. The frame is forgotten then, and the next
+redraw starts a new one. So the second report does not come when the window is
+hidden after the first one.
+
+No report reaches back over a sleep of a Mac. When the event loop turns after the
+sleep and the window is visible, the measurement starts again at that time, with a
+new `wanted`. So a picture that still does not move after the sleep is reported,
+with the time since then only.
+
+- On macOS the host reads the occlusion state of the `NSWindow`. It looks at the
+  start of a redraw, before the event loop sleeps, and before a report. It also
+  hears of each change. On other systems it knows only what winit tells, and a
+  frame of a window that nobody sees can be reported: Windows says nothing about a
+  covered window, and Wayland says nothing about a hidden, minimized or covered
+  one.
+- For a sleeping display the host relies on macOS to say that the window is not
+  visible. This was not tested.
+- The times come from `std::time::Instant`. On macOS this is
+  `CLOCK_UPTIME_RAW`, which stands still while the Mac sleeps. The host compares
+  it with `CLOCK_MONOTONIC_RAW`, which goes on. When the second one moved more,
+  the Mac slept. On Linux `Instant` also stands still during sleep, but the host
+  does not see the sleep. On Windows it may go on, so a sleep can look like a late
+  frame there.
+
+The report after 1 s needs one timer. The event loop sleeps until that time and
+not longer. There is no timer without a wanted frame, for a window that is not
+visible, or after the report. Without the callback there is no timer at all and
+no report, and nothing else changes.
+
+The callback runs on the window's thread, after the redraw or before the event
+loop sleeps. No lock is held then and the runtime is not borrowed. A slow callback
+holds up the window. A panic in it ends the event loop like any other panic there.
 
 ### Character grid
 
