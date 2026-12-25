@@ -170,6 +170,7 @@ enum RenderOp<'a> {
     CellGrid(&'a CellGridPaint),
     TextSelection(&'a TextSelectionPaint),
     RichText(&'a surface::RichTextPaint),
+    WrappedText(&'a surface::WrappedTextPaint),
 }
 
 #[derive(Clone, Copy)]
@@ -672,6 +673,19 @@ impl Renderer {
                 {
                     Ok(RenderOp::Paint(text.run(), Some(text.alignment())))
                 }
+                ExtendedPaintOp::WrappedText(text)
+                    if matches!(
+                        text.run(),
+                        PaintOp::Text { .. }
+                            | PaintOp::StyledText {
+                                multiline: true,
+                                editable: false,
+                                ..
+                            }
+                    ) =>
+                {
+                    Ok(RenderOp::WrappedText(text))
+                }
                 ExtendedPaintOp::FillPath(fill) => Ok(RenderOp::Fill(fill)),
                 ExtendedPaintOp::BeginOpacityGroup { opacity } => {
                     begin(opacity::Effect::Opacity(*opacity))
@@ -763,6 +777,20 @@ impl Renderer {
                 }
                 _ if schedule.hidden() => continue,
                 RenderOp::Paint(op, alignment) => (op, alignment),
+                RenderOp::WrappedText(text) => {
+                    let run = text_run(text.run()).expect("validated static text run");
+                    if let Some(scissor) = space.scissor(*run.clip) {
+                        self.prepare_text_run(
+                            space,
+                            &run,
+                            (text.alignment(), Some(text.wrap())),
+                            [(scissor, *run.color)],
+                            &mut next_text_renderer,
+                            &mut draws,
+                        )?;
+                    }
+                    continue;
+                }
                 RenderOp::TextSelection(selection) => {
                     let regions = selection.pixel_regions(scale, (width, height));
                     if regions.is_empty() {
@@ -784,7 +812,7 @@ impl Renderer {
                     self.prepare_text_run(
                         space,
                         &run,
-                        selection.alignment(),
+                        (selection.alignment(), None),
                         regions.into_iter().map(|region| {
                             let ink = if region.selected {
                                 colors.foreground
@@ -945,7 +973,7 @@ impl Renderer {
                     self.prepare_text_run(
                         space,
                         &run,
-                        alignment,
+                        (alignment, None),
                         [(scissor, *run.color)],
                         &mut next_text_renderer,
                         &mut draws,
@@ -1216,19 +1244,22 @@ impl Renderer {
         &mut self,
         space: RasterSpace,
         run: &TextRun<'_>,
-        alignment: Option<TextAlignment>,
+        (alignment, wrap): (Option<TextAlignment>, Option<surface::TextWrap>),
         regions: impl IntoIterator<Item = ([u32; 4], Color)>,
         next_renderer: &mut usize,
         draws: &mut Vec<Draw>,
     ) -> Result<(), RenderError> {
         // Shape the complete run before splitting ink. Glyphon keeps its
         // prepared vertices, so every region can borrow the same buffer.
-        let buffer = self.text.buffer_with_alignment(
-            run.text,
-            &run.style,
-            run.wrap.then_some(run.rect.width),
-            alignment,
-        );
+        let width = run.wrap.then_some(run.rect.width);
+        let buffer = match wrap {
+            Some(wrap) => self
+                .text
+                .wrapped_buffer(run.text, &run.style, wrap, width, alignment),
+            None => self
+                .text
+                .buffer_with_alignment(run.text, &run.style, width, alignment),
+        };
         let left = (run.rect.x - run.scroll.0) * space.scale;
         let top = (run.rect.y - run.scroll.1) * space.scale;
         for (scissor, color) in regions {

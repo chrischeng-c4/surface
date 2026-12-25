@@ -1,23 +1,380 @@
 //! Lines of a text that wraps at words (decision 0010).
+//!
+//! cosmic-text has no line limit and no ellipsis, and it looks for break
+//! points in each run of one direction on its own. So this module shapes each
+//! paragraph once without wrapping, chooses the lines from the widths of its
+//! clusters, and shapes those lines.
 
 use crate::TextSystem;
-use glyphon::Buffer;
+use glyphon::cosmic_text::{Align, AttrsList, BufferLine, LineEnding};
+use glyphon::{Attrs, Buffer, Shaping, Weight, Wrap};
 use std::sync::Arc;
-use surface::{TextAlignment, TextStyle, TextWrap};
+use surface::{TextAlignment, TextStyle, TextWrap, WrappedMeasure};
+use unicode_linebreak::linebreaks;
+use unicode_segmentation::UnicodeSegmentation;
+
+/// Widths are sums of glyph advances, so they can differ in the last digits.
+const SLACK: f32 = 0.001;
+/// How often a cut line that is still too wide loses one more cluster before
+/// only the ellipsis is left. Shapes can change at the cut.
+const REFITS: usize = 8;
+
+/// The painted lines of a wrapped text.
+pub(crate) struct Wrapped {
+    pub(crate) buffer: Arc<Buffer>,
+    /// Part of the text is not painted.
+    pub(crate) cut: bool,
+}
+
+/// A line before it is shaped.
+struct Line<'a> {
+    /// The paragraph from the start of this line.
+    rest: &'a str,
+    /// The bytes of `rest` that the line holds.
+    len: usize,
+    /// The paragraph reads from right to left.
+    rtl: bool,
+    cut: bool,
+}
+
+/// The mandatory breaks of UAX #14.
+fn paragraphs(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    let mut start = 0;
+    let mut done = false;
+    std::iter::from_fn(move || {
+        if done {
+            return None;
+        }
+        let from = start;
+        let rest = &text[from..];
+        let ends = |c| {
+            matches!(
+                c,
+                '\n' | '\r' | '\u{b}' | '\u{c}' | '\u{85}' | '\u{2028}' | '\u{2029}'
+            )
+        };
+        let Some((at, c)) = rest.char_indices().find(|&(_, c)| ends(c)) else {
+            done = true;
+            return Some((from, rest));
+        };
+        let pair = c == '\r' && rest[at + 1..].starts_with('\n');
+        start = from + at + if pair { 2 } else { c.len_utf8() };
+        Some((from, &rest[..at]))
+    })
+}
+
+fn visible(text: &str) -> bool {
+    !text.chars().all(char::is_whitespace)
+}
+
+/// A letter of a right-to-left script.
+fn right_to_left(c: char) -> bool {
+    matches!(c, '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{feff}'
+        | '\u{10800}'..='\u{10fff}' | '\u{1e800}'..='\u{1efff}')
+        && c.is_alphabetic()
+}
+
+/// Chinese, Japanese and Korean characters.
+fn east_asian(c: char) -> bool {
+    matches!(c, '\u{1100}'..='\u{11ff}' | '\u{3000}'..='\u{33ff}' | '\u{3400}'..='\u{4dbf}'
+        | '\u{4e00}'..='\u{9fff}' | '\u{ac00}'..='\u{d7af}' | '\u{f900}'..='\u{faff}'
+        | '\u{ff00}'..='\u{ff60}' | '\u{20000}'..='\u{3ffff}')
+}
+
+/// The default face has a one em "…" at half height, which suits Chinese only.
+fn ellipsis_after(kept: &str) -> &'static str {
+    if kept.chars().next_back().is_some_and(east_asian) {
+        "\u{2026}"
+    } else {
+        "..."
+    }
+}
+
+/// The marks that end the embeddings and isolates that `text` leaves open, so
+/// that the ellipsis takes the direction of the paragraph.
+fn closing_marks(text: &str) -> String {
+    let mut open = Vec::new();
+    for c in text.chars() {
+        match c {
+            '\u{202a}' | '\u{202b}' | '\u{202d}' | '\u{202e}' => open.push('\u{202c}'),
+            '\u{2066}'..='\u{2068}' => open.push('\u{2069}'),
+            '\u{202c}' | '\u{2069}' if open.last() == Some(&c) => {
+                open.pop();
+            }
+            _ => {}
+        }
+    }
+    open.into_iter().rev().collect()
+}
+
+/// The mark that keeps a line in the direction of its paragraph, if its own
+/// first letter says otherwise.
+fn direction_mark(line: &str, rtl: bool) -> &'static str {
+    match line.chars().find(|c| c.is_alphabetic()) {
+        Some(first) if right_to_left(first) != rtl => {
+            if rtl {
+                "\u{200f}"
+            } else {
+                "\u{200e}"
+            }
+        }
+        _ => "",
+    }
+}
 
 impl TextSystem {
     /// The painted lines of `text`: it wraps at words, stops at the line limit
     /// and ends what is cut in an ellipsis.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn wrapped_buffer(
         &mut self,
         text: &str,
         style: &TextStyle,
-        _wrap: TextWrap,
+        wrap: TextWrap,
         width: Option<f32>,
         alignment: Option<TextAlignment>,
     ) -> Arc<Buffer> {
-        self.buffer_with_alignment(text, style, width, alignment)
+        self.wrapped(text, style, wrap, width, alignment).buffer
+    }
+
+    pub(crate) fn wrapped(
+        &mut self,
+        text: &str,
+        style: &TextStyle,
+        wrap: TextWrap,
+        width: Option<f32>,
+        alignment: Option<TextAlignment>,
+    ) -> Wrapped {
+        let metrics = self.buffer("x", style, None);
+        // Without a font there are no lines to shape.
+        if metrics.lines.is_empty() {
+            return Wrapped {
+                buffer: metrics,
+                cut: false,
+            };
+        }
+        let metrics = metrics.metrics();
+        let width = width.map(|w| w.max(0.01));
+        let limit = wrap.line_limit().map_or(usize::MAX, usize::from);
+
+        let mut lines = Vec::new();
+        for (at, paragraph) in paragraphs(text) {
+            self.lines_of(paragraph, style, width, limit, &mut lines);
+            if lines.len() >= limit {
+                // Fewer lines were there before, so the last one is from this
+                // paragraph.
+                lines.truncate(limit);
+                if let Some(last) = lines.last_mut() {
+                    let end = at + paragraph.len() - last.rest.len() + last.len;
+                    if visible(&text[end..]) {
+                        last.len = last.rest.len();
+                        last.cut = true;
+                    }
+                }
+                break;
+            }
+        }
+
+        let mut cut = false;
+        let mut shown = Vec::with_capacity(lines.len());
+        for line in &lines {
+            let held = &line.rest[..line.len];
+            cut |= line.cut;
+            let body = match width {
+                Some(width) if line.cut => self.cut_line(held, style, line.rtl, width),
+                None if line.cut => {
+                    let kept = held.trim_end();
+                    format!(
+                        "{}{kept}{}{}",
+                        direction_mark(kept, line.rtl),
+                        closing_marks(kept),
+                        ellipsis_after(kept)
+                    )
+                }
+                _ => {
+                    let kept = held.trim_end();
+                    format!("{}{kept}", direction_mark(kept, line.rtl))
+                }
+            };
+            shown.push(body);
+        }
+
+        let (family, weight) = self.resolve(&style.family, style.weight);
+        let attrs = Attrs::new()
+            .family(family)
+            .weight(Weight(weight))
+            .with_letter_spacing(style.letter_spacing);
+        let align = alignment.map(|alignment| match alignment {
+            TextAlignment::Left => Align::Left,
+            TextAlignment::Center => Align::Center,
+            TextAlignment::Right => Align::Right,
+        });
+        let mut buffer = Buffer::new(&mut self.fonts, metrics);
+        buffer.set_size(&mut self.fonts, width, None);
+        buffer.set_wrap(&mut self.fonts, Wrap::None);
+        buffer.lines.clear();
+        for (index, body) in shown.iter().enumerate() {
+            let ending = if index + 1 < shown.len() {
+                LineEnding::Lf
+            } else {
+                LineEnding::None
+            };
+            let mut line = BufferLine::new(body, ending, AttrsList::new(attrs), Shaping::Advanced);
+            line.set_align(align);
+            buffer.lines.push(line);
+        }
+        buffer.shape_until_scroll(&mut self.fonts, false);
+        Wrapped {
+            buffer: Arc::new(buffer),
+            cut,
+        }
+    }
+
+    /// Add the lines of one paragraph, until there is one more than `limit`.
+    fn lines_of<'a>(
+        &mut self,
+        paragraph: &'a str,
+        style: &TextStyle,
+        width: Option<f32>,
+        limit: usize,
+        lines: &mut Vec<Line<'a>>,
+    ) {
+        let Some(width) = width else {
+            let first = paragraph.chars().find(|c| c.is_alphabetic());
+            lines.push(Line {
+                rest: paragraph,
+                len: paragraph.len(),
+                rtl: first.is_some_and(right_to_left),
+                cut: false,
+            });
+            return;
+        };
+        let (advance, rtl) = self.advances(paragraph, style);
+        let measure = |from: usize, to: usize| advance[to] - advance[from];
+        let mut boundary = vec![false; paragraph.len() + 1];
+        for (at, _) in paragraph.grapheme_indices(true) {
+            boundary[at] = true;
+        }
+        boundary[paragraph.len()] = true;
+        let mut start = 0;
+        let mut end = 0;
+        let mut push = |from: usize, to: usize| {
+            let kept = paragraph[from..to].trim_end();
+            lines.push(Line {
+                rest: &paragraph[from..],
+                len: to - from,
+                rtl,
+                cut: measure(from, from + kept.len()) > width + SLACK,
+            });
+            lines.len() > limit
+        };
+        for (at, _) in linebreaks(paragraph) {
+            // A break at a soft hyphen would split the word without a hyphen.
+            if !boundary[at] || (at < paragraph.len() && paragraph[..at].ends_with('\u{ad}')) {
+                continue;
+            }
+            let kept = paragraph[..at].trim_end().len().max(start);
+            if end > start && measure(start, kept) > width + SLACK {
+                if push(start, end) {
+                    return;
+                }
+                start = end;
+            }
+            end = at;
+        }
+        // The rest, also of an empty paragraph.
+        push(start, paragraph.len());
+    }
+
+    /// The width of the paragraph up to each byte, and whether it reads from
+    /// right to left.
+    fn advances(&mut self, paragraph: &str, style: &TextStyle) -> (Vec<f32>, bool) {
+        let shaped = self.buffer(paragraph, style, None);
+        let mut advance = vec![0f32; paragraph.len() + 1];
+        let mut rtl = false;
+        for run in shaped.layout_runs() {
+            rtl = run.rtl;
+            for glyph in run.glyphs {
+                if let Some(slot) = advance.get_mut(glyph.start + 1) {
+                    *slot += glyph.w;
+                }
+            }
+        }
+        let mut sum = 0.;
+        for slot in &mut advance {
+            sum += *slot;
+            *slot = sum;
+        }
+        (advance, rtl)
+    }
+
+    fn natural_width(&mut self, text: &str, style: &TextStyle) -> f32 {
+        self.buffer(text, style, None)
+            .layout_runs()
+            .fold(0f32, |width, run| width.max(run.line_w))
+    }
+
+    /// As many clusters of `held` as fit with the ellipsis. Each step of the
+    /// search is constant work, so a long line cannot make it slow.
+    fn cut_line(&mut self, held: &str, style: &TextStyle, rtl: bool, width: f32) -> String {
+        let (advance, _) = self.advances(held, style);
+        let dots = self.natural_width("...", style);
+        let single = self.natural_width("\u{2026}", style);
+        // Where each prefix that can be kept ends, the longest one last. None
+        // ends in a blank.
+        let mut ends = Vec::new();
+        for (at, cluster) in held.grapheme_indices(true) {
+            let end = at + cluster.len();
+            if advance[end] > width {
+                break;
+            }
+            if visible(cluster) {
+                ends.push(end);
+            }
+        }
+        let mut refits = 0;
+        loop {
+            let end = ends.pop().unwrap_or(0);
+            let ellipsis = ellipsis_after(&held[..end]);
+            let mark = if ellipsis == "..." { dots } else { single };
+            if end > 0 && advance[end] + mark > width + SLACK {
+                continue;
+            }
+            let kept = &held[..end];
+            let line = format!(
+                "{}{kept}{}{ellipsis}",
+                direction_mark(kept, rtl),
+                closing_marks(kept)
+            );
+            if end == 0 || self.natural_width(&line, style) <= width + SLACK {
+                return line;
+            }
+            refits += 1;
+            if refits == REFITS {
+                ends.clear();
+            }
+        }
+    }
+
+    /// The size of the painted lines. A cut text takes the width that it was
+    /// given, so that paint does not wrap it a second time in less.
+    // `TextMeasurer::measure_wrapped` calls this once `text.rs` is free.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn wrapped_measure(
+        &mut self,
+        text: &str,
+        style: &TextStyle,
+        wrap: TextWrap,
+        width: Option<f32>,
+    ) -> WrappedMeasure {
+        let Wrapped { buffer, cut } = self.wrapped(text, style, wrap, width, None);
+        let (widest, height) = buffer.layout_runs().fold((0f32, 0f32), |(w, h), run| {
+            (w.max(run.line_w), h.max(run.line_top + run.line_height))
+        });
+        let widest = match width {
+            Some(width) if cut => width,
+            _ => widest,
+        };
+        WrappedMeasure::new(widest.ceil(), height.ceil(), cut)
     }
 }
 
@@ -75,7 +432,7 @@ mod tests {
     }
 
     fn measure(system: &mut TextSystem, text: &str, wrap: TextWrap, width: f32) -> WrappedMeasure {
-        system.measure_wrapped(text, &style(), wrap, Some(width))
+        system.wrapped_measure(text, &style(), wrap, Some(width))
     }
 
     /// The kept part of a cut line, which must be a whole-cluster prefix.
