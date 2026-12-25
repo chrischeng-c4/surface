@@ -1097,18 +1097,18 @@ mod tests {
         let mut system = TextSystem::default();
         let wrap = TextWrap::words().max_lines(1);
         measure(&mut system, "Keyboard shortcuts", wrap, 74.);
-        let mut frame = |system: &mut TextSystem| {
-            assert!(measure(system, "Appearance", wrap, 40.).cut);
+        fn frame(system: &mut TextSystem) {
+            assert!(measure(system, "Appearance", TextWrap::words().max_lines(1), 40.).cut);
             system.wrapped_buffer(
                 "Appearance",
                 &style(),
-                wrap,
+                TextWrap::words().max_lines(1),
                 Some(40.),
                 Some(TextAlignment::Center),
             );
-        };
-        assert_eq!(shapings(&mut system, &mut frame), 2);
-        assert_eq!(shapings(&mut system, &mut frame), 0);
+        }
+        assert_eq!(shapings(&mut system, frame), 2);
+        assert_eq!(shapings(&mut system, frame), 0);
     }
 
     #[test]
