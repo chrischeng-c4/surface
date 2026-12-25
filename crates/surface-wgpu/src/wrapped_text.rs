@@ -8,8 +8,9 @@
 use crate::TextSystem;
 use glyphon::cosmic_text::{Align, AttrsList, BufferLine, LineEnding};
 use glyphon::{Attrs, Buffer, Shaping, Weight, Wrap};
+use std::borrow::Cow;
 use std::sync::Arc;
-use surface::{TextAlignment, TextStyle, TextWrap, WrappedMeasure};
+use surface::{TextAlignment, TextMeasurer, TextStyle, TextWrap, WrappedMeasure};
 use unicode_linebreak::linebreaks;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -110,14 +111,14 @@ fn closing_marks(text: &str) -> String {
 /// The mark that keeps a line in the direction of its paragraph, if its own
 /// first letter says otherwise.
 fn direction_mark(line: &str, rtl: bool) -> &'static str {
-    match line.chars().find(|c| c.is_alphabetic()) {
-        Some(first) if right_to_left(first) != rtl => {
-            if rtl {
-                "\u{200f}"
-            } else {
-                "\u{200e}"
-            }
-        }
+    // A line without letters would be shaped from left to right.
+    let own = line
+        .chars()
+        .find(|c| c.is_alphabetic())
+        .is_some_and(right_to_left);
+    match (rtl, own) {
+        (true, false) => "\u{200f}",
+        (false, true) => "\u{200e}",
         _ => "",
     }
 }
@@ -136,6 +137,11 @@ impl TextSystem {
         self.wrapped(text, style, wrap, width, alignment).buffer
     }
 
+    /// Without a face nothing has a width, and nothing may be shaped.
+    fn has_font(&mut self, style: &TextStyle) -> bool {
+        self.measure_text("x", style, None).0 > 0.
+    }
+
     pub(crate) fn wrapped(
         &mut self,
         text: &str,
@@ -144,15 +150,21 @@ impl TextSystem {
         width: Option<f32>,
         alignment: Option<TextAlignment>,
     ) -> Wrapped {
-        let metrics = self.buffer("x", style, None);
-        // Without a font there are no lines to shape.
-        if metrics.lines.is_empty() {
+        if !self.has_font(style) {
             return Wrapped {
-                buffer: metrics,
+                buffer: self.buffer("", style, None),
                 cut: false,
             };
         }
-        let metrics = metrics.metrics();
+        let metrics = self.buffer("x", style, None).metrics();
+        // A tab stop counts from the start of a line, so a line could grow
+        // when it is shaped alone. Static text shows one space instead.
+        let text: Cow<'_, str> = if text.contains('\t') {
+            text.replace('\t', " ").into()
+        } else {
+            text.into()
+        };
+        let text = text.as_ref();
         let width = width.map(|w| w.max(0.01));
         let limit = wrap.line_limit().map_or(usize::MAX, usize::from);
 
@@ -249,7 +261,16 @@ impl TextSystem {
             return;
         };
         let (advance, rtl) = self.advances(paragraph, style);
-        let measure = |from: usize, to: usize| advance[to] - advance[from];
+        // The shaper adds the spacing to the last cluster before more text. At
+        // the end of a line there is none.
+        let measure = |from: usize, to: usize| {
+            let gap = if to > from && to < paragraph.len() {
+                style.letter_spacing
+            } else {
+                0.
+            };
+            advance[to] - advance[from] - gap
+        };
         let mut boundary = vec![false; paragraph.len() + 1];
         for (at, _) in paragraph.grapheme_indices(true) {
             boundary[at] = true;
@@ -276,13 +297,16 @@ impl TextSystem {
             if !boundary[at] || (at < paragraph.len() && paragraph[..at].ends_with('\u{ad}')) {
                 continue;
             }
+            // Where the visible text before this segment ends.
+            let before = shown;
             let segment = paragraph[read..at].trim_end();
             if !segment.is_empty() {
                 shown = read + segment.len();
             }
             read = at;
             if end > start && measure(start, shown.max(start)) > width + SLACK {
-                if push(start, end) {
+                // Blanks alone are no line.
+                if before > start && push(start, end) {
                     return;
                 }
                 start = end;
@@ -374,6 +398,13 @@ impl TextSystem {
         wrap: TextWrap,
         width: Option<f32>,
     ) -> WrappedMeasure {
+        // Without a font each hard line is one row and nothing is wide.
+        if !self.has_font(style) {
+            let rows = paragraphs(text).count();
+            let limit = wrap.line_limit().map_or(usize::MAX, usize::from);
+            let height = rows.min(limit) as f32 * style.line_height_px();
+            return WrappedMeasure::new(0., height.ceil(), rows > limit);
+        }
         let Wrapped { buffer, cut } = self.wrapped(text, style, wrap, width, None);
         let (widest, height) = buffer.layout_runs().fold((0f32, 0f32), |(w, h), run| {
             (w.max(run.line_w), h.max(run.line_top + run.line_height))
@@ -778,7 +809,7 @@ mod tests {
                 ..style()
             };
             let word = system.measure_text("aaaa", &spaced, None).0;
-            let size = system.wrapped_measure("aaaa bbbb", &spaced, TextWrap::words(), Some(word));
+            let size = system.wrapped_measure("aaaa aaaa", &spaced, TextWrap::words(), Some(word));
             assert!(!size.cut, "spacing {spacing}");
             assert_eq!(size.height, (2. * spaced.line_height_px()).ceil());
         }

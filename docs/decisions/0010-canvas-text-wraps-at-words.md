@@ -87,6 +87,8 @@ ones. This is a known limit.
 | Text left after the last line | The last line takes as much of the rest of its paragraph as fits, then the ellipsis. It can end inside a word. | It reads as one line with `text-overflow: ellipsis`, which board item 12 shows. CSS line clamp ends at a word instead; this hides less. |
 | Where a line is cut | Between grapheme clusters only ([UAX #29](https://www.unicode.org/reports/tr29/)), so never inside an emoji or between a letter and its combining mark. | |
 | Which ellipsis | "…" after a Chinese, Japanese or Korean character, three periods after any other. | The default font is a Traditional Chinese one. Its "…" is one em wide and at half height, which is right for Chinese and wrong after Latin text. |
+| Tab characters | Painted as one space. | A tab stop counts from the start of a line, so a line could grow when it is shaped alone. |
+| Blanks at the start | They do not take a line of their own. | |
 | Spaces before the cut | Removed. Spaces and line breaks at the end of the text never cause an ellipsis. | Nothing that can be seen is lost. |
 | Right-to-left and mixed text | Each line keeps the direction of its paragraph. The ellipsis is at the end edge of the line: the left edge of a right-to-left paragraph. | |
 | Explicit line breaks | LF, CR, CR LF, VT, FF, U+0085, U+2028 and U+2029 each start a line, and all lines count. The last allowed line ends in an ellipsis only if something visible follows. | The mandatory breaks of UAX #14. |
