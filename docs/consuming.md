@@ -21,13 +21,115 @@ revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
   Host web frameworks (such as `faberline/weave`) that embed a Surface canvas
   must pin the same exact `wasm-bindgen` version.
 
-## Changes after v0.21.0
+## Changes after v0.22.0
+
+### Icons as constants
+
+`surface_material_tokens::MaterialSymbol` is no longer an enum. Each symbol is
+an associated constant, so that a browser file holds only the icons that your
+code names ([decision 0009](decisions/0009-icons-as-constants.md)).
+`MaterialSymbol::Add` and the HTML builders compile as before. The HTML is the
+same.
+
+Code that can stop compiling:
+
+- `use MaterialSymbol::Add;` and `use MaterialSymbol::*;`. Write
+  `MaterialSymbol::Add`, or `use surface_material_tokens::MaterialSymbol as S;`
+  and `S::Add`.
+- A cast such as `symbol as usize`, `as u8` or `as i32`. Use `symbol.index()`.
+- A `match` or `matches!` on a symbol in a `const fn` or in the value of a
+  `const` (error E0658). Compare `symbol.index()` with constants such as
+  `const ADD: usize = MaterialSymbol::Add.index();`.
+- A `match` or `matches!` on a `&MaterialSymbol`. A constant pattern does not
+  look through a reference, so match the value: `match *symbol`.
+- The same on an `Option<&MaterialSymbol>`: match `found.copied()`.
+- `std::mem::discriminant` of a symbol. The type is not an enum.
+
+Where the size of the file counts, compare `symbol.index()` in your own `match`,
+not the symbols: a pattern such as `MaterialSymbol::Home` brings both paths of
+that icon into your file.
+
+`MaterialSymbol::ALL` and `MaterialSymbol::from_name` still work, and they bring
+the paths of all 109 icons into your file. To pick an icon at run time and keep
+the file small, search a list of your own, as in the decision.
+
+`surface_material::MaterialSymbol`, the type of the canvas components, does not
+change.
+
+## Upgrading to v0.22.0
+
+Most Rust code needs no change. The public Rust API grew and lost nothing. From
+an older version, read [v0.21.0](#upgrading-to-v0210) too.
+
+- With the HTML components, take the style sheet and the script from this tag,
+  together. The first line of the style sheet names `v0.22.0`.
+- Five constants of `surface_material_tokens::components` have
+  [new values](#five-values-of-googles-component-tokens).
+- A canvas [command menu at a point](#command-menus-at-a-point) can be higher,
+  and a [terminal with many tabs](#shaped-rows-of-a-character-grid) shapes some
+  rows again.
+
+### Close controls
+
+A close control of a dialog, sheet or drawer now belongs to the nearest one of
+its kind, so an overlay inside another of the same kind closes alone. This is a
+change of `surface-elements.js`, and the markup does not change. Read
+[close controls in nested overlays](#close-controls-in-nested-overlays).
+
+### Command menus at a point
+
+This is for the canvas: `command_menu_at`, `command_menu_at_with_typeahead`,
+`command_menu_at_with_typeahead_state` and
+`command_menu_overlay_with_typeahead_state`
+([issue 601](https://github.com/chrischeng-c4/surface/issues/601)). A context
+menu that you build from menu entries with these is one of them. `menu_at`,
+with rows of `menu_item`, does not change. Your calls do not change.
+
+- A menu is as high as its rows, and it is placed with that height in the same
+  frame. Before, a wrapped label cut off the last entries, and so did
+  `Density::Dense`. A dense menu is now 4 higher for each row.
+- A menu is at most as high as the window less 8 at the top and the bottom. In
+  a lower window it scrolls and keeps its scrollbar visible.
+  `ScrollbarVisibility::Never` still hides it.
+- At `Density::Compact` and `Dense`, the right padding of a row is 10 and not 8,
+  also in a menu that does not scroll.
+- If your code raised the height of such a menu by itself, remove that.
+- `command_menu_layout` cannot measure text and stays an estimate. For the real
+  bounds of an open menu, read the computed bounds of the node with the menu ID.
+
+`surface` has two new methods for this, which your own views can use too:
+`Node::place_fixed` places a fixed node from the size that layout gave it, and
+`Node::persistent_scrollbar` keeps the scrollbar of one scroll area visible.
+`Node::has_persistent_scrollbar` reads that setting. See
+[the height of a command menu at a point](material.md#height-of-a-command-menu-at-a-point).
+
+### Shaped rows of a character grid
+
+`surface-wgpu` keeps the shaped rows of `CellGrid` in a cache of each
+`Renderer`. The cache now has a limit of 64 MiB in place of a limit of 4096
+rows ([issue 632](https://github.com/chrischeng-c4/surface/issues/632)). A
+cached row is also about four to five times smaller. Your application needs no
+change and cannot set the limit.
+
+A terminal with many tabs can notice this:
+
+- About twenty-four screens of 200x60 cells with half of the words Chinese fit,
+  or about sixty of 200 columns of ASCII text. With a proportional face as the
+  face of the grid, fewer fit: about ten and six screens of 200x60 and 250x70.
+- Rows that no grid has drawn for the longest time go first. A tab that was not
+  drawn for a long time is shaped again when it comes back. A new screen of
+  200x60 half Chinese can then take more than one frame at 60 Hz. It was
+  measured on a busy machine only.
+
+See [shaped grid rows](architecture.md#shaped-grid-rows).
+
+### Five values of Google's component tokens
 
 Five values of the HTML components and of `surface-material-tokens` are now the
 ones of Google's component tokens
 ([issue 581](https://github.com/chrischeng-c4/surface/issues/581)). Take the
-style sheet from this revision. The markup and the script do not change. The
-canvas components do not change.
+style sheet from this tag. For this change, the markup and the script do not
+change, and the canvas components do not change.
 
 What an existing page shows:
 
@@ -90,38 +192,25 @@ bubble has weight 400 and letter spacing 0.5, where `LabelLarge` has 500 and
 `app_bar::ACTION_GAP` is the space between the 48 px touch targets of the
 actions, not between the 40 px buttons. The HTML app bar looks as before.
 
-### Icons as constants
+### States that did not show
 
-`surface_material_tokens::MaterialSymbol` is no longer an enum. Each symbol is
-an associated constant, so that a browser file holds only the icons that your
-code names ([decision 0009](decisions/0009-icons-as-constants.md)).
-`MaterialSymbol::Add` and the HTML builders compile as before. The HTML is the
-same.
+Three states of the HTML components are now shown
+([issue 642](https://github.com/chrischeng-c4/surface/issues/642)). A rule of a
+style, or of the mixed state, won over the rule of the state. Take the style
+sheet from this tag. For this change, the markup and the script do not change.
 
-Code that can stop compiling:
+| Place | Before | Now |
+| --- | --- | --- |
+| Selected row of a segmented list | The fill and the 8 px corner of the other rows | `secondary-container`, corner 16, as in the other list styles |
+| Selected item of a connected button group, when it is a link or the group has no selection | Corner 8 where two items meet | Full corners |
+| Disabled mixed checkbox in forced colors, without the script | `Highlight` | `GrayText` |
 
-- `use MaterialSymbol::Add;` and `use MaterialSymbol::*;`. Write
-  `MaterialSymbol::Add`, or `use surface_material_tokens::MaterialSymbol as S;`
-  and `S::Add`.
-- A cast such as `symbol as usize`, `as u8` or `as i32`. Use `symbol.index()`.
-- A `match` or `matches!` on a symbol in a `const fn` or in the value of a
-  `const` (error E0658). Compare `symbol.index()` with constants such as
-  `const ADD: usize = MaterialSymbol::Add.index();`.
-- A `match` or `matches!` on a `&MaterialSymbol`. A constant pattern does not
-  look through a reference, so match the value: `match *symbol`.
-- The same on an `Option<&MaterialSymbol>`: match `found.copied()`.
-- `std::mem::discriminant` of a symbol. The type is not an enum.
-
-Where the size of the file counts, compare `symbol.index()` in your own `match`,
-not the symbols: a pattern such as `MaterialSymbol::Home` brings both paths of
-that icon into your file.
-
-`MaterialSymbol::ALL` and `MaterialSymbol::from_name` still work, and they bring
-the paths of all 109 icons into your file. To pick an icon at run time and keep
-the file small, search a list of your own, as in the decision.
-
-`surface_material::MaterialSymbol`, the type of the canvas components, does not
-change.
+The rules `.sm-list--segmented .sm-list__item` and
+`.sm-button-group--connected .sm-button-group__item` now have the specificity of
+one class (the style class is inside `:where()`). If your own rules are outside
+a layer, or in a layer after `surface-material`, they win as before. A rule of
+yours inside the layer `surface-material` with the specificity of one class now
+competes with these two by source order.
 
 ## Upgrading to v0.21.0
 
@@ -458,7 +547,7 @@ no Surface crate. The page needs two files:
 
 | Source | Version | Use it for |
 | --- | --- | --- |
-| By tag, for example [`surface-material.css`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.21.0/crates/surface-material-html/assets/css/surface-material.css) and [`surface-elements.js`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.21.0/crates/surface-material-html/assets/js/surface-elements.js) of `v0.21.0` | Fixed | Your application |
+| By tag, for example [`surface-material.css`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.22.0/crates/surface-material-html/assets/css/surface-material.css) and [`surface-elements.js`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.22.0/crates/surface-material-html/assets/js/surface-elements.js) of `v0.22.0` | Fixed | Your application |
 | The files of the docs site: [`surface-material.css`](https://chrischeng-c4.github.io/surface/assets/surface-material.css) and [`surface-elements.js`](https://chrischeng-c4.github.io/surface/assets/surface-elements.js) | They follow `main` and change without notice | A trial, together with markup from the site |
 
 From `v0.18.0` on, each file also has a small copy in the same folder of the
@@ -639,11 +728,11 @@ changes for an existing page:
 
 ## Close controls in nested overlays
 
-After v0.21.0, a close control of the HTML track belongs to the nearest
+From `v0.22.0` on, a close control of the HTML track belongs to the nearest
 `<surface-dialog>`, `<surface-sheet>` or `<surface-drawer>` of its kind whose
 overlay holds it or is open, or, if none does, to the nearest one that has an
 overlay ([issue 617](https://github.com/chrischeng-c4/surface/issues/617)).
-Take the script from this revision; the markup and the style sheet do not
+Take the script from this tag; the markup and the style sheet do not
 change. What changes for an existing page:
 
 - A close button, link or scrim in an overlay inside another one of the same
