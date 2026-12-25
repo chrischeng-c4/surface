@@ -1351,8 +1351,6 @@ mod tests {
     #[test]
     fn the_cache_stays_below_its_limit_with_ascii_and_chinese_rows() {
         const LIMIT: usize = 1 << 20;
-        assert_eq!(Rows::default().limit, CACHE_LIMIT_BYTES);
-        assert_eq!(CACHE_LIMIT_BYTES, 32 << 20);
         let (mut text, family) = terminal_text();
         let mut rows = Rows::with_limit(LIMIT);
         for seed in 0..40 {
@@ -1368,6 +1366,34 @@ mod tests {
         assert_eq!(rows.shaped(), 800);
         assert!(rows.rows.len() < 800);
         assert!(rows.held_bytes() > LIMIT / 2, "it keeps what fits");
+    }
+
+    /// Rows of a known size, without shaping: the default limit alone.
+    #[test]
+    fn the_default_cache_holds_64_mib() {
+        const ROW: usize = 1 << 20;
+        let mut rows = Rows::default();
+        // One row of 1 MiB in each frame. The key is the frame.
+        let mut draw = |frame: u64| {
+            rows.begin_frame();
+            rows.rows.insert(
+                frame,
+                Row {
+                    segments: Vec::new(),
+                    used: rows.frame,
+                    bytes: ROW,
+                },
+            );
+            rows.bytes += ROW;
+            rows.table = rows.table.max(rows.rows.capacity());
+            rows.end_frame();
+            (rows.rows.len(), rows.rows.contains_key(&1))
+        };
+        for frame in 1..=63 {
+            assert_eq!(draw(frame), (frame as usize, true), "frame {frame}");
+        }
+        // The table of the rows counts too, so 63 rows of 1 MiB fit.
+        assert_eq!(draw(64), (63, false), "the oldest went");
     }
 
     #[test]
@@ -1453,7 +1479,7 @@ mod tests {
             }
         }
         assert_eq!(rows.shaped(), 180);
-        // They are a fraction of the limit: about twelve such screens fit.
+        // They are a fraction of the limit: about twenty-four such screens fit.
         assert!(rows.held_bytes() < 12 << 20, "{}", rows.held_bytes());
     }
 }
