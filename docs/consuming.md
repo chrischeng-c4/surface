@@ -26,7 +26,7 @@ revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
 Five values of the HTML components and of `surface-material-tokens` are now the
 ones of Google's component tokens
 ([issue 581](https://github.com/chrischeng-c4/surface/issues/581)). Take the
-style sheet from this revision. The markup and the script do not change. The
+style sheet from this revision. For these values the markup and the script do not change. The
 canvas components do not change.
 
 What an existing page shows:
@@ -89,6 +89,23 @@ bubble has weight 400 and letter spacing 0.5, where `LabelLarge` has 500 and
 
 `app_bar::ACTION_GAP` is the space between the 48 px touch targets of the
 actions, not between the 40 px buttons. The HTML app bar looks as before.
+
+### The close button of the FAB menu
+
+While a FAB menu is open, its button is now a close button
+([issue 509](https://github.com/chrischeng-c4/surface/issues/509)): a circle
+with a 20 px icon in `primary`, `secondary` or `tertiary`, by the family of the
+palette. It keeps the size of the closed button. Take the style sheet and the
+script from this revision.
+
+The name of the button does not change any more. A screen reader hears the
+menu name and "expanded", not "Close menu, expanded". The markup of a
+server-open menu has that name too.
+
+If you set `FabMenuOptions::close_label`, it is no longer read out. The builder
+still takes it, rejects a blank one and writes it to `data-sm-close-label`. A
+test that finds the open button by that name must use the menu name and
+`aria-expanded="true"`.
 
 ## Upgrading to v0.21.0
 

@@ -268,7 +268,7 @@ see [button](button.md#options).
 | Mode | Behavior |
 | --- | --- |
 | JavaScript off | Standalone `fab` and `extended_fab` are native `<button>`/`<a>`. An `open(true)` `fab_menu` displays its action pills directly for native link/submit use. A `Command` or `Script` action does nothing. |
-| JavaScript on (`<surface-fab-menu>`) | Toggle button opens/closes `.sm-fab-menu__list`, swaps icon and `aria-label` to `close_label`, moves focus into the list (`ArrowUp`/`ArrowDown`/`Home`/`End` + 500ms typeahead), checks viewport bounds (`data-sm-placement`), and closes on `Escape`, item activation, or outside click while restoring focus to the toggle FAB. |
+| JavaScript on (`<surface-fab-menu>`) | Toggle button opens/closes `.sm-fab-menu__list`, swaps the icon, becomes a close button (see [close button](#close-button-details-item-12)) and keeps its name, moves focus into the list (`ArrowUp`/`ArrowDown`/`Home`/`End` + 500ms typeahead), checks viewport bounds (`data-sm-placement`), and closes on `Escape`, item activation, or outside click while restoring focus to the toggle FAB. |
 
 ### Material rules
 
@@ -326,18 +326,18 @@ No builder option changes. The `close_icon` and `close_label` options stay.
 #### Close button, details (item 12)
 
 The board `project/fab-menu-close-509.dc.html` on the same canvas draws the
-close button with the builder's markup and this repository's style sheet. It
-waits for the owner. The rows marked Proposed need an answer first.
+close button with the builder's markup and this repository's style sheet. The
+owner confirmed it on 2026-12-25.
 
 | Part | Rule | Source | State |
 | --- | --- | --- | --- |
 | Place | The close button stays in the box of the closed FAB | Compose `FloatingActionButtonMenu` (top end of the FAB's box); [Material 3 FAB menu specs](https://m3.material.io/components/fab-menu/specs) | Met |
-| Size under density | The close button has the size of the closed FAB: 56, 52 or 48 px. Material 3 says always 56 dp; the FAB density clamp of the contract wins, so the button does not change size when it opens | [Density table](../md3-ux-contract.md), "toggle FAB follows FAB clamp" | Proposed |
+| Size under density | The close button has the size of the closed FAB: 56, 52 or 48 px. Material 3 says always 56 dp; the FAB density clamp of the contract wins, so the button does not change size when it opens. A recorded difference | [Density table](../md3-ux-contract.md), "toggle FAB follows FAB clamp" | Met |
 | Style key | The open shape follows `aria-expanded="true"` of the toggle, so a server-open menu and a host that shows the list ([decision 0007](../decisions/0007-host-changes-in-surface-elements.md)) get it too | Surface rule | Planned |
 | Motion | Shape, color and icon size use `--sm-motion-spatial-fast`. Under reduced motion they change at once | Compose `ToggleFloatingActionButton` (one `FastSpatial` progress); contract, pillar 1 | Planned |
-| Accessible name | The name stays `accessible_name` while open; only `aria-expanded` changes. Today both change, which says the state twice ("Close menu, expanded") and drops the name of the menu. `close_label` stays in the builder and is no longer the name | [APG menu button](https://www.w3.org/WAI/ARIA/apg/patterns/menu-button/) signals the state with `aria-expanded`; Compose sample (one constant label and a state) | Proposed |
+| Accessible name | The name stays `accessible_name` while open; only `aria-expanded` changes. Today both change, which says the state twice ("Close menu, expanded") and drops the name of the menu. `close_label` stays in the builder and in `data-sm-close-label`; no screen reader hears it, see [consuming](../consuming.md#changes-after-v0210) | [APG menu button](https://www.w3.org/WAI/ARIA/apg/patterns/menu-button/) signals the state with `aria-expanded`; Compose sample (one constant label and a state) | Planned |
 | Focus on open | The first enabled entry, as today. Material 3 keeps focus on the close button; a `role="menu"` follows APG | [APG menu button](https://www.w3.org/WAI/ARIA/apg/patterns/menu-button/); [Material 3 FAB menu accessibility](https://m3.material.io/components/fab-menu/accessibility) | Met, a recorded difference |
-| Without the script | A closed menu cannot be opened and a server-open one cannot be closed, as [pillar 6](../md3-ux-contract.md#pillar-6-progressive-enhancement--strict-csp-safety-html-track) says for every closed menu. Item 12 does not change it | Contract, pillar 6 | Met |
+| Without the script | A closed menu cannot be opened and a server-open one cannot be closed, as [pillar 6](../md3-ux-contract.md#pillar-6-progressive-enhancement--strict-csp-safety-html-track) says for every closed menu. A server-open menu shows the close button shape. Item 12 does not change what works | Contract, pillar 6 | Met |
 
 Not part of item 12: the entries stay `primary-container` in every palette,
 use Label Large and elevation level 2. Compose uses Title Medium and level 0,
