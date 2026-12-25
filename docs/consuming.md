@@ -114,6 +114,7 @@ app shows:
 | Focus ring in any area with a persistent scrollbar | Under the bar at its right side | Ends beside the bar |
 | Split button and web FAB menu rows | 8 side padding, On Surface icons | 12 side padding, On Surface Variant icons |
 | `menu_item_with` trailing text | Label Large | Label Medium |
+| `menu_item_with` leading icon | As wide as its glyph, so labels can stand at different places | A place of 24 or more, so a narrow glyph keeps the labels in one column |
 | `menu_at` with a right-to-left direction | Rows do not mirror | Rows mirror |
 | Overflow menu with system colors | 14 regular | Label Large |
 | `fab_menu` while open | The button is named `close_label` | The name stays `open_label`; only the expanded state changes |

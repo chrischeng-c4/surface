@@ -2291,7 +2291,13 @@ impl Theme {
         };
         let mut children = Vec::new();
         if let Some(glyph) = leading {
-            children.push(label(glyph, muted, 24.));
+            // The place is 24 dp wide, so a narrow glyph keeps the labels of
+            // the rows in one column.
+            let mut icon = Style::default().font_size(24.).foreground(muted);
+            icon.min_width = 24.;
+            children.push(View::new(
+                Node::new(Role::Text, glyph).text(glyph).styled(icon),
+            ));
         }
         children.push(label(text, text_color, 14.));
         if let Some(shortcut) = trailing {
