@@ -21,6 +21,28 @@ revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
   Host web frameworks (such as `faberline/weave`) that embed a Surface canvas
   must pin the same exact `wasm-bindgen` version.
 
+## Icons as constants (after v0.21.0)
+
+`surface_material_tokens::MaterialSymbol` is no longer an enum. Each symbol is
+an associated constant, so that a browser file holds only the icons that your
+code names ([decision 0009](decisions/0009-icons-as-constants.md)).
+`MaterialSymbol::Add` and the HTML builders compile as before. The HTML is the
+same.
+
+Code that can stop compiling:
+
+- `use MaterialSymbol::Add;` and `use MaterialSymbol::*;`. Write
+  `MaterialSymbol::Add`, or `use surface_material_tokens::MaterialSymbol as S;`
+  and `S::Add`.
+- `symbol as usize`. Use `symbol.index()`.
+
+`MaterialSymbol::ALL` and `MaterialSymbol::from_name` still work, and they bring
+the paths of all 109 icons into your file. To pick an icon at run time and keep
+the file small, search a list of your own, as in the decision.
+
+`surface_material::MaterialSymbol`, the type of the canvas components, does not
+change.
+
 ## Upgrading to v0.21.0
 
 Most Rust code needs no change. The public Rust API grew, and lost one function.
