@@ -32,6 +32,7 @@ Overflowing scroll containers paint overlay scrollbars inside the display list a
 ## Visibility and timing
 
 - `Runtime::set_scrollbar_visibility(ScrollbarVisibility::{Auto, Always, Never})` configures visibility globally (default `Auto`).
+- `Node::persistent_scrollbar` keeps the bars of one scroll area at alpha `255` under `Auto`, for as long as its content overflows. The node needs a stable ID and `clip`. It asks for no frames. `Never` hides these bars too. A command menu at a point sets it.
 - `Always` paints every overflowing scroller at full alpha. `Never` paints no scrollbars and ignores scrollbar pointer input.
 - `Auto` shows a scroller at alpha `255` while hovered, dragged, or within `1000 ms` of activity (wheel, track click, drag, or track hover), then fades linearly to `0` over `200 ms` using the injected clock (`Runtime::set_time`). No `Instant`, `SystemTime`, threads, or timers are used.
 - When no clock has ever been set, `Auto` shows active scrollbars without fading.

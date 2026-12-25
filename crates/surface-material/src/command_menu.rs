@@ -7,7 +7,7 @@ mod vertical;
 
 use std::rc::Rc;
 
-use surface::{Align, Color, Insets, Length, Node, Rect, Role, Style, TextAlignment};
+use surface::{Align, Color, Edges, Insets, Length, Node, Rect, Role, Style, TextAlignment};
 use surface_app::{
     AnimationFrame, AnimationUpdate, CursorStyle, DisplayContrast, Key, Modifiers, Roving,
     SystemContrastColors, View,
@@ -428,6 +428,14 @@ impl Theme {
 
     /// Predict the bounds of a standalone command menu using the full trigger
     /// rectangle. Use the same theme (including any density override) as the panel.
+    ///
+    /// This is an estimate from one item height for each entry, because it
+    /// cannot measure text. A label that wraps makes the real menu higher, and
+    /// so does [`Density::Dense`]. For the bounds of an open menu, read the
+    /// computed bounds of the node with the menu ID, from
+    /// [`surface_app::Runtime::computed`]. To place a menu, pass the anchor to
+    /// [`Self::command_menu_overlay_with_typeahead_state`], which places it
+    /// with its real height.
     pub fn command_menu_layout<M>(
         &self,
         anchor: MenuAnchor,
@@ -456,7 +464,8 @@ impl Theme {
     {
         let themed = self.with_density_override(options.density);
         let entries: Vec<_> = entries.into_iter().collect();
-        let bounds = resolve_menu_at_bounds(&options, themed.command_menu_height(&entries));
+        let estimate = themed.command_menu_height(&entries);
+        let bounds = resolve_menu_at_bounds(&options, estimate);
         let first = entries
             .iter()
             .find_map(enabled_entry_id)
@@ -484,7 +493,7 @@ impl Theme {
         let rows = entries.into_iter().map(|entry| match entry {
             CommandMenuEntry::Item(item) => {
                 let item_id = item.id.to_owned();
-                let row = themed.command_menu_item(item, options.direction, None);
+                let row = themed.command_menu_item_at(item, options.direction);
                 row.on_key_focus(typeahead::make_item_focus_handler(
                     Rc::clone(&state),
                     Rc::clone(&owned_items),
@@ -502,14 +511,10 @@ impl Theme {
             preferred_width: options.preferred_width,
             restore_focus_to: options.restore_focus_to,
         };
-        let mut panel = themed.command_menu_panel_with_shortcuts(
-            &cmd_opts,
-            rows,
-            bounds,
-            None,
-            first.as_deref(),
-            last.as_deref(),
-        );
+        let panel = themed.command_menu_panel_from(&cmd_opts, rows, bounds, None, |node| {
+            themed.size_from_rows(node, &options, None, bounds)
+        });
+        let mut panel = Self::home_end_shortcuts(panel, first.as_deref(), last.as_deref());
         panel = panel.modal(dismiss).dismiss_modal_on_tab();
         if let Some(first_id) = first {
             panel = panel.modal_initial_focus(first_id);
@@ -636,7 +641,7 @@ impl Theme {
         let rows = entries.into_iter().map(|entry| match entry {
             CommandMenuEntry::Item(item) => {
                 let item_id = item.id.to_owned();
-                let row = themed.command_menu_item(item, options.direction, None);
+                let row = themed.command_menu_item_at(item, options.direction);
                 row.on_key_focus_navigation(typeahead::make_item_typeahead_handler(
                     Rc::clone(&state),
                     Rc::clone(&owned_items),
@@ -655,14 +660,10 @@ impl Theme {
             preferred_width: options.preferred_width,
             restore_focus_to: options.restore_focus_to,
         };
-        let mut panel = themed.command_menu_panel_with_shortcuts(
-            &cmd_opts,
-            rows,
-            bounds,
-            None,
-            first.as_deref(),
-            last.as_deref(),
-        );
+        let panel = themed.command_menu_panel_from(&cmd_opts, rows, bounds, None, |node| {
+            themed.size_from_rows(node, &options, anchor, bounds)
+        });
+        let mut panel = Self::home_end_shortcuts(panel, first.as_deref(), last.as_deref());
         panel = panel.modal(dismiss).dismiss_modal_on_tab();
         if let Some(first_id) = first {
             panel = panel.modal_initial_focus(first_id);
@@ -671,6 +672,49 @@ impl Theme {
             panel = panel.modal_focus_fallback(target);
         }
         panel
+    }
+
+    /// Make a panel at a point as high as its rows, and place it in the same
+    /// frame with that height. In a window that is too low for the rows it
+    /// scrolls and keeps its scrollbar visible. `bounds` is the estimate from
+    /// the item heights, which is wrong for a label that wraps.
+    fn size_from_rows(
+        &self,
+        node: Node,
+        options: &MenuAtOptions<'_>,
+        anchor: Option<MenuAnchor>,
+        bounds: Rect,
+    ) -> Node {
+        let region = anchor.map(|anchor| anchor.viewport).or_else(|| {
+            menu_at_viewport(options).map(|(width, height)| Rect::new(0., 0., width, height))
+        });
+        // The width that the estimate was placed with.
+        let width = if anchor.is_some() {
+            options.preferred_width
+        } else {
+            bounds.width
+        };
+        let (point, direction) = (options.position, options.direction);
+        let mut style = node.style().clone();
+        style.height = Length::Auto;
+        if let Some(region) = region {
+            let inset = surface_material_tokens::components::menu::SAFE_VIEWPORT_INSET;
+            style.max_height = Length::Px((region.height - 2. * inset).max(0.));
+        }
+        // The color of the scrollbar.
+        style.foreground = self.colors.on_surface;
+        node.styled(style)
+            .persistent_scrollbar()
+            .place_fixed(move |(_, height), window| {
+                let region = region.unwrap_or(window);
+                anchor
+                    .or_else(|| MenuAnchor::from_point(point, region))
+                    .and_then(|anchor| place_menu(anchor, (width, height.max(1.)), direction))
+                    .map_or(
+                        Rect::new(bounds.x, bounds.y, bounds.width, height),
+                        |layout| layout.bounds,
+                    )
+            })
     }
 
     pub(crate) fn menu_item_height(&self) -> f32 {
@@ -696,7 +740,15 @@ impl Theme {
         first_enabled: Option<&str>,
         last_enabled: Option<&str>,
     ) -> View<M> {
-        let mut panel = self.command_menu_panel(options, rows, bounds, forced);
+        let panel = self.command_menu_panel(options, rows, bounds, forced);
+        Self::home_end_shortcuts(panel, first_enabled, last_enabled)
+    }
+
+    fn home_end_shortcuts<M>(
+        mut panel: View<M>,
+        first_enabled: Option<&str>,
+        last_enabled: Option<&str>,
+    ) -> View<M> {
         if let Some(first) = first_enabled {
             panel = panel.focus_shortcut_within(Key::Home, Modifiers::default(), first);
         }
@@ -712,6 +764,17 @@ impl Theme {
         rows: impl IntoIterator<Item = View<M>>,
         bounds: Rect,
         forced: Option<SystemContrastColors>,
+    ) -> View<M> {
+        self.command_menu_panel_from(options, rows, bounds, forced, |node| node)
+    }
+
+    fn command_menu_panel_from<M>(
+        &self,
+        options: &CommandMenuOptions<'_>,
+        rows: impl IntoIterator<Item = View<M>>,
+        bounds: Rect,
+        forced: Option<SystemContrastColors>,
+        size: impl FnOnce(Node) -> Node,
     ) -> View<M> {
         let outer_padding = self.menu_outer_padding();
         let contents = View::new(
@@ -739,17 +802,16 @@ impl Theme {
         if let Some(c) = forced {
             style = style.border(2., c.canvas.foreground);
         }
-        View::new(
-            Node::new(Role::Menu, options.label)
-                .id(options.id)
-                .styled(style)
-                .box_shadows(self.elevation(Elevation::Level2)),
-        )
-        .children([contents])
-        .roving(Roving::vertical(false))
-        .menu_keyboard_navigation()
-        .vertical_touch_scroll()
-        .accessibility_scroll_pages()
+        let node = Node::new(Role::Menu, options.label)
+            .id(options.id)
+            .styled(style)
+            .box_shadows(self.elevation(Elevation::Level2));
+        View::new(size(node))
+            .children([contents])
+            .roving(Roving::vertical(false))
+            .menu_keyboard_navigation()
+            .vertical_touch_scroll()
+            .accessibility_scroll_pages()
     }
 
     fn flat_command_menu_row<M>(
@@ -774,12 +836,35 @@ impl Theme {
         bind_command_item(row, item.disabled, item.on_press)
     }
 
+    /// A row of a menu at a point. Its menu can show a persistent scrollbar
+    /// over the right edge, so its content ends before the bar.
+    fn command_menu_item_at<M>(
+        &self,
+        item: CommandMenuItem<'_, M>,
+        direction: LayoutDirection,
+    ) -> View<M> {
+        let bar = surface::ScrollbarMetrics::default().thickness;
+        let row = self.command_menu_row_view(&item, direction, None, None, bar);
+        bind_command_item(row, item.disabled, item.on_press)
+    }
+
     fn command_menu_item_view<M>(
         &self,
         item: &CommandMenuItem<'_, M>,
         direction: LayoutDirection,
         submenu_expanded: Option<bool>,
         forced: Option<SystemContrastColors>,
+    ) -> View<M> {
+        self.command_menu_row_view(item, direction, submenu_expanded, forced, 0.)
+    }
+
+    fn command_menu_row_view<M>(
+        &self,
+        item: &CommandMenuItem<'_, M>,
+        direction: LayoutDirection,
+        submenu_expanded: Option<bool>,
+        forced: Option<SystemContrastColors>,
+        min_right_padding: f32,
     ) -> View<M> {
         let label_ink = forced.map_or(self.colors.on_surface, |c| c.canvas.foreground);
         let (label_ink, icon_ink) = if item.disabled {
@@ -801,6 +886,14 @@ impl Theme {
             .align(Align::Center)
             .state_layer(forced.map_or(self.colors.on_surface, |c| c.canvas.foreground));
         style.min_height = self.menu_item_height();
+        if style.padding < min_right_padding {
+            style.padding_edges = Some(Edges {
+                left: style.padding,
+                top: style.padding,
+                right: min_right_padding,
+                bottom: style.padding,
+            });
+        }
         let control = Node::new(Role::MenuItem, item.label)
             .id(item.id)
             .disabled(item.disabled)

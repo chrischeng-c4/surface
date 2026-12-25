@@ -354,6 +354,22 @@ impl<A: Application> Runtime<A> {
                 paint
             }
             ScrollbarVisibility::Auto => {
+                for (id, node) in dom.iter() {
+                    if !node.has_persistent_scrollbar() || !node.style().clip {
+                        continue;
+                    }
+                    let Some(key) = node.stable_id() else {
+                        continue;
+                    };
+                    let thumb_state = self.thumb_state_for(key);
+                    paint.bars.insert(
+                        id,
+                        ScrollbarPaintEntry {
+                            alpha: 255,
+                            thumb_state,
+                        },
+                    );
+                }
                 if self.scrollbars.activity.is_empty()
                     && self.scrollbars.hovered.is_none()
                     && self.scrollbars.drag.is_none()
@@ -372,6 +388,11 @@ impl<A: Application> Runtime<A> {
                         expired.push(key.clone());
                         continue;
                     };
+                    // A persistent bar is painted already and does not fade.
+                    if paint.bars.contains_key(&id) {
+                        expired.push(key.clone());
+                        continue;
+                    }
                     if scrollbar_layout(dom, computed, id, metrics).is_none() {
                         continue;
                     }
