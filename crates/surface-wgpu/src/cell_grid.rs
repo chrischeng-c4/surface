@@ -345,16 +345,87 @@ fn shape(
     let last = inks.iter().rposition(Ink::has_glyph).unwrap_or(first);
     let inks = &inks[first..=last];
     let column = column + first as u32;
+    if let Some(at) = probe_at(inks) {
+        // The pieces of the split shape this character in the same way.
+        let end = (at + 2).min(inks.len());
+        let (buffer, _) = run(text, style, cell_width, ligatures, &inks[at..end]);
+        if misses_two_cells(&buffer, cell_width) {
+            let probe = Some((at, buffer));
+            split(text, style, cell_width, ligatures, inks, column, probe, out);
+            return;
+        }
+    }
     let (buffer, aligned) = run(text, style, cell_width, ligatures, inks);
     if aligned || inks.len() == 1 {
         out.push(Segment { column, buffer });
         return;
     }
-    split(text, style, cell_width, ligatures, inks, column, out);
+    split(text, style, cell_width, ligatures, inks, column, None, out);
+}
+
+/// An ideograph of the two large Han blocks. In a row it is a word of its
+/// own next to another one or next to an ASCII letter or digit.
+fn is_han(c: char) -> bool {
+    matches!(c, '\u{3400}'..='\u{4DBF}' | '\u{4E00}'..='\u{9FFF}')
+}
+
+/// A character of a right-to-left script, or a control of the direction.
+fn may_reorder(c: char) -> bool {
+    matches!(c,
+        '\u{0590}'..='\u{08FF}'
+        | '\u{200E}'..='\u{200F}'
+        | '\u{202A}'..='\u{202E}'
+        | '\u{2066}'..='\u{2069}'
+        | '\u{FB1D}'..='\u{FDFF}'
+        | '\u{FE70}'..='\u{FEFF}'
+        | '\u{10800}'..='\u{10FFF}'
+        | '\u{1E800}'..='\u{1EFFF}')
+}
+
+/// The Han character whose width alone can prove that `inks` cannot be one
+/// run. See "Splitting at once" in `docs/architecture.md`.
+fn probe_at(inks: &[Ink]) -> Option<usize> {
+    let reorders = |ink: &Ink| {
+        may_reorder(ink.character)
+            || ink
+                .extra
+                .as_deref()
+                .is_some_and(|extra| extra.chars().any(may_reorder))
+    };
+    let at = (0..inks.len()).find(|&at| {
+        let ink = &inks[at];
+        if !(is_han(ink.character) && ink.wide && !ink.italic && ink.extra.is_none()) {
+            return false;
+        }
+        // Each side is judged by its nearest glyph. A blank has no extra.
+        let blank = |ink: &&Ink| !ink.has_glyph();
+        let ends_a_word = |ink: &Ink| {
+            ink.extra.is_none() && (is_han(ink.character) || ink.character.is_ascii_alphanumeric())
+        };
+        let left = inks[..at].iter().rev().find(|ink| !blank(ink));
+        let right = inks[at + 1..].iter().find(|ink| !blank(ink));
+        left.is_none_or(ends_a_word) && right.is_some_and(ends_a_word)
+    })?;
+    (!inks.iter().any(reorders)).then_some(at)
+}
+
+/// Whether the one wide character in `buffer` is so far from two cells wide
+/// that whatever follows it in a row is off its column.
+fn misses_two_cells(buffer: &Buffer, cell_width: f32) -> bool {
+    let mut glyphs = buffer.layout_runs().flat_map(|line| line.glyphs).peekable();
+    // Without a font nothing is drawn, and nothing is off its column.
+    if glyphs.peek().is_none() {
+        return false;
+    }
+    let width: f32 = glyphs.map(|glyph| glyph.w).sum();
+    // The character may start off its column by up to the tolerance. The
+    // last term is room for the rounding of the positions in a row.
+    (width - 2. * cell_width).abs() > 2. * COLUMN_TOLERANCE + 0.01
 }
 
 /// Shape a row that cannot be one run: each part starts at its own column.
 /// `inks` starts and ends with a glyph and starts at `column`.
+#[allow(clippy::too_many_arguments)]
 fn split(
     text: &mut TextSystem,
     style: &TextStyle,
@@ -362,6 +433,8 @@ fn split(
     ligatures: bool,
     inks: &[Ink],
     column: u32,
+    // A character that is already shaped, and where it is in `inks`.
+    mut probe: Option<(usize, Buffer)>,
     out: &mut Vec<Segment>,
 ) {
     let ascii = |ink: &Ink| ink.character.is_ascii() && ink.extra.is_none();
@@ -428,7 +501,10 @@ fn split(
                     break;
                 }
             }
-            let (buffer, _) = run(text, style, cell_width, ligatures, &inks[start..end]);
+            let buffer = match probe.take_if(|(at, _)| *at == start) {
+                Some((_, buffer)) => buffer,
+                None => run(text, style, cell_width, ligatures, &inks[start..end]).0,
+            };
             out.push(Segment {
                 column: column + start as u32,
                 buffer,
@@ -1539,6 +1615,7 @@ mod tests {
                 ligatures,
                 row,
                 column,
+                None,
                 &mut before,
             );
         }
@@ -1603,14 +1680,14 @@ mod tests {
         marked[0] = marked[0].clone().with_extra("\u{301}");
         let mut marked_neighbor = wide_row("中 ab");
         marked_neighbor[3] = marked_neighbor[3].clone().with_extra("\u{301}");
-        let mut joined_blank = wide_row("中 ab");
-        joined_blank[2] = joined_blank[2].clone().with_extra("\u{2060}");
+        let mut joined = wide_row("中 ab");
+        joined[3] = joined[3].clone().with_extra("\u{2060}");
         for (name, cells) in [
             ("a narrow cell", narrow),
             ("italic", italic),
             ("a combining mark on the character", marked),
             ("a combining mark beside it", marked_neighbor),
-            ("a joiner on the blank", joined_blank),
+            ("a joiner beside it", joined),
             ("the last glyph", wide_row("ab 中")),
             ("punctuation after", wide_row("中! ab")),
             ("punctuation before", wide_row("(中 ab")),
