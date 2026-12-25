@@ -163,6 +163,9 @@ pub struct TextSystem {
     shaped_cache_hits: u64,
     #[cfg(all(test, feature = "bundled-fonts"))]
     shaped_cache_misses: u64,
+    /// The calls of `cell_run`.
+    #[cfg(test)]
+    pub(crate) cell_runs: u64,
 }
 impl TextSystem {
     fn from_database(
@@ -182,6 +185,8 @@ impl TextSystem {
             shaped_cache_hits: 0,
             #[cfg(all(test, feature = "bundled-fonts"))]
             shaped_cache_misses: 0,
+            #[cfg(test)]
+            cell_runs: 0,
         }
     }
     /// Build the default font database with `cjk` as the CJK face, without
@@ -748,6 +753,10 @@ impl TextSystem {
         ligatures: bool,
         spans: &[(&str, Color, bool, bool)],
     ) -> Buffer {
+        #[cfg(test)]
+        {
+            self.cell_runs += 1;
+        }
         let regular = self.resolve_styled(&style.family, style.weight, false);
         let bold = self.resolve_styled(&style.family, TextStyle::WEIGHT_BOLD, false);
         let italic = self.resolve_styled(&style.family, style.weight, true);
