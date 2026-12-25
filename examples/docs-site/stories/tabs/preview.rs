@@ -251,6 +251,16 @@ fn facts(selection: &Selection) -> Facts {
         "Tabs {height} dp high at density {}.",
         -(selection.density as i32)
     );
+    // A canvas tab with an icon is no lower than its icon, label and padding.
+    let least = if selection.chosen(PAGE, "appearance") == 1 {
+        40.
+    } else {
+        64.
+    };
+    if selection.chosen(PAGE, "icons") == 1 && height < least {
+        text.pop();
+        text += &format!(" in the HTML version, and {least} dp high on the canvas.");
+    }
     if selection.chosen(PAGE, "badge") == 1 {
         text += " The badge shows in the HTML version only.";
     }

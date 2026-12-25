@@ -370,33 +370,35 @@ fn the_html_preview_has_the_note_of_the_board() {
     ));
 }
 
-/// The canvas bar has the height of the number too: a label of a tab with an
-/// icon has one line.
+/// Where the canvas bar is higher than the number, the fact line says so. A
+/// label never changes the height: a tab with an icon has one line.
 #[test]
-fn an_icon_does_not_change_the_height_of_a_secondary_canvas_tab() {
+fn the_fact_line_names_the_height_of_a_canvas_tab_with_an_icon() {
     let site = site();
     let all: BTreeMap<String, serde_json::Value> =
         serde_json::from_str(site.get("assets/tabs-code.json").unwrap()).unwrap();
-    assert_eq!(
-        all["1|1|0|0|0|3|0"]["facts"].as_str(),
-        Some("Tabs 36 dp high at density -3.")
-    );
-    let height = |icons: usize, density: usize, id: &str| {
-        let (runtime, _) = run(selection([1, icons, 0, 0, 0], density, false), 390.);
-        let node = runtime.dom().by_id(id).unwrap_or_else(|| panic!("no {id}"));
-        runtime.computed().unwrap().nodes[node.index()]
-            .bounds
-            .height
-    };
-    for density in 0..4 {
-        for bar in BARS {
-            for item in ITEMS {
-                let id = format!("{bar}-{item}");
-                assert_eq!(
-                    height(1, density, &id),
-                    height(0, density, &id),
-                    "{id} at density {density}"
-                );
+    for (appearance, numbers, canvas) in [
+        (0, [64, 60, 56, 52], [64, 64, 64, 64]),
+        (1, [48, 44, 40, 36], [48, 44, 40, 40]),
+    ] {
+        for density in 0..4 {
+            let (number, drawn) = (numbers[density], canvas[density]);
+            let mut fact = format!("Tabs {number} dp high at density {}.", -(density as i32));
+            if drawn != number {
+                fact.pop();
+                fact += &format!(" in the HTML version, and {drawn} dp high on the canvas.");
+            }
+            let key = format!("{appearance}|1|0|0|0|{density}|0");
+            assert_eq!(all[&key]["facts"].as_str(), Some(fact.as_str()), "{key}");
+            let chosen = selection([appearance, 1, 0, 0, 0], density, false);
+            let (runtime, _) = run(chosen, 390.);
+            for bar in BARS {
+                for item in ITEMS {
+                    let id = format!("{bar}-{item}");
+                    let node = runtime.dom().by_id(&id).unwrap();
+                    let bounds = runtime.computed().unwrap().nodes[node.index()].bounds;
+                    assert_eq!(bounds.height, drawn as f32, "{id} at {key}");
+                }
             }
         }
     }

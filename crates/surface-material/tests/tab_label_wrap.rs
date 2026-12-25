@@ -108,7 +108,7 @@ fn line_limit(list: &ExtendedDisplayList, label: &str) -> Option<Option<u16>> {
 }
 
 #[test]
-fn a_tab_with_an_icon_has_a_label_of_one_line_and_density_sets_the_height() {
+fn a_tab_with_an_icon_has_a_label_of_one_line_and_labels_do_not_set_the_height() {
     let mut heights = Vec::new();
     for density in [Density::Standard, Density::Dense] {
         let bar = |labels| Bar {
@@ -136,7 +136,9 @@ fn a_tab_with_an_icon_has_a_label_of_one_line_and_density_sets_the_height() {
         assert_eq!(height, bounds(&short, "tabs").height, "{density:?}");
         heights.push(height);
     }
-    assert!(heights[1] < heights[0], "{heights:?}");
+    // The icon, the gap, one line and the padding of the cell are 64 dp, so
+    // no density makes this bar lower. A label cannot make it higher.
+    assert_eq!(heights, [64., 64.]);
 }
 
 #[test]
