@@ -116,14 +116,16 @@ it chose. No function in `third-party/` changes.
 
 ## Tabs
 
-- A label has at most two lines, and one line when the tab has an icon.
-- It never breaks inside a word.
-- `TabBar::fit_labels` does not count a cut label as a fit. With an icon that
-  means one line, so a fixed bar turns into a scrollable one sooner.
-- A fixed bar 360 wide cuts long labels sooner than a scrollable one. An
-  application that must show whole labels uses `fit_labels` or the scrollable
-  layout. This matters at large text sizes: a fixed bar with icons at 200%
-  cuts most labels on a phone. The accessible name stays whole.
+The owner decided on 2026-12-25 that enlarged text keeps today's behavior.
+A person who needs large text must not see less than before
+([WCAG 1.4.4](https://www.w3.org/TR/WCAG22/#resize-text)).
+
+- At a text scale up to 1: a label has at most two lines, and one line when the
+  tab has an icon. It never breaks inside a word, and ends in an ellipsis when
+  it does not fit. `TabBar::fit_labels` does not count a cut label as a fit, so
+  a fixed bar turns into a scrollable one sooner.
+- Above 1: a label wraps as before, also inside a word, and the bar grows.
+  `fit_labels` answers as before.
 
 ## Alternatives
 

@@ -30,8 +30,9 @@ word boundaries only, stops at the line limit and ends what it cuts in an
 ellipsis. Nodes without the option are unchanged. See
 [decision 0010](decisions/0010-canvas-text-wraps-at-words.md).
 
-- Canvas tab labels use it: at most two lines, and one line when the tab has an
-  icon. `TabBar::fit_labels` no longer counts a cut label as a fit.
+- Canvas tab labels use it at a text scale up to 1: at most two lines, and one
+  line when the tab has an icon. `TabBar::fit_labels` no longer counts a cut
+  label as a fit. Above text scale 1, labels wrap as before.
 - Such a node paints as `ExtendedPaintOp::WrappedText`. A painter of your own
   that reads extended paint and has a catch-all arm must handle it, or tab
   labels are missing.

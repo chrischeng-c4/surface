@@ -221,9 +221,7 @@ fn fit_labels_uses_real_font_metrics_and_reports_a_label_that_cannot_fit() {
     );
     app.icon = true;
     app.scale = 2.;
-    // Decision 0010: a label of a tab with an icon is one line, so a fixed
-    // cell needs room for the whole label.
-    app.width = 1600.;
+    app.width = 1000.;
     let items: Vec<_> = app
         .items()
         .map(|item| BadgedTabItem {
@@ -239,7 +237,7 @@ fn fit_labels_uses_real_font_metrics_and_reports_a_label_that_cannot_fit() {
     let wide = app.options().fit_labels(&items, &mut fonts).unwrap();
     assert_eq!(wide.layout, TabBarLayout::Fixed);
     let compact = TabBarOptions {
-        available_width: 400.,
+        available_width: 320.,
         ..wide
     }
     .fit_labels(&items, &mut fonts)
@@ -765,7 +763,7 @@ fn manual_and_automatic_selection_keep_one_tab_stop_and_the_active_panel() {
 }
 
 #[test]
-fn both_kinds_keep_fixed_labels_inside_equal_cells_at_200_percent() {
+fn both_kinds_keep_wrapped_fixed_labels_inside_equal_cells_at_200_percent() {
     for kind in [TabBarKind::Primary, TabBarKind::Secondary] {
         let mut app = new(kind, TabBarLayout::Fixed, LayoutDirection::RightToLeft);
         app.width = 320.;
@@ -779,9 +777,7 @@ fn both_kinds_keep_fixed_labels_inside_equal_cells_at_200_percent() {
             assert_eq!(rect.height, bounds(&runtime, "tabs").height);
             assert_eq!(rect.intersect(label), label);
         }
-        // Decision 0010: a label of a tab with an icon is one line, which
-        // ends in an ellipsis when it does not fit.
-        assert_eq!(bounds(&runtime, "labels-label").height, 40.);
+        assert!(bounds(&runtime, "labels-label").height > 80.);
         assert!(bounds(&runtime, "inbox").x > bounds(&runtime, "labels").x);
     }
 }

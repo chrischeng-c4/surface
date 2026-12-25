@@ -1,5 +1,5 @@
 //! Tab labels wrap at words only (decision 0010): at most two lines, and one
-//! line when the tab has an icon.
+//! line when the tab has an icon. Above text scale 1 they wrap as before.
 
 use surface::{ExtendedDisplayList, ExtendedPaintOp, Node, PaintOp, Rect, Role, Style, TextWrap};
 use surface_app::{Application, Runtime, View};
@@ -20,6 +20,7 @@ struct Bar {
     kind: TabBarKind,
     icon: bool,
     density: Density,
+    scale: f32,
     labels: [&'static str; 4],
 }
 
@@ -62,6 +63,7 @@ impl Application for Bar {
             .tab_bar(
                 TabBarOptions {
                     kind: self.kind,
+                    text_scale: self.scale,
                     ..options()
                 },
                 items(self.icon, self.labels),
@@ -112,6 +114,7 @@ fn a_tab_with_an_icon_has_a_label_of_one_line_and_density_sets_the_height() {
             kind: TabBarKind::Primary,
             icon: true,
             density,
+            scale: 1.,
             labels,
         };
         let (short, _) = render(bar(SHORT));
@@ -142,6 +145,7 @@ fn a_tab_without_an_icon_has_at_most_two_lines() {
             kind,
             icon: false,
             density: Density::Standard,
+            scale: 1.,
             labels: LABELS,
         });
         for (id, label) in IDS.into_iter().zip(LABELS) {
@@ -174,4 +178,39 @@ fn fit_labels_does_not_count_a_cut_word_as_a_fit() {
         .collect();
     let fitted = options().fit_labels(&badged, &mut fonts).unwrap();
     assert_eq!(fitted.layout, TabBarLayout::Scrollable);
+}
+
+#[test]
+fn enlarged_text_wraps_as_before_and_is_never_cut() {
+    for icon in [false, true] {
+        let (runtime, list) = render(Bar {
+            kind: TabBarKind::Primary,
+            icon,
+            density: Density::Standard,
+            scale: 1.01,
+            labels: LABELS,
+        });
+        for label in LABELS {
+            assert_eq!(line_limit(&list, label), None, "{label} {icon}");
+        }
+        assert!(bounds(&runtime, "keyboard-label").height > 1.5 * LINE);
+    }
+}
+
+#[test]
+fn fit_labels_keeps_its_answer_for_enlarged_text() {
+    let mut fonts = TextSystem::default();
+    let badged: Vec<_> = items(false, ["Internationalization", "B", "C", "D"])
+        .into_iter()
+        .map(|item| surface_material::BadgedTabItem {
+            item,
+            badge: surface_material::BadgeContent::Hidden,
+        })
+        .collect();
+    let enlarged = TabBarOptions {
+        text_scale: 1.01,
+        ..options()
+    };
+    let fitted = enlarged.fit_labels(&badged, &mut fonts).unwrap();
+    assert_eq!(fitted.layout, TabBarLayout::Fixed);
 }

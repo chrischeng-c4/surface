@@ -52,6 +52,11 @@ fn text_node() -> Node {
     label(Node::new(Role::Text, LONG).id("label"))
 }
 
+/// The line height of the style of these nodes.
+fn node_line() -> f32 {
+    Style::column().text_style().line_height_px()
+}
+
 fn dom(node: Node) -> (MicroDom, NodeId) {
     let mut dom = MicroDom::new(Node::new(Role::Group, "").styled(Style::column()));
     let root = dom.root();
@@ -105,7 +110,7 @@ fn layout_measures_an_opted_in_node_with_its_wrap() {
         "{:?}",
         measurer.wrapped
     );
-    assert_eq!(measured, TextStyle::new(14.).line_height_px());
+    assert_eq!(measured, node_line());
 }
 
 #[test]
@@ -130,7 +135,7 @@ fn the_default_measure_keeps_the_height_within_the_line_limit() {
             text_node().text_wrap(TextWrap::words().max_lines(2)),
             &mut Fixed
         ),
-        2. * line
+        2. * node_line()
     );
 }
 
