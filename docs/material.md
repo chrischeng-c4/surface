@@ -1470,6 +1470,15 @@ and place the Web anchor near the top or bottom.
 [FAB Menu accessibility](https://m3.material.io/components/fab-menu/accessibility) ·
 [Pinned Compose FAB Menu](https://github.com/androidx/androidx/blob/ffbddbd1295b99a57b395a5dcfb86af31f451492/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/FloatingActionButtonMenu.kt)
 
+### Name of the trigger (issue 511)
+
+Today the trigger is named `open_label` while closed and `close_label` while
+open, and its expanded state changes too. Planned: the name stays `open_label`
+and only the expanded state changes, as decided for HTML in
+[issue 509](https://github.com/chrischeng-c4/surface/issues/509). Name the menu
+in `open_label` without a verb such as "open". `close_label` stays in
+`FabMenuOptions`, so no caller changes, and no longer names the trigger.
+
 ## Sliders
 
 Use `Theme::standard_slider` to build a horizontal Standard slider.
@@ -2923,7 +2932,8 @@ that stays.
 | Leading icons | On Surface Variant, also in the split button and web FAB menus | `ListTokens` | Planned |
 | Trailing text | Label Medium, as HTML and the recorded menu spec value. Compose's baseline item code uses Label Large | [Menu specs](https://m3.material.io/components/menus/specs), as recorded for [HTML](material-web/menu.md) | Planned |
 | Focus in a menu that scrolls | The focus ring ends at the left edge of the persistent scrollbar | Surface rule | Planned |
-| Height, padding, icons | 48 dp rows, 12 dp side padding, 24 dp icons | Compose `Menu.kt` | Met |
+| Height and icons | 48 dp rows, 24 dp icons | Compose `Menu.kt` | Met |
+| Side padding | 12 dp. The split button and web FAB menu rows have 8 today | Compose `Menu.kt` | Planned |
 | Label role | Label Large in `menu_at`, Body Large in the command, split button and select menus. Compose and material-web disagree | Compose `Menu.kt`, material-web `md-comp-list` | Recorded |
 | Vertical detail menu trailing text | Label Large. The pinned token files now say Label Small; Compose's code does not use them | [Audit](stitch-md3/menus.md) | Recorded |
 | Open motion | The command menu fades and widens from 80 %. Compose scales both directions. `menu_at` and select do not animate | Compose `Menu.kt` | Recorded |
@@ -3422,8 +3432,8 @@ single-choice exposed dropdown menu aligned with `surface-material-html::select`
 
 - **Appearance & density**: Supports `SelectAppearance::Outlined` (default)
   and `Filled`, placeholder, supporting/error text, and
-  disabled state. The canvas select has no leading icon. Face height scales with `Density` (`56 → 40 dp`); popup rows
-  follow `menus` (`48 → 32 dp`).
+  disabled state. The canvas select has no leading icon. Face height scales with `Density` (`56 → 40 dp`); popup rows are
+  `48 → 40 dp` high today (planned: 36).
 - **Popup & keyboard UX**: Anchors its option list through `place_menu` with
   automatic `Below ↔ Above` and `Trailing ↔ Leading` viewport edge flipping,
   supports `ArrowDown`/`ArrowUp`/`Home`/`End` and, with
@@ -3456,7 +3466,7 @@ that stays.
 | Spacing | Arrow 12 dp from the edge, supporting text 16 dp, option sides 16 dp | `ExposedDropdownMenu.kt`, material-web | Planned |
 | Popup width | As wide as the field, at least the menu width | Compose `ExposedDropdownMenu` | Planned |
 | Selected option | The check is at the end side, so all labels line up | Surface choice | Planned |
-| Dense rows | 36 dp at density -3 (today 40) | [UX contract](md3-ux-contract.md) | Planned |
+| Dense rows | 36 dp at density -3 (today 40) | The canvas menu row, 48 less 12. The `menus` row of the [UX contract](md3-ux-contract.md) says 32, which is the HTML value | Planned |
 | Supporting text | It is the description of the combobox | [WAI combobox](https://www.w3.org/WAI/ARIA/apg/patterns/combobox/) | Planned |
 | Forced colors | The popup has an edge. `Theme::from_forced_colors` makes the popup and the page the same color. An edge and GrayText need an additive builder that takes `DisplayContrast` | Surface rule | Planned |
 | Leading icon | The canvas select has none; the HTML select has one | | Recorded |
@@ -3513,14 +3523,14 @@ direction. Each component gets its record in
 
 ## Small canvas differences (issue 511)
 
-The [review of 2026-12-19](md3-review-2026-12-19.md) listed these under "Low".
-Each was checked again on 2026-12-25 against the same pins, by reading code.
+The [review of 2026-12-19](md3-review-2026-12-19.md) listed most of these under
+"Low"; issue 511 found the others or took them from another part of it. Each was checked again on 2026-12-25 against the same pins, by reading code.
 "Planned" is corrected by issue 511 or a part of it. "Recorded" stays.
 
 | Difference | Decision | State |
 | --- | --- | --- |
 | Tab cell side padding is 8 dp, Google 16 | 16 dp | Planned |
-| A fixed tab bar breaks a label inside a word | A label has at most two lines, breaks between words and ends in an ellipsis. `fit_labels` stops counting a broken word as a fit. The ellipsis needs a core text option | Planned |
+| A fixed tab bar breaks a label inside a word | A label has at most two lines (one with an icon), breaks between words and ends in an ellipsis. `fit_labels` stops counting a broken word as a fit. The ellipsis needs a core text option | Planned |
 | The modal date picker is 524 dp high; six weeks need more | 568 dp, capped by the viewport. By arithmetic, not rendered | Planned |
 | A docked toolbar packs its actions at the start | Actions are spread over the width | Planned |
 | The overflow menu of a button group with system colors uses 14 dp regular text | Label Large | Planned |

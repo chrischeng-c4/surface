@@ -268,6 +268,10 @@ All interactive controls share the exact state-layer opacities defined in
     mode) always show their active focus indicator on pointer click because
     keyboard typing immediately follows.
 
+One canvas exception is planned (issue 511): the closed select shows a 3 dp
+Primary outline after keyboard or pointer focus, with no focus layer, as the
+canvas text field does.
+
 ---
 
 ## Pillar 4: WAI-ARIA APG Keyboard Navigation & Roving `tabindex`
