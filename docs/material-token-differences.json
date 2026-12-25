@@ -43,14 +43,6 @@
       "place": "#510"
     },
     {
-      "constant": "fab::EXTENDED_GAP",
-      "token": "ExtendedFabSmall.IconLabelSpace",
-      "surface": "12",
-      "google": "8",
-      "reason": "A fault of the HTML component. The canvas has 8.",
-      "place": "#581"
-    },
-    {
       "constant": "progress::CIRCULAR_SIZE",
       "token": "CircularProgressIndicator.Size",
       "surface": "48",
@@ -91,28 +83,12 @@
       "place": "docs/material-web/selection.md#select"
     },
     {
-      "constant": "slider::VALUE_TYPE_ROLE",
-      "token": "Slider.ValueIndicatorLabelLabelTextFont",
-      "surface": "LabelMedium",
-      "google": "LabelLarge",
-      "reason": "A fault of the HTML component. The canvas has Label Large.",
-      "place": "#581"
-    },
-    {
       "constant": "nav_bar::INDICATOR_WIDTH",
       "token": "NavigationBarVerticalItem.ActiveIndicatorWidth",
       "surface": "64",
       "google": "56",
       "reason": "The constant is the Baseline bar. Google's file has the flexible bar, which the canvas draws with 56.",
       "place": "docs/stitch-md3/navigation-bar.md"
-    },
-    {
-      "constant": "date_picker::WEEKDAY_TYPE_ROLE",
-      "token": "DatePickerModal.WeekdaysLabelTextFont",
-      "surface": "BodySmall",
-      "google": "BodyLarge",
-      "reason": "A fault of the HTML component. The canvas has Body Large.",
-      "place": "#581"
     },
     {
       "constant": "button::BASELINE_DISABLED_FILL_ALPHA",
@@ -153,22 +129,6 @@
       "google": "12",
       "reason": "The constant is the Baseline padding. Google's `Chips` file is the Expressive form.",
       "place": "docs/stitch-md3/chips.md"
-    },
-    {
-      "constant": "app_bar::ACTION_GAP",
-      "token": "AppBar.IconButtonSpace",
-      "surface": "4",
-      "google": "0",
-      "reason": "Not decided. Compose's `AppBar.kt` does not read this token, so its meaning is to be confirmed. The HTML app bar draws 8.",
-      "place": "#581"
-    },
-    {
-      "constant": "nav_rail::ITEM_GAP",
-      "token": "NavigationRailCollapsed.ItemVerticalSpace",
-      "surface": "12",
-      "google": "4",
-      "reason": "A fault of the HTML component. The canvas has 4.",
-      "place": "#581"
     },
     {
       "constant": "time_picker::FIELD_HEIGHT",

@@ -3389,7 +3389,7 @@ margin-block-start: auto;
 display: flex;
 flex-direction: column;
 align-items: center;
-gap: 12px;
+gap: 4px;
 inline-size: 100%;
 margin: 0;
 padding: 0;
@@ -4740,6 +4740,7 @@ transition: opacity var(--sm-motion-effects-fast, 100ms linear);
 --sm-fab-size: var(--sm-fab-extended-height, 56px);
 --sm-fab-min-size: var(--sm-fab-extended-min-height, 44px);
 min-inline-size: 80px;
+gap: 8px;
 padding-inline: max(calc(16px + var(--sm-density-step, 0px) * 0.5), 12px);
 }
 .sm-fab--collapsed {
@@ -5128,8 +5129,11 @@ padding-inline: 10px;
 border-radius: var(--md-sys-shape-corner-full, 9999px);
 background-color: var(--md-sys-color-inverse-surface);
 color: var(--md-sys-color-inverse-on-surface);
-font-family: var(--md-sys-typescale-label-medium-font);
-font-size: var(--md-sys-typescale-label-medium-size);
+font-family: var(--md-sys-typescale-label-large-font);
+font-size: var(--md-sys-typescale-label-large-size);
+line-height: var(--md-sys-typescale-label-large-line-height);
+letter-spacing: 0.5px;
+font-weight: 400;
 opacity: 0;
 pointer-events: none;
 transition: opacity var(--sm-motion-effects-fast, 100ms linear);
@@ -6769,9 +6773,11 @@ text-align: center;
 .sm-date-picker__weekday {
 padding-block: 4px;
 color: var(--md-sys-color-on-surface-variant);
-font-family: var(--md-sys-typescale-body-small-font);
-font-size: var(--md-sys-typescale-body-small-size);
-font-weight: 500;
+font-family: var(--md-sys-typescale-body-large-font);
+font-size: var(--md-sys-typescale-body-large-size);
+line-height: var(--md-sys-typescale-body-large-line-height);
+letter-spacing: var(--md-sys-typescale-body-large-tracking);
+font-weight: var(--md-sys-typescale-body-large-weight);
 }
 .sm-date-picker__cell {
 --sm-day-size: max(

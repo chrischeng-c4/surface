@@ -21,6 +21,75 @@ revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
   Host web frameworks (such as `faberline/weave`) that embed a Surface canvas
   must pin the same exact `wasm-bindgen` version.
 
+## Changes after v0.21.0
+
+Five values of the HTML components and of `surface-material-tokens` are now the
+ones of Google's component tokens
+([issue 581](https://github.com/chrischeng-c4/surface/issues/581)). Take the
+style sheet from this revision. The markup and the script do not change. The
+canvas components do not change.
+
+What an existing page shows:
+
+| Place | Before | Now |
+| --- | --- | --- |
+| Small extended FAB, between icon and label | 12 | 8. Medium and large stay 12 and 16 |
+| Date picker, weekday names | Body Small size (12), weight 500 | Body Large (16/24), weight 400 |
+| Slider, value bubble | Label Medium (12) | 14/20, weight 400, letter spacing 0.5 |
+| Navigation rail, between destinations | 12 | 4 |
+
+So the row of weekday names is higher, the bubble text is larger, and a
+navigation rail list is 8 px shorter for each destination after the first.
+
+There is no custom property for one of these values alone. To keep an old look,
+add your own rule. The rules of the style sheet are in the cascade layer
+`surface-material`, so a rule outside a layer wins. If your own CSS uses layers,
+declare your layer after `surface-material`. Add only the rules that you need:
+
+```css
+.sm-fab--extended:not(.sm-fab--medium):not(.sm-fab--large) { gap: 12px; }
+
+.sm-date-picker__weekday {
+  font-family: var(--md-sys-typescale-body-small-font);
+  font-size: var(--md-sys-typescale-body-small-size);
+  line-height: inherit;
+  letter-spacing: inherit;
+  font-weight: 500;
+}
+
+.sm-slider__bubble {
+  font-family: var(--md-sys-typescale-label-medium-font);
+  font-size: var(--md-sys-typescale-label-medium-size);
+  line-height: inherit;
+  letter-spacing: inherit;
+  font-weight: inherit;
+}
+
+.sm-nav-rail__list { gap: 12px; }
+```
+
+Do not change the `--md-sys-typescale-*` properties for this: many components
+read them.
+
+In Rust, these constants of `surface_material_tokens::components` have new
+values. Code that reads them gets the new number; to keep an old one, write the
+number in your code.
+
+| Constant | Before | Now |
+| --- | --- | --- |
+| `fab::EXTENDED_GAP` | 12 | 8 |
+| `date_picker::WEEKDAY_TYPE_ROLE` | `BodySmall` | `BodyLarge` |
+| `slider::VALUE_TYPE_ROLE` | `LabelMedium` | `LabelLarge` |
+| `nav_rail::ITEM_GAP` | 12 | 4 |
+| `app_bar::ACTION_GAP` | 4 | 0 |
+
+`slider::VALUE_TYPE_ROLE` gives the size and line height of the bubble only. The
+bubble has weight 400 and letter spacing 0.5, where `LabelLarge` has 500 and
+0.1. Code that draws this text from the role has to set these two itself.
+
+`app_bar::ACTION_GAP` is the space between the 48 px touch targets of the
+actions, not between the 40 px buttons. The HTML app bar looks as before.
+
 ## Upgrading to v0.21.0
 
 Most Rust code needs no change. The public Rust API grew, and lost one function.

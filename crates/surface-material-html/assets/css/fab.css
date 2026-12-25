@@ -74,6 +74,7 @@
     --sm-fab-size: var(--sm-fab-extended-height, 56px);
     --sm-fab-min-size: var(--sm-fab-extended-min-height, 44px);
     min-inline-size: 80px;
+    gap: 8px;
     padding-inline: max(calc(16px + var(--sm-density-step, 0px) * 0.5), 12px);
   }
 
