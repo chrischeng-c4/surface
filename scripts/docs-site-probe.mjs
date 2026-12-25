@@ -588,6 +588,18 @@ async function listsPage({ size, open, errors, check, until, js, click, press, s
     await sleep(600);
     await tap(2);
     check(`lists at ${width}: a disabled canvas row ignores a click`, (await rows()) === "true,false,false", await rows());
+    // A row that the reader turned off stays off, as one turned on stays on.
+    await open("components/lists.html");
+    await click('[data-control="mode"][data-value="multi-select"]');
+    const marks = () => js(`[...document.querySelectorAll('#html-preview [role="option"]')].map((o) => o.getAttribute('aria-selected')).join()`);
+    await click('#html-preview [role="option"]');
+    await click('[data-control="lines"][data-value="two"]');
+    await sleep(300);
+    check(`lists at ${width}: a row that the reader deselected stays off after a change`, (await marks()) === "false,true,false", await marks());
+    await click('#html-preview [role="option"]');
+    await click('[data-control="lines"][data-value="three"]');
+    await sleep(300);
+    check(`lists at ${width}: a row that the reader selected again stays on`, (await marks()) === "true,true,false", await marks());
     check(`lists at ${width}: no script error`, errors.length === 0, errors.join("; "));
   }
 }
