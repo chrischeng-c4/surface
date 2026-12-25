@@ -4,10 +4,10 @@
 import { sleep } from "./cdp.mjs";
 
 const TOGGLE = `document.querySelector("[data-sm-fab-toggle]")`;
-/** Name, expanded, corner, icon size, width and height of the toggle. */
-const STATE = `(() => { const b = ${TOGGLE}, r = b.getBoundingClientRect(), i = b.querySelector("span:not([hidden]) > svg"); return [b.getAttribute("aria-label"), b.getAttribute("aria-expanded"), getComputedStyle(b).borderTopLeftRadius, getComputedStyle(i).width, r.width, r.height].join(); })()`;
-const CLOSED = "Create,false,16px,24px,56,56";
-const OPEN = "Create,true,28px,20px,56,56";
+/** Name, expanded, corner, icon size, width, height and the shown icon of the toggle. */
+const STATE = `(() => { const b = ${TOGGLE}, r = b.getBoundingClientRect(), i = b.querySelector("span:not([hidden]) > svg"); return [b.getAttribute("aria-label"), b.getAttribute("aria-expanded"), getComputedStyle(b).borderTopLeftRadius, getComputedStyle(i).width, r.width, r.height, i.parentElement.className.replace("sm-fab-menu__icon-", "")].join(); })()`;
+const CLOSED = "Create,false,16px,24px,56,56,open";
+const OPEN = "Create,true,28px,20px,56,56,close";
 const PLACE = `(({ x, y }) => [x, y].join())(${TOGGLE}.getBoundingClientRect())`;
 /** Click, and name the transitions of the shape and the colors that start. One
  * script: a second call could come after they have ended. */

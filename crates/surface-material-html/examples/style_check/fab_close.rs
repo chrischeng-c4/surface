@@ -135,14 +135,14 @@ pub fn family() -> Family {
         (DENSE_2, "2", 48.0),
         (DENSE, "3", 48.0),
     ] {
-        for side in ["width", "height"] {
+        for (side, rect) in [("width", "rect.width"), ("height", "rect.height")] {
             f.check(
                 Check::new(
                     DENSITY,
                     format!("open-dense-{name}-{side}"),
                     "fabc-open",
                     toggle,
-                    Expect::px(&format!("rect.{side}"), size),
+                    Expect::px(rect, size),
                 )
                 .modes(&[mode]),
             );
