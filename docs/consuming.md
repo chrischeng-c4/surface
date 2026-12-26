@@ -21,6 +21,18 @@ revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
   Host web frameworks (such as `faberline/weave`) that embed a Surface canvas
   must pin the same exact `wasm-bindgen` version.
 
+## Changes after v0.25.0
+
+### Faster character grids with non-ASCII text
+
+A `CellGrid` row is split into parts when some of its text misses the cell
+columns, such as Han characters of a face that are not exactly two cells wide,
+emoji or Hebrew. The rows and screens of a renderer now share the shaped
+characters and clusters of those parts, so a new screen with such text is ready
+sooner. A part with two colors or styles is not shared. The picture and the API
+do not change. The limit of the row cache is still 64 MiB, and it counts the
+shared parts too.
+
 ## Upgrading to v0.25.0
 
 Nothing to do: Surface has no changes, it is the same as `v0.24.0`. The

@@ -6,6 +6,7 @@ use glyphon::{
 use glyphon::{Attrs, Buffer, Family, FontSystem, Metrics, Shaping, Weight, Wrap};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use surface::{
     CellMetrics, Color, FontFamily, Rect, TextAlignment, TextCluster, TextLayout, TextMeasurer,
@@ -110,6 +111,11 @@ pub(crate) struct ShapedStyleKey {
     alignment: Option<u8>,
 }
 
+fn new_font_set() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
 struct ShapedEntry {
     text: Arc<str>,
     style: ShapedStyleKey,
@@ -159,6 +165,9 @@ pub struct TextSystem {
     /// Bounded LRU cache of shaped `Buffer`s shared across layout and render.
     shaped_cache: HashMap<u64, ShapedEntry>,
     shaped_cache_tick: u64,
+    /// A number that no other set of fonts has. It is part of the key of a
+    /// shared piece of a character grid.
+    pub(crate) font_set: u64,
     /// The lines of the texts that wrap at words.
     pub(crate) wrapped_cache: crate::wrapped_text::WrappedCache,
     #[cfg(all(test, feature = "bundled-fonts"))]
@@ -183,6 +192,7 @@ impl TextSystem {
             default_family,
             shaped_cache: HashMap::new(),
             shaped_cache_tick: 0,
+            font_set: new_font_set(),
             wrapped_cache: Default::default(),
             #[cfg(all(test, feature = "bundled-fonts"))]
             shaped_cache_hits: 0,
@@ -344,6 +354,7 @@ impl TextSystem {
     }
     fn register_loaded_faces(&mut self, ids: &[glyphon::fontdb::ID]) {
         self.shaped_cache.clear();
+        self.font_set = new_font_set();
         self.wrapped_cache.clear();
         if self.default_family.is_none() {
             self.default_family = ids.iter().find_map(|id| self.usable_family(*id));
@@ -764,7 +775,8 @@ impl TextSystem {
         &mut self,
         style: &TextStyle,
         ligatures: bool,
-        spans: &[(&str, Color, bool, bool)],
+        // A span without a color takes the color it is drawn with.
+        spans: &[(&str, Option<Color>, bool, bool)],
     ) -> Buffer {
         #[cfg(test)]
         {
@@ -820,8 +832,7 @@ impl TextSystem {
         buffer.set_rich_text(
             &mut self.fonts,
             spans.iter().map(|(text, color, is_bold, is_italic)| {
-                let ink = glyphon::Color::rgba(color.0, color.1, color.2, color.3);
-                (*text, attrs(*is_bold, *is_italic, false).color(ink))
+                (*text, colored(attrs(*is_bold, *is_italic, false), *color))
             }),
             attrs(false, false, false),
             Shaping::Advanced,
@@ -841,8 +852,7 @@ impl TextSystem {
             buffer.set_rich_text(
                 &mut self.fonts,
                 spans.iter().map(|(text, color, is_bold, is_italic)| {
-                    let ink = glyphon::Color::rgba(color.0, color.1, color.2, color.3);
-                    (*text, attrs(*is_bold, *is_italic, true).color(ink))
+                    (*text, colored(attrs(*is_bold, *is_italic, true), *color))
                 }),
                 attrs(false, false, false),
                 Shaping::Advanced,
@@ -850,6 +860,12 @@ impl TextSystem {
             buffer.shape_until_scroll(&mut self.fonts, false);
         }
         buffer
+    }
+}
+fn colored(attrs: Attrs<'_>, color: Option<Color>) -> Attrs<'_> {
+    match color {
+        Some(c) => attrs.color(glyphon::Color::rgba(c.0, c.1, c.2, c.3)),
+        None => attrs,
     }
 }
 impl TextSystem {
@@ -1682,8 +1698,8 @@ mod bundled_weight_tests {
             &style,
             false,
             &[
-                ("ab", Color::rgb(255, 255, 255), false, false),
-                ("cd", Color::rgb(100, 200, 50), true, false),
+                ("ab", Some(Color::rgb(255, 255, 255)), false, false),
+                ("cd", Some(Color::rgb(100, 200, 50)), true, false),
             ],
         );
         assert!(run.layout_runs().count() >= 1);
@@ -1715,6 +1731,6 @@ mod bundled_weight_tests {
         assert!((em.width - style.font_size * 0.6).abs() < 1e-3);
         let es = empty.strike(&style);
         assert!(es.baseline > 0. && es.rise > 0.);
-        let _ = empty.cell_run(&style, false, &[("x", Color::rgb(0, 0, 0), false, false)]);
+        let _ = empty.cell_run(&style, false, &[("x", None, false, false)]);
     }
 }

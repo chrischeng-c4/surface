@@ -653,14 +653,38 @@ unchanged row is not shaped again.
     column. Then the glyph after it is off its column, wherever it starts.
 
   A face in which these ideographs are exactly two cells wide keeps the whole
-  run, at the cost of shaping one more character for the row.
+  run, at the cost of shaping one more character for the first row that has it.
+- **Shared pieces.** A part that is not ASCII, and whose cells have one
+  color, bold and italic, is shaped without a color. It is kept by its text,
+  bold, italic, ligatures, the style of the grid and the set of fonts, and all rows and
+  screens use it. The color of the cells is given when the part is drawn, so
+  the picture does not change. A part with two colors or styles, such as an
+  emoji with a skin tone of another color, is shaped for its row only. ASCII
+  stretches and whole runs are not shared. After a font is added, new rows
+  get new pieces; a row that is already cached keeps what it has.
+  The cache finds a piece by a 64-bit hash, and each piece keeps what it was
+  shaped from. A hit compares it. When two pieces have one hash, the second
+  is shaped for its row only, so a wrong character is never drawn.
+  To see whether a row must be split, one of its characters is shaped first,
+  and it stays in the cache also when the row is then kept as one run. With a
+  face whose Han characters are exactly two cells, the next row or screen with
+  that character does not shape it again to see that; a row kept as one run
+  still shapes it as a part of that run. These characters take more bytes: 5
+  to 10 % on the screens of the measuring program (`grid_shaping_bench`), and
+  more where rows are short. They are unused pieces, so they are inside the
+  limit and can go like any other.
 - **What a row holds.** For each run of the row: its text and the positioned
   glyphs, which is all that drawing reads. What only shaping and a new layout
   need is dropped as soon as the row is shaped (`Buffer::discard_shaping` in
   the local `cosmic-text`, see
   [`third-party/TEXT-SOURCES.md`](../third-party/TEXT-SOURCES.md)). This
   makes a row about four to five times smaller. The picture does not change.
-- **The limit.** 64 MiB, counted from the capacities of what the rows hold.
+- **The limit.** 64 MiB, counted from the capacities of what the rows and
+  the shared pieces hold. The pieces have no limit of their own, so the cache
+  as a whole holds no more than before. A piece goes only when no row holds
+  it, so the count stays true. Over the limit, the rows and the unused pieces
+  that were not needed for the longest time go first. A piece whose last row
+  goes is next, before any row that was drawn later.
   Each `Renderer` has its own cache, so two windows have 64 MiB each. An
   application cannot change the number.
 - **Which rows go.** At the end of a frame over the limit, the rows that no
@@ -669,18 +693,29 @@ unchanged row is not shaped again.
   therefore drops about as many bytes as it added, and there is no pause to
   empty the cache. The one exception is the frame after a frame that alone
   was over the limit: it drops the rest of that one.
+  A terminal that stays open fills the cache, and then each new row makes
+  another one go. So the cache does not search all it holds in each frame. It
+  lists the 4,096 oldest rows and unused pieces, takes from that list, and
+  makes a new list when it is empty. An entry that was needed again since is
+  passed over. Rows and pieces still go by the frame that last needed them,
+  but the pieces of a row that goes now go before the other rows of that
+  frame, so not the same entries stay as when the cache searched all it held.
+  The list is about 100 KiB when it is made; the pieces that a row adds as it
+  goes can double that. It is not part of the 64 MiB.
 - **Why 64 MiB.** Rusterm measured the limit in its own windows
   ([chrischeng-c4/rusterm#321](https://github.com/chrischeng-c4/rusterm/issues/321#issuecomment-8059892796)).
   In a window of 287x158 cells a full screen of ASCII text has 3.5 MiB and
   one with half of the words Chinese 9.1 MiB, so 32 MiB was too low for a
-  large window. Shaping a screen of 200x60 cells with half of the words
-  Chinese took about 20 ms on an M1 Max, which is more than one frame at
-  60 Hz, and much more in the larger window. The machine was busy, so these
-  times are not final. So the limit is chosen to hold the last screens: of
-  200x60 with half of the words Chinese, a screen holds about 2.6 MB and
-  about twenty-four fit; about sixty screens of 200 columns of ASCII text
-  fit. A terminal that goes back and forth between a few tabs shapes nothing
-  again. A tab that was not drawn for longer is shaped once more.
+  large window. These are the numbers from before pieces were shared, and
+  the limit was chosen with them. With shared pieces, shaping a new screen of
+  200x60 cells with half of the words Chinese takes about 7 ms on an M1 Max,
+  and one of 287x158 about 20 ms (the rows only, not the whole frame; it was
+  about 20 ms and 60 ms before issue 650). The limit is still chosen to hold
+  the last screens. Of 200x60 with half of the words Chinese, the first screen
+  holds about 2.4 MB and each further screen with the same characters about
+  1.1 MB, so about sixty fit; about sixty screens of 200 columns of ASCII
+  text fit too. A terminal that goes back and forth between a few tabs shapes
+  nothing again. A tab that was not drawn for longer is shaped once more.
   These numbers are for a monospace face. With a proportional face each
   ASCII character is a run of its own, a row is several times larger and
   fewer screens fit: about ten of 200x60, and about six of 250x70.

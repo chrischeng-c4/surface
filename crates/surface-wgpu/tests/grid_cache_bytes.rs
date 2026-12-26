@@ -85,6 +85,19 @@ fn the_count_of_the_row_cache_is_what_the_allocator_holds() {
         drop(cached_grid_rows(&mut text, &grids));
         check(&mut text, line, &grids);
     }
+    // Thousands of characters that are all different: the shared pieces and
+    // their table are a large share.
+    let cells: Vec<Cell> = (0..4000)
+        .flat_map(|at| {
+            let character = char::from_u32(0x4e00 + at).unwrap();
+            let color = Color::rgb((at % 256) as u8, (at / 256) as u8, 90);
+            let wide = Cell::new(character, color, Color::TRANSPARENT).flags(CellFlags::WIDE);
+            [wide, Cell::EMPTY]
+        })
+        .collect();
+    let grids = [CellGrid::new(80, 100, cells).unwrap()];
+    drop(cached_grid_rows(&mut text, &grids));
+    check(&mut text, "distinct characters", &grids);
     // Many rows of one glyph each: the table of the cache is a large share.
     let cells: Vec<Cell> = (0..4000)
         .map(|row| {
