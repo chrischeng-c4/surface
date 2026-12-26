@@ -554,7 +554,10 @@ fn apply_stch(face: &hb_font_t, buffer: &mut hb_buffer_t) {
         }
 
         if step == MEASURE {
-            buffer.ensure(buffer.len + extra_glyphs_needed);
+            // No room: leave the text as it is, as HarfBuzz does.
+            if !buffer.ensure(buffer.len + extra_glyphs_needed) {
+                break;
+            }
         } else {
             debug_assert_eq!(j, 0);
             buffer.set_len(new_len);

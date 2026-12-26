@@ -86,9 +86,12 @@ fn machine_kern(
 
         let mut unsafe_to = 0;
         let found = iter.next(Some(&mut unsafe_to));
-        steps += if found { iter.index() + 1 } else { unsafe_to } - i;
+        let reached = if found { iter.index() + 1 } else { unsafe_to };
+        steps += reached - i;
         if !found {
-            i += 1;
+            // Each glyph up to where the search stopped would stop there too,
+            // so a run of marks is not searched again from each of them.
+            i = (i + 1).max(unsafe_to.saturating_sub(1));
             continue;
         }
 

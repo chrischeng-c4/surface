@@ -1,6 +1,5 @@
 use alloc::boxed::Box;
 use core::cmp;
-use core::convert::TryFrom;
 use core::ops::Range;
 
 use ttf_parser::GlyphId;
@@ -1321,7 +1320,9 @@ fn initial_reordering_consonant_syllable(
         // Use syllable() for sort accounting temporarily.
         let syllable = buffer.info[start].syllable();
         for i in start..end {
-            buffer.info[i].set_syllable(u8::try_from(i - start).unwrap());
+            // A byte, as in HarfBuzz. The value of a syllable longer than
+            // 127 is not read below.
+            buffer.info[i].set_syllable((i - start) as u8);
         }
 
         buffer.info[start..end].sort_by(|a, b| a.indic_position().cmp(&b.indic_position()));

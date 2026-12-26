@@ -2,6 +2,7 @@
 
 #![allow(clippy::too_many_arguments)]
 
+use alloc::collections::BTreeSet;
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
 use core::cmp::{max, min};
@@ -235,12 +236,23 @@ fn shape_fallback(
         || tables.colr.is_some()
         || tables.svg.is_some();
     if !is_color_font {
-        for glyph in &glyphs[glyph_start..] {
-            let cluster = cluster_text(line, glyph.start, glyph.end);
-            crate::work::add(cluster.len() + missing.len());
-            let has_vs16 = cluster.contains('\u{FE0F}');
-            if has_vs16 && !missing.contains(&glyph.start) {
-                missing.push(glyph.start);
+        // Where the run asks for emoji presentation, found once: a cluster
+        // can hold the whole run and have as many glyphs.
+        let requests: Vec<usize> = run
+            .match_indices('\u{FE0F}')
+            .map(|(at, _)| start_run + at)
+            .collect();
+        crate::work::add(run.len());
+        if !requests.is_empty() {
+            for glyph in &glyphs[glyph_start..] {
+                crate::work::add(1);
+                if cluster_text(line, glyph.start, glyph.end).is_empty() {
+                    continue;
+                }
+                let first = requests.partition_point(|&at| at < glyph.start);
+                if requests.get(first).is_some_and(|&at| at < glyph.end) {
+                    missing.push(glyph.start);
+                }
             }
         }
     }
@@ -248,26 +260,47 @@ fn shape_fallback(
     missing
 }
 
+/// Replace the clusters that are missing in `glyphs` from `glyph_start` on by
+/// those of `fallback`, unless the fallback misses them too.
+///
+/// For each such cluster the first glyphs in a row that lie in it go, and the
+/// fallback's glyphs take their place, or go to the end when there are none.
 pub(crate) fn replace_missing(
     glyphs: &mut Vec<ShapeGlyph>,
     glyph_start: usize,
-    mut fb_glyphs: Vec<ShapeGlyph>,
+    fallback: Vec<ShapeGlyph>,
+    missing: &mut Vec<usize>,
+    fb_missing: &[usize],
+) {
+    const SHORT: usize = 32;
+    if glyphs.len() - glyph_start <= SHORT && fallback.len() <= SHORT && missing.len() <= SHORT {
+        replace_in_place(glyphs, glyph_start, fallback, missing, fb_missing);
+    } else {
+        replace_in_one_pass(glyphs, glyph_start, fallback, missing, fb_missing);
+    }
+}
+
+/// `replace_missing` for short lists: it takes no memory, and it is the faster
+/// one for them. Its steps grow with the square of the length.
+fn replace_in_place(
+    glyphs: &mut Vec<ShapeGlyph>,
+    glyph_start: usize,
+    mut fallback: Vec<ShapeGlyph>,
     missing: &mut Vec<usize>,
     fb_missing: &[usize],
 ) {
     let mut fb_i = 0;
-    while fb_i < fb_glyphs.len() {
-        let start = fb_glyphs[fb_i].start;
-        let end = fb_glyphs[fb_i].end;
+    while fb_i < fallback.len() {
+        let start = fallback[fb_i].start;
+        let end = fallback[fb_i].end;
 
         // Skip clusters that are not missing, or where the fallback font is missing
-        crate::work::add(missing.len() + fb_missing.len());
         if !missing.contains(&start) || fb_missing.contains(&start) {
             fb_i += 1;
             continue;
         }
 
-        crate::work::add(missing.len());
+        crate::work::add(missing.len() + glyphs.len() - glyph_start);
         missing.retain(|&at| at < start || at >= end);
 
         // Find prior glyphs
@@ -280,30 +313,205 @@ pub(crate) fn replace_missing(
             }
         }
 
-        crate::work::add(i - glyph_start);
-
         // Remove prior glyphs
         while i < glyphs.len() {
             if glyphs[i].start >= start && glyphs[i].end <= end {
-                crate::work::add(glyphs.len() - i);
                 let _glyph = glyphs.remove(i);
-                // log::trace!("Removed {},{} from {}", _glyph.start, _glyph.end, i);
             } else {
                 break;
             }
         }
 
-        while fb_i < fb_glyphs.len() {
-            if fb_glyphs[fb_i].start >= start && fb_glyphs[fb_i].end <= end {
-                crate::work::add(fb_glyphs.len() + glyphs.len() - fb_i - i);
-                let fb_glyph = fb_glyphs.remove(fb_i);
-                // log::trace!("Insert {},{} from font {} at {}", fb_glyph.start, fb_glyph.end, font_i, i);
+        while fb_i < fallback.len() {
+            if fallback[fb_i].start >= start && fallback[fb_i].end <= end {
+                let fb_glyph = fallback.remove(fb_i);
                 glyphs.insert(i, fb_glyph);
                 i += 1;
             } else {
                 break;
             }
         }
+    }
+}
+
+fn replace_in_one_pass(
+    glyphs: &mut Vec<ShapeGlyph>,
+    glyph_start: usize,
+    fallback: Vec<ShapeGlyph>,
+    missing: &mut Vec<usize>,
+    fb_missing: &[usize],
+) {
+    let mut wanted: BTreeSet<usize> = missing.drain(..).collect();
+    let fb_missing: BTreeSet<usize> = fb_missing.iter().copied().collect();
+    let mut fallback = fallback.into_iter().peekable();
+    let mut list: Option<Replacing> = None;
+    while let Some(first) = fallback.peek() {
+        let (start, end) = (first.start, first.end);
+        crate::work::add(1);
+        // Skip clusters that are not missing, or where the fallback font is missing
+        if !wanted.contains(&start) || fb_missing.contains(&start) {
+            fallback.next();
+            continue;
+        }
+
+        while let Some(&at) = wanted.range(start..).next() {
+            if at >= end {
+                break;
+            }
+            crate::work::add(1);
+            wanted.remove(&at);
+        }
+
+        let mut insert = Vec::new();
+        while let Some(glyph) = fallback.next_if(|g| g.start >= start && g.end <= end) {
+            insert.push(glyph);
+        }
+        list.get_or_insert_with(|| Replacing::new(glyphs.split_off(glyph_start)))
+            .replace(start, end, insert);
+    }
+    if let Some(list) = list {
+        list.finish(glyphs);
+    }
+    missing.extend(wanted);
+}
+
+/// The lowest and the highest cluster start of some glyphs.
+#[derive(Clone, Copy)]
+struct Starts {
+    low: usize,
+    high: usize,
+}
+
+impl Starts {
+    const NONE: Self = Self {
+        low: usize::MAX,
+        high: 0,
+    };
+
+    fn with(self, start: usize) -> Self {
+        Self {
+            low: self.low.min(start),
+            high: self.high.max(start),
+        }
+    }
+
+    /// Whether one of the glyphs may lie in `start..end`.
+    fn may_lie_in(self, start: usize, end: usize) -> bool {
+        self.high >= start && self.low < end
+    }
+}
+
+/// A list of glyphs in three parts: those passed, those ahead and those that
+/// were added at the end. The clusters of a run come in the order of the text
+/// or in the reverse order, so the next one to find is ahead.
+struct Replacing {
+    done: Vec<ShapeGlyph>,
+    done_starts: Starts,
+    /// The next glyph is last. Each has the starts of itself and those below.
+    ahead: Vec<(ShapeGlyph, Starts)>,
+    end: Vec<ShapeGlyph>,
+    end_starts: Starts,
+}
+
+impl Replacing {
+    fn new(glyphs: Vec<ShapeGlyph>) -> Self {
+        let mut list = Self {
+            done: Vec::with_capacity(glyphs.len()),
+            done_starts: Starts::NONE,
+            ahead: Vec::with_capacity(glyphs.len()),
+            end: Vec::new(),
+            end_starts: Starts::NONE,
+        };
+        for glyph in glyphs.into_iter().rev() {
+            list.put_ahead(glyph);
+        }
+        list
+    }
+
+    fn put_ahead(&mut self, glyph: ShapeGlyph) {
+        crate::work::add(1);
+        let below = self.ahead.last().map_or(Starts::NONE, |(_, s)| *s);
+        let starts = below.with(glyph.start);
+        self.ahead.push((glyph, starts));
+    }
+
+    fn pass(&mut self, glyph: ShapeGlyph) {
+        crate::work::add(1);
+        self.done_starts = self.done_starts.with(glyph.start);
+        self.done.push(glyph);
+    }
+
+    /// Stop before the first glyph that lies in `start..end`. False when
+    /// there is none.
+    fn find(&mut self, start: usize, end: usize) -> bool {
+        let lies_in = |g: &ShapeGlyph| g.start >= start && g.end <= end;
+        // A cluster out of order: look from the front again.
+        if self.done_starts.may_lie_in(start, end) {
+            while let Some(glyph) = self.done.pop() {
+                self.put_ahead(glyph);
+            }
+            self.done_starts = Starts::NONE;
+        }
+        loop {
+            while let Some((glyph, starts)) = self.ahead.last() {
+                if lies_in(glyph) {
+                    return true;
+                }
+                if !starts.may_lie_in(start, end) {
+                    break;
+                }
+                if let Some((glyph, _)) = self.ahead.pop() {
+                    self.pass(glyph);
+                }
+            }
+            if !self.end_starts.may_lie_in(start, end) {
+                return false;
+            }
+            // The added glyphs are next to be searched.
+            while let Some((glyph, _)) = self.ahead.pop() {
+                self.pass(glyph);
+            }
+            self.take_added();
+        }
+    }
+
+    /// Put the glyphs at the end ahead. There must be none ahead.
+    fn take_added(&mut self) {
+        for glyph in mem::take(&mut self.end).into_iter().rev() {
+            self.put_ahead(glyph);
+        }
+        self.end_starts = Starts::NONE;
+    }
+
+    fn replace(&mut self, start: usize, end: usize, insert: Vec<ShapeGlyph>) {
+        if self.find(start, end) {
+            // The glyphs in a row that lie in it, also into those at the end.
+            loop {
+                match self.ahead.last() {
+                    Some((g, _)) if g.start >= start && g.end <= end => {
+                        crate::work::add(1);
+                        self.ahead.pop();
+                    }
+                    None if !self.end.is_empty() => self.take_added(),
+                    _ => break,
+                }
+            }
+            for glyph in insert {
+                self.pass(glyph);
+            }
+        } else {
+            for glyph in insert {
+                crate::work::add(1);
+                self.end_starts = self.end_starts.with(glyph.start);
+                self.end.push(glyph);
+            }
+        }
+    }
+
+    fn finish(self, glyphs: &mut Vec<ShapeGlyph>) {
+        glyphs.extend(self.done);
+        glyphs.extend(self.ahead.into_iter().rev().map(|(g, _)| g));
+        glyphs.extend(self.end);
     }
 }
 
@@ -1003,18 +1211,14 @@ impl ShapeLine {
             let line_range = para_info.range.clone();
             let levels = Self::adjust_levels(&unicode_bidi::Paragraph::new(&bidi, para_info));
 
+            // `levels` starts where the paragraph starts.
             // Find consecutive level runs. We use this to create Spans.
             // Each span is a set of characters with equal levels.
             let mut start = line_range.start;
-            let mut run_level = levels[start];
+            let mut run_level = levels[0];
             spans.reserve(line_range.end - start + 1);
 
-            for (i, &new_level) in levels
-                .iter()
-                .enumerate()
-                .take(line_range.end)
-                .skip(start + 1)
-            {
+            for (i, &new_level) in (line_range.start..).zip(levels.iter()).skip(1) {
                 if new_level != run_level {
                     // End of the previous run, start of a new one.
                     spans.push(ShapeSpan::new_in_buffer(
@@ -1069,18 +1273,20 @@ impl ShapeLine {
     // A modified version of first part of unicode_bidi::bidi_info::visual_run
     fn adjust_levels(para: &unicode_bidi::Paragraph) -> Vec<unicode_bidi::Level> {
         use unicode_bidi::BidiClass::*;
-        let text = para.info.text;
-        let levels = &para.info.levels;
-        let original_classes = &para.info.original_classes;
-
-        let mut levels = levels.clone();
+        // Only the paragraph's own part of the line: a line can hold as many
+        // paragraphs as it has characters.
+        let range = para.para.range.clone();
+        let text = &para.info.text[range.clone()];
+        let mut levels = para.info.levels[range.clone()].to_vec();
         crate::work::add(levels.len() + text.len());
-        let line_classes = &original_classes[..];
+        let line_classes = &para.info.original_classes[range.clone()];
         let line_levels = &mut levels[..];
 
         // Reset some whitespace chars to paragraph level.
         // <http://www.unicode.org/reports/tr9/#L1>
-        let mut reset_from: Option<usize> = Some(0);
+        // Each paragraph before this one ends in a separator, which closes its
+        // run. Only the first starts with one open.
+        let mut reset_from: Option<usize> = (range.start == 0).then_some(0);
         let mut reset_to: Option<usize> = None;
         for (i, c) in text.char_indices() {
             match line_classes[i] {

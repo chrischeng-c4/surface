@@ -1,3 +1,5 @@
+use alloc::vec::Vec;
+
 use ttf_parser::gpos::*;
 use ttf_parser::opentype_layout::LookupIndex;
 use ttf_parser::GlyphId;
@@ -6,7 +8,9 @@ use super::buffer::*;
 use super::hb_font_t;
 use super::ot_layout::*;
 use super::ot_layout_common::{lookup_flags, PositioningLookup, PositioningTable};
-use super::ot_layout_gsubgpos::{skipping_iterator_t, Apply, OT::hb_ot_apply_context_t};
+use super::ot_layout_gsubgpos::{
+    skipping_iterator_t, Apply, OT::hb_ot_apply_context_t, OT::BaseSearch,
+};
 use super::ot_shape_plan::hb_ot_shape_plan_t;
 use crate::Direction;
 
@@ -286,6 +290,8 @@ impl Apply for CursiveAdjustment<'_> {
         }
 
         let i = iter.index();
+        // Glyphs that are too far apart are not attached.
+        attach_chain(i, ctx.buffer.idx)?;
         let prev = ctx.buffer.info[i].as_glyph();
         let index_prev = self.coverage.get(prev)?;
         let Some(exit_prev) = self.sets.exit(index_prev) else {
@@ -378,21 +384,38 @@ impl Apply for CursiveAdjustment<'_> {
 }
 
 /// The nearest glyph before the current one that is not a mark, or where the
-/// search gave up. With `first_of_sequence`, glyphs that a multiple
+/// search gave up, and whether all glyphs from it to the current one belong
+/// to one cluster. With `first_of_sequence`, glyphs that a multiple
 /// substitution added after its first are passed over.
 pub(crate) fn search_base(
     ctx: &mut hb_ot_apply_context_t,
     first_of_sequence: bool,
 ) -> (Result<usize, usize>, bool) {
     let idx = ctx.buffer.idx;
+    let key = (
+        ctx.lookup_index,
+        ctx.lookup_mask,
+        ctx.auto_zwnj,
+        ctx.auto_zwj,
+        first_of_sequence,
+    );
+    // In a lookup that keeps to one syllable, what ends the search depends on
+    // the syllable of the mark, so what one mark found is not for the next.
+    let last = ctx
+        .base_search
+        .filter(|last| !ctx.per_syllable && last.key == key && last.upto <= idx);
+    let floor = last.map_or(0, |last| last.upto);
+
     let mut iter = skipping_iterator_t::new(ctx, idx, 1, false);
     iter.set_lookup_props(u32::from(lookup_flags::IGNORE_MARKS));
+    iter.set_floor(floor);
 
     let info = &ctx.buffer.info;
-    let outcome = loop {
+    // `None`: no glyph above the floor ends the search.
+    let found = loop {
         let mut unsafe_from = 0;
         if !iter.prev(Some(&mut unsafe_from)) {
-            break Err(unsafe_from);
+            break (unsafe_from != usize::MAX).then_some(Err(unsafe_from));
         }
 
         // We only want to attach to the first of a MultipleSubst sequence.
@@ -410,15 +433,38 @@ pub(crate) fn search_base(
             || _hb_glyph_info_get_lig_comp(&info[at])
                 != _hb_glyph_info_get_lig_comp(&info[at - 1]) + 1
         {
-            break Ok(at);
+            break Some(Ok(at));
         }
         iter.reject();
     };
-    let reached = match outcome {
-        Ok(at) | Err(at) => at,
+    let outcome = found.unwrap_or_else(|| last.map_or(Err(0), |last| last.outcome));
+
+    // The glyphs that were not looked at for the last mark.
+    let mut steps = idx - found.map_or(floor, |f| f.unwrap_or_else(|at| at));
+    let one_cluster = match outcome {
+        Ok(base) => {
+            let from = match (found, last) {
+                (None, Some(last)) if last.one_cluster => Some(floor),
+                (None, _) => None,
+                (Some(_), _) => Some(base),
+            };
+            from.is_some_and(|from| {
+                steps += idx - from;
+                let cluster = info[base].cluster;
+                info[from..=idx].iter().all(|g| g.cluster == cluster)
+            })
+        }
+        Err(_) => false,
     };
-    ctx.buffer.count_work(idx - reached);
-    (outcome, false)
+    ctx.buffer.count_work(steps);
+    // Nothing is kept from a lookup that keeps to one syllable.
+    ctx.base_search = (!ctx.per_syllable).then_some(BaseSearch {
+        key,
+        upto: idx,
+        outcome,
+        one_cluster,
+    });
+    (outcome, one_cluster)
 }
 
 impl Apply for MarkToBaseAdjustment<'_> {
@@ -427,7 +473,8 @@ impl Apply for MarkToBaseAdjustment<'_> {
         let mark_index = self.mark_coverage.get(mark_glyph)?;
 
         // Now we search backwards for a non-mark glyph
-        let iter_idx = match search_base(ctx, true).0 {
+        let (found, one_cluster) = search_base(ctx, true);
+        let iter_idx = match found {
             Ok(index) => index,
             Err(unsafe_from) => {
                 ctx.buffer
@@ -436,9 +483,9 @@ impl Apply for MarkToBaseAdjustment<'_> {
             }
         };
 
-        let buffer = &ctx.buffer;
         // Checking that matched glyph is actually a base glyph by GDEF is too strong; disabled
 
+        let buffer = &ctx.buffer;
         let base_glyph = buffer.info[iter_idx].as_glyph();
         let Some(base_index) = self.base_coverage.get(base_glyph) else {
             ctx.buffer
@@ -446,8 +493,14 @@ impl Apply for MarkToBaseAdjustment<'_> {
             return None;
         };
 
-        self.marks
-            .apply(ctx, self.anchors, mark_index, base_index, iter_idx)
+        self.marks.apply(
+            ctx,
+            self.anchors,
+            mark_index,
+            base_index,
+            iter_idx,
+            one_cluster,
+        )
     }
 }
 
@@ -457,7 +510,8 @@ impl Apply for MarkToLigatureAdjustment<'_> {
         let mark_index = self.mark_coverage.get(mark_glyph)?;
 
         // Now we search backwards for a non-mark glyph
-        let iter_idx = match search_base(ctx, false).0 {
+        let (found, one_cluster) = search_base(ctx, false);
+        let iter_idx = match found {
             Ok(index) => index,
             Err(unsafe_from) => {
                 ctx.buffer
@@ -499,8 +553,14 @@ impl Apply for MarkToLigatureAdjustment<'_> {
             comp_count
         } - 1;
 
-        self.marks
-            .apply(ctx, lig_attach, mark_index, comp_index, iter_idx)
+        self.marks.apply(
+            ctx,
+            lig_attach,
+            mark_index,
+            comp_index,
+            iter_idx,
+            one_cluster,
+        )
     }
 }
 
@@ -552,8 +612,14 @@ impl Apply for MarkToMarkAdjustment<'_> {
         let mark2_glyph = buffer.info[iter_idx].as_glyph();
         let mark2_index = self.mark2_coverage.get(mark2_glyph)?;
 
-        self.marks
-            .apply(ctx, self.mark2_matrix, mark1_index, mark2_index, iter_idx)
+        self.marks.apply(
+            ctx,
+            self.mark2_matrix,
+            mark1_index,
+            mark2_index,
+            iter_idx,
+            false,
+        )
     }
 }
 
@@ -565,6 +631,7 @@ trait MarkArrayExt {
         mark_index: u16,
         glyph_index: u16,
         glyph_pos: usize,
+        one_cluster: bool,
     ) -> Option<()>;
 }
 
@@ -576,31 +643,47 @@ impl MarkArrayExt for MarkArray<'_> {
         mark_index: u16,
         glyph_index: u16,
         glyph_pos: usize,
+        one_cluster: bool,
     ) -> Option<()> {
         // If this subtable doesn't have an anchor for this base and this class
         // return `None` such that the subsequent subtables have a chance at it.
         let (mark_class, mark_anchor) = self.get(mark_index)?;
         let base_anchor = anchors.get(glyph_index, mark_class)?;
 
+        // A mark too far from its base stays where it is.
+        let chain = attach_chain(ctx.buffer.idx, glyph_pos)?;
+
         let (mark_x, mark_y) = mark_anchor.get(ctx.face);
         let (base_x, base_y) = base_anchor.get(ctx.face);
 
-        ctx.buffer.count_work(ctx.buffer.idx + 1 - glyph_pos);
-        ctx.buffer
-            .unsafe_to_break(Some(glyph_pos), Some(ctx.buffer.idx + 1));
+        if one_cluster {
+            // No glyph of one cluster gets a flag, however many there are.
+            ctx.buffer.scratch_flags |= HB_BUFFER_SCRATCH_FLAG_HAS_GLYPH_FLAGS;
+        } else {
+            ctx.buffer.count_work(ctx.buffer.idx + 1 - glyph_pos);
+            ctx.buffer
+                .unsafe_to_break(Some(glyph_pos), Some(ctx.buffer.idx + 1));
+        }
 
-        let idx = ctx.buffer.idx;
         let pos = ctx.buffer.cur_pos_mut();
         pos.x_offset = base_x - mark_x;
         pos.y_offset = base_y - mark_y;
         pos.set_attach_type(attach_type::MARK);
-        pos.set_attach_chain((glyph_pos as isize - idx as isize) as i16);
+        pos.set_attach_chain(chain);
 
         ctx.buffer.scratch_flags |= HB_BUFFER_SCRATCH_FLAG_HAS_GPOS_ATTACHMENT;
         ctx.buffer.idx += 1;
 
         Some(())
     }
+}
+
+/// How far a glyph is from the one it is attached to.
+/// None when the distance does not fit in the chain.
+pub(crate) fn attach_chain(from: usize, to: usize) -> Option<i16> {
+    let distance = to as isize - from as isize;
+    // Both directions of a chain have to fit, as a chain can be turned around.
+    i16::try_from(distance).ok().filter(|&d| d != i16::MIN)
 }
 
 pub mod attach_type {
@@ -688,36 +771,46 @@ impl Apply for PositioningSubtable<'_> {
     }
 }
 
+// Both walks go along a chain with a list and not by recursion: a chain can be
+// as long as the text.
 pub(crate) fn reverse_cursive_minor_offset(
     pos: &mut [GlyphPosition],
     i: usize,
     direction: Direction,
     new_parent: usize,
 ) {
-    let chain = pos[i].attach_chain();
-    let attach_type = pos[i].attach_type();
-    if chain == 0 || attach_type & attach_type::CURSIVE == 0 {
-        return;
+    let mut path = Vec::new();
+    let mut i = i;
+    loop {
+        let chain = pos[i].attach_chain();
+        let attach_type = pos[i].attach_type();
+        if chain == 0 || attach_type & attach_type::CURSIVE == 0 {
+            break;
+        }
+
+        pos[i].set_attach_chain(0);
+
+        // Stop if we see new parent in the chain.
+        let j = (i as isize + isize::from(chain)) as usize;
+        if j == new_parent {
+            break;
+        }
+
+        path.push((i, j, chain, attach_type));
+        i = j;
     }
 
-    pos[i].set_attach_chain(0);
+    // From the far end of the chain back to its start.
+    for (i, j, chain, attach_type) in path.into_iter().rev() {
+        if direction.is_horizontal() {
+            pos[j].y_offset = -pos[i].y_offset;
+        } else {
+            pos[j].x_offset = -pos[i].x_offset;
+        }
 
-    // Stop if we see new parent in the chain.
-    let j = (i as isize + isize::from(chain)) as _;
-    if j == new_parent {
-        return;
+        pos[j].set_attach_chain(-chain);
+        pos[j].set_attach_type(attach_type);
     }
-
-    reverse_cursive_minor_offset(pos, j, direction, new_parent);
-
-    if direction.is_horizontal() {
-        pos[j].y_offset = -pos[i].y_offset;
-    } else {
-        pos[j].x_offset = -pos[i].x_offset;
-    }
-
-    pos[j].set_attach_chain(-chain);
-    pos[j].set_attach_type(attach_type);
 }
 
 fn propagate_attachment_offsets(
@@ -725,50 +818,65 @@ fn propagate_attachment_offsets(
     len: usize,
     i: usize,
     direction: Direction,
+    totals: &[(i32, i32)],
+    steps: &mut usize,
 ) {
     // Adjusts offsets of attached glyphs (both cursive and mark) to accumulate
     // offset of glyph they are attached to.
-    let chain = pos[i].attach_chain();
-    let kind = pos[i].attach_type();
-    if chain == 0 {
-        return;
-    }
-
-    pos[i].set_attach_chain(0);
-
-    let j = (i as isize + isize::from(chain)) as _;
-    if j >= len {
-        return;
-    }
-
-    propagate_attachment_offsets(pos, len, j, direction);
-
-    match kind {
-        attach_type::MARK => {
-            pos[i].x_offset += pos[j].x_offset;
-            pos[i].y_offset += pos[j].y_offset;
-
-            assert!(j < i);
-            if direction.is_forward() {
-                for k in j..i {
-                    pos[i].x_offset -= pos[k].x_advance;
-                    pos[i].y_offset -= pos[k].y_advance;
-                }
-            } else {
-                for k in j + 1..i + 1 {
-                    pos[i].x_offset += pos[k].x_advance;
-                    pos[i].y_offset += pos[k].y_advance;
-                }
-            }
+    let mut path = Vec::new();
+    let mut i = i;
+    loop {
+        let chain = pos[i].attach_chain();
+        let kind = pos[i].attach_type();
+        if chain == 0 {
+            break;
         }
-        attach_type::CURSIVE => {
-            if direction.is_horizontal() {
-                pos[i].y_offset += pos[j].y_offset;
-            } else {
+
+        pos[i].set_attach_chain(0);
+
+        let j = (i as isize + isize::from(chain)) as usize;
+        if j >= len {
+            break;
+        }
+
+        path.push((i, j, kind));
+        i = j;
+    }
+
+    // A glyph takes the offsets of its parent after the parent has its own.
+    for (i, j, kind) in path.into_iter().rev() {
+        match kind {
+            attach_type::MARK => {
                 pos[i].x_offset += pos[j].x_offset;
+                pos[i].y_offset += pos[j].y_offset;
+
+                assert!(j < i);
+                // The advances from the parent to the mark.
+                *steps += 1;
+                let (from, to) = if direction.is_forward() {
+                    (j, i)
+                } else {
+                    (j + 1, i + 1)
+                };
+                let x = totals[to].0.wrapping_sub(totals[from].0);
+                let y = totals[to].1.wrapping_sub(totals[from].1);
+                if direction.is_forward() {
+                    pos[i].x_offset -= x;
+                    pos[i].y_offset -= y;
+                } else {
+                    pos[i].x_offset += x;
+                    pos[i].y_offset += y;
+                }
             }
+            attach_type::CURSIVE => {
+                if direction.is_horizontal() {
+                    pos[i].y_offset += pos[j].y_offset;
+                } else {
+                    pos[i].x_offset += pos[j].x_offset;
+                }
+            }
+            _ => {}
         }
-        _ => {}
     }
 }
 
@@ -791,22 +899,28 @@ pub mod GPOS {
 
         // Handle attachments
         if buffer.scratch_flags & HB_BUFFER_SCRATCH_FLAG_HAS_GPOS_ATTACHMENT != 0 {
-            let mut steps = 0;
+            // The advances do not change below. Their totals up to each
+            // glyph give the sum of any part of them in one step.
+            let mut totals = Vec::with_capacity(len + 1);
+            let mut total = (0i32, 0i32);
+            totals.push(total);
+            for pos in &buffer.pos[..len] {
+                total.0 = total.0.wrapping_add(pos.x_advance);
+                total.1 = total.1.wrapping_add(pos.y_advance);
+                totals.push(total);
+            }
+            let mut steps = len;
             for i in 0..len {
-                if buffer.pos[i].attach_type() & attach_type::MARK != 0 {
-                    steps += usize::from(buffer.pos[i].attach_chain().unsigned_abs());
-                }
+                propagate_attachment_offsets(
+                    &mut buffer.pos,
+                    len,
+                    i,
+                    direction,
+                    &totals,
+                    &mut steps,
+                );
             }
             buffer.count_work(steps);
-            for i in 0..len {
-                propagate_attachment_offsets(&mut buffer.pos, len, i, direction);
-            }
         }
     }
-}
-
-/// The chain of a glyph at `from` that is attached to the one at `to`.
-#[cfg(feature = "test-hooks")]
-pub(crate) fn attach_chain(from: usize, to: usize) -> Option<i16> {
-    Some((to as isize - from as isize) as i16)
 }
