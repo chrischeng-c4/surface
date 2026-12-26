@@ -184,6 +184,14 @@ struct Piece {
     bytes: usize,
 }
 
+impl Piece {
+    /// Whether the piece may go in this frame: no row holds it, and the
+    /// frame did not need it.
+    fn unused(&self, frame: u64) -> bool {
+        self.used != frame && Arc::strong_count(&self.buffer) == 1
+    }
+}
+
 /// Shaped characters and clusters that are not ASCII, by content and without
 /// color. See "Shared pieces" in `docs/architecture.md`.
 #[derive(Default)]
@@ -380,11 +388,11 @@ impl Rows {
             // An entry that is gone, or was needed again since it was
             // listed, is passed over.
             let freed = if piece {
-                let unused = self.pieces.pieces.get(&key).is_some_and(|piece| {
-                    piece.used <= used
-                        && piece.used != frame
-                        && Arc::strong_count(&piece.buffer) == 1
-                });
+                let unused = self
+                    .pieces
+                    .pieces
+                    .get(&key)
+                    .is_some_and(|piece| piece.used <= used && piece.unused(frame));
                 let freed = if unused {
                     self.pieces.pieces.remove(&key).map_or(0, |p| p.bytes)
                 } else {
@@ -418,7 +426,7 @@ impl Rows {
             let Some(piece) = self.pieces.pieces.get(&key) else {
                 continue;
             };
-            if piece.used != self.frame && Arc::strong_count(&piece.buffer) == 1 {
+            if piece.unused(self.frame) {
                 self.oldest.push((row.used, true, key));
             }
         }
@@ -438,7 +446,7 @@ impl Rows {
             .pieces
             .pieces
             .iter()
-            .filter(|(_, piece)| piece.used != frame && Arc::strong_count(&piece.buffer) == 1)
+            .filter(|(_, piece)| piece.unused(frame))
             .map(|(key, piece)| (piece.used, true, *key));
         let mut all: Vec<_> = rows.chain(pieces).collect();
         #[cfg(test)]
@@ -2317,6 +2325,104 @@ mod tests {
         assert_eq!(rows.rows.len(), 1);
     }
 
+    /// A row drawn again from the cache leaves its pieces at their old age.
+    /// They stay, because the row holds them.
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn a_piece_that_a_row_holds_stays_when_things_go() {
+        let (mut text, family) = terminal_text();
+        let mut rows = Rows::with_limit(1);
+        let grid = one_row(wide_row("中 a"), family);
+        let key = prepare(&mut rows, &mut text, &grid)[0];
+        prepare(&mut rows, &mut text, &grid);
+        prepare(&mut rows, &mut text, &grid);
+        assert!(held(&rows, key));
+        assert_eq!(rows.pieces.pieces.len(), 1);
+    }
+
+    /// A piece for `中` that no row holds, needed by the frame that is open.
+    #[cfg(feature = "bundled-fonts")]
+    fn lone_piece(rows: &mut Rows, text: &mut TextSystem, family: FontFamily) {
+        let grid = one_row(wide_row("中"), family);
+        let (style, cell) = metrics(text, &grid);
+        rows.pieces.frame = rows.frame;
+        rows.pieces
+            .segment(text, &style, cell.width, true, &inks(&grid, 0)[..1], 0);
+    }
+
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn a_piece_of_the_current_frame_stays() {
+        let (mut text, family) = terminal_text();
+        let mut rows = Rows::with_limit(1);
+        rows.begin_frame();
+        lone_piece(&mut rows, &mut text, family);
+        rows.end_frame();
+        assert_eq!(rows.pieces.pieces.len(), 1);
+        rows.begin_frame();
+        rows.end_frame();
+        assert_eq!(rows.pieces.pieces.len(), 0);
+    }
+
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn a_piece_is_as_old_as_the_last_frame_that_shaped_with_it() {
+        let (mut text, family) = terminal_text();
+        let mut rows = Rows::default();
+        let row = one_row(wide_row("ab"), family.clone());
+        let key = prepare(&mut rows, &mut text, &row)[0];
+        rows.begin_frame();
+        lone_piece(&mut rows, &mut text, family);
+        rows.end_frame();
+        rows.limit = rows.held_bytes() - 1;
+        rows.begin_frame();
+        rows.end_frame();
+        assert!(!held(&rows, key), "the older row goes");
+        assert_eq!(rows.pieces.pieces.len(), 1);
+    }
+
+    /// One color is not enough to share a cluster: bold and italic shape it.
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn a_cluster_of_two_styles_is_not_shared() {
+        let (mut text, family) = terminal_text();
+        for flag in [CellFlags::BOLD, CellFlags::ITALIC] {
+            let mut rows = Rows::default();
+            let styled = |line: &str| {
+                let mut cells = wide_row(line);
+                cells[8].flags |= flag;
+                one_row(cells, family.clone())
+            };
+            runs_of(&mut rows, &mut text, &styled("中 ab 👍🏽 cd"));
+            let second = runs_of(&mut rows, &mut text, &styled("中 ab 👍🏽 ef"));
+            assert_eq!(second, 3, "ab, the cluster and ef: {flag:?}");
+        }
+    }
+
+    /// A kept piece whose text goes on after that of the cells is another one.
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn a_piece_with_more_text_is_not_the_one() {
+        let (mut text, family) = terminal_text();
+        let wide = |extra: bool| {
+            let cell = Cell::new('中', INK, Color::TRANSPARENT).flags(CellFlags::WIDE);
+            let cell = if extra {
+                cell.with_extra("\u{301}")
+            } else {
+                cell
+            };
+            one_row(vec![cell, Cell::EMPTY], family.clone())
+        };
+        let long = wide(true);
+        let (style, cell) = metrics(&mut text, &long);
+        let mut pieces = Pieces::default();
+        pieces.segment(&mut text, &style, cell.width, true, &inks(&long, 0)[..1], 0);
+        let content = &pieces.pieces.values().next().unwrap().content;
+        let short = inks(&wide(false), 0);
+        let flags = (true, false, false);
+        assert!(!content.is(text.font_set, &style, flags, &short[..1]));
+    }
+
     #[cfg(feature = "bundled-fonts")]
     #[test]
     fn two_pieces_with_one_key_keep_their_own_characters() {
@@ -2480,6 +2586,7 @@ mod tests {
         assert!(average < 100, "{average} of {}", rows.rows.len());
     }
 
+    #[cfg(feature = "bundled-fonts")]
     fn random(mut x: u64) -> impl FnMut(usize) -> usize {
         move |below| {
             x = x

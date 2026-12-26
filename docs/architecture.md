@@ -653,10 +653,10 @@ unchanged row is not shaped again.
     column. Then the glyph after it is off its column, wherever it starts.
 
   A face in which these ideographs are exactly two cells wide keeps the whole
-  run, at the cost of shaping one more character for the row.
+  run, at the cost of shaping one more character for the first row that has it.
 - **Shared pieces.** A part that is not ASCII, and whose cells have one
   color, bold and italic, is shaped without a color. It is kept by its text,
-  bold, italic, the style of the grid and the set of fonts, and all rows and
+  bold, italic, ligatures, the style of the grid and the set of fonts, and all rows and
   screens use it. The color of the cells is given when the part is drawn, so
   the picture does not change. A part with two colors or styles, such as an
   emoji with a skin tone of another color, is shaped for its row only. ASCII
@@ -668,7 +668,8 @@ unchanged row is not shaped again.
   To see whether a row must be split, one of its characters is shaped first,
   and it stays in the cache also when the row is then kept as one run. With a
   face whose Han characters are exactly two cells, the next row or screen with
-  that character does not shape it again. These characters take more bytes: 5
+  that character does not shape it again to see that; a row kept as one run
+  still shapes it as a part of that run. These characters take more bytes: 5
   to 10 % on the screens of the measuring program (`grid_shaping_bench`), and
   more where rows are short. They are unused pieces, so they are inside the
   limit and can go like any other.
