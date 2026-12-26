@@ -112,6 +112,9 @@ struct Pieces {
     /// Shape every piece for its row, as before pieces were shared.
     #[cfg(test)]
     off: bool,
+    /// Give every piece the same key, as a hash collision does.
+    #[cfg(test)]
+    collide: bool,
 }
 
 impl Pieces {
@@ -164,8 +167,11 @@ impl Pieces {
                 ink.extra.hash(&mut hasher);
             }
         }
+        let key = hasher.finish();
+        #[cfg(test)]
+        let key = if self.collide { 0 } else { key };
         let bytes = &mut self.bytes;
-        let piece = self.pieces.entry(hasher.finish()).or_insert_with(|| {
+        let piece = self.pieces.entry(key).or_insert_with(|| {
             let (mut buffer, _) = run(text, style, cell_width, ligatures, inks, false);
             buffer.discard_shaping();
             let held = buffer_bytes(&buffer);
@@ -2142,5 +2148,21 @@ mod tests {
         assert_eq!(rows.pieces.pieces.len(), 0);
         assert_eq!(rows.pieces.bytes, 0);
         assert_eq!(rows.rows.len(), 1);
+    }
+
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn two_pieces_with_one_key_keep_their_own_characters() {
+        let (mut text, family) = terminal_text();
+        let mut rows = Rows::default();
+        rows.pieces.collide = true;
+        let drawn = |rows: &mut Rows, text: &mut TextSystem, line: &str| {
+            let grid = one_row(wide_row(line), family.clone());
+            let key = prepare(rows, text, &grid)[0].unwrap();
+            picture(rows.segments(key))
+        };
+        drawn(&mut rows, &mut text, "中 a");
+        let second = drawn(&mut rows, &mut text, "文 a");
+        assert_eq!(second, drawn(&mut Rows::default(), &mut text, "文 a"));
     }
 }
