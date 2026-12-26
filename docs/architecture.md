@@ -692,6 +692,12 @@ unchanged row is not shaped again.
   therefore drops about as many bytes as it added, and there is no pause to
   empty the cache. The one exception is the frame after a frame that alone
   was over the limit: it drops the rest of that one.
+  A terminal that stays open fills the cache, and then each new row makes
+  another one go. So the cache does not search all it holds in each frame. It
+  lists the 4,096 oldest rows and unused pieces, takes from that list, and
+  makes a new list when it is empty. An entry that was needed again since is
+  passed over. What is not listed was needed later, so the order stays the
+  same. The list is at most about 100 KiB and is not part of the 64 MiB.
 - **Why 64 MiB.** Rusterm measured the limit in its own windows
   ([chrischeng-c4/rusterm#321](https://github.com/chrischeng-c4/rusterm/issues/321#issuecomment-8059892796)).
   In a window of 287x158 cells a full screen of ASCII text has 3.5 MiB and

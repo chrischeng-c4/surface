@@ -10,8 +10,7 @@
 //! bytes: see "Shaped grid rows" in `docs/architecture.md`.
 
 use std::{
-    cmp::Reverse,
-    collections::{hash_map::DefaultHasher, BinaryHeap, HashMap},
+    collections::{hash_map::DefaultHasher, HashMap},
     hash::{Hash, Hasher},
     ops::Range,
     sync::Arc,
@@ -298,6 +297,9 @@ impl Pieces {
     }
 }
 
+/// The most rows and pieces that `trim` keeps listed as the next to go.
+const LISTED: usize = 4096;
+
 struct Row {
     segments: Vec<Segment>,
     /// The last frame that drew the row.
@@ -318,6 +320,11 @@ pub(crate) struct Rows {
     table: usize,
     limit: usize,
     pieces: Pieces,
+    /// The next to go, the oldest last: when it was needed, whether it is a
+    /// piece, and its key. What is not listed was needed later.
+    oldest: Vec<(u64, bool, u64)>,
+    /// The most entries that `oldest` is built with.
+    listed: usize,
     /// The rows and pieces that `trim` has looked at.
     #[cfg(test)]
     looked: u64,
@@ -333,6 +340,8 @@ impl Default for Rows {
             table: 0,
             limit: CACHE_LIMIT_BYTES,
             pieces: Pieces::default(),
+            oldest: Vec::new(),
+            listed: LISTED,
             #[cfg(test)]
             looked: 0,
         }
@@ -357,57 +366,93 @@ impl Rows {
     fn trim(&mut self) {
         let frame = self.frame;
         let mut excess = self.held_bytes().saturating_sub(self.limit);
-        if excess == 0 {
-            return;
-        }
-        // The oldest first: when it was needed, whether it is a piece, its key.
-        let rows = self
-            .rows
-            .iter()
-            .filter(|(_, row)| row.used != frame)
-            .map(|(key, row)| Reverse((row.used, false, *key)));
-        let pieces = self
-            .pieces
-            .pieces
-            .iter()
-            .filter(|(_, piece)| piece.used != frame && Arc::strong_count(&piece.buffer) == 1)
-            .map(|(key, piece)| Reverse((piece.used, true, *key)));
-        let mut oldest: BinaryHeap<_> = rows.chain(pieces).collect();
-        #[cfg(test)]
-        {
-            self.looked += (self.rows.len() + self.pieces.pieces.len()) as u64;
-        }
         while excess > 0 {
-            let Some(Reverse((_, piece, key))) = oldest.pop() else {
+            let Some((used, piece, key)) = self.oldest.pop() else {
+                if self.list_oldest() {
+                    continue;
+                }
                 break;
             };
+            #[cfg(test)]
+            {
+                self.looked += 1;
+            }
+            // An entry that is gone, or was needed again since it was
+            // listed, is passed over.
             let freed = if piece {
-                let freed = self.pieces.pieces.remove(&key).map_or(0, |p| p.bytes);
+                let unused = self.pieces.pieces.get(&key).is_some_and(|piece| {
+                    piece.used <= used
+                        && piece.used != frame
+                        && Arc::strong_count(&piece.buffer) == 1
+                });
+                let freed = if unused {
+                    self.pieces.pieces.remove(&key).map_or(0, |p| p.bytes)
+                } else {
+                    0
+                };
                 self.pieces.bytes -= freed;
                 freed
-            } else if let Some(row) = self.rows.remove(&key) {
-                self.bytes -= row.bytes;
-                let keys: Vec<u64> = row
-                    .segments
-                    .iter()
-                    .filter_map(|segment| Some(segment.shared?.key))
-                    .collect();
-                drop(row.segments);
-                for key in keys {
-                    let Some(piece) = self.pieces.pieces.get(&key) else {
-                        continue;
-                    };
-                    if piece.used != frame && Arc::strong_count(&piece.buffer) == 1 {
-                        // It was needed when this row was last drawn.
-                        oldest.push(Reverse((row.used, true, key)));
-                    }
-                }
-                row.bytes
+            } else if used != frame && self.rows.get(&key).is_some_and(|row| row.used == used) {
+                self.remove_row(key)
             } else {
                 0
             };
             excess = excess.saturating_sub(freed);
         }
+    }
+
+    /// Remove a row and list the pieces that it was the last to hold as the
+    /// next to go: they were needed when it was last drawn.
+    fn remove_row(&mut self, key: u64) -> usize {
+        let Some(row) = self.rows.remove(&key) else {
+            return 0;
+        };
+        self.bytes -= row.bytes;
+        let keys: Vec<u64> = row
+            .segments
+            .iter()
+            .filter_map(|segment| Some(segment.shared?.key))
+            .collect();
+        drop(row.segments);
+        for key in keys {
+            let Some(piece) = self.pieces.pieces.get(&key) else {
+                continue;
+            };
+            if piece.used != self.frame && Arc::strong_count(&piece.buffer) == 1 {
+                self.oldest.push((row.used, true, key));
+            }
+        }
+        row.bytes
+    }
+
+    /// List the oldest rows and unused pieces that are not of this frame.
+    /// `false` when there is none.
+    fn list_oldest(&mut self) -> bool {
+        let frame = self.frame;
+        let rows = self
+            .rows
+            .iter()
+            .filter(|(_, row)| row.used != frame)
+            .map(|(key, row)| (row.used, false, *key));
+        let pieces = self
+            .pieces
+            .pieces
+            .iter()
+            .filter(|(_, piece)| piece.used != frame && Arc::strong_count(&piece.buffer) == 1)
+            .map(|(key, piece)| (piece.used, true, *key));
+        let mut all: Vec<_> = rows.chain(pieces).collect();
+        #[cfg(test)]
+        {
+            self.looked += (self.rows.len() + self.pieces.pieces.len()) as u64;
+        }
+        if all.len() > self.listed {
+            all.select_nth_unstable(self.listed);
+            all.truncate(self.listed);
+        }
+        all.sort_unstable_by(|a, b| b.cmp(a));
+        all.shrink_to(self.listed);
+        self.oldest = all;
+        !self.oldest.is_empty()
     }
 
     /// The number of rows shaped since the renderer was created.
@@ -2293,44 +2338,15 @@ mod tests {
     #[cfg(feature = "bundled-fonts")]
     #[test]
     fn random_rows_with_shared_pieces_are_drawn_as_before() {
-        const WORDS: [&str; 16] = [
-            "中", "文", "漢字", "かな", "한글", "ＡＢ", "，", "abc", "0x1f", "é", "e\u{301}", "👍",
-            "👍🏽", "א", "…", "->",
-        ];
         let rows = std::env::var("SURFACE_RANDOM_ROWS")
             .ok()
             .and_then(|n| n.parse().ok())
             .unwrap_or(2000);
         let (mut text, family) = terminal_text();
         let mut pieces = Pieces::default();
-        let mut x = 650u64;
-        let mut next = move |below: usize| {
-            x = x
-                .wrapping_mul(6_364_136_223_846_793_005)
-                .wrapping_add(1_442_695_040_888_963_407);
-            (x >> 33) as usize % below
-        };
+        let mut next = random(650);
         for _ in 0..rows {
-            let mut cells = Vec::new();
-            for _ in 0..1 + next(8) {
-                let color = [INK, Color::rgb(200, 0, 0)][next(2)];
-                let flags = [CellFlags::default(), CellFlags::BOLD, CellFlags::ITALIC]
-                    [next(8).saturating_sub(5)];
-                let mut word = wide_row(WORDS[next(WORDS.len())]);
-                for cell in &mut word {
-                    cell.foreground = color;
-                    cell.flags |= flags;
-                }
-                // Sometimes one cell of a word differs.
-                if next(10) == 0 {
-                    let at = next(word.len());
-                    word[at].foreground = Color::rgb(0, 0, 200);
-                }
-                cells.extend(word);
-                if next(3) > 0 {
-                    cells.push(Cell::EMPTY);
-                }
-            }
+            let cells = random_row(&mut next);
             if cells.iter().all(|cell| cell.character == ' ') {
                 continue;
             }
@@ -2462,5 +2478,154 @@ mod tests {
         assert!(rows.rows.len() < 3100, "{}", rows.rows.len());
         let average = rows.looked / 400;
         assert!(average < 100, "{average} of {}", rows.rows.len());
+    }
+
+    fn random(mut x: u64) -> impl FnMut(usize) -> usize {
+        move |below| {
+            x = x
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (x >> 33) as usize % below
+        }
+    }
+
+    /// Up to eight words of several scripts, in two colors and three styles.
+    #[cfg(feature = "bundled-fonts")]
+    fn random_row(next: &mut impl FnMut(usize) -> usize) -> Vec<Cell> {
+        const WORDS: [&str; 16] = [
+            "中", "文", "漢字", "かな", "한글", "ＡＢ", "，", "abc", "0x1f", "é", "e\u{301}", "👍",
+            "👍🏽", "א", "…", "->",
+        ];
+        let mut cells = Vec::new();
+        for _ in 0..1 + next(8) {
+            let color = [INK, Color::rgb(200, 0, 0)][next(2)];
+            let flags = [CellFlags::default(), CellFlags::BOLD, CellFlags::ITALIC]
+                [next(8).saturating_sub(5)];
+            let mut word = wide_row(WORDS[next(WORDS.len())]);
+            for cell in &mut word {
+                cell.foreground = color;
+                cell.flags |= flags;
+            }
+            // Sometimes one cell of a word differs.
+            if next(10) == 0 {
+                let at = next(word.len());
+                word[at].foreground = Color::rgb(0, 0, 200);
+            }
+            cells.extend(word);
+            if next(3) > 0 {
+                cells.push(Cell::EMPTY);
+            }
+        }
+        cells
+    }
+
+    /// The counts of the cache are the sums of what it holds.
+    #[cfg(feature = "bundled-fonts")]
+    fn recount(rows: &Rows) {
+        let held: usize = rows
+            .rows
+            .values()
+            .map(|row| {
+                row.segments.capacity() * std::mem::size_of::<Segment>()
+                    + row
+                        .segments
+                        .iter()
+                        .filter(|segment| segment.shared.is_none())
+                        .map(|segment| buffer_bytes(&segment.buffer))
+                        .sum::<usize>()
+            })
+            .sum();
+        assert_eq!(rows.bytes, held);
+        let pieces: usize = rows.pieces.pieces.values().map(|piece| piece.bytes).sum();
+        assert_eq!(rows.pieces.bytes, pieces);
+        assert!(rows.oldest.len() <= rows.listed + 64);
+    }
+
+    /// Rows that come and go in a cache that is always full are drawn as
+    /// without any cache, and the count stays right.
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn random_rows_in_a_small_cache_are_drawn_as_without_it() {
+        let frames = std::env::var("SURFACE_RANDOM_FRAMES")
+            .ok()
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(600);
+        let (mut text, family) = terminal_text();
+        let mut rows = Rows {
+            listed: 8,
+            ..Rows::with_limit(48 << 10)
+        };
+        let mut next = random(511);
+        // Few different rows, so that many come back.
+        let lines: Vec<Vec<Cell>> = (0..150)
+            .map(|_| {
+                let mut row = random_row(&mut next);
+                row.resize(80, Cell::EMPTY);
+                row
+            })
+            .collect();
+        for frame in 0..frames {
+            let count = 1 + next(4);
+            let cells: Vec<Cell> = (0..count)
+                .flat_map(|_| lines[next(lines.len())].clone())
+                .collect();
+            let grid = CellGrid::new(80, count as u32, cells)
+                .unwrap()
+                .font_family(family.clone())
+                .font_size(20.);
+            let keys = prepare(&mut rows, &mut text, &grid);
+            let mut without = Rows {
+                pieces: Pieces::unshared(),
+                ..Rows::default()
+            };
+            let expected = prepare(&mut without, &mut text, &grid);
+            for (key, other) in keys.iter().zip(&expected) {
+                assert_eq!(key, other, "frame {frame}");
+                if let Some(key) = key {
+                    assert_eq!(
+                        picture(rows.segments(*key)),
+                        picture(without.segments(*key)),
+                        "frame {frame}"
+                    );
+                }
+            }
+            recount(&rows);
+        }
+        assert!(rows.shaped() > frames, "rows went and came back");
+    }
+
+    /// With a list far shorter than the cache, the rows still go in the order
+    /// in which they were last drawn.
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn a_short_list_keeps_the_order_of_the_rows() {
+        let (mut text, family) = terminal_text();
+        let row = |seed| screen(20, 1, false, seed, family.clone());
+        let mut rows = Rows {
+            listed: 3,
+            ..Rows::default()
+        };
+        let mut keys = Vec::new();
+        for seed in 0..20 {
+            keys.push(prepare(&mut rows, &mut text, &row(seed))[0].unwrap());
+        }
+        rows.limit = rows.held_bytes();
+        // The oldest is drawn again after it was listed: it stays.
+        prepare(&mut rows, &mut text, &row(20));
+        assert!(!held(&rows, Some(keys[0])) && held(&rows, Some(keys[1])));
+        prepare(&mut rows, &mut text, &row(1));
+        for seed in 21..30 {
+            prepare(&mut rows, &mut text, &row(seed));
+        }
+        assert!(held(&rows, Some(keys[1])), "drawn again");
+        let gone = keys[2..]
+            .iter()
+            .take_while(|key| !held(&rows, Some(**key)))
+            .count();
+        assert!(gone >= 5, "{gone}");
+        assert!(
+            keys[2 + gone..].iter().all(|key| held(&rows, Some(*key))),
+            "a newer row went before an older one"
+        );
     }
 }
