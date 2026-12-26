@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use surface::{
     Align, Color, Corners, Insets, Length, Node, Role, Style, TextAlignment, TextMeasurer,
-    TextScaling, TextStyle,
+    TextScaling, TextStyle, TextWrap,
 };
 use surface_app::{CursorStyle, DisplayContrast, Roving, View};
 
@@ -147,6 +147,10 @@ impl<'a> TabBarOptions<'a> {
     /// scale so inline badges reserve the same room during paint.
     /// Each item reserves its companion badge ID even when that badge is hidden.
     ///
+    /// Up to text scale 1 a label wraps at words only, on at most two lines
+    /// (one with an icon), and a label that would be cut does not fit. The
+    /// room is that of `tab_bar_with_badges`.
+    ///
     /// If even a scrollable cell cannot fit its full label, this reports the
     /// tab ID. The caller can supply a shorter visible label and keep its full
     /// accessible name. This method leaves existing builders unchanged.
@@ -192,10 +196,18 @@ impl<'a> TabBarOptions<'a> {
                 if label_width <= 0. {
                     return Some(item.id);
                 }
-                let (width, height) =
-                    fonts.measure_text(item.label, &typography, Some(label_width));
-                let fits =
-                    width <= label_width && height <= (2. * typography.line_height_px()).ceil();
+                let fits = match label_wrap(self.text_scale, item.icon.is_some()) {
+                    Some(wrap) => {
+                        let size =
+                            fonts.measure_wrapped(item.label, &typography, wrap, Some(label_width));
+                        !size.cut && size.width <= label_width
+                    }
+                    None => {
+                        let (width, height) =
+                            fonts.measure_text(item.label, &typography, Some(label_width));
+                        width <= label_width && height <= (2. * typography.line_height_px()).ceil()
+                    }
+                };
                 (!fits).then_some(item.id)
             })
         };
@@ -587,15 +599,17 @@ fn tab_content<M>(
     badge: Option<BadgeContent<'_>>,
 ) -> View<M> {
     let typography = label_typography(usable_label_scale(options.text_scale));
-    let label = View::new(
-        Node::new(Role::Text, "")
-            .id(member(item.id, "label"))
-            .text(item.label)
-            .text_alignment(TextAlignment::Center)
-            .styled(Style::column().with_text_style(typography).foreground(ink))
-            .text_scaling(TextScaling::Fixed)
-            .shrink_to_fit_width(),
-    );
+    let mut label = Node::new(Role::Text, "")
+        .id(member(item.id, "label"))
+        .text(item.label)
+        .text_alignment(TextAlignment::Center)
+        .styled(Style::column().with_text_style(typography).foreground(ink))
+        .text_scaling(TextScaling::Fixed)
+        .shrink_to_fit_width();
+    if let Some(wrap) = label_wrap(options.text_scale, item.icon.is_some()) {
+        label = label.text_wrap(wrap);
+    }
+    let label = View::new(label);
     let has_primary_icon = options.kind == TabBarKind::Primary && item.icon.is_some();
     let mut icon = item.icon.as_ref().map(|icon| {
         View::new(
@@ -696,6 +710,13 @@ fn usable_label_scale(scale: f32) -> f32 {
     } else {
         1.
     }
+}
+
+/// How a label wraps. Enlarged text keeps every character: it wraps as other
+/// text does, also inside a word, and the bar grows (decision 0010).
+fn label_wrap(text_scale: f32, has_icon: bool) -> Option<TextWrap> {
+    (usable_label_scale(text_scale) <= 1.)
+        .then(|| TextWrap::words().max_lines(if has_icon { 1 } else { 2 }))
 }
 
 fn label_typography(scale: f32) -> TextStyle {

@@ -297,6 +297,8 @@ pub struct Node {
     text_scaling: TextScaling,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     text_alignment: Option<TextAlignment>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    text_wrap: Option<crate::TextWrap>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     placeholder_uses_default_font: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -449,6 +451,7 @@ impl Node {
             aspect_ratio: None,
             text_scaling: TextScaling::default(),
             text_alignment: None,
+            text_wrap: None,
             placeholder_uses_default_font: false,
             focus_color: None,
             focus_outline_width: None,
@@ -859,6 +862,21 @@ impl Node {
             self.text_alignment = Some(alignment);
         }
         self
+    }
+
+    /// Wrap static text at words only, stop at the line limit and end what is
+    /// cut in an ellipsis. Text inputs and inline spans ignore it. It affects
+    /// layout and extended paint; accessibility keeps the whole text.
+    pub fn text_wrap(mut self, wrap: crate::TextWrap) -> Self {
+        if self.role != Role::TextInput {
+            self.text_wrap = Some(wrap);
+        }
+        self
+    }
+
+    /// The wrapping set with [`Node::text_wrap`].
+    pub fn text_wrap_mode(&self) -> Option<crate::TextWrap> {
+        self.text_wrap.filter(|_| self.role != Role::TextInput)
     }
 
     pub(crate) fn read_only_text_alignment(&self) -> Option<TextAlignment> {

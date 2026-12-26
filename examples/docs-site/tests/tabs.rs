@@ -370,18 +370,36 @@ fn the_html_preview_has_the_note_of_the_board() {
     ));
 }
 
-/// A canvas label that wraps makes its bar higher than the number.
+/// Where the canvas bar is higher than the number, the fact line says so. A
+/// label never changes the height: a tab with an icon has one line.
 #[test]
-fn the_fact_line_gives_secondary_icon_tabs_no_canvas_height() {
+fn the_fact_line_names_the_height_of_a_canvas_tab_with_an_icon() {
     let site = site();
     let all: BTreeMap<String, serde_json::Value> =
         serde_json::from_str(site.get("assets/tabs-code.json").unwrap()).unwrap();
-    let facts = |key: &str| all[key]["facts"].as_str().unwrap();
-    assert_eq!(
-        facts("1|1|0|0|0|3|0"),
-        "Tabs 36 dp high at density -3 in the HTML version. \
-         On the canvas, a label that wraps makes the bar higher."
-    );
-    assert_eq!(facts("1|0|0|0|0|3|0"), "Tabs 36 dp high at density -3.");
-    assert_eq!(facts("0|1|0|0|0|3|0"), "Tabs 52 dp high at density -3.");
+    for (appearance, numbers, canvas) in [
+        (0, [64, 60, 56, 52], [64, 64, 64, 64]),
+        (1, [48, 44, 40, 36], [48, 44, 40, 40]),
+    ] {
+        for density in 0..4 {
+            let (number, drawn) = (numbers[density], canvas[density]);
+            let mut fact = format!("Tabs {number} dp high at density {}.", -(density as i32));
+            if drawn != number {
+                fact.pop();
+                fact += &format!(" in the HTML version, and {drawn} dp high on the canvas.");
+            }
+            let key = format!("{appearance}|1|0|0|0|{density}|0");
+            assert_eq!(all[&key]["facts"].as_str(), Some(fact.as_str()), "{key}");
+            let chosen = selection([appearance, 1, 0, 0, 0], density, false);
+            let (runtime, _) = run(chosen, 390.);
+            for bar in BARS {
+                for item in ITEMS {
+                    let id = format!("{bar}-{item}");
+                    let node = runtime.dom().by_id(&id).unwrap();
+                    let bounds = runtime.computed().unwrap().nodes[node.index()].bounds;
+                    assert_eq!(bounds.height, drawn as f32, "{id} at {key}");
+                }
+            }
+        }
+    }
 }

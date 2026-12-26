@@ -898,7 +898,7 @@ than seven parameters under Clippy.
 | States | Default, Disabled tab |
 | Sizes | Fixed: height 48, indicator 3 and 2. With icon and label: 64 for Primary; Secondary stays 48 |
 | Canvas | The live tabs and panel, then an enabled tab bar and one with a disabled tab |
-| Missing | HTML arrow keys always select at once. The canvas draws badges only with `tab_bar_with_badges`. The Scrollable layout is canvas only and not shown. A Fixed canvas tab bar wraps a label that does not fit its cell, such as "General" with Secondary and an icon at 390 |
+| Missing | HTML arrow keys always select at once. The canvas draws badges only with `tab_bar_with_badges`. The Scrollable layout is canvas only and not shown. |
 
 ### Batch 2 pages
 

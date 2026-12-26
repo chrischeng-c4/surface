@@ -202,6 +202,29 @@ impl AlignedTextPaint {
     }
 }
 
+/// Static text that wraps at words. It keeps the whole string; the renderer
+/// cuts it while it shapes the lines.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WrappedTextPaint {
+    run: PaintOp,
+    alignment: Option<TextAlignment>,
+    wrap: crate::TextWrap,
+}
+
+impl WrappedTextPaint {
+    pub fn run(&self) -> &PaintOp {
+        &self.run
+    }
+
+    pub fn alignment(&self) -> Option<TextAlignment> {
+        self.alignment
+    }
+
+    pub fn wrap(&self) -> crate::TextWrap {
+        self.wrap
+    }
+}
+
 /// Map an isolated paint group from a source rectangle to a destination.
 ///
 /// All geometry uses logical pixels, in the same coordinates as the display
@@ -278,6 +301,8 @@ pub enum ExtendedPaintOp {
     TextSelection(TextSelectionPaint),
     /// Inline styled text spans (#106).
     RichText(RichTextPaint),
+    /// Static text that wraps at words, with a line limit and an ellipsis.
+    WrappedText(WrappedTextPaint),
     /// A live resource. Use a screenshot to export its rendered pixels.
     /// Serializing an extended list that contains this operation returns an error.
     #[serde(skip)]
@@ -328,6 +353,18 @@ trait CompileOp: From<PaintOp> {
 
     fn with_aligned_text(run: PaintOp, _alignment: TextAlignment) -> Self {
         run.into()
+    }
+
+    /// A list with no place for the wrap keeps the run.
+    fn with_wrapped_text(
+        run: PaintOp,
+        alignment: Option<TextAlignment>,
+        _wrap: crate::TextWrap,
+    ) -> Self {
+        match alignment {
+            Some(alignment) => Self::with_aligned_text(run, alignment),
+            None => run.into(),
+        }
     }
 
     fn with_text_selection(
@@ -386,6 +423,18 @@ impl CompileOp for ExtendedPaintOp {
 
     fn with_aligned_text(run: PaintOp, alignment: TextAlignment) -> Self {
         Self::AlignedText(AlignedTextPaint { run, alignment })
+    }
+
+    fn with_wrapped_text(
+        run: PaintOp,
+        alignment: Option<TextAlignment>,
+        wrap: crate::TextWrap,
+    ) -> Self {
+        Self::WrappedText(WrappedTextPaint {
+            run,
+            alignment,
+            wrap,
+        })
     }
 
     fn with_text_selection(
@@ -1646,12 +1695,17 @@ fn compile_into<Op: CompileOp>(
                     let selected = text_selection::visible_selection(clip, &decoration.selection);
                     (!selected.is_empty()).then_some((colors, selected))
                 });
+            // A placeholder belongs to a text input, which never wraps.
+            let wrap = n.text_wrap_mode();
             let run = match (alignment, selection) {
                 (alignment, Some((colors, selected))) => {
                     Op::with_text_selection(run, colors, selected, alignment)
                 }
-                (Some(alignment), None) => Op::with_aligned_text(run, alignment),
-                (None, None) => run.into(),
+                (alignment, None) => match (wrap, alignment) {
+                    (Some(wrap), _) => Op::with_wrapped_text(run, alignment, wrap),
+                    (None, Some(alignment)) => Op::with_aligned_text(run, alignment),
+                    (None, None) => run.into(),
+                },
             };
             ops.push_owned(*id, run);
             if let Some(d) = decoration {

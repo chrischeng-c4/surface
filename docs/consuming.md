@@ -21,6 +21,27 @@ revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
   Host web frameworks (such as `faberline/weave`) that embed a Surface canvas
   must pin the same exact `wasm-bindgen` version.
 
+## Changes after v0.23.0
+
+### Text that wraps at words
+
+`Node::text_wrap(TextWrap::words().max_lines(2))` wraps static canvas text at
+word boundaries only, stops at the line limit and ends what it cuts in an
+ellipsis. Nodes without the option are unchanged. See
+[decision 0010](decisions/0010-canvas-text-wraps-at-words.md).
+
+- Canvas tab labels use it at a text scale up to 1: at most two lines, and one
+  line when the tab has an icon. `TabBarOptions::fit_labels` no longer counts a cut
+  label as a fit. Above text scale 1, labels wrap as before. It reserves the
+  padding of `tab_bar_with_badges`: with `tab_bar` and
+  `tab_bar_with_display_contrast`, a primary icon label within 4 dp of the limit
+  can still be cut.
+- Such a node paints as `ExtendedPaintOp::WrappedText`. A painter of your own
+  that reads extended paint and has a catch-all arm must handle it, or tab
+  labels are missing.
+- A `TextMeasurer` of your own that does not override `measure_wrapped` sizes
+  the box for the line limit, but does not know the painted lines.
+
 ## Upgrading to v0.23.0
 
 Most Rust code needs no change. Some uses of
