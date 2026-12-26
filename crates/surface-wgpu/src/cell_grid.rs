@@ -1865,7 +1865,7 @@ mod tests {
             }
         }
         assert_eq!(rows.shaped(), 180);
-        // They are a fraction of the limit: about twenty-four such screens fit.
+        // They are a small part of the limit.
         assert!(rows.held_bytes() < 12 << 20, "{}", rows.held_bytes());
     }
 
