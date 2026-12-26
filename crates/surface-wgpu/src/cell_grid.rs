@@ -60,13 +60,130 @@ impl Ink {
 /// A shaped run that starts at a column of its row.
 pub(crate) struct Segment {
     pub column: u32,
-    pub buffer: Buffer,
+    pub buffer: Arc<Buffer>,
+    /// `Some` for a shared piece, whose glyphs carry no color.
+    color: Option<Color>,
 }
 
 impl Segment {
     /// The color of glyphs that carry none of their own.
     pub(crate) fn color(&self) -> Option<Color> {
-        None
+        self.color
+    }
+
+    fn own(column: u32, buffer: Buffer) -> Self {
+        Self {
+            column,
+            buffer: Arc::new(buffer),
+            color: None,
+        }
+    }
+}
+
+/// What a buffer behind an `Arc` holds on the heap.
+fn buffer_bytes(buffer: &Buffer) -> usize {
+    // The `Arc` keeps two counts beside the buffer.
+    2 * std::mem::size_of::<usize>() + std::mem::size_of::<Buffer>() + buffer.heap_bytes()
+}
+
+/// The bytes of a table with room for `capacity` entries of type `T`.
+fn table_bytes<T>(capacity: usize) -> usize {
+    // The table has 8 buckets for each 7 entries, and a byte for each bucket.
+    capacity * 8 / 7 * (std::mem::size_of::<T>() + 1)
+}
+
+struct Piece {
+    buffer: Arc<Buffer>,
+    /// The last frame that shaped a row with the piece.
+    used: u64,
+    bytes: usize,
+}
+
+/// Shaped characters and clusters that are not ASCII, by content and without
+/// color. See "Shared pieces" in `docs/architecture.md`.
+#[derive(Default)]
+struct Pieces {
+    pieces: HashMap<u64, Piece>,
+    frame: u64,
+    /// The sum of `Piece::bytes`.
+    bytes: usize,
+    /// The largest capacity `pieces` had.
+    table: usize,
+    /// Shape every piece for its row, as before pieces were shared.
+    #[cfg(test)]
+    off: bool,
+}
+
+impl Pieces {
+    /// A cache that shares nothing.
+    #[cfg(test)]
+    fn unshared() -> Self {
+        Self {
+            off: true,
+            ..Self::default()
+        }
+    }
+
+    fn held_bytes(&self) -> usize {
+        self.bytes + table_bytes::<(u64, Piece)>(self.table)
+    }
+
+    /// The segment at `column` for one piece.
+    fn segment(
+        &mut self,
+        text: &mut TextSystem,
+        style: &TextStyle,
+        cell_width: f32,
+        ligatures: bool,
+        inks: &[Ink],
+        column: u32,
+    ) -> Segment {
+        let look = |ink: &Ink| (ink.color, ink.bold, ink.italic);
+        let first = &inks[0];
+        let shared = inks
+            .iter()
+            .filter(|ink| ink.has_glyph())
+            .all(|ink| look(ink) == look(first));
+        #[cfg(test)]
+        let shared = shared && !self.off;
+        if !shared {
+            let (buffer, _) = run(text, style, cell_width, ligatures, inks, true);
+            return Segment::own(column, buffer);
+        }
+        let mut hasher = DefaultHasher::new();
+        text.font_set.hash(&mut hasher);
+        style.family.hash(&mut hasher);
+        style.font_size.to_bits().hash(&mut hasher);
+        style.line_height.map(f32::to_bits).hash(&mut hasher);
+        style.weight.hash(&mut hasher);
+        (ligatures, first.bold, first.italic).hash(&mut hasher);
+        // What `run` puts in the string: not the columns that a wide cell covers.
+        for (at, ink) in inks.iter().enumerate() {
+            if at == 0 || !inks[at - 1].wide {
+                ink.character.hash(&mut hasher);
+                ink.extra.hash(&mut hasher);
+            }
+        }
+        let bytes = &mut self.bytes;
+        let piece = self.pieces.entry(hasher.finish()).or_insert_with(|| {
+            let (mut buffer, _) = run(text, style, cell_width, ligatures, inks, false);
+            buffer.discard_shaping();
+            let held = buffer_bytes(&buffer);
+            *bytes += held;
+            Piece {
+                buffer: Arc::new(buffer),
+                used: 0,
+                bytes: held,
+            }
+        });
+        piece.used = self.frame;
+        let buffer = piece.buffer.clone();
+        self.table = self.table.max(self.pieces.capacity());
+        Segment {
+            column,
+            buffer,
+            color: Some(first.color),
+        }
     }
 }
 
@@ -89,6 +206,7 @@ pub(crate) struct Rows {
     /// `HashMap::capacity`, and the table never shrinks.
     table: usize,
     limit: usize,
+    pieces: Pieces,
 }
 
 impl Default for Rows {
@@ -100,6 +218,7 @@ impl Default for Rows {
             bytes: 0,
             table: 0,
             limit: CACHE_LIMIT_BYTES,
+            pieces: Pieces::default(),
         }
     }
 }
@@ -115,27 +234,43 @@ impl Rows {
         self.trim();
     }
 
-    /// Over the limit, drop the rows unused for the longest time, only as
-    /// many as needed, and never a row of the current frame.
+    /// Over the limit, drop the rows and the unused pieces that were not
+    /// needed for the longest time, only as many as needed. A row of the
+    /// current frame stays, and so does a piece that a row holds.
     fn trim(&mut self) {
-        let mut excess = self.held_bytes().saturating_sub(self.limit);
-        if excess == 0 {
-            return;
-        }
         let frame = self.frame;
-        let mut oldest: BinaryHeap<Reverse<(u64, u64)>> = self
-            .rows
-            .iter()
-            .filter(|(_, row)| row.used != frame)
-            .map(|(key, row)| Reverse((row.used, *key)))
-            .collect();
+        let mut excess = self.held_bytes().saturating_sub(self.limit);
+        // A row that goes can leave pieces unused, for the next turn.
         while excess > 0 {
-            let Some(Reverse((_, key))) = oldest.pop() else {
+            let rows = self
+                .rows
+                .iter()
+                .filter(|(_, row)| row.used != frame)
+                .map(|(key, row)| Reverse((row.used, false, *key)));
+            let pieces = self
+                .pieces
+                .pieces
+                .iter()
+                .filter(|(_, piece)| piece.used != frame && Arc::strong_count(&piece.buffer) == 1)
+                .map(|(key, piece)| Reverse((piece.used, true, *key)));
+            let mut oldest: BinaryHeap<_> = rows.chain(pieces).collect();
+            if oldest.is_empty() {
                 break;
-            };
-            if let Some(row) = self.rows.remove(&key) {
-                self.bytes -= row.bytes;
-                excess = excess.saturating_sub(row.bytes);
+            }
+            while excess > 0 {
+                let Some(Reverse((_, piece, key))) = oldest.pop() else {
+                    break;
+                };
+                let freed = if piece {
+                    let freed = self.pieces.pieces.remove(&key).map_or(0, |p| p.bytes);
+                    self.pieces.bytes -= freed;
+                    freed
+                } else {
+                    let freed = self.rows.remove(&key).map_or(0, |row| row.bytes);
+                    self.bytes -= freed;
+                    freed
+                };
+                excess = excess.saturating_sub(freed);
             }
         }
     }
@@ -154,11 +289,10 @@ impl Rows {
         }
     }
 
-    /// The bytes that the cached rows and their table hold.
+    /// The bytes that the cached rows, the shared pieces and their tables
+    /// hold.
     pub(crate) fn held_bytes(&self) -> usize {
-        // The table has 8 buckets for each 7 rows, and a byte for each bucket.
-        let bucket = std::mem::size_of::<(u64, Row)>() + 1;
-        self.bytes + self.table * 8 / 7 * bucket
+        self.bytes + table_bytes::<(u64, Row)>(self.table) + self.pieces.held_bytes()
     }
 
     /// Shape one row if it is not cached. Returns its key, or `None` for a
@@ -177,18 +311,33 @@ impl Rows {
         let ligatures = grid.ligatures_enabled();
         let key = key(inks, style, cell_width, ligatures);
         let frame = self.frame;
+        self.pieces.frame = frame;
         let entry = self.rows.entry(key).or_insert_with(|| {
             self.shaped += 1;
             let mut segments = Vec::new();
-            shape(text, style, cell_width, ligatures, inks, 0, &mut segments);
+            shape(
+                text,
+                &mut self.pieces,
+                style,
+                cell_width,
+                ligatures,
+                inks,
+                0,
+                &mut segments,
+            );
             for segment in &mut segments {
-                segment.buffer.discard_shaping();
+                // A shared piece was made small when it was shaped, and the
+                // cache of pieces holds it too.
+                if let Some(buffer) = Arc::get_mut(&mut segment.buffer) {
+                    buffer.discard_shaping();
+                }
             }
             segments.shrink_to_fit();
             let bytes = segments.capacity() * std::mem::size_of::<Segment>()
                 + segments
                     .iter()
-                    .map(|segment| segment.buffer.heap_bytes())
+                    .filter(|segment| segment.color.is_none())
+                    .map(|segment| buffer_bytes(&segment.buffer))
                     .sum::<usize>();
             self.bytes += bytes;
             Row {
@@ -291,6 +440,8 @@ fn run(
     cell_width: f32,
     ligatures: bool,
     inks: &[Ink],
+    // Without color, the buffer takes the color it is drawn with.
+    colored: bool,
 ) -> (Buffer, bool) {
     let mut string = String::new();
     // The byte offset and the column of each character.
@@ -317,9 +468,12 @@ fn run(
             _ => spans.push((start..string.len(), ink.color, ink.bold, ink.italic)),
         }
     }
-    let spans: Vec<(&str, Color, bool, bool)> = spans
+    let spans: Vec<(&str, Option<Color>, bool, bool)> = spans
         .iter()
-        .map(|(range, color, bold, italic)| (&string[range.clone()], *color, *bold, *italic))
+        .map(|(range, color, bold, italic)| {
+            let color = colored.then_some(*color);
+            (&string[range.clone()], color, *bold, *italic)
+        })
         .collect();
     let buffer = text.cell_run(style, ligatures, &spans);
     let mut lines = 0;
@@ -337,8 +491,10 @@ fn run(
     (buffer, aligned && lines <= 1)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn shape(
     text: &mut TextSystem,
+    pieces: &mut Pieces,
     style: &TextStyle,
     cell_width: f32,
     ligatures: bool,
@@ -353,21 +509,32 @@ fn shape(
     let inks = &inks[first..=last];
     let column = column + first as u32;
     if let Some(at) = probe_at(inks) {
-        // The pieces of the split shape this character in the same way.
+        // The split takes the same piece from the cache.
         let end = (at + 2).min(inks.len());
-        let (buffer, _) = run(text, style, cell_width, ligatures, &inks[at..end]);
-        if misses_two_cells(&buffer, cell_width) {
-            let probe = Some((at, buffer));
-            split(text, style, cell_width, ligatures, inks, column, probe, out);
+        let at_column = column + at as u32;
+        let probe = pieces.segment(
+            text,
+            style,
+            cell_width,
+            ligatures,
+            &inks[at..end],
+            at_column,
+        );
+        if misses_two_cells(&probe.buffer, cell_width) {
+            split(
+                text, pieces, style, cell_width, ligatures, inks, column, out,
+            );
             return;
         }
     }
-    let (buffer, aligned) = run(text, style, cell_width, ligatures, inks);
+    let (buffer, aligned) = run(text, style, cell_width, ligatures, inks, true);
     if aligned || inks.len() == 1 {
-        out.push(Segment { column, buffer });
+        out.push(Segment::own(column, buffer));
         return;
     }
-    split(text, style, cell_width, ligatures, inks, column, None, out);
+    split(
+        text, pieces, style, cell_width, ligatures, inks, column, out,
+    );
 }
 
 /// An ideograph of the two large Han blocks. In a row it is a word of its
@@ -435,13 +602,12 @@ fn misses_two_cells(buffer: &Buffer, cell_width: f32) -> bool {
 #[allow(clippy::too_many_arguments)]
 fn split(
     text: &mut TextSystem,
+    pieces: &mut Pieces,
     style: &TextStyle,
     cell_width: f32,
     ligatures: bool,
     inks: &[Ink],
     column: u32,
-    // A character that is already shaped, and where it is in `inks`.
-    mut probe: Option<(usize, Buffer)>,
     out: &mut Vec<Segment>,
 ) {
     let ascii = |ink: &Ink| ink.character.is_ascii() && ink.extra.is_none();
@@ -454,11 +620,9 @@ fn split(
                 cell_width,
                 ligatures,
                 std::slice::from_ref(ink),
+                true,
             );
-            out.push(Segment {
-                column: column + offset as u32,
-                buffer,
-            });
+            out.push(Segment::own(column + offset as u32, buffer));
         }
         return;
     }
@@ -475,6 +639,7 @@ fn split(
                 .map_or(inks.len(), |offset| start + offset);
             shape(
                 text,
+                pieces,
                 style,
                 cell_width,
                 ligatures,
@@ -508,14 +673,14 @@ fn split(
                     break;
                 }
             }
-            let buffer = match probe.take_if(|(at, _)| *at == start) {
-                Some((_, buffer)) => buffer,
-                None => run(text, style, cell_width, ligatures, &inks[start..end]).0,
-            };
-            out.push(Segment {
-                column: column + start as u32,
-                buffer,
-            });
+            out.push(pieces.segment(
+                text,
+                style,
+                cell_width,
+                ligatures,
+                &inks[start..end],
+                column + start as u32,
+            ));
             start = end;
         }
     }
@@ -1409,21 +1574,19 @@ mod tests {
             let (style, cell) = metrics(&mut text, &grid);
             let mut shaped = Vec::new();
             let row = inks(&grid, 0);
-            shape(&mut text, &style, cell.width, true, &row, 0, &mut shaped);
+            shape(
+                &mut text,
+                &mut Pieces::unshared(),
+                &style,
+                cell.width,
+                true,
+                &row,
+                0,
+                &mut shaped,
+            );
             let mut rows = Rows::default();
             let key = prepare(&mut rows, &mut text, &grid)[0].unwrap();
-            let drawn = |segments: &[Segment]| -> Vec<String> {
-                segments
-                    .iter()
-                    .flat_map(|segment| {
-                        segment
-                            .buffer
-                            .layout_runs()
-                            .map(move |run| format!("{} {run:?}", segment.column))
-                    })
-                    .collect()
-            };
-            assert_eq!(drawn(rows.segments(key)), drawn(&shaped), "{line}");
+            assert_eq!(picture(rows.segments(key)), picture(&shaped), "{line}");
         }
     }
 
@@ -1609,7 +1772,6 @@ mod tests {
     }
 
     /// The column and everything that is drawn of each segment.
-    #[cfg(feature = "bundled-fonts")]
     fn picture(segments: &[Segment]) -> Vec<String> {
         segments
             .iter()
@@ -1648,25 +1810,35 @@ mod tests {
 
         let start = text.cell_runs;
         let mut before = Vec::new();
-        let (buffer, aligned) = run(text, &style, cell.width, ligatures, row);
+        let (buffer, aligned) = run(text, &style, cell.width, ligatures, row, true);
         let column = first as u32;
         if aligned || row.len() == 1 {
-            before.push(Segment { column, buffer });
+            before.push(Segment::own(column, buffer));
         } else {
             split(
                 text,
+                &mut Pieces::unshared(),
                 &style,
                 cell.width,
                 ligatures,
                 row,
                 column,
-                None,
                 &mut before,
             );
         }
         let middle = text.cell_runs;
         let mut now = Vec::new();
-        shape(text, &style, cell.width, ligatures, &inks, 0, &mut now);
+        let mut pieces = Pieces::default();
+        shape(
+            text,
+            &mut pieces,
+            &style,
+            cell.width,
+            ligatures,
+            &inks,
+            0,
+            &mut now,
+        );
         let end = text.cell_runs;
         assert_eq!(picture(&now), picture(&before), "{:?}", grid.text());
         (middle - start, end - middle, now.len())
@@ -1677,7 +1849,7 @@ mod tests {
     fn a_row_that_a_han_character_puts_off_its_columns_is_not_shaped_whole() {
         let (mut text, family) = terminal_text();
         for line in [
-            "中文 abc 中文",
+            "中文 abc 漢字",
             "中 a",
             "cargo 中文 build",
             "錯誤：找不到 file 0x1f",
@@ -1696,7 +1868,7 @@ mod tests {
     #[test]
     fn colors_weights_and_a_block_cursor_do_not_stop_the_split_at_once() {
         let (mut text, family) = terminal_text();
-        let mut cells = wide_row("中文 ab 中");
+        let mut cells = wide_row("中文 ab 字");
         cells[0].foreground = Color::rgb(200, 0, 0);
         cells[2].flags |= CellFlags::BOLD;
         cells[5].flags |= CellFlags::ITALIC;
@@ -1905,14 +2077,14 @@ mod tests {
         let (mut text, family) = terminal_text();
         let mut rows = Rows::default();
         let toned = |color| {
-            let mut cells = wide_row("中 👍🏽 ab");
-            cells[5].foreground = color;
+            let mut cells = wide_row("中 ab 👍🏽 cd");
+            cells[8].foreground = color;
             one_row(cells, family.clone())
         };
         let first = runs_of(&mut rows, &mut text, &toned(Color::rgb(200, 0, 0)));
         let second = runs_of(&mut rows, &mut text, &toned(Color::rgb(0, 0, 200)));
-        assert_eq!(first, 3, "中, the cluster, ab");
-        assert_eq!(second, 2, "the cluster and ab");
+        assert_eq!(first, 4, "中, ab, the cluster, cd");
+        assert_eq!(second, 3, "ab, the cluster and cd");
     }
 
     #[cfg(feature = "bundled-fonts")]
@@ -1954,5 +2126,21 @@ mod tests {
         let one = held(&mut text, 1);
         let twenty = held(&mut text, 20);
         assert!(twenty < 4 * one, "{one} {twenty}");
+    }
+
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn a_piece_goes_only_when_no_row_holds_it() {
+        let (mut text, family) = terminal_text();
+        let mut rows = Rows::with_limit(1);
+        let chinese = one_row(wide_row("中 ab 文"), family.clone());
+        let key = prepare(&mut rows, &mut text, &chinese)[0].unwrap();
+        // The row is of this frame, so it and its pieces stay over the limit.
+        assert_eq!(rows.pieces.pieces.len(), 2);
+        assert!(held(&rows, Some(key)));
+        prepare(&mut rows, &mut text, &one_row(wide_row("ab"), family));
+        assert_eq!(rows.pieces.pieces.len(), 0);
+        assert_eq!(rows.pieces.bytes, 0);
+        assert_eq!(rows.rows.len(), 1);
     }
 }
