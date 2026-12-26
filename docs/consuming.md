@@ -21,7 +21,18 @@ revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
   Host web frameworks (such as `faberline/weave`) that embed a Surface canvas
   must pin the same exact `wasm-bindgen` version.
 
-## Changes after v0.23.0
+## Upgrading to v0.24.0
+
+Most applications need no change. The public Rust API grew and lost nothing.
+From an older version, read [v0.23.0](#upgrading-to-v0230) too.
+
+- Canvas tab labels no longer break inside a word at a text scale up to 1. They
+  end in an ellipsis when they do not fit.
+- If your code paints `ExtendedPaintOp` itself, it needs an arm for
+  [wrapped text](#text-that-wraps-at-words).
+- With the HTML components, take the style sheet and the script from this tag,
+  together. The first line of the style sheet names `v0.24.0`; nothing else in
+  them changed.
 
 ### Text that wraps at words
 
@@ -665,7 +676,7 @@ no Surface crate. The page needs two files:
 
 | Source | Version | Use it for |
 | --- | --- | --- |
-| By tag, for example [`surface-material.css`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.23.0/crates/surface-material-html/assets/css/surface-material.css) and [`surface-elements.js`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.23.0/crates/surface-material-html/assets/js/surface-elements.js) of `v0.23.0` | Fixed | Your application |
+| By tag, for example [`surface-material.css`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.24.0/crates/surface-material-html/assets/css/surface-material.css) and [`surface-elements.js`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.24.0/crates/surface-material-html/assets/js/surface-elements.js) of `v0.24.0` | Fixed | Your application |
 | The files of the docs site: [`surface-material.css`](https://chrischeng-c4.github.io/surface/assets/surface-material.css) and [`surface-elements.js`](https://chrischeng-c4.github.io/surface/assets/surface-elements.js) | They follow `main` and change without notice | A trial, together with markup from the site |
 
 From `v0.18.0` on, each file also has a small copy in the same folder of the
