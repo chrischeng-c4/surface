@@ -23,6 +23,13 @@ revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
 
 ## Changes after v0.23.0
 
+### Faster character grids with non-ASCII text
+
+A `CellGrid` now shapes each character or cluster that is not ASCII once, and
+all rows and screens of a renderer use it. A new screen with Chinese text is
+ready sooner. The picture and the API do not change. The limit of the row
+cache is still 64 MiB, and it counts these shared pieces too.
+
 ### Text that wraps at words
 
 `Node::text_wrap(TextWrap::words().max_lines(2))` wraps static canvas text at

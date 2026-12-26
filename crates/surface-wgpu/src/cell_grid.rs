@@ -19,8 +19,8 @@ use std::{
 
 use glyphon::Buffer;
 use surface::{
-    CellCursorShape, CellFlags, CellGrid, CellGridPaint, CellMetrics, Color, TextMeasurer,
-    TextStyle,
+    CellCursorShape, CellFlags, CellGrid, CellGridPaint, CellMetrics, Color, FontFamily,
+    TextMeasurer, TextStyle,
 };
 
 use crate::{cell_shapes, TextSystem};
@@ -92,7 +92,60 @@ fn table_bytes<T>(capacity: usize) -> usize {
     capacity * 8 / 7 * (std::mem::size_of::<T>() + 1)
 }
 
+/// All that the shape of a piece depends on. The key of a piece is a hash of
+/// it, so a hit compares it.
+struct Content {
+    /// The characters as `run` puts them in the string of the buffer.
+    text: Box<str>,
+    font_set: u64,
+    family: FontFamily,
+    font_size: u32,
+    line_height: Option<u32>,
+    weight: u16,
+    /// Ligatures, bold and italic.
+    flags: (bool, bool, bool),
+}
+
+/// The characters of `inks` as `run` puts them in its string: not the columns
+/// that a wide cell covers.
+fn characters(inks: &[Ink]) -> impl Iterator<Item = (char, &str)> {
+    inks.iter()
+        .enumerate()
+        .filter(|(at, _)| *at == 0 || !inks[at - 1].wide)
+        .map(|(_, ink)| (ink.character, ink.extra.as_deref().unwrap_or_default()))
+}
+
+impl Content {
+    fn is(
+        &self,
+        font_set: u64,
+        style: &TextStyle,
+        flags: (bool, bool, bool),
+        inks: &[Ink],
+    ) -> bool {
+        let text = characters(inks).try_fold(&*self.text, |rest, (character, extra)| {
+            rest.strip_prefix(character)?.strip_prefix(extra)
+        });
+        text == Some("")
+            && self.flags == flags
+            && self.font_set == font_set
+            && self.family == style.family
+            && self.font_size == style.font_size.to_bits()
+            && self.line_height == style.line_height.map(f32::to_bits)
+            && self.weight == style.weight
+    }
+
+    fn heap_bytes(&self) -> usize {
+        let family = match &self.family {
+            FontFamily::Named(name) => name.capacity(),
+            FontFamily::Default => 0,
+        };
+        self.text.len() + family
+    }
+}
+
 struct Piece {
+    content: Content,
     buffer: Arc<Buffer>,
     /// The last frame that shaped a row with the piece.
     used: u64,
@@ -153,19 +206,17 @@ impl Pieces {
             let (buffer, _) = run(text, style, cell_width, ligatures, inks, true);
             return Segment::own(column, buffer);
         }
+        let font_set = text.font_set;
+        let flags = (ligatures, first.bold, first.italic);
         let mut hasher = DefaultHasher::new();
-        text.font_set.hash(&mut hasher);
+        font_set.hash(&mut hasher);
         style.family.hash(&mut hasher);
         style.font_size.to_bits().hash(&mut hasher);
         style.line_height.map(f32::to_bits).hash(&mut hasher);
         style.weight.hash(&mut hasher);
-        (ligatures, first.bold, first.italic).hash(&mut hasher);
-        // What `run` puts in the string: not the columns that a wide cell covers.
-        for (at, ink) in inks.iter().enumerate() {
-            if at == 0 || !inks[at - 1].wide {
-                ink.character.hash(&mut hasher);
-                ink.extra.hash(&mut hasher);
-            }
+        flags.hash(&mut hasher);
+        for character in characters(inks) {
+            character.hash(&mut hasher);
         }
         let key = hasher.finish();
         #[cfg(test)]
@@ -174,14 +225,32 @@ impl Pieces {
         let piece = self.pieces.entry(key).or_insert_with(|| {
             let (mut buffer, _) = run(text, style, cell_width, ligatures, inks, false);
             buffer.discard_shaping();
-            let held = buffer_bytes(&buffer);
+            let content = Content {
+                text: characters(inks)
+                    .flat_map(|(character, extra)| std::iter::once(character).chain(extra.chars()))
+                    .collect::<String>()
+                    .into_boxed_str(),
+                font_set,
+                family: style.family.clone(),
+                font_size: style.font_size.to_bits(),
+                line_height: style.line_height.map(f32::to_bits),
+                weight: style.weight,
+                flags,
+            };
+            let held = buffer_bytes(&buffer) + content.heap_bytes();
             *bytes += held;
             Piece {
+                content,
                 buffer: Arc::new(buffer),
                 used: 0,
                 bytes: held,
             }
         });
+        if !piece.content.is(font_set, style, flags, inks) {
+            // Another piece has the key, so this one is for its row only.
+            let (buffer, _) = run(text, style, cell_width, ligatures, inks, true);
+            return Segment::own(column, buffer);
+        }
         piece.used = self.frame;
         let buffer = piece.buffer.clone();
         self.table = self.table.max(self.pieces.capacity());
@@ -1806,7 +1875,11 @@ mod tests {
     /// first, and as now. Both pictures must be equal. Returns the runs that
     /// were shaped before and now, and the number of segments.
     #[cfg(feature = "bundled-fonts")]
-    fn before_and_now(text: &mut TextSystem, grid: &CellGrid) -> (u64, u64, usize) {
+    fn before_and_now(
+        text: &mut TextSystem,
+        pieces: &mut Pieces,
+        grid: &CellGrid,
+    ) -> (u64, u64, usize) {
         let (style, cell) = metrics(text, grid);
         let inks = inks(grid, 0);
         let first = inks.iter().position(Ink::has_glyph).unwrap();
@@ -1834,16 +1907,8 @@ mod tests {
         }
         let middle = text.cell_runs;
         let mut now = Vec::new();
-        let mut pieces = Pieces::default();
         shape(
-            text,
-            &mut pieces,
-            &style,
-            cell.width,
-            ligatures,
-            &inks,
-            0,
-            &mut now,
+            text, pieces, &style, cell.width, ligatures, &inks, 0, &mut now,
         );
         let end = text.cell_runs;
         assert_eq!(picture(&now), picture(&before), "{:?}", grid.text());
@@ -1865,7 +1930,7 @@ mod tests {
             "㐀㐁 abc",
         ] {
             let grid = one_row(wide_row(line), family.clone());
-            let (before, now, _) = before_and_now(&mut text, &grid);
+            let (before, now, _) = before_and_now(&mut text, &mut Pieces::default(), &grid);
             assert_eq!(now, before - 1, "{line}");
         }
     }
@@ -1886,7 +1951,7 @@ mod tests {
             color: INK,
             text_color: Color::rgb(0, 0, 0),
         }));
-        let (before, now, _) = before_and_now(&mut text, &grid);
+        let (before, now, _) = before_and_now(&mut text, &mut Pieces::default(), &grid);
         assert_eq!(now, before - 1);
     }
 
@@ -1927,7 +1992,7 @@ mod tests {
             ("a direction control", wide_row("中 a\u{200F}b")),
         ] {
             let grid = one_row(cells, family.clone());
-            let (before, now, _) = before_and_now(&mut text, &grid);
+            let (before, now, _) = before_and_now(&mut text, &mut Pieces::default(), &grid);
             assert_eq!(now, before, "{name}");
         }
     }
@@ -1978,7 +2043,7 @@ mod tests {
         let (mut text, family) = advance_text(500);
         for line in ["中文 abc 中文", "中 a", "cargo 中文 build"] {
             let grid = one_row(wide_row(line), family.clone());
-            let (before, now, segments) = before_and_now(&mut text, &grid);
+            let (before, now, segments) = before_and_now(&mut text, &mut Pieces::default(), &grid);
             assert_eq!((before, segments), (1, 1), "{line}");
             assert_eq!(now, 2, "the character and the whole run: {line}");
         }
@@ -1994,7 +2059,7 @@ mod tests {
         let (_, cell) = metrics(&mut text, &grid);
         let off = 2. * cell.width - 20.;
         assert!(off > 0.1 && off < COLUMN_TOLERANCE, "{off}");
-        let (before, now, segments) = before_and_now(&mut text, &grid);
+        let (before, now, segments) = before_and_now(&mut text, &mut Pieces::default(), &grid);
         assert_eq!((before, now, segments), (1, 2, 1));
     }
 
@@ -2164,5 +2229,56 @@ mod tests {
         drawn(&mut rows, &mut text, "中 a");
         let second = drawn(&mut rows, &mut text, "文 a");
         assert_eq!(second, drawn(&mut Rows::default(), &mut text, "文 a"));
+    }
+
+    /// Random rows are drawn as before pieces were shared, with one cache for
+    /// all of them. `SURFACE_RANDOM_ROWS` sets how many.
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn random_rows_with_shared_pieces_are_drawn_as_before() {
+        const WORDS: [&str; 16] = [
+            "中", "文", "漢字", "かな", "한글", "ＡＢ", "，", "abc", "0x1f", "é", "e\u{301}", "👍",
+            "👍🏽", "א", "…", "->",
+        ];
+        let rows = std::env::var("SURFACE_RANDOM_ROWS")
+            .ok()
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(2000);
+        let (mut text, family) = terminal_text();
+        let mut pieces = Pieces::default();
+        let mut x = 650u64;
+        let mut next = move |below: usize| {
+            x = x
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (x >> 33) as usize % below
+        };
+        for _ in 0..rows {
+            let mut cells = Vec::new();
+            for _ in 0..1 + next(8) {
+                let color = [INK, Color::rgb(200, 0, 0)][next(2)];
+                let flags = [CellFlags::default(), CellFlags::BOLD, CellFlags::ITALIC]
+                    [next(8).saturating_sub(5)];
+                let mut word = wide_row(WORDS[next(WORDS.len())]);
+                for cell in &mut word {
+                    cell.foreground = color;
+                    cell.flags |= flags;
+                }
+                // Sometimes one cell of a word differs.
+                if next(10) == 0 {
+                    let at = next(word.len());
+                    word[at].foreground = Color::rgb(0, 0, 200);
+                }
+                cells.extend(word);
+                if next(3) > 0 {
+                    cells.push(Cell::EMPTY);
+                }
+            }
+            if cells.iter().all(|cell| cell.character == ' ') {
+                continue;
+            }
+            let grid = one_row(cells, family.clone()).ligatures(next(2) == 0);
+            before_and_now(&mut text, &mut pieces, &grid);
+        }
     }
 }

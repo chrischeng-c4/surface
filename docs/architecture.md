@@ -662,6 +662,9 @@ unchanged row is not shaped again.
   emoji with a skin tone of another color, is shaped for its row only. ASCII
   stretches and whole runs are not shared. After a font is added, new rows
   get new pieces; a row that is already cached keeps what it has.
+  The cache finds a piece by a 64-bit hash, and each piece keeps what it was
+  shaped from. A hit compares it. When two pieces have one hash, the second
+  is shaped for its row only, so a wrong character is never drawn.
 - **What a row holds.** For each run of the row: its text and the positioned
   glyphs, which is all that drawing reads. What only shaping and a new layout
   need is dropped as soon as the row is shaped (`Buffer::discard_shaping` in
