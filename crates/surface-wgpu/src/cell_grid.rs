@@ -348,7 +348,7 @@ impl Rows {
     /// Over the limit, drop the rows and the unused pieces that were not
     /// needed for the longest time, only as many as needed. A row of the
     /// current frame stays, and so does a piece that a row holds. A piece
-    /// that its rows leave was needed when they were last drawn.
+    /// whose last row goes is next, before any row that was drawn later.
     fn trim(&mut self) {
         let frame = self.frame;
         let mut excess = self.held_bytes().saturating_sub(self.limit);
@@ -385,12 +385,12 @@ impl Rows {
                     .collect();
                 drop(row.segments);
                 for key in keys {
-                    let Some(piece) = self.pieces.pieces.get_mut(&key) else {
+                    let Some(piece) = self.pieces.pieces.get(&key) else {
                         continue;
                     };
-                    piece.used = piece.used.max(row.used);
                     if piece.used != frame && Arc::strong_count(&piece.buffer) == 1 {
-                        oldest.push(Reverse((piece.used, true, key)));
+                        // It was needed when this row was last drawn.
+                        oldest.push(Reverse((row.used, true, key)));
                     }
                 }
                 row.bytes
