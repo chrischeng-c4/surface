@@ -61,14 +61,22 @@ impl Ink {
 pub(crate) struct Segment {
     pub column: u32,
     pub buffer: Arc<Buffer>,
-    /// `Some` for a shared piece, whose glyphs carry no color.
-    color: Option<Color>,
+    /// `Some` for a shared piece.
+    shared: Option<Shared>,
+}
+
+#[derive(Clone, Copy)]
+struct Shared {
+    /// The color of the cells: the glyphs of a shared piece carry none.
+    color: Color,
+    /// The key of the piece in `Pieces`.
+    key: u64,
 }
 
 impl Segment {
     /// The color of glyphs that carry none of their own.
     pub(crate) fn color(&self) -> Option<Color> {
-        self.color
+        self.shared.map(|shared| shared.color)
     }
 
     /// Where and in which color the renderer draws the segment of a row whose
@@ -100,7 +108,7 @@ impl Segment {
         Self {
             column,
             buffer: Arc::new(buffer),
-            color: None,
+            shared: None,
         }
     }
 }
@@ -282,7 +290,10 @@ impl Pieces {
         Segment {
             column,
             buffer,
-            color: Some(first.color),
+            shared: Some(Shared {
+                color: first.color,
+                key,
+            }),
         }
     }
 }
@@ -336,42 +347,57 @@ impl Rows {
 
     /// Over the limit, drop the rows and the unused pieces that were not
     /// needed for the longest time, only as many as needed. A row of the
-    /// current frame stays, and so does a piece that a row holds.
+    /// current frame stays, and so does a piece that a row holds. A piece
+    /// that its rows leave was needed when they were last drawn.
     fn trim(&mut self) {
         let frame = self.frame;
         let mut excess = self.held_bytes().saturating_sub(self.limit);
-        // A row that goes can leave pieces unused, for the next turn.
+        if excess == 0 {
+            return;
+        }
+        // The oldest first: when it was needed, whether it is a piece, its key.
+        let rows = self
+            .rows
+            .iter()
+            .filter(|(_, row)| row.used != frame)
+            .map(|(key, row)| Reverse((row.used, false, *key)));
+        let pieces = self
+            .pieces
+            .pieces
+            .iter()
+            .filter(|(_, piece)| piece.used != frame && Arc::strong_count(&piece.buffer) == 1)
+            .map(|(key, piece)| Reverse((piece.used, true, *key)));
+        let mut oldest: BinaryHeap<_> = rows.chain(pieces).collect();
         while excess > 0 {
-            let rows = self
-                .rows
-                .iter()
-                .filter(|(_, row)| row.used != frame)
-                .map(|(key, row)| Reverse((row.used, false, *key)));
-            let pieces = self
-                .pieces
-                .pieces
-                .iter()
-                .filter(|(_, piece)| piece.used != frame && Arc::strong_count(&piece.buffer) == 1)
-                .map(|(key, piece)| Reverse((piece.used, true, *key)));
-            let mut oldest: BinaryHeap<_> = rows.chain(pieces).collect();
-            if oldest.is_empty() {
+            let Some(Reverse((_, piece, key))) = oldest.pop() else {
                 break;
-            }
-            while excess > 0 {
-                let Some(Reverse((_, piece, key))) = oldest.pop() else {
-                    break;
-                };
-                let freed = if piece {
-                    let freed = self.pieces.pieces.remove(&key).map_or(0, |p| p.bytes);
-                    self.pieces.bytes -= freed;
-                    freed
-                } else {
-                    let freed = self.rows.remove(&key).map_or(0, |row| row.bytes);
-                    self.bytes -= freed;
-                    freed
-                };
-                excess = excess.saturating_sub(freed);
-            }
+            };
+            let freed = if piece {
+                let freed = self.pieces.pieces.remove(&key).map_or(0, |p| p.bytes);
+                self.pieces.bytes -= freed;
+                freed
+            } else if let Some(row) = self.rows.remove(&key) {
+                self.bytes -= row.bytes;
+                let keys: Vec<u64> = row
+                    .segments
+                    .iter()
+                    .filter_map(|segment| Some(segment.shared?.key))
+                    .collect();
+                drop(row.segments);
+                for key in keys {
+                    let Some(piece) = self.pieces.pieces.get_mut(&key) else {
+                        continue;
+                    };
+                    piece.used = piece.used.max(row.used);
+                    if piece.used != frame && Arc::strong_count(&piece.buffer) == 1 {
+                        oldest.push(Reverse((piece.used, true, key)));
+                    }
+                }
+                row.bytes
+            } else {
+                0
+            };
+            excess = excess.saturating_sub(freed);
         }
     }
 
@@ -436,7 +462,7 @@ impl Rows {
             let bytes = segments.capacity() * std::mem::size_of::<Segment>()
                 + segments
                     .iter()
-                    .filter(|segment| segment.color.is_none())
+                    .filter(|segment| segment.shared.is_none())
                     .map(|segment| buffer_bytes(&segment.buffer))
                     .sum::<usize>();
             self.bytes += bytes;

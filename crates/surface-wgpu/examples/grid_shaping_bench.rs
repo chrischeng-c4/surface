@@ -4,10 +4,11 @@
 //! does before it prepares the text. It counts the allocations and takes the
 //! lowest time of many short runs.
 //!
-//! Three frames are measured: a first screen; a second screen with the words
+//! Three things are measured: a first screen; a second screen with the words
 //! of the first in other places, so the same characters in other rows; and
-//! the first screen scrolled up by one row. The time of the second and the
-//! third is the time of two frames less the time of the first.
+//! scrolling by one row. The second screen is the time of two frames less the
+//! time of the first. Scrolling is the time of 20 frames that each move up by
+//! one row, after the first, divided by 20.
 //!
 //! `cargo run --release -p surface-wgpu --example grid_shaping_bench -- \
 //! [font file [family [columns rows]]]`
@@ -22,6 +23,7 @@ use surface::{Cell, CellFlags, CellGrid, Color, FontFamily};
 use surface_wgpu::{cached_grid_rows, TextSystem};
 
 const RUNS: usize = 15;
+const SCROLLS: usize = 20;
 
 static ALLOCATIONS: AtomicU64 = AtomicU64::new(0);
 static BYTES: AtomicU64 = AtomicU64::new(0);
@@ -127,11 +129,6 @@ fn moved((columns, _): (usize, usize), cells: &[Cell]) -> Vec<Cell> {
         .collect()
 }
 
-/// `cells` without its first row, and `new` below.
-fn scrolled((columns, _): (usize, usize), cells: &[Cell], new: &[Cell]) -> Vec<Cell> {
-    [&cells[columns..], &new[..columns]].concat()
-}
-
 /// The time in ms and the held bytes of the frames of `grids`.
 fn measure(text: &mut TextSystem, grids: &[CellGrid]) -> (f64, usize) {
     let start = Instant::now();
@@ -167,39 +164,46 @@ fn main() {
         ("each second Chinese", Chinese::EachSecond),
         ("all Chinese", Chinese::All),
     ] {
-        // First screen, then with a second screen, then with one scroll.
+        // First screen, then with a second screen, then with the scrolls.
         let mut best = [f64::MAX; 3];
         let mut held = [0; 3];
-        let (mut allocations, mut bytes) = (0, 0);
+        let mut allocations = [0; 3];
+        let mut bytes = 0;
         for run in 0..RUNS {
-            let first = screen(size, 1 + run, chinese);
-            let second = moved(size, &first);
-            let scroll = scrolled(size, &first, &screen(size, 1000 + run, chinese));
-            let first = grid(size, first, &family);
+            // Rows of the screen and the rows that scroll in below it.
+            let long = screen((columns, rows + SCROLLS), 1 + run, chinese);
+            let window = |from: usize| long[from * columns..(from + rows) * columns].to_vec();
+            let second = moved(size, &window(0));
+            let first = grid(size, window(0), &family);
             let frames = [
                 vec![first.clone()],
-                vec![first.clone(), grid(size, second, &family)],
-                vec![first, grid(size, scroll, &family)],
+                vec![first, grid(size, second, &family)],
+                (0..=SCROLLS)
+                    .map(|from| grid(size, window(from), &family))
+                    .collect(),
             ];
             for (at, grids) in frames.iter().enumerate() {
                 let before = (ALLOCATIONS.load(Relaxed), BYTES.load(Relaxed));
                 let (time, kept) = measure(&mut text, grids);
-                if run == 0 && at == 0 {
-                    allocations = ALLOCATIONS.load(Relaxed) - before.0;
-                    bytes = BYTES.load(Relaxed) - before.1;
-                }
                 if run == 0 {
+                    allocations[at] = ALLOCATIONS.load(Relaxed) - before.0;
                     held[at] = kept;
+                    if at == 0 {
+                        bytes = BYTES.load(Relaxed) - before.1;
+                    }
                 }
                 best[at] = best[at].min(time);
             }
         }
         println!(
-            "{name:>19}: {:6.2} ms first, {:6.2} ms second, {:5.2} ms scroll; \
-             {allocations:6} allocations ({:5.1} MB); {:5.0} KB kept, {:5.0} KB with the second",
+            "{name:>19}: {:6.2} ms first, {:6.2} ms second, {:5.3} ms a scrolled row \
+             ({:5} allocations); {:6} allocations first ({:5.1} MB); {:5.0} KB kept, \
+             {:5.0} KB with the second",
             best[0],
             best[1] - best[0],
-            best[2] - best[0],
+            (best[2] - best[0]) / SCROLLS as f64,
+            (allocations[2] - allocations[0]) / SCROLLS as u64,
+            allocations[0],
             bytes as f64 / 1e6,
             held[0] as f64 / 1e3,
             held[1] as f64 / 1e3,

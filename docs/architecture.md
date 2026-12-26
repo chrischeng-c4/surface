@@ -665,6 +665,12 @@ unchanged row is not shaped again.
   The cache finds a piece by a 64-bit hash, and each piece keeps what it was
   shaped from. A hit compares it. When two pieces have one hash, the second
   is shaped for its row only, so a wrong character is never drawn.
+  To see whether a row must be split, one of its characters is shaped first,
+  and it stays in the cache also when the row is then kept as one run. With a
+  face whose Han characters are exactly two cells, the next row or screen with
+  that character does not shape it again, and the cache holds 5 to 10 % more
+  bytes for these characters. They are unused pieces, so they are inside the
+  limit and can go like any other.
 - **What a row holds.** For each run of the row: its text and the positioned
   glyphs, which is all that drawing reads. What only shaping and a new layout
   need is dropped as soon as the row is shaped (`Buffer::discard_shaping` in
@@ -675,7 +681,8 @@ unchanged row is not shaped again.
   the shared pieces hold. The pieces have no limit of their own, so the cache
   as a whole holds no more than before. A piece goes only when no row holds
   it, so the count stays true. Over the limit, the rows and the unused pieces
-  that were not needed for the longest time go first.
+  that were not needed for the longest time go first. A piece was needed when
+  a row that holds it was last drawn.
   Each `Renderer` has its own cache, so two windows have 64 MiB each. An
   application cannot change the number.
 - **Which rows go.** At the end of a frame over the limit, the rows that no
