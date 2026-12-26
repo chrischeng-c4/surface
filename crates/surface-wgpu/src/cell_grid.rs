@@ -2586,6 +2586,71 @@ mod tests {
         assert!(average < 100, "{average} of {}", rows.rows.len());
     }
 
+    /// A piece that is listed as the next to go and then shaped with again
+    /// stays: the row that was needed later goes in its place.
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn a_listed_piece_that_is_shaped_with_again_stays() {
+        let (mut text, family) = terminal_text();
+        let mut rows = Rows::default();
+        let trim_one_byte = |rows: &mut Rows| {
+            rows.limit = rows.held_bytes() - 1;
+            rows.begin_frame();
+            rows.end_frame();
+        };
+        let first = prepare(
+            &mut rows,
+            &mut text,
+            &one_row(wide_row("ab"), family.clone()),
+        )[0];
+        rows.begin_frame();
+        lone_piece(&mut rows, &mut text, family.clone());
+        rows.end_frame();
+        let last = prepare(
+            &mut rows,
+            &mut text,
+            &one_row(wide_row("cd"), family.clone()),
+        )[0];
+        // A frame goes by, so that the last row is not of the frame that lists.
+        let pass = |rows: &mut Rows| {
+            rows.begin_frame();
+            rows.end_frame();
+        };
+        pass(&mut rows);
+        // The first row goes, and the list keeps the piece and the last row.
+        trim_one_byte(&mut rows);
+        assert!(!held(&rows, first));
+        rows.limit = CACHE_LIMIT_BYTES;
+        rows.begin_frame();
+        lone_piece(&mut rows, &mut text, family);
+        rows.end_frame();
+        pass(&mut rows);
+        trim_one_byte(&mut rows);
+        assert_eq!(rows.pieces.pieces.len(), 1);
+        assert!(!held(&rows, last));
+    }
+
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn a_new_list_is_cut_to_its_size() {
+        let (mut text, family) = terminal_text();
+        let mut rows = Rows {
+            listed: 2,
+            ..Rows::default()
+        };
+        for seed in 0..10 {
+            prepare(
+                &mut rows,
+                &mut text,
+                &screen(20, 1, false, seed, family.clone()),
+            );
+        }
+        rows.limit = rows.held_bytes() - 1;
+        rows.begin_frame();
+        // Two were listed and one of them went.
+        assert_eq!(rows.oldest.len(), 1);
+    }
+
     #[cfg(feature = "bundled-fonts")]
     fn random(mut x: u64) -> impl FnMut(usize) -> usize {
         move |below| {

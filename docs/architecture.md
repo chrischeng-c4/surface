@@ -697,8 +697,11 @@ unchanged row is not shaped again.
   another one go. So the cache does not search all it holds in each frame. It
   lists the 4,096 oldest rows and unused pieces, takes from that list, and
   makes a new list when it is empty. An entry that was needed again since is
-  passed over. What is not listed was needed later, so the order stays the
-  same. The list is at most about 100 KiB and is not part of the 64 MiB.
+  passed over. Rows and pieces still go by the frame that last needed them,
+  but the pieces of a row that goes now go before the other rows of that
+  frame, so not the same entries stay as when the cache searched all it held.
+  The list is about 100 KiB when it is made; the pieces that a row adds as it
+  goes can double that. It is not part of the 64 MiB.
 - **Why 64 MiB.** Rusterm measured the limit in its own windows
   ([chrischeng-c4/rusterm#321](https://github.com/chrischeng-c4/rusterm/issues/321#issuecomment-8059892796)).
   In a window of 287x158 cells a full screen of ASCII text has 3.5 MiB and
