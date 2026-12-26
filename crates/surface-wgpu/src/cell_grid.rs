@@ -318,6 +318,9 @@ pub(crate) struct Rows {
     table: usize,
     limit: usize,
     pieces: Pieces,
+    /// The rows and pieces that `trim` has looked at.
+    #[cfg(test)]
+    looked: u64,
 }
 
 impl Default for Rows {
@@ -330,6 +333,8 @@ impl Default for Rows {
             table: 0,
             limit: CACHE_LIMIT_BYTES,
             pieces: Pieces::default(),
+            #[cfg(test)]
+            looked: 0,
         }
     }
 }
@@ -368,6 +373,10 @@ impl Rows {
             .filter(|(_, piece)| piece.used != frame && Arc::strong_count(&piece.buffer) == 1)
             .map(|(key, piece)| Reverse((piece.used, true, *key)));
         let mut oldest: BinaryHeap<_> = rows.chain(pieces).collect();
+        #[cfg(test)]
+        {
+            self.looked += (self.rows.len() + self.pieces.pieces.len()) as u64;
+        }
         while excess > 0 {
             let Some(Reverse((_, piece, key))) = oldest.pop() else {
                 break;
@@ -2432,5 +2441,26 @@ mod tests {
         assert!(!held(&rows, Some(old)));
         assert_eq!(rows.pieces.pieces.len(), 0);
         assert!(held(&rows, Some(new)), "the newer row stays");
+    }
+
+    /// A terminal that stays open fills its cache. A frame that adds a row
+    /// then looks at a few rows on average, not at all of them.
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn a_full_cache_looks_at_few_entries_for_a_new_row() {
+        let (mut text, family) = terminal_text();
+        let mut rows = Rows::default();
+        let row = |seed| screen(20, 1, false, seed, family.clone());
+        for seed in 0..3000 {
+            prepare(&mut rows, &mut text, &row(seed));
+        }
+        rows.limit = rows.held_bytes();
+        rows.looked = 0;
+        for seed in 3000..3400 {
+            prepare(&mut rows, &mut text, &row(seed));
+        }
+        assert!(rows.rows.len() < 3100, "{}", rows.rows.len());
+        let average = rows.looked / 400;
+        assert!(average < 100, "{average} of {}", rows.rows.len());
     }
 }
