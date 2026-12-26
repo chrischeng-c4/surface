@@ -695,14 +695,16 @@ unchanged row is not shaped again.
   ([chrischeng-c4/rusterm#321](https://github.com/chrischeng-c4/rusterm/issues/321#issuecomment-8059892796)).
   In a window of 287x158 cells a full screen of ASCII text has 3.5 MiB and
   one with half of the words Chinese 9.1 MiB, so 32 MiB was too low for a
-  large window. Shaping a screen of 200x60 cells with half of the words
-  Chinese took about 20 ms on an M1 Max, which is more than one frame at
-  60 Hz, and much more in the larger window. The machine was busy, so these
-  times are not final. So the limit is chosen to hold the last screens: of
-  200x60 with half of the words Chinese, a screen holds about 2.6 MB and
-  about twenty-four fit; about sixty screens of 200 columns of ASCII text
-  fit. A terminal that goes back and forth between a few tabs shapes nothing
-  again. A tab that was not drawn for longer is shaped once more.
+  large window. These are the numbers from before pieces were shared, and
+  the limit was chosen with them. With shared pieces, shaping a new screen of
+  200x60 cells with half of the words Chinese takes about 7 ms on an M1 Max,
+  and one of 287x158 about 20 ms (the rows only, not the whole frame; it was
+  about 20 ms and 60 ms before issue 650). The limit is still chosen to hold
+  the last screens. Of 200x60 with half of the words Chinese, the first screen
+  holds about 2.4 MB and each further screen with the same characters about
+  1.1 MB, so about sixty fit; about sixty screens of 200 columns of ASCII
+  text fit too. A terminal that goes back and forth between a few tabs shapes
+  nothing again. A tab that was not drawn for longer is shaped once more.
   These numbers are for a monospace face. With a proportional face each
   ASCII character is a run of its own, a row is several times larger and
   fewer screens fit: about ten of 200x60, and about six of 250x70.
