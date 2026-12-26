@@ -79,3 +79,6 @@ features = ["eq-separator"]
 [features]
 default = ["std"]
 std = []
+# Surface patch: step counters and calls into internals, for the tests of
+# Surface. Not for a normal build.
+test-hooks = []

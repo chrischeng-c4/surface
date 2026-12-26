@@ -48,6 +48,9 @@ pub mod ot_shape_plan;
 pub mod shape;
 mod tag;
 mod tag_table;
+#[cfg(feature = "test-hooks")]
+#[doc(hidden)]
+pub mod test_hooks;
 mod text_parser;
 mod unicode;
 mod unicode_norm;

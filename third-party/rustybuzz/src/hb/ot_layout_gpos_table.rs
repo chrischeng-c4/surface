@@ -377,49 +377,69 @@ impl Apply for CursiveAdjustment<'_> {
     }
 }
 
+/// The nearest glyph before the current one that is not a mark, or where the
+/// search gave up. With `first_of_sequence`, glyphs that a multiple
+/// substitution added after its first are passed over.
+pub(crate) fn search_base(
+    ctx: &mut hb_ot_apply_context_t,
+    first_of_sequence: bool,
+) -> (Result<usize, usize>, bool) {
+    let idx = ctx.buffer.idx;
+    let mut iter = skipping_iterator_t::new(ctx, idx, 1, false);
+    iter.set_lookup_props(u32::from(lookup_flags::IGNORE_MARKS));
+
+    let info = &ctx.buffer.info;
+    let outcome = loop {
+        let mut unsafe_from = 0;
+        if !iter.prev(Some(&mut unsafe_from)) {
+            break Err(unsafe_from);
+        }
+
+        // We only want to attach to the first of a MultipleSubst sequence.
+        // https://github.com/harfbuzz/harfbuzz/issues/740
+        // Reject others...
+        // ...but stop if we find a mark in the MultipleSubst sequence:
+        // https://github.com/harfbuzz/harfbuzz/issues/1020
+        let at = iter.index();
+        if !first_of_sequence
+            || !_hb_glyph_info_multiplied(&info[at])
+            || _hb_glyph_info_get_lig_comp(&info[at]) == 0
+            || at == 0
+            || _hb_glyph_info_is_mark(&info[at - 1])
+            || _hb_glyph_info_get_lig_id(&info[at]) != _hb_glyph_info_get_lig_id(&info[at - 1])
+            || _hb_glyph_info_get_lig_comp(&info[at])
+                != _hb_glyph_info_get_lig_comp(&info[at - 1]) + 1
+        {
+            break Ok(at);
+        }
+        iter.reject();
+    };
+    let reached = match outcome {
+        Ok(at) | Err(at) => at,
+    };
+    ctx.buffer.count_work(idx - reached);
+    (outcome, false)
+}
+
 impl Apply for MarkToBaseAdjustment<'_> {
     fn apply(&self, ctx: &mut hb_ot_apply_context_t) -> Option<()> {
-        let buffer = &ctx.buffer;
         let mark_glyph = ctx.buffer.cur(0).as_glyph();
         let mark_index = self.mark_coverage.get(mark_glyph)?;
 
         // Now we search backwards for a non-mark glyph
-        let mut iter = skipping_iterator_t::new(ctx, buffer.idx, 1, false);
-        iter.set_lookup_props(u32::from(lookup_flags::IGNORE_MARKS));
-
-        let info = &buffer.info;
-        loop {
-            let mut unsafe_from = 0;
-            if !iter.prev(Some(&mut unsafe_from)) {
+        let iter_idx = match search_base(ctx, true).0 {
+            Ok(index) => index,
+            Err(unsafe_from) => {
                 ctx.buffer
                     .unsafe_to_concat_from_outbuffer(Some(unsafe_from), Some(ctx.buffer.idx + 1));
                 return None;
             }
+        };
 
-            // We only want to attach to the first of a MultipleSubst sequence.
-            // https://github.com/harfbuzz/harfbuzz/issues/740
-            // Reject others...
-            // ...but stop if we find a mark in the MultipleSubst sequence:
-            // https://github.com/harfbuzz/harfbuzz/issues/1020
-            let idx = iter.index();
-            if !_hb_glyph_info_multiplied(&info[idx])
-                || _hb_glyph_info_get_lig_comp(&info[idx]) == 0
-                || idx == 0
-                || _hb_glyph_info_is_mark(&info[idx - 1])
-                || _hb_glyph_info_get_lig_id(&info[idx])
-                    != _hb_glyph_info_get_lig_id(&info[idx - 1])
-                || _hb_glyph_info_get_lig_comp(&info[idx])
-                    != _hb_glyph_info_get_lig_comp(&info[idx - 1]) + 1
-            {
-                break;
-            }
-            iter.reject();
-        }
-
+        let buffer = &ctx.buffer;
         // Checking that matched glyph is actually a base glyph by GDEF is too strong; disabled
 
-        let iter_idx = iter.index();
-        let base_glyph = info[iter_idx].as_glyph();
+        let base_glyph = buffer.info[iter_idx].as_glyph();
         let Some(base_index) = self.base_coverage.get(base_glyph) else {
             ctx.buffer
                 .unsafe_to_concat_from_outbuffer(Some(iter_idx), Some(buffer.idx + 1));
@@ -433,24 +453,22 @@ impl Apply for MarkToBaseAdjustment<'_> {
 
 impl Apply for MarkToLigatureAdjustment<'_> {
     fn apply(&self, ctx: &mut hb_ot_apply_context_t) -> Option<()> {
-        let buffer = &ctx.buffer;
         let mark_glyph = ctx.buffer.cur(0).as_glyph();
         let mark_index = self.mark_coverage.get(mark_glyph)?;
 
         // Now we search backwards for a non-mark glyph
-        let mut iter = skipping_iterator_t::new(ctx, buffer.idx, 1, false);
-        iter.set_lookup_props(u32::from(lookup_flags::IGNORE_MARKS));
+        let iter_idx = match search_base(ctx, false).0 {
+            Ok(index) => index,
+            Err(unsafe_from) => {
+                ctx.buffer
+                    .unsafe_to_concat_from_outbuffer(Some(unsafe_from), Some(ctx.buffer.idx + 1));
+                return None;
+            }
+        };
 
-        let mut unsafe_from = 0;
-        if !iter.prev(Some(&mut unsafe_from)) {
-            ctx.buffer
-                .unsafe_to_concat_from_outbuffer(Some(unsafe_from), Some(ctx.buffer.idx + 1));
-            return None;
-        }
-
+        let buffer = &ctx.buffer;
         // Checking that matched glyph is actually a ligature by GDEF is too strong; disabled
 
-        let iter_idx = iter.index();
         let lig_glyph = buffer.info[iter_idx].as_glyph();
         let Some(lig_index) = self.ligature_coverage.get(lig_glyph) else {
             ctx.buffer
@@ -567,6 +585,7 @@ impl MarkArrayExt for MarkArray<'_> {
         let (mark_x, mark_y) = mark_anchor.get(ctx.face);
         let (base_x, base_y) = base_anchor.get(ctx.face);
 
+        ctx.buffer.count_work(ctx.buffer.idx + 1 - glyph_pos);
         ctx.buffer
             .unsafe_to_break(Some(glyph_pos), Some(ctx.buffer.idx + 1));
 
@@ -669,7 +688,7 @@ impl Apply for PositioningSubtable<'_> {
     }
 }
 
-fn reverse_cursive_minor_offset(
+pub(crate) fn reverse_cursive_minor_offset(
     pos: &mut [GlyphPosition],
     i: usize,
     direction: Direction,
@@ -772,9 +791,22 @@ pub mod GPOS {
 
         // Handle attachments
         if buffer.scratch_flags & HB_BUFFER_SCRATCH_FLAG_HAS_GPOS_ATTACHMENT != 0 {
+            let mut steps = 0;
+            for i in 0..len {
+                if buffer.pos[i].attach_type() & attach_type::MARK != 0 {
+                    steps += usize::from(buffer.pos[i].attach_chain().unsigned_abs());
+                }
+            }
+            buffer.count_work(steps);
             for i in 0..len {
                 propagate_attachment_offsets(&mut buffer.pos, len, i, direction);
             }
         }
     }
+}
+
+/// The chain of a glyph at `from` that is attached to the one at `to`.
+#[cfg(feature = "test-hooks")]
+pub(crate) fn attach_chain(from: usize, to: usize) -> Option<i16> {
+    Some((to as isize - from as isize) as i16)
 }

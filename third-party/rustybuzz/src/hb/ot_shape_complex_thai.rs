@@ -298,6 +298,7 @@ fn do_pua_shaping(face: &hb_font_t, buffer: &mut hb_buffer_t) {
             below_edge.action
         };
 
+        buffer.count_work(i - base);
         buffer.unsafe_to_break(Some(base), Some(i));
         if action == Action::RD {
             buffer.info[base].glyph_id = pua_shape(buffer.info[base].glyph_id, action, face);

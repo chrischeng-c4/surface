@@ -236,7 +236,9 @@ fn shape_fallback(
         || tables.svg.is_some();
     if !is_color_font {
         for glyph in &glyphs[glyph_start..] {
-            let has_vs16 = cluster_text(line, glyph.start, glyph.end).contains('\u{FE0F}');
+            let cluster = cluster_text(line, glyph.start, glyph.end);
+            crate::work::add(cluster.len() + missing.len());
+            let has_vs16 = cluster.contains('\u{FE0F}');
             if has_vs16 && !missing.contains(&glyph.start) {
                 missing.push(glyph.start);
             }
@@ -244,6 +246,65 @@ fn shape_fallback(
     }
 
     missing
+}
+
+pub(crate) fn replace_missing(
+    glyphs: &mut Vec<ShapeGlyph>,
+    glyph_start: usize,
+    mut fb_glyphs: Vec<ShapeGlyph>,
+    missing: &mut Vec<usize>,
+    fb_missing: &[usize],
+) {
+    let mut fb_i = 0;
+    while fb_i < fb_glyphs.len() {
+        let start = fb_glyphs[fb_i].start;
+        let end = fb_glyphs[fb_i].end;
+
+        // Skip clusters that are not missing, or where the fallback font is missing
+        crate::work::add(missing.len() + fb_missing.len());
+        if !missing.contains(&start) || fb_missing.contains(&start) {
+            fb_i += 1;
+            continue;
+        }
+
+        crate::work::add(missing.len());
+        missing.retain(|&at| at < start || at >= end);
+
+        // Find prior glyphs
+        let mut i = glyph_start;
+        while i < glyphs.len() {
+            if glyphs[i].start >= start && glyphs[i].end <= end {
+                break;
+            } else {
+                i += 1;
+            }
+        }
+
+        crate::work::add(i - glyph_start);
+
+        // Remove prior glyphs
+        while i < glyphs.len() {
+            if glyphs[i].start >= start && glyphs[i].end <= end {
+                crate::work::add(glyphs.len() - i);
+                let _glyph = glyphs.remove(i);
+                // log::trace!("Removed {},{} from {}", _glyph.start, _glyph.end, i);
+            } else {
+                break;
+            }
+        }
+
+        while fb_i < fb_glyphs.len() {
+            if fb_glyphs[fb_i].start >= start && fb_glyphs[fb_i].end <= end {
+                crate::work::add(fb_glyphs.len() + glyphs.len() - fb_i - i);
+                let fb_glyph = fb_glyphs.remove(fb_i);
+                // log::trace!("Insert {},{} from font {} at {}", fb_glyph.start, fb_glyph.end, font_i, i);
+                glyphs.insert(i, fb_glyph);
+                i += 1;
+            } else {
+                break;
+            }
+        }
+    }
 }
 
 fn shape_run(
@@ -327,59 +388,7 @@ fn shape_run(
             span_rtl,
         );
 
-        // Insert all matching glyphs
-        let mut fb_i = 0;
-        while fb_i < fb_glyphs.len() {
-            let start = fb_glyphs[fb_i].start;
-            let end = fb_glyphs[fb_i].end;
-
-            // Skip clusters that are not missing, or where the fallback font is missing
-            if !missing.contains(&start) || fb_missing.contains(&start) {
-                fb_i += 1;
-                continue;
-            }
-
-            let mut missing_i = 0;
-            while missing_i < missing.len() {
-                if missing[missing_i] >= start && missing[missing_i] < end {
-                    // println!("No longer missing {}", missing[missing_i]);
-                    missing.remove(missing_i);
-                } else {
-                    missing_i += 1;
-                }
-            }
-
-            // Find prior glyphs
-            let mut i = glyph_start;
-            while i < glyphs.len() {
-                if glyphs[i].start >= start && glyphs[i].end <= end {
-                    break;
-                } else {
-                    i += 1;
-                }
-            }
-
-            // Remove prior glyphs
-            while i < glyphs.len() {
-                if glyphs[i].start >= start && glyphs[i].end <= end {
-                    let _glyph = glyphs.remove(i);
-                    // log::trace!("Removed {},{} from {}", _glyph.start, _glyph.end, i);
-                } else {
-                    break;
-                }
-            }
-
-            while fb_i < fb_glyphs.len() {
-                if fb_glyphs[fb_i].start >= start && fb_glyphs[fb_i].end <= end {
-                    let fb_glyph = fb_glyphs.remove(fb_i);
-                    // log::trace!("Insert {},{} from font {} at {}", fb_glyph.start, fb_glyph.end, font_i, i);
-                    glyphs.insert(i, fb_glyph);
-                    i += 1;
-                } else {
-                    break;
-                }
-            }
-        }
+        replace_missing(glyphs, glyph_start, fb_glyphs, &mut missing, &fb_missing);
     }
 
     // Debug missing font fallbacks
@@ -1065,6 +1074,7 @@ impl ShapeLine {
         let original_classes = &para.info.original_classes;
 
         let mut levels = levels.clone();
+        crate::work::add(levels.len() + text.len());
         let line_classes = &original_classes[..];
         let line_levels = &mut levels[..];
 

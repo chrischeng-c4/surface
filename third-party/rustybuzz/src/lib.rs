@@ -15,6 +15,11 @@ extern crate alloc;
 
 mod hb;
 
+/// Parts of the shaper that the tests of Surface call. Not an API.
+#[cfg(feature = "test-hooks")]
+#[doc(hidden)]
+pub use hb::test_hooks;
+
 pub use ttf_parser;
 
 pub use hb::buffer::hb_glyph_info_t as GlyphInfo;

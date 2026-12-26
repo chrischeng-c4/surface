@@ -74,6 +74,7 @@ fn machine_kern(
 
     let horizontal = ctx.buffer.direction.is_horizontal();
 
+    let mut steps = 0;
     let mut i = 0;
     while i < ctx.buffer.len {
         if (ctx.buffer.info[i].mask & kern_mask) == 0 {
@@ -84,7 +85,9 @@ fn machine_kern(
         let mut iter = skipping_iterator_t::new(&ctx, i, 1, false);
 
         let mut unsafe_to = 0;
-        if !iter.next(Some(&mut unsafe_to)) {
+        let found = iter.next(Some(&mut unsafe_to));
+        steps += if found { iter.index() + 1 } else { unsafe_to } - i;
+        if !found {
             i += 1;
             continue;
         }
@@ -125,6 +128,7 @@ fn machine_kern(
 
         i = j;
     }
+    ctx.buffer.count_work(steps);
 }
 
 fn apply_simple_kerning(
