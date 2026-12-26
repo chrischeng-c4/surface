@@ -17,7 +17,7 @@ use std::{
     sync::Arc,
 };
 
-use glyphon::Buffer;
+use glyphon::{Buffer, TextArea, TextBounds};
 use surface::{
     CellCursorShape, CellFlags, CellGrid, CellGridPaint, CellMetrics, Color, FontFamily,
     TextMeasurer, TextStyle,
@@ -69,6 +69,31 @@ impl Segment {
     /// The color of glyphs that carry none of their own.
     pub(crate) fn color(&self) -> Option<Color> {
         self.color
+    }
+
+    /// Where and in which color the renderer draws the segment of a row whose
+    /// grid starts at `x` and whose top is `top`.
+    pub(crate) fn text_area(
+        &self,
+        x: f32,
+        top: f32,
+        cell_width: f32,
+        scale: f32,
+        bounds: TextBounds,
+    ) -> TextArea<'_> {
+        let color = self.color().map_or(
+            glyphon::Color::rgba(255, 255, 255, 255),
+            |Color(r, g, b, a)| glyphon::Color::rgba(r, g, b, a),
+        );
+        TextArea {
+            buffer: &self.buffer,
+            left: ((x + self.column as f32 * cell_width) * scale).round(),
+            top,
+            scale,
+            bounds,
+            default_color: color,
+            custom_glyphs: &[],
+        }
     }
 
     fn own(column: u32, buffer: Buffer) -> Self {
@@ -1857,11 +1882,8 @@ mod tests {
                         .iter()
                         .map(|glyph| {
                             let mut glyph = glyph.clone();
-                            glyph.color_opt = glyph.color_opt.or_else(|| {
-                                segment
-                                    .color()
-                                    .map(|Color(r, g, b, a)| glyphon::Color::rgba(r, g, b, a))
-                            });
+                            let area = segment.text_area(0., 0., 1., 1., TextBounds::default());
+                            glyph.color_opt = glyph.color_opt.or(Some(area.default_color));
                             format!("{glyph:?}")
                         })
                         .collect();
@@ -2280,5 +2302,109 @@ mod tests {
             let grid = one_row(cells, family.clone()).ligatures(next(2) == 0);
             before_and_now(&mut text, &mut pieces, &grid);
         }
+    }
+
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn the_renderer_draws_a_shared_piece_in_the_color_of_its_cells() {
+        let (mut text, family) = terminal_text();
+        let mut rows = Rows::default();
+        let red = Color::rgb(200, 0, 0);
+        let mut cells = wide_row("中 a");
+        cells[0].foreground = red;
+        let key = prepare(&mut rows, &mut text, &one_row(cells, family))[0].unwrap();
+        let area = rows.segments(key)[0].text_area(0., 0., 10., 1., TextBounds::default());
+        assert_eq!(area.default_color, glyphon::Color::rgba(200, 0, 0, 255));
+    }
+
+    /// A hit is only a hit when nothing that shapes the piece differs.
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn a_piece_is_compared_in_all_that_shapes_it() {
+        let (mut text, family) = terminal_text();
+        let grid = one_row(wide_row("中"), family);
+        let (style, cell) = metrics(&mut text, &grid);
+        let row = inks(&grid, 0);
+        let mut pieces = Pieces::default();
+        pieces.segment(&mut text, &style, cell.width, true, &row[..1], 0);
+        let content = &pieces.pieces.values().next().unwrap().content;
+        let set = text.font_set;
+        let flags = (true, false, false);
+        assert!(content.is(set, &style, flags, &row[..1]));
+
+        assert!(!content.is(set + 1, &style, flags, &row[..1]), "fonts");
+        for flags in [
+            (false, false, false),
+            (true, true, false),
+            (true, false, true),
+        ] {
+            assert!(!content.is(set, &style, flags, &row[..1]), "{flags:?}");
+        }
+        let changed = |change: fn(&mut TextStyle)| {
+            let mut style = style.clone();
+            change(&mut style);
+            content.is(set, &style, flags, &row[..1])
+        };
+        assert!(!changed(|s| s.family = FontFamily::Default), "family");
+        assert!(!changed(|s| s.font_size += 1.), "size");
+        assert!(!changed(|s| s.line_height = Some(99.)), "line height");
+        assert!(!changed(|s| s.weight = 700), "weight");
+        for (character, extra) in [('文', None), ('中', Some("\u{301}"))] {
+            let other = Cell::new(character, INK, Color::TRANSPARENT).flags(CellFlags::WIDE);
+            let other = match extra {
+                Some(extra) => other.with_extra(extra),
+                None => other,
+            };
+            let other = inks(&one_row(vec![other, Cell::EMPTY], FontFamily::Default), 0);
+            assert!(!content.is(set, &style, flags, &other[..1]), "{character}");
+        }
+    }
+
+    /// The rows of the screen stay, and nothing of them is shaped again, while
+    /// other rows fill a cache that is far over its limit.
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn a_visible_row_is_not_shaped_again_while_other_rows_fill_the_cache() {
+        let (mut text, family) = terminal_text();
+        let mut rows = Rows::with_limit(1);
+        let mut screen = |rows: &mut Rows, other: u32| {
+            let mut cells = wide_row("中 a 文      ");
+            let mut new = wide_row(&format!("字 {other:06}"));
+            new.resize(cells.len(), Cell::EMPTY);
+            cells.extend(new);
+            let columns = cells.len() as u32 / 2;
+            let grid = CellGrid::new(columns, 2, cells)
+                .unwrap()
+                .font_family(family.clone())
+                .font_size(20.);
+            prepare(rows, &mut text, &grid);
+        };
+        screen(&mut rows, 0);
+        let first = rows.shaped();
+        for other in 1..20 {
+            screen(&mut rows, other);
+        }
+        assert_eq!(rows.shaped() - first, 19, "only the other row");
+    }
+
+    /// The pieces of a row that goes are as old as the row's last frame, and
+    /// go before a row that was needed later.
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn the_pieces_of_an_old_row_go_before_a_newer_row() {
+        let (mut text, family) = terminal_text();
+        let mut rows = Rows::default();
+        let old = one_row(wide_row("中 a"), family.clone());
+        let new = one_row(wide_row("ab"), family.clone());
+        let blank = one_row(wide_row(" "), family);
+        let old = prepare(&mut rows, &mut text, &old)[0].unwrap();
+        let new = prepare(&mut rows, &mut text, &new)[0].unwrap();
+        prepare(&mut rows, &mut text, &blank);
+        // One byte more than the old row: its piece has to go too.
+        rows.limit = rows.held_bytes() - rows.rows[&old].bytes - 1;
+        prepare(&mut rows, &mut text, &blank);
+        assert!(!held(&rows, Some(old)));
+        assert_eq!(rows.pieces.pieces.len(), 0);
+        assert!(held(&rows, Some(new)), "the newer row stays");
     }
 }

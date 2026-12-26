@@ -1224,18 +1224,9 @@ impl Renderer {
             // Start rows and runs on physical pixels, like their backgrounds.
             let areas = keys.iter().flat_map(|(row, key)| {
                 let top = ((rect.y + *row as f32 * cell.height) * space.scale).round();
-                cached.segments(*key).iter().map(move |segment| TextArea {
-                    buffer: &segment.buffer,
-                    left: ((rect.x + segment.column as f32 * cell.width) * space.scale).round(),
-                    top,
-                    scale: space.scale,
-                    bounds: space.text_bounds(scissor, top),
-                    default_color: segment
-                        .color()
-                        .map_or(glyphon::Color::rgba(255, 255, 255, 255), |c| {
-                            glyphon::Color::rgba(c.0, c.1, c.2, c.3)
-                        }),
-                    custom_glyphs: &[],
+                cached.segments(*key).iter().map(move |segment| {
+                    let bounds = space.text_bounds(scissor, top);
+                    segment.text_area(rect.x, top, cell.width, space.scale, bounds)
                 })
             });
             self.text_renderers[index].prepare_with_upload(
