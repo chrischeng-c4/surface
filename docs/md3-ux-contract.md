@@ -49,6 +49,15 @@ critically damped (`damping_ratio = 1.0`, zero overshoot) in both schemes.
 | **Expressive & Standard** | Effects | Default | `1600.0` | `1.0` | Container fill/border color transitions, banner/snackbar opacity |
 | **Expressive & Standard** | Effects | Slow | `800.0` | `1.0` | Scrim fade, theme/surface cross-fade |
 
+The "Typical Use" column does not describe every canvas component. In both
+schemes the canvas tooltip and tab indicator use the Standard Fast Spatial
+spring. The command menu fades and widens from 80 percent with the Standard
+Fast Effects spring, when the app passes a `MenuPopupMotion`. Select popups and
+point menus do not animate. The canvas bottom sheet settles in 400 ms (opening)
+or 350 ms (closing) with emphasized easing, the side sheet in 275 ms, the
+navigation drawer in 256 ms and the carousel in 300 ms. The basic dialog fades
+with Standard Default Effects.
+
 ### Press & selection corner shape morphing
 
 Interactive Expressive controls morph their border radius when pressed or
@@ -61,6 +70,9 @@ selected using the Spatial Fast spring (`800 / 0.6`):
   (selected).
 - **Segmented Buttons, Button Groups & Split Buttons**: Connected inner corners
   morph toward `FULL` on selection and tighten to the pressed corner on press.
+  The canvas Baseline segmented button takes the 8 dp pressed corner on all
+  four corners of the pressed segment. This is a Surface choice; Compose keeps
+  the shape.
 - **Expressive List Rows & Menu Choice Rows**: Selected rows morph from default
   corners (`4dp`/`8dp`) toward rounded pill or `LARGE` (`16dp`) containers.
 
@@ -214,6 +226,12 @@ scale internal padding, header, or row metrics rather than a single outer height
 | 39 | Pickers | `date-pickers` | 40 (cell) | 36 | 32 | 32 | 32 | Calendar day cell clamps at 32×32dp (48×48dp touch target on coarse) |
 | 40 | Pickers | `time-pickers` | 56 (input) | 52 | 48 | 40 | 40 | Input hour/minute fields clamp at 40dp; clock dial diameter 256→224dp |
 
+On the canvas, density does not change card padding, carousel gap, rich tooltip
+padding, the circular progress diameter or side sheets (rows 19, 22, 23, 26 and
+36). A canvas app bar shrinks from 112 to 96 dp (medium), from 120 to 104 dp
+(large) and from 152 to 136 dp (large with a subtitle), so row 27 does not give
+its large minimum.
+
 ---
 
 ## Pillar 3: Interaction State Layers & Strict `:focus-visible`
@@ -249,6 +267,10 @@ All interactive controls share the exact state-layer opacities defined in
     assistive focus set it again and the ring shows at once. Text inputs (`TextField`, `Search`, `ScrollField` edit
     mode) always show their active focus indicator on pointer click because
     keyboard typing immediately follows.
+
+One canvas exception is planned (issue 648): the closed select shows a 3 dp
+Primary outline after keyboard or pointer focus, with no focus layer, as the
+canvas text field does.
 
 ---
 
@@ -489,7 +511,8 @@ rules above apply.
 **Mirrored symbols.** A directional `MaterialSymbol` mirrors in right-to-left,
 whether the component draws it or the caller passes it. A custom SVG is the
 app's job. The icon markup of a listed symbol has the class `sm-icon--mirror`,
-and one rule in `base.css` flips it. The list starts from the symbols, of the 109 in
+and one rule in `base.css` flips it. `MaterialSymbol::mirrors_in_rtl` says which
+symbols are listed. The list starts from the symbols, of the 109 in
 the token crate, that Google marks `matchTextDirection` in
 [Flutter's icon list](https://github.com/flutter/flutter/blob/493b58a7f990b9f69491a0116208c713946ece77/packages/flutter/lib/src/material/icons.dart).
 

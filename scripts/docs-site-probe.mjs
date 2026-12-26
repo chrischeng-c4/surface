@@ -110,6 +110,717 @@ const check = (name, ok, detail = "") => {
 
 let cdp;
 
+// icon-buttons: issue 610.
+async function iconButtonsPage({ size, open, errors, check, until, js, click, press, shot, code, send, call, sleep, noScroll }) {
+  for (const width of [1280, 390]) {
+    await size(width);
+    await open("components/icon-buttons.html");
+    errors.length = 0;
+    const at = `icon button at ${width}`;
+    const ready = () => until(`document.querySelector('[data-gpu]').dataset.gpu === 'ready'`);
+    const noScroll = () => js(`document.documentElement.scrollWidth <= document.documentElement.clientWidth`);
+    check(`${at}: WebGPU preview starts`, await ready());
+    const view = () => js(`(() => { const host = document.querySelector('#html-preview'); const b = host.querySelector('.sm-icon-button'); const s = getComputedStyle(b); return [b.outerHTML, s.backgroundColor, s.color, s.borderRadius, s.borderColor, b.getBoundingClientRect().width, b.getBoundingClientRect().height, getComputedStyle(host).backgroundColor].join(); })()`);
+    const facts = () => js(`document.querySelector('#facts').textContent`);
+    const change = async (control, value, canvasChanges, codeChanges = true) => {
+      const [a, c, t] = [await view(), await shot("#gpu-canvas"), await code()];
+      await click(`[data-control="${control}"][data-value="${value}"]`);
+      await sleep(600);
+      check(`${at}: ${control} ${value} changes the HTML version`, (await view()) !== a);
+      check(`${at}: ${control} ${value} ${canvasChanges ? "changes" : "keeps"} the canvas`, ((await shot("#gpu-canvas")) !== c) === canvasChanges);
+      if (codeChanges) check(`${at}: ${control} ${value} changes the code`, await until(`[document.querySelector('#code-html').textContent, document.querySelector('#code-canvas').textContent].join('\\n') !== ${JSON.stringify(t)}`, 5000));
+      check(`${at}: ${control} ${value} is marked`, (await js(`document.querySelector('[data-control="${control}"][data-value="${value}"]').getAttribute('aria-pressed')`)) === "true");
+    };
+
+    // An off Standard toggle draws as a command does.
+    await change("type", "toggle-off", false);
+    await change("type", "command", false);
+    const small = await facts();
+    for (const [control, value] of [
+      ["appearance", "filled"],
+      ["appearance", "tonal"],
+      ["appearance", "outlined"],
+      ["type", "toggle-on"],
+      ["type", "toggle-off"],
+      ["size", "extra-small"],
+      ["size", "medium"],
+      ["size", "large"],
+    ]) await change(control, value, true);
+    check(`${at}: the facts follow Size`, (await facts()) !== small, await facts());
+    await change("density", "-3", true);
+    check(`${at}: the facts give 84 dp for Large at density -3`, /\b84\b/.test(await facts()), await facts());
+    check(`${at}: the HTML button is 84 px high`, (await js(`document.querySelector('#html-preview button').getBoundingClientRect().height`)) === 84);
+    check(`${at}: the current size row is marked`, (await js(`document.querySelector('table[data-sizes] tr.cur').textContent`)).startsWith("Large (current)"));
+    await change("theme", "dark", true);
+    await change("disabled", "on", true);
+    check(`${at}: no horizontal scroll with all controls set`, await noScroll());
+
+    // The HTML version.
+    await open("components/icon-buttons.html");
+    await ready();
+    const button = "#html-preview button";
+    const state = () => js(`(() => { const b = document.querySelector('${button}'); const slots = [...b.querySelectorAll('.sm-icon-button__icon-slot')].map((s) => !s.hidden); return [b.getAttribute('aria-pressed'), ...slots].join(); })()`);
+    await click(button);
+    check(`${at}: a click leaves the HTML command button no toggle`, (await state()) === "", await state());
+    await click('[data-control="type"][data-value="toggle-off"]');
+    await sleep(300);
+    check(`${at}: the HTML toggle starts off`, (await state()) === "false,true,false", await state());
+    await click(button);
+    check(`${at}: a click turns the HTML toggle on`, (await state()) === "true,false,true", await state());
+    await js(`document.querySelector('${button}').focus(); true`);
+    await press(" ", "Space", 32, " ");
+    check(`${at}: Space turns the HTML toggle off`, (await state()) === "false,true,false", await state());
+    await press("Enter", "Enter", 13, "\r");
+    check(`${at}: Enter turns the HTML toggle on`, (await state()) === "true,false,true", await state());
+    await click('[data-control="appearance"][data-value="filled"]');
+    await sleep(300);
+    check(`${at}: a control change puts the HTML toggle back`, (await state()) === "false,true,false", await state());
+    await click('[data-control="disabled"][data-value="on"]');
+    await sleep(300);
+    await click(button);
+    check(`${at}: a disabled HTML toggle ignores a click`, (await state()) === "false,true,false", await state());
+
+    // The canvas. The live button is its first part, 16 px from its top.
+    await open("components/icon-buttons.html");
+    await ready();
+    await click('[data-control="type"][data-value="toggle-off"]');
+    await sleep(600);
+    const tap = async () => {
+      const point = await js(`(() => { const c = document.querySelector('#gpu-canvas'); c.scrollIntoView({block:'center'}); const r = c.getBoundingClientRect(); return [r.x + r.width / 2, r.y + 40]; })()`);
+      for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: point[0], y: point[1], button: "left", clickCount: 1 });
+      await sleep(700);
+    };
+    const off = await shot("#gpu-canvas");
+    await tap();
+    const on = await shot("#gpu-canvas");
+    check(`${at}: a click turns the canvas toggle on`, on !== off);
+    await tap();
+    check(`${at}: a second click turns the canvas toggle off`, (await shot("#gpu-canvas")) === off);
+    await tap();
+    await click('[data-control="theme"][data-value="dark"]');
+    await sleep(600);
+    await click('[data-control="theme"][data-value="light"]');
+    await sleep(600);
+    check(`${at}: the canvas keeps the choice over a theme change`, (await shot("#gpu-canvas")) === on);
+
+    await js(`document.querySelector('${button}').focus(); true`);
+    let onCanvas = false;
+    for (let i = 0; i < 4 && !onCanvas; i += 1) {
+      await press("Tab", "Tab", 9);
+      onCanvas = await js(`document.querySelector('#gpu-pane').contains(document.activeElement)`);
+    }
+    await sleep(600);
+    const focused = await shot("#gpu-canvas");
+    await press(" ", "Space", 32, " ");
+    await sleep(600);
+    const spaced = await shot("#gpu-canvas");
+    check(`${at}: Tab reaches the canvas button and Space toggles it`, onCanvas && spaced !== focused);
+    await press("Enter", "Enter", 13, "\r");
+    await sleep(600);
+    check(`${at}: Enter toggles the canvas button back`, (await shot("#gpu-canvas")) === focused);
+    await click('[data-control="disabled"][data-value="on"]');
+    await sleep(600);
+    const disabled = await shot("#gpu-canvas");
+    await tap();
+    check(`${at}: a disabled canvas button ignores a click`, (await shot("#gpu-canvas")) === disabled);
+
+    // The state cards.
+    await open("components/icon-buttons.html");
+    await ready();
+    check(`${at}: five state cards`, (await js(`document.querySelectorAll('.stc').length`)) === 5);
+    check(`${at}: the state cards are out of the Tab order`, await js(`[...document.querySelectorAll('.stc button')].every((b) => b.tabIndex === -1)`));
+    const cards = () => js(`[...document.querySelectorAll('.stc button')].map((b) => [b.getAttribute('aria-pressed'), b.disabled].join()).join(' ')`);
+    check(`${at}: the cards show the five states`, (await cards()) === ",false false,false true,false ,true true,true", await cards());
+    await click('[data-control="appearance"][data-value="tonal"]');
+    await click('[data-control="size"][data-value="medium"]');
+    await sleep(300);
+    check(`${at}: the cards follow Appearance and Size`, (await js(`document.querySelectorAll('.stc .sm-icon-button--tonal.sm-icon-button--medium').length`)) === 5);
+    check(`${at}: no horizontal scroll`, await noScroll());
+    check(`${at}: no script error`, errors.length === 0, errors.join("; "));
+  }
+}
+
+// radio-button: issue 610.
+async function radioButtonPage({ size, open, errors, check, until, js, click, press, shot, code, send, call, sleep, noScroll }) {
+  // Radio button page: real mouse and keys on both versions.
+  for (const width of [1280, 390]) {
+    await size(width);
+    await open("components/radio-button.html");
+    errors.length = 0;
+    const ready = () => until(`document.querySelector('[data-gpu]').dataset.gpu === 'ready'`);
+    check(`radio button at ${width}: WebGPU preview starts`, await ready());
+    const view = () => js(`(() => { const host = document.querySelector('#html-preview'); const root = host.querySelector('.sm-radio-group'); const q = (s) => getComputedStyle(host.querySelector(s)); return [root.outerHTML, q('.sm-radio__circle').borderColor, q('.sm-radio__label').color, q('.sm-radio__row').height, root.getBoundingClientRect().height, getComputedStyle(host).backgroundColor].join(); })()`);
+    // The canvas draws 48 dp radio art at every density, so Density keeps it.
+    for (const [control, value, canvasChanges] of [
+      ["value", "express", true],
+      ["value", "none", true],
+      ["orientation", "horizontal", true],
+      ["option", "on", true],
+      // Before Error: the error text replaces the supporting text.
+      ["supporting", "on", false],
+      ["error", "on", false],
+      ["density", "-3", false],
+      ["theme", "dark", true],
+      ["disabled", "on", true],
+    ]) {
+      const [a, c, t] = [await view(), await shot("#gpu-canvas"), await code()];
+      await click(`[data-control="${control}"][data-value="${value}"]`);
+      await sleep(500);
+      check(`radio button at ${width}: ${control} ${value} changes the HTML version`, (await view()) !== a);
+      check(`radio button at ${width}: ${control} ${value} ${canvasChanges ? "changes" : "keeps"} the canvas`, ((await shot("#gpu-canvas")) !== c) === canvasChanges);
+      check(`radio button at ${width}: ${control} ${value} changes the code`, await until(`[document.querySelector('#code-html').textContent, document.querySelector('#code-canvas').textContent].join('\\n') !== ${JSON.stringify(t)}`, 5000));
+    }
+    check(`radio button at ${width}: the facts follow the controls`, (await js(`document.querySelector('#facts').textContent`)).includes("Ring 20 dp, row 28 dp at density -3."), await js(`document.querySelector('#facts').textContent`));
+    check(`radio button at ${width}: no horizontal scroll with all controls on`, await noScroll());
+
+    await open("components/radio-button.html");
+    await ready();
+    await sleep(500);
+    const picked = () => js(`document.querySelector('#html-preview input:checked')?.value ?? 'none'`);
+    await click("#html-preview #delivery-express");
+    check(`radio button at ${width}: a click checks an HTML radio`, (await picked()) === "express", await picked());
+    await click('#html-preview label[for="delivery-pickup"]');
+    check(`radio button at ${width}: a click on the label checks it`, (await picked()) === "pickup", await picked());
+    await press("ArrowDown", "ArrowDown", 40);
+    check(`radio button at ${width}: an arrow key wraps and checks`, (await picked()) === "standard", await picked());
+    await press("ArrowUp", "ArrowUp", 38);
+    check(`radio button at ${width}: ArrowUp goes back`, (await picked()) === "pickup", await picked());
+    await click('[data-control="theme"][data-value="dark"]');
+    await sleep(400);
+    check(`radio button at ${width}: a control puts the HTML version back to Selected`, (await picked()) === "standard", await picked());
+    await click('[data-control="value"][data-value="none"]');
+    await sleep(400);
+    await js(`document.querySelector('#html-preview input').focus(); true`);
+    await press(" ", "Space", 32, " ");
+    check(`radio button at ${width}: Space checks an HTML radio of an empty group`, (await picked()) === "standard", await picked());
+
+    await open("components/radio-button.html");
+    await ready();
+    await sleep(500);
+    // The canvas radios are in the accessibility elements of the web host; the
+    // first three are the live group.
+    const canvas = () => js(`[...document.querySelectorAll('[role="radio"]')].filter((r) => !r.closest('#html-preview, .statesrow')).slice(0, 3).map((r) => r.getAttribute('aria-checked')).join()`);
+    check(`radio button at ${width}: the canvas starts with Standard`, (await canvas()) === "true,false,false", await canvas());
+    // Those elements have no place, so the mouse goes down the middle of the
+    // live group until the wanted radio is checked.
+    const clickDown = async (wanted) => {
+      const [x, top, height] = await js(`(() => { const c = document.querySelector('#gpu-canvas'); c.scrollIntoView({block:'center'}); const r = c.getBoundingClientRect(); return [r.x + r.width / 2, r.y, r.height]; })()`);
+      for (let y = 16; y < Math.min(height, 220); y += 16) {
+        for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x, y: top + y, button: "left", clickCount: 1 });
+        await sleep(200);
+        if ((await canvas()) === wanted) return true;
+      }
+      return false;
+    };
+    const start = await shot("#gpu-canvas");
+    check(`radio button at ${width}: a click checks a canvas radio`, await clickDown("false,true,false"), await canvas());
+    check(`radio button at ${width}: the canvas draws the new choice`, (await shot("#gpu-canvas")) !== start);
+    await click('[data-control="theme"][data-value="dark"]');
+    await sleep(600);
+    check(`radio button at ${width}: the canvas keeps the choice`, (await canvas()) === "false,true,false", await canvas());
+    let onCanvas = false;
+    for (let i = 0; i < 5 && !onCanvas; i += 1) {
+      await press("Tab", "Tab", 9);
+      onCanvas = await js(`document.querySelector('#gpu-pane').contains(document.activeElement)`);
+    }
+    await sleep(600);
+    await press("ArrowDown", "ArrowDown", 40);
+    await sleep(600);
+    check(`radio button at ${width}: Tab reaches the canvas group and an arrow checks the next`, onCanvas && (await canvas()) === "false,false,true", await canvas());
+    await click('[data-control="value"][data-value="none"]');
+    await sleep(600);
+    check(`radio button at ${width}: Selected None clears the canvas choice`, (await canvas()) === "false,false,false", await canvas());
+    await click('[data-control="disabled"][data-value="on"]');
+    await sleep(600);
+    check(`radio button at ${width}: a disabled canvas group ignores clicks`, !(await clickDown("false,true,false")) && (await canvas()) === "false,false,false", await canvas());
+
+    check(`radio button at ${width}: five state cards`, (await js(`document.querySelectorAll('.stc').length`)) === 5);
+    check(`radio button at ${width}: the state cards are out of the Tab order`, await js(`[...document.querySelectorAll('.stc input')].every((i) => i.tabIndex === -1)`));
+    const cards = () => js(`[...document.querySelectorAll('.stc')].map((c) => [...c.querySelectorAll('input')].map((i) => Number(i.checked)).join('')).join()`);
+    check(`radio button at ${width}: each card keeps its own checked radio`, /^100,000,100,100,(100|000)$/.test(await cards()), await cards());
+    check(`radio button at ${width}: the cards have their own IDs`, await js(`(() => { const ids = [...document.querySelectorAll('[id]')].map((e) => e.id); return ids.length === new Set(ids).size; })()`));
+    check(`radio button at ${width}: no script error`, errors.length === 0, errors.join("; "));
+  }
+}
+
+// select: issue 610.
+async function selectPage({ size, open, errors, check, until, js, click, press, shot, code, send, call, sleep, noScroll }) {
+  const canvasNodes = (role) => `[...document.querySelectorAll('[role="${role}"]')].filter((n) => !n.closest('#html-preview, .statesrow'))`;
+  // Select page: real mouse and keys on both versions.
+  for (const width of [1280, 390]) {
+    await size(width);
+    await open("components/select.html");
+    errors.length = 0;
+    const ready = () => until(`document.querySelector('[data-gpu]').dataset.gpu === 'ready'`);
+    check(`select at ${width}: WebGPU preview starts`, await ready());
+    // The canvas has no DOM; its accessibility mirror gives the state.
+    const field = () => js(`(() => { const e = ${canvasNodes("combobox")}[0]; return e ? [e.textContent, e.getAttribute('aria-expanded')].join('|') : 'none'; })()`);
+    const lists = () => js(`${canvasNodes("listbox")}.length`);
+    const value = () => js(`document.querySelector('#html-preview select').value`);
+    const view = () => js(`(() => { const host = document.querySelector('#html-preview'); const root = host.querySelector('.sm-select'); const q = (s) => getComputedStyle(host.querySelector(s)); return [root.outerHTML, q('.sm-select__face').backgroundColor, root.getBoundingClientRect().height, getComputedStyle(host).backgroundColor].join(); })()`);
+    // The Disabled option control shows on the canvas only in the open popup.
+    for (const [control, choice, canvasChanges] of [
+      ["appearance", "filled", true],
+      ["value", "weekly", true],
+      ["supporting", "supporting-text", true],
+      ["supporting", "error", true],
+      ["option", "on", false],
+      ["icon", "on", false],
+      ["density", "-3", true],
+      ["theme", "dark", true],
+      ["disabled", "on", true],
+    ]) {
+      const [a, c, t] = [await view(), await shot("#gpu-canvas"), await code()];
+      await click(`[data-control="${control}"][data-value="${choice}"]`);
+      await sleep(500);
+      check(`select at ${width}: ${control} ${choice} changes the HTML version`, (await view()) !== a);
+      check(`select at ${width}: ${control} ${choice} ${canvasChanges ? "changes" : "keeps"} the canvas`, ((await shot("#gpu-canvas")) !== c) === canvasChanges);
+      check(`select at ${width}: ${control} ${choice} changes the code`, await until(`[document.querySelector('#code-html').textContent, document.querySelector('#code-canvas').textContent].join('\\n') !== ${JSON.stringify(t)}`, 5000));
+    }
+    check(`select at ${width}: the facts follow the density`, (await js(`document.querySelector('#facts').textContent`)).includes("density -3"), await js(`document.querySelector('#facts').textContent`));
+    check(`select at ${width}: no horizontal scroll with all controls on`, await js(`document.documentElement.scrollWidth <= document.documentElement.clientWidth`));
+
+    // The HTML version: a native select.
+    await open("components/select.html");
+    await ready();
+    await sleep(500);
+    check(`select at ${width}: the HTML field starts with no value`, (await value()) === "");
+    await click("#html-preview select");
+    check(`select at ${width}: a click focuses the HTML select`, await js(`document.activeElement === document.querySelector('#html-preview select')`));
+    await press("Escape", "Escape", 27);
+    await js(`document.querySelector('#html-preview select').focus(); true`);
+    await press("w", "KeyW", 87, "w");
+    await sleep(100);
+    check(`select at ${width}: typing picks Weekly in the HTML select`, (await value()) === "weekly", await value());
+    // The type-ahead of the browser starts again after a pause.
+    await sleep(1200);
+    await press("m", "KeyM", 77, "m");
+    check(`select at ${width}: typing picks Monthly in the HTML select`, (await value()) === "monthly", await value());
+
+    // The canvas version. The live field is the topmost thing that takes input.
+    const at = (dy) => js(`(() => { const c = document.querySelector('#gpu-canvas'); c.scrollIntoView({block:'center'}); const r = c.getBoundingClientRect(); return [r.x + r.width / 2, r.y + ${dy}]; })()`);
+    const tap = async (dy) => {
+      const [x, y] = await at(dy);
+      for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+      await sleep(500);
+    };
+    check(`select at ${width}: the canvas field starts closed with no value`, (await field()) === "|false" && (await lists()) === 0, await field());
+    let top = 0;
+    for (let dy = 8; dy < 240 && !top; dy += 12) {
+      await tap(dy);
+      if ((await lists()) === 1) top = dy;
+    }
+    check(`select at ${width}: a click opens the canvas popup`, top > 0 && (await field()).endsWith("|true"), await field());
+    check(`select at ${width}: the popup has three options`, (await js(`${canvasNodes("option")}.length`)) === 3);
+    await press("Escape", "Escape", 27);
+    await sleep(500);
+    check(`select at ${width}: Escape closes the canvas popup`, (await lists()) === 0);
+    // The first hit is at most 12 px below the top of the field, which is 56
+    // high. The options are 48 high, after a gap and 8 of padding.
+    await tap(top);
+    await tap(top + 86 + 2 * 48);
+    check(`select at ${width}: a click picks Monthly on the canvas`, (await lists()) === 0 && (await field()) === "Monthly|false", await field());
+    for (const [control, choice] of [["appearance", "filled"], ["density", "-3"], ["theme", "dark"]]) {
+      await click(`[data-control="${control}"][data-value="${choice}"]`);
+      await sleep(500);
+      check(`select at ${width}: the canvas keeps the choice after ${control}`, (await field()) === "Monthly|false", await field());
+    }
+    await click('[data-control="value"][data-value="weekly"]');
+    await sleep(500);
+    check(`select at ${width}: the Value control sets the canvas field`, (await field()) === "Weekly|false", await field());
+
+    // Keys on the canvas.
+    await open("components/select.html");
+    await ready();
+    await sleep(500);
+    await js(`document.querySelector('#html-preview select').focus(); true`);
+    let onCanvas = false;
+    for (let i = 0; i < 4 && !onCanvas; i += 1) {
+      await press("Tab", "Tab", 9);
+      onCanvas = await js(`document.querySelector('#gpu-pane').contains(document.activeElement)`);
+    }
+    check(`select at ${width}: Tab reaches the canvas field`, onCanvas);
+    await press("ArrowDown", "ArrowDown", 40);
+    await sleep(500);
+    check(`select at ${width}: ArrowDown opens the canvas popup`, (await lists()) === 1);
+    await press("End", "End", 35);
+    await press("Enter", "Enter", 13, "\r");
+    await sleep(500);
+    check(`select at ${width}: End and Enter pick Monthly on the canvas`, (await lists()) === 0 && (await field()) === "Monthly|false", await field());
+    await press("Enter", "Enter", 13, "\r");
+    await sleep(500);
+    check(`select at ${width}: Enter opens it again with the focus back on the field`, (await lists()) === 1);
+    await press("Escape", "Escape", 27);
+    await sleep(500);
+
+    await click('[data-control="disabled"][data-value="on"]');
+    await sleep(500);
+    await tap(top);
+    check(`select at ${width}: a disabled canvas field ignores a click`, (await lists()) === 0);
+    check(`select at ${width}: the HTML select is disabled`, await js(`document.querySelector('#html-preview select').disabled`));
+
+    check(`select at ${width}: four state cards`, (await js(`document.querySelectorAll('.stc').length`)) === 4);
+    check(`select at ${width}: the state cards are out of the Tab order`, await js(`[...document.querySelectorAll('.stc select')].every((s) => s.tabIndex === -1)`));
+    const cards = () => js(`[...document.querySelectorAll('.stc select')].map((s) => [s.value, s.getAttribute('aria-invalid') !== null, s.disabled].join()).join(' ')`);
+    check(`select at ${width}: the cards show the four states`, (await cards()) === ",false,false weekly,false,false ,true,false ,false,true", await cards());
+    await click('[data-control="appearance"][data-value="filled"]');
+    await sleep(300);
+    check(`select at ${width}: the cards follow Appearance`, (await js(`document.querySelectorAll('.stc .sm-select--filled').length`)) === 4);
+    check(`select at ${width}: no script error`, errors.length === 0, errors.join("; "));
+  }
+}
+
+// lists: issue 610.
+async function listsPage({ size, open, errors, check, until, js, click, press, shot, code, send, call, sleep, noScroll }) {
+  // List page: real mouse and keys on both versions.
+  for (const width of [1280, 390]) {
+    await size(width);
+    await open("components/lists.html");
+    errors.length = 0;
+    const ready = () => until(`document.querySelector('[data-gpu]').dataset.gpu === 'ready'`);
+    check(`lists at ${width}: WebGPU preview starts`, await ready());
+    const view = () => js(`(() => { const host = document.querySelector('#html-preview'); const root = host.querySelector('.sm-list'); const row = root.querySelector('.sm-list__item'); return [root.outerHTML, getComputedStyle(root).rowGap, row.getBoundingClientRect().height, getComputedStyle(row).backgroundColor, getComputedStyle(host).backgroundColor].join(); })()`);
+    const both = () => js(`[document.querySelector('#code-html').textContent, document.querySelector('#code-canvas').textContent].join('\\n')`);
+    const noScroll = () => js(`document.documentElement.scrollWidth <= document.documentElement.clientWidth`);
+    // Action and Passive rows look the same on the canvas at rest, so Mode goes
+    // to Multi select, which draws checkboxes.
+    for (const [control, value] of [
+      ["style", "segmented"],
+      ["mode", "multi-select"],
+      ["lines", "two"],
+      ["lines", "three"],
+      ["icons", "on"],
+      ["disabled", "on"],
+      ["density", "-3"],
+      ["theme", "dark"],
+    ]) {
+      const [a, c, t] = [await view(), await shot("#gpu-canvas"), await both()];
+      await click(`[data-control="${control}"][data-value="${value}"]`);
+      await sleep(600);
+      check(`lists at ${width}: ${control} ${value} changes the HTML version`, (await view()) !== a);
+      check(`lists at ${width}: ${control} ${value} changes the canvas`, (await shot("#gpu-canvas")) !== c);
+      check(`lists at ${width}: ${control} ${value} changes the code`, await until(`[document.querySelector('#code-html').textContent, document.querySelector('#code-canvas').textContent].join('\\n') !== ${JSON.stringify(t)}`, 5000));
+    }
+    const facts = () => js(`document.querySelector('#facts').textContent`);
+    check(`lists at ${width}: the facts follow the controls`, (await facts()).includes("76 dp"), await facts());
+    check(`lists at ${width}: the code of Multi select calls its builder`, (await code()).includes("multi_select_list("));
+    check(`lists at ${width}: no horizontal scroll with all controls on`, await noScroll());
+    check(`lists at ${width}: four state cards`, (await js(`document.querySelectorAll('.stc').length`)) === 4);
+    check(`lists at ${width}: the state cards are out of the Tab order`, await js(`[...document.querySelectorAll('.stc button, .stc [tabindex]')].every((e) => e.tabIndex === -1)`));
+    check(`lists at ${width}: the cards follow Style, Lines and Icons`, await js(`[...document.querySelectorAll('.stc')].every((c) => c.querySelector('.sm-list--segmented') && c.querySelectorAll('.sm-list__item--three-line').length === 3 && c.querySelectorAll('svg').length === 3)`));
+    check(`lists at ${width}: a leading icon is 24 px`, await js(`[...document.querySelectorAll('#html-preview .sm-list__leading svg')].every((s) => s.getBoundingClientRect().width === 24 && s.getBoundingClientRect().height === 24)`));
+
+    // The HTML version: rows with an action.
+    await open("components/lists.html");
+    await ready();
+    await click('[data-control="mode"][data-value="action"]');
+    await sleep(300);
+    check(`lists at ${width}: the whole row is the target of its action`, await js(`(() => { const li = document.querySelector('#html-preview #messages'); li.scrollIntoView({block:'center'}); const r = li.getBoundingClientRect(); return document.elementFromPoint(r.right - 4, r.y + r.height / 2) === li.querySelector('button'); })()`));
+    const active = () => js(`document.activeElement.closest('#html-preview .sm-list__item')?.id ?? ''`);
+    await js(`document.querySelector('#html-preview #profile button').focus(); true`);
+    await press("ArrowDown", "ArrowDown", 40);
+    check(`lists at ${width}: an arrow key moves to the next HTML action row`, (await active()) === "messages", await active());
+
+    // The HTML version: selection.
+    const selected = () => js(`[...document.querySelectorAll('#html-preview [role="option"][aria-selected="true"]')].map((o) => o.id).join()`);
+    await click('[data-control="mode"][data-value="single-select"]');
+    await sleep(300);
+    check(`lists at ${width}: Single select starts with Profile`, (await selected()) === "profile", await selected());
+    await click("#html-preview #messages");
+    check(`lists at ${width}: a click selects one HTML row`, (await selected()) === "messages", await selected());
+    await press("ArrowDown", "ArrowDown", 40);
+    check(`lists at ${width}: an arrow key only moves in the HTML list`, (await selected()) === "messages" && (await active()) === "preferences", await selected());
+    await press("Enter", "Enter", 13, "\r");
+    check(`lists at ${width}: Enter selects the HTML row`, (await selected()) === "preferences", await selected());
+    await press("Home", "Home", 36);
+    await press(" ", "Space", 32, " ");
+    check(`lists at ${width}: Home and Space select the first HTML row`, (await selected()) === "profile", await selected());
+    await click('[data-control="mode"][data-value="multi-select"]');
+    await sleep(300);
+    await click("#html-preview #preferences");
+    check(`lists at ${width}: a click adds an HTML row in Multi select`, (await selected()) === "profile,messages,preferences", await selected());
+    await press(" ", "Space", 32, " ");
+    check(`lists at ${width}: Space removes it again`, (await selected()) === "profile,messages", await selected());
+    await click('[data-control="disabled"][data-value="on"]');
+    await sleep(300);
+    await click("#html-preview #preferences");
+    check(`lists at ${width}: a disabled HTML row ignores a click`, !(await selected()).includes("preferences"), await selected());
+
+    // The canvas: the live list is first, 16 px from the top, rows of 56.
+    await open("components/lists.html");
+    await ready();
+    await click('[data-control="mode"][data-value="single-select"]');
+    await sleep(600);
+    // The accessibility elements of the web host; the live list comes first.
+    const rows = () => js(`[...document.querySelectorAll('[role="option"]')].filter((o) => !o.closest('#html-preview, .statesrow')).map((o) => o.getAttribute('aria-selected')).slice(0, 3).join()`);
+    const tap = async (row) => {
+      const at = await js(`(() => { const c = document.querySelector('#gpu-canvas'); c.scrollIntoView({block:'center'}); const r = c.getBoundingClientRect(); return [r.x + r.width / 2, r.y + 16 + 56 * ${row} + 28]; })()`);
+      for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: at[0], y: at[1], button: "left", clickCount: 1 });
+      await sleep(600);
+    };
+    check(`lists at ${width}: the canvas starts with Profile`, (await rows()) === "true,false,false", await rows());
+    const first = await shot("#gpu-canvas");
+    await tap(1);
+    check(`lists at ${width}: a click selects a canvas row`, (await rows()) === "false,true,false" && (await shot("#gpu-canvas")) !== first, await rows());
+    await click('[data-control="theme"][data-value="dark"]');
+    await sleep(600);
+    check(`lists at ${width}: the canvas keeps the choice after a control change`, (await rows()) === "false,true,false", await rows());
+    await js(`document.querySelector('[data-control="theme"][data-value="dark"]').focus(); true`);
+    let onCanvas = false;
+    for (let i = 0; i < 5 && !onCanvas; i += 1) {
+      await press("Tab", "Tab", 9);
+      onCanvas = await js(`document.querySelector('#gpu-pane').contains(document.activeElement)`);
+    }
+    await sleep(600);
+    await press("ArrowDown", "ArrowDown", 40);
+    await sleep(500);
+    check(`lists at ${width}: an arrow key only moves on the canvas`, onCanvas && (await rows()) === "false,true,false", await rows());
+    await press("Enter", "Enter", 13, "\r");
+    await sleep(500);
+    check(`lists at ${width}: Enter selects the canvas row`, (await rows()).split(",").filter((s) => s === "true").length === 1 && (await rows()) !== "false,true,false", await rows());
+    await click('[data-control="mode"][data-value="multi-select"]');
+    await sleep(600);
+    check(`lists at ${width}: a change of Mode resets the canvas choice`, (await rows()) === "true,true,false", await rows());
+    await tap(2);
+    check(`lists at ${width}: a click adds a canvas row in Multi select`, (await rows()) === "true,true,true", await rows());
+    await click('[data-control="disabled"][data-value="on"]');
+    await click('[data-control="mode"][data-value="single-select"]');
+    await sleep(600);
+    await tap(2);
+    check(`lists at ${width}: a disabled canvas row ignores a click`, (await rows()) === "true,false,false", await rows());
+    // A row that the reader turned off stays off, as one turned on stays on.
+    await open("components/lists.html");
+    await click('[data-control="mode"][data-value="multi-select"]');
+    const marks = () => js(`[...document.querySelectorAll('#html-preview [role="option"]')].map((o) => o.getAttribute('aria-selected')).join()`);
+    await click('#html-preview [role="option"]');
+    await click('[data-control="lines"][data-value="two"]');
+    await sleep(300);
+    check(`lists at ${width}: a row that the reader deselected stays off after a change`, (await marks()) === "false,true,false", await marks());
+    await click('#html-preview [role="option"]');
+    await click('[data-control="lines"][data-value="three"]');
+    await sleep(300);
+    check(`lists at ${width}: a row that the reader selected again stays on`, (await marks()) === "true,true,false", await marks());
+    check(`lists at ${width}: no script error`, errors.length === 0, errors.join("; "));
+  }
+}
+
+// cards: issue 610.
+async function cardsPage({ size, open, errors, check, until, js, click, press, shot, code, send, call, sleep, noScroll }) {
+  // Card page: real mouse and keys on both versions.
+  for (const width of [1280, 390]) {
+    await size(width);
+    await open("components/cards.html");
+    errors.length = 0;
+    const ready = () => until(`document.querySelector('[data-gpu]').dataset.gpu === 'ready'`);
+    check(`cards at ${width}: WebGPU preview starts`, await ready());
+    const view = () => js(`(() => { const host = document.querySelector('#html-preview'); const root = host.querySelector('.sm-card'); const s = getComputedStyle(root); const t = getComputedStyle(root.querySelector('.sm-card__title')); return [root.outerHTML, s.backgroundColor, s.borderTopColor, s.boxShadow, s.paddingTop, s.rowGap, t.color, getComputedStyle(host).backgroundColor].join(); })()`);
+    const code = () => js(`[document.querySelector('#code-html').textContent, document.querySelector('#code-canvas').textContent].join('\\n')`);
+    // [control, value, HTML changes, canvas changes (null: not checked)]
+    for (const [control, value, htmlChanges, canvasChanges] of [
+      ["kind", "elevated", true, true],
+      ["kind", "filled", true, true],
+      ["supporting", "on", true, true],
+      // The canvas card ignores density.
+      ["density", "-3", true, false],
+      ["theme", "dark", true, true],
+      // A passive HTML card ignores Disabled.
+      ["disabled", "on", false, true],
+      ["disabled", "on", false, true],
+      ["use", "with-actions", true, true],
+      ["use", "link", true, true],
+      ["use", "press", true, null],
+      // A canvas toggle that is off looks as a passive card.
+      ["use", "toggle", true, null],
+      ["use", "selected", true, true],
+      ["disabled", "on", true, true],
+    ]) {
+      const step = `cards at ${width}: ${control} ${value}`;
+      const [a, c, t] = [await view(), await shot("#gpu-canvas"), await code()];
+      await click(`[data-control="${control}"][data-value="${value}"]`);
+      await sleep(500);
+      check(`${step} ${htmlChanges ? "changes" : "keeps"} the HTML version`, ((await view()) !== a) === htmlChanges);
+      if (canvasChanges !== null) check(`${step} ${canvasChanges ? "changes" : "keeps"} the canvas`, ((await shot("#gpu-canvas")) !== c) === canvasChanges);
+      check(`${step} changes the code`, await until(`[document.querySelector('#code-html').textContent, document.querySelector('#code-canvas').textContent].join('\\n') !== ${JSON.stringify(t)}`, 5000));
+    }
+    const facts = () => js(`document.querySelector('#facts').textContent`);
+    const high = await js(`document.querySelector('#html-preview .sm-card').getBoundingClientRect().height`);
+    check(`cards at ${width}: the facts follow the controls`, (await facts()).includes("corner 12 dp") && (await facts()).includes(`${Math.round(high)} dp high`), `${await facts()} / ${high}`);
+    check(`cards at ${width}: four state cards`, (await js(`document.querySelectorAll('.stc').length`)) === 4);
+    check(`cards at ${width}: the state cards are out of the Tab order`, await js(`[...document.querySelectorAll('.stc button')].every((b) => b.tabIndex === -1)`));
+    const cards = () => js(`[...document.querySelectorAll('.stc button')].map((b) => [b.getAttribute('aria-pressed'), b.disabled].join()).join(' ')`);
+    check(`cards at ${width}: the cards show the four states`, (await cards()) === "false,false true,false ,true true,true", await cards());
+    check(`cards at ${width}: the cards follow Kind and Supporting text`, await js(`[...document.querySelectorAll('.stc .sm-card')].every((c) => c.classList.contains('sm-card--filled') && c.querySelector('.sm-card__supporting'))`));
+    // The site heading style does not reach a title in a preview.
+    check(`cards at ${width}: a state card title has the card type`, (await js(`getComputedStyle(document.querySelector('.stc .sm-card__title')).fontSize`)) === "22px");
+    check(`cards at ${width}: no horizontal scroll with all controls on`, await noScroll());
+
+    await open("components/cards.html");
+    await ready();
+    check(`cards at ${width}: the preview title has the card type`, (await js(`getComputedStyle(document.querySelector('#html-preview .sm-card__title')).fontSize`)) === "22px");
+    const pick = async (control, value) => {
+      await click(`[data-control="${control}"][data-value="${value}"]`);
+      await sleep(600);
+    };
+    // The live card in the accessibility elements of the web host: it comes
+    // before the fixed cards, and it has its place on the canvas.
+    const liveCard = `[...document.querySelectorAll('[aria-pressed]')].find((e) => !e.closest('#html-preview, .statesrow, [data-control], button[data-control]') && !e.matches('[data-control]'))`;
+    const turned = () => js(`${liveCard}?.getAttribute('aria-pressed') ?? 'none'`);
+    // The accessibility elements have no place on the canvas, and the card sits
+    // higher or lower with the height of the canvas: try down the middle until
+    // the card turns. A disabled card gets each of the clicks.
+    const tap = async () => {
+      const before = await turned();
+      for (let y = 48; y <= 144 && (await turned()) === before; y += 32) {
+        const at = await js(`(() => { const c = document.querySelector('#gpu-canvas'); c.scrollIntoView({block:'center'}); const r = c.getBoundingClientRect(); return [r.x + r.width / 2, r.y + ${y}]; })()`);
+        for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: at[0], y: at[1], button: "left", clickCount: 1 });
+        await sleep(400);
+      }
+    };
+    const tabToCanvas = async () => {
+      let on = false;
+      for (let i = 0; i < 6 && !on; i += 1) {
+        await press("Tab", "Tab", 9);
+        on = await js(`document.querySelector('#gpu-pane').contains(document.activeElement)`);
+      }
+      await sleep(600);
+      return on;
+    };
+    const focusHtml = () => js(`document.querySelector('#html-preview .sm-card__target, #html-preview button').focus(); true`);
+    const focused = (selector) => js(`document.activeElement === document.querySelector(${JSON.stringify(selector)})`);
+
+    await pick("use", "link");
+    await click("#html-preview .sm-card");
+    check(`cards at ${width}: a click on the HTML link card follows the link`, (await js(`location.hash`)) === "#trip");
+    await js(`history.replaceState(null, '', location.pathname); true`);
+    await focusHtml();
+    await press("Enter", "Enter", 13, "\r");
+    check(`cards at ${width}: Enter follows the HTML link`, (await js(`location.hash`)) === "#trip");
+
+    await pick("use", "toggle");
+    const pressed = () => js(`document.querySelector('#html-preview button').getAttribute('aria-pressed')`);
+    await click("#html-preview button");
+    await focusHtml();
+    await press(" ", "Space", 32, " ");
+    check(`cards at ${width}: the server keeps the state of the HTML toggle`, (await pressed()) === "false" && (await focused("#html-preview button")));
+    const off = await shot("#gpu-canvas");
+    await tap();
+    const on = await shot("#gpu-canvas");
+    check(`cards at ${width}: a click turns the canvas card on`, on !== off && (await turned()) === "true", await turned());
+    await pick("kind", "filled");
+    await pick("kind", "outlined");
+    check(`cards at ${width}: the canvas keeps the choice`, (await turned()) === "true", await turned());
+    await focusHtml();
+    const reached = await tabToCanvas();
+    const before = await shot("#gpu-canvas");
+    await press(" ", "Space", 32, " ");
+    await sleep(600);
+    check(`cards at ${width}: Tab reaches the canvas card and Space toggles it`, reached && (await shot("#gpu-canvas")) !== before);
+    const again = await shot("#gpu-canvas");
+    await press("Enter", "Enter", 13, "\r");
+    await sleep(600);
+    check(`cards at ${width}: Enter toggles the canvas card`, (await shot("#gpu-canvas")) !== again);
+
+    await pick("disabled", "on");
+    check(`cards at ${width}: the HTML toggle is disabled`, await js(`document.querySelector('#html-preview button').disabled`));
+    const still = await shot("#gpu-canvas");
+    await tap();
+    check(`cards at ${width}: a disabled canvas card ignores a click`, (await shot("#gpu-canvas")) === still);
+    check(`cards at ${width}: no script error`, errors.length === 0, errors.join("; "));
+  }
+}
+
+// progress-indicators: issue 610.
+async function progressPage({ size, open, errors, check, until, js, click, press, shot, code, send, call, sleep, noScroll }) {
+  // Progress indicator page: both versions follow the controls, take no input,
+  // and animate only without reduced motion.
+  for (const width of [1280, 390]) {
+    await size(width);
+    const motion = (value) => send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value }] });
+    const ready = () => until(`document.querySelector('[data-gpu]').dataset.gpu === 'ready'`);
+    const view = () => js(`(() => { const host = document.querySelector('#html-preview'); const root = host.querySelector('.sm-progress'); const r = root.getBoundingClientRect(); return [root.outerHTML, Math.round(r.width), Math.round(r.height), getComputedStyle(host).backgroundColor].join(); })()`);
+    const box = () => js(`(() => { const r = document.querySelector('#html-preview .sm-progress').getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; })()`);
+    const facts = () => js(`document.querySelector('#facts').textContent`);
+    const choose = async (control, value) => {
+      await click(`[data-control="${control}"][data-value="${value}"]`);
+      await sleep(500);
+    };
+
+    // Still frames, so that a changed picture means a changed control.
+    await motion("reduce");
+    await open("components/progress-indicators.html");
+    errors.length = 0;
+    check(`progress at ${width}: WebGPU preview starts`, await ready());
+    await sleep(500);
+    for (const [control, value, canvasChanges] of [
+      ["type", "circular", true],
+      ["shape", "wavy", true],
+      ["progress", "25%", true],
+      ["progress", "100%", true],
+      ["progress", "indeterminate", true],
+      ["density", "-3", false],
+      ["theme", "dark", true],
+    ]) {
+      const [a, c, t] = [await view(), await shot("#gpu-canvas"), await code()];
+      await choose(control, value);
+      check(`progress at ${width}: ${control} ${value} changes the HTML version`, (await view()) !== a);
+      check(`progress at ${width}: ${control} ${value} ${canvasChanges ? "changes" : "keeps"} the canvas`, ((await shot("#gpu-canvas")) !== c) === canvasChanges);
+      check(`progress at ${width}: ${control} ${value} changes the code`, await until(`[document.querySelector('#code-html').textContent, document.querySelector('#code-canvas').textContent].join('\\n') !== ${JSON.stringify(t)}`, 5000));
+    }
+    check(`progress at ${width}: no horizontal scroll after the controls`, await noScroll());
+
+    await open("components/progress-indicators.html");
+    await ready();
+    await sleep(500);
+    check(`progress at ${width}: the facts start at 4 dp`, (await facts()).includes("4 dp"), await facts());
+    await choose("shape", "wavy");
+    check(`progress at ${width}: the facts follow Wavy`, (await facts()).includes("10 dp") && (await box())[1] === 10, `${await facts()} / ${await box()}`);
+    await choose("type", "circular");
+    check(`progress at ${width}: the facts follow Circular`, (await facts()).includes("48 dp") && (await box()).join() === "48,48", `${await facts()} / ${await box()}`);
+    await choose("density", "-3");
+    check(`progress at ${width}: the circular HTML indicator is 32 dp at density -3`, (await box()).join() === "32,32", `${await box()}`);
+
+    // Real mouse and keys: neither version takes input.
+    await open("components/progress-indicators.html");
+    await ready();
+    await sleep(500);
+    check(`progress at ${width}: the HTML indicator is not focusable`, await js(`(() => { const root = document.querySelector('#html-preview .sm-progress'); return root.tabIndex === -1 && !root.querySelector('a,button,input,select,textarea,[tabindex]'); })()`));
+    const value = () => js(`document.querySelector('#html-preview .sm-progress').getAttribute('aria-valuenow')`);
+    const still = await shot("#gpu-canvas");
+    await click("#html-preview .sm-progress");
+    check(`progress at ${width}: a click leaves the HTML indicator`, (await value()) === "65" && (await js(`!document.querySelector('#html-preview').contains(document.activeElement)`)));
+    await click("#gpu-canvas");
+    for (const [key, code_, keyCode, text] of [[" ", "Space", 32, " "], ["ArrowRight", "ArrowRight", 39], ["Enter", "Enter", 13, "\r"]]) await press(key, code_, keyCode, text);
+    await sleep(500);
+    await js(`document.activeElement.blur(); true`);
+    check(`progress at ${width}: a click and keys leave the canvas`, (await shot("#gpu-canvas")) === still);
+
+    // State cards.
+    const cards = () => js(`[...document.querySelectorAll('.stc .sm-progress')].map((e) => e.getAttribute('aria-valuenow') ?? '-').join()`);
+    check(`progress at ${width}: three state cards`, (await cards()) === "-,65,100", await cards());
+    await choose("type", "circular");
+    await choose("shape", "wavy");
+    check(`progress at ${width}: the cards follow Type and Shape`, (await js(`document.querySelectorAll('.stc .sm-progress--circular.sm-progress--wavy').length`)) === 3);
+    await choose("progress", "25%");
+    check(`progress at ${width}: the cards keep their values`, (await cards()) === "-,65,100", await cards());
+
+    // Motion, and the reduced motion preference.
+    const animations = () => js(`document.querySelector('#html-preview .sm-progress').getAnimations({ subtree: true }).length`);
+    for (const preference of ["no-preference", "reduce"]) {
+      const moves = preference === "no-preference";
+      await motion(preference);
+      await open("components/progress-indicators.html");
+      await ready();
+      await choose("progress", "indeterminate");
+      check(`progress at ${width}: the HTML indicator ${moves ? "animates" : "is still"} with ${preference}`, ((await animations()) > 0) === moves, `${await animations()}`);
+      const first = await shot("#gpu-canvas");
+      await sleep(300);
+      check(`progress at ${width}: the canvas ${moves ? "draws new frames" : "is still"} with ${preference}`, ((await shot("#gpu-canvas")) !== first) === moves);
+    }
+    check(`progress at ${width}: no script error`, errors.length === 0, errors.join("; "));
+    await size(width);
+  }
+}
+
 async function main() {
   cdp = await launch({ name: "surface-docs-probe", args: (process.env.CHROME_ARGS || "--enable-unsafe-webgpu").split(" ") });
   const { send, call, evaluate } = cdp;
@@ -250,14 +961,17 @@ async function main() {
   }
 
   // Every page, both widths.
-  const paths = ["index.html", "components/index.html", "components/buttons.html", "components/checkbox.html", "components/dialogs.html", "components/menus.html", "components/switch.html", "components/tabs.html", "components/text-fields.html", "components/progress-indicators.html"];
+  const paths = ["index.html", "components/index.html", "components/buttons.html", "components/checkbox.html", "components/dialogs.html", "components/menus.html", "components/switch.html", "components/tabs.html", "components/text-fields.html", "components/icon-buttons.html", "components/radio-button.html", "components/select.html", "components/lists.html", "components/cards.html", "components/progress-indicators.html", "components/sliders.html"];
   for (const width of [1280, 390]) {
     for (const path of paths) {
       await size(width);
       errors.length = 0;
       await open(path);
-      if (path.endsWith("buttons.html") || path.endsWith("checkbox.html") || path.endsWith("switch.html") || path.endsWith("tabs.html") || path.endsWith("text-fields.html") || path.endsWith("menus.html") || path.endsWith("dialogs.html") || path === "index.html") await until(`document.querySelector('[data-gpu]').dataset.gpu !== 'loading'`);
+      if (path.endsWith("buttons.html") || path.endsWith("checkbox.html") || path.endsWith("switch.html") || path.endsWith("tabs.html") || path.endsWith("text-fields.html") || path.endsWith("menus.html") || path.endsWith("dialogs.html") || path.endsWith("icon-buttons.html") || path.endsWith("radio-button.html") || path.endsWith("select.html") || path.endsWith("lists.html") || path.endsWith("cards.html") || path.endsWith("progress-indicators.html") || path === "index.html") await until(`document.querySelector('[data-gpu]').dataset.gpu !== 'loading'`);
       check(`${path} at ${width}: no horizontal scroll`, await noScroll(), await js(`document.documentElement.scrollWidth + ' px: ' + [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > innerWidth + 1 && e.parentElement.getBoundingClientRect().right <= innerWidth + 1).slice(0, 6).map((e) => e.tagName + '.' + e.className + ' ' + Math.round(e.getBoundingClientRect().width)).join(', ')`));
+      // The state cards are pictures: out of the Tab order from the start on.
+      const stops = await js(`[...document.querySelectorAll('.stc :is(button, input, a, select, textarea, [tabindex])')].filter((e) => e.tabIndex !== -1).length`);
+      check(`${path} at ${width}: no state card takes the Tab key on load`, stops === 0, `${stops}`);
       check(`${path} at ${width}: no script error`, errors.length === 0, errors.join("; "));
     }
   }
@@ -1079,9 +1793,23 @@ async function main() {
   }
   await send("Emulation.setScriptExecutionDisabled", { value: false });
 
+  // The pages of batch 2 (issue 610).
+  await iconButtonsPage({ size, open, errors, check, until, js, click, press, shot, code, send, call, sleep, noScroll });
+  await radioButtonPage({ size, open, errors, check, until, js, click, press, shot, code, send, call, sleep, noScroll });
+  await selectPage({ size, open, errors, check, until, js, click, press, shot, code, send, call, sleep, noScroll });
+  await listsPage({ size, open, errors, check, until, js, click, press, shot, code, send, call, sleep, noScroll });
+  await cardsPage({ size, open, errors, check, until, js, click, press, shot, code, send, call, sleep, noScroll });
+  await progressPage({ size, open, errors, check, until, js, click, press, shot, code, send, call, sleep, noScroll });
+
+  // A title inside a preview keeps the type of its component, not of the site.
+  await size(1280);
+  await open("components/cards.html");
+  const titleSize = await js(`[...document.querySelectorAll('#html-preview .sm-card__title, .stc .sm-card__title')].map((e) => getComputedStyle(e).fontSize).join()`);
+  check("cards: the titles in the previews are Title Large", titleSize.split(",").every((size) => size === "22px"), titleSize);
+
   // The HTML output view (issue 538).
   await send("Browser.grantPermissions", { origin: new URL(base).origin, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
-  const views = ["buttons", "checkbox", "dialogs", "menus", "switch", "tabs", "text-fields"];
+  const views = ["buttons", "checkbox", "dialogs", "menus", "switch", "tabs", "text-fields", "icon-buttons", "radio-button", "select", "lists", "cards", "progress-indicators"];
   // In the page: a tree that ignores the space which the view adds.
   const TREE = `const tree = (node) => [...node.childNodes].flatMap((n) => n.nodeType === 3
       ? (n.data.startsWith('\\n') && !n.data.trim() && n.parentNode.nodeName !== 'TEXTAREA' ? [] : [n.data])
@@ -1181,6 +1909,24 @@ async function main() {
       await click('[role="tab"]:nth-of-type(2)');
       await sleep(200);
       check("copied tabs: the tab changes", (await selected()) !== first && (await visible('[role="tabpanel"]:not([hidden])')), `${first} ${await selected()}`);
+    } else if (family === "icon-buttons") {
+      await js(`window.clicks = 0; document.querySelector('button').addEventListener('click', () => window.clicks++); true`);
+      await click("button");
+      check("copied icon buttons: the button gets the click", (await js(`window.clicks`)) === 1);
+    } else if (family === "radio-button") {
+      const checked = () => js(`[...document.querySelectorAll('input[type="radio"]')].map((i) => Number(i.checked)).join('')`);
+      const first = await checked();
+      await click('label[for="delivery-express"]');
+      check("copied radio buttons: a label checks its radio", first === "100" && (await checked()) === "010", `${first} ${await checked()}`);
+    } else if (family === "select") {
+      const chosen = await js(`(() => { const s = document.querySelector('select'); s.value = 'weekly'; return s.value; })()`);
+      check("copied select: the field takes a choice", chosen === "weekly" && (await visible("select")), chosen);
+    } else if (family === "lists") {
+      check("copied lists: the three rows show", (await js(`document.querySelectorAll('li').length`)) === 3 && (await visible("li")));
+    } else if (family === "cards") {
+      check("copied cards: the card and its title show", await visible(".sm-card__title"));
+    } else if (family === "progress-indicators") {
+      check("copied progress indicators: the bar shows", (await visible('[role="progressbar"]')) && (await js(`document.querySelector('[role="progressbar"]').getAttribute('aria-valuenow')`)) === "65");
     } else {
       await click("input");
       await send("Input.insertText", { text: "ann" });
@@ -1324,7 +2070,7 @@ async function main() {
 
   if (process.env.SHOTS) {
     mkdirSync(process.env.SHOTS, { recursive: true });
-    const names = { "index.html": "home", "components/index.html": "components", "components/buttons.html": "button", "components/checkbox.html": "checkbox", "components/dialogs.html": "dialogs", "components/menus.html": "menus", "components/switch.html": "switch", "components/tabs.html": "tabs", "components/text-fields.html": "text-fields" };
+    const names = { "index.html": "home", "components/index.html": "components", "components/buttons.html": "button", "components/checkbox.html": "checkbox", "components/dialogs.html": "dialogs", "components/menus.html": "menus", "components/switch.html": "switch", "components/tabs.html": "tabs", "components/text-fields.html": "text-fields", "components/icon-buttons.html": "icon-buttons", "components/radio-button.html": "radio-button", "components/select.html": "select", "components/lists.html": "lists", "components/cards.html": "cards", "components/progress-indicators.html": "progress-indicators" };
     for (const width of [1280, 390]) {
       for (const theme of ["light", "dark"]) {
         for (const [path, name] of Object.entries(names)) {
@@ -1332,7 +2078,7 @@ async function main() {
           await open(path);
           if (name !== "components") await until(`document.querySelector('[data-gpu]').dataset.gpu === 'ready'`);
           // "Dark" is the theme of the previews: the site chrome is light only.
-          if (["button", "checkbox", "dialogs", "menus", "switch", "tabs", "text-fields"].includes(name) && theme === "dark") await click(`[data-control="theme"][data-value="dark"]`);
+          if (["button", "checkbox", "dialogs", "menus", "switch", "tabs", "text-fields", "icon-buttons", "radio-button", "select", "lists", "cards", "progress-indicators"].includes(name) && theme === "dark") await click(`[data-control="theme"][data-value="dark"]`);
           const height = await js(`document.documentElement.scrollHeight`);
           await size(width, height, theme);
           await js(`scrollTo(0, 0); document.activeElement?.blur(); true`);

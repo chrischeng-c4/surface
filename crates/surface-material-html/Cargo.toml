@@ -25,3 +25,24 @@ crate-type = ["cdylib"]
 [[example]]
 name = "size_probe_counter"
 crate-type = ["cdylib"]
+
+# The modules that `tests/size_640.rs` builds and reads.
+[[example]]
+name = "size_probe_icon"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "size_probe_icon_list"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "size_probe_banner"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "size_probe_date_picker"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "size_probe_date_range_picker"
+crate-type = ["cdylib"]

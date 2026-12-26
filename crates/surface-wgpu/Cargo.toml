@@ -16,6 +16,8 @@ wgpu.workspace = true
 glyphon.workspace = true
 bytemuck.workspace = true
 thiserror.workspace = true
+# The break points that cosmic-text uses; wrapped text makes its own lines.
+unicode-linebreak = "0.1.5"
 unicode-segmentation.workspace = true
 
 [lints]

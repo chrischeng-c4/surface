@@ -38,7 +38,6 @@ const LABELS: [&str; 6] = [
     "工作區捷徑",
 ];
 const MENU_NAME: &str = "動作選單";
-const CLOSE_NAME: &str = "關閉動作選單";
 const OPEN_NAME: &str = "開啟新增項目選單";
 
 type Rect = [f64; 4];
@@ -397,7 +396,7 @@ async fn floating_system_colors(env: &Env, tab: &Tab, url: &str) -> Result<Value
         "disabled native label paints measured GrayText"
     );
 
-    let ax_trigger = ax(tab, "button", CLOSE_NAME).await?;
+    let ax_trigger = ax(tab, "button", OPEN_NAME).await?;
     check_eq!(
         ax_property(&ax_trigger, "expanded"),
         Some(&json!(true)),

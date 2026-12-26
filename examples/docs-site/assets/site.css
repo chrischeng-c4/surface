@@ -159,6 +159,7 @@ body [hidden]{display:none!important}
 @media (max-width:650px){.board{padding:27px 15px 36px}.topbar-in{padding:0 15px}.board-head h1{font-size:37px}.lede{font-size:16px}.sec{margin-top:32px}.sec-head h2{font-size:24px}.card{padding:13px;border-radius:15px}.nav a{padding:0 10px}}
 /* The text of a preview keeps the colors and the spacing of its component. */
 .card .pbody p,.card .statesrow p,.statesrow p{margin:revert-layer;color:revert-layer;font-size:revert-layer;line-height:revert-layer}
+.card .pbody h3,.card .statesrow h3,.statesrow h3{margin:revert-layer;color:revert-layer;font-size:revert-layer;line-height:revert-layer;font-weight:revert-layer;letter-spacing:revert-layer}
 .hint{margin-top:6px}
 .cg{min-width:0}
 .only{display:inline-block;margin-left:8px;font-size:12px;font-weight:650;color:#3a2b55;background:#e9e2f2;border:1px solid #c9bddc;border-radius:6px;padding:0 7px;white-space:nowrap;vertical-align:1px}

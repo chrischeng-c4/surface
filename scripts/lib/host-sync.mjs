@@ -548,13 +548,13 @@ export const hostSyncTasks = ({ task, js, MODALS, drawerMarkup }) => {
 
   const items = (id) => `<div id="${id}-list" role="menu" class="MENU" hidden><button type="button" role="menuitem" id="${id}-1">Edit</button></div>`;
   const split = `<surface-split-button><div id="sp" class="sm-split-button">${button("sp-lead")}<button type="button" id="sp-trigger" data-sm-split-trigger="true">v</button>${items("sp").replace("MENU", "sm-split-button__menu")}</div></surface-split-button>`;
-  const fab = `<surface-fab-menu><div id="fm" class="sm-fab-menu"><button type="button" id="fm-trigger" data-sm-fab-toggle="true" data-sm-open-label="Create" data-sm-close-label="Close"><span class="sm-fab-menu__icon-open">+</span><span class="sm-fab-menu__icon-close" hidden>x</span></button>${items("fm").replace("MENU", "sm-fab-menu__list")}</div></surface-fab-menu>`;
+  const fab = `<surface-fab-menu><div id="fm" class="sm-fab-menu"><button type="button" id="fm-trigger" data-sm-fab-toggle="true" aria-label="Create" data-sm-open-label="Create" data-sm-close-label="Close"><span class="sm-fab-menu__icon-open">+</span><span class="sm-fab-menu__icon-close" hidden>x</span></button>${items("fm").replace("MENU", "sm-fab-menu__list")}</div></surface-fab-menu>`;
   task("host, split button and FAB menu", async (tab, check) => {
     const is = reader(tab, check);
     await setup(tab, bar(button("one")) + `<div class="page">${split}${fab}</div>`);
     await run(tab, `$("one").focus(); $("sp-list").hidden = false; $("fm-list").hidden = false`);
     const STATE = `[$("sp").matches(".sm-split-button--open"), $("sp-trigger").getAttribute("aria-expanded"), $("fm").matches(".sm-fab-menu--open"), $("fm-trigger").getAttribute("aria-expanded"), $("fm-trigger").getAttribute("aria-label"), !document.querySelector(".sm-fab-menu__icon-close").hidden, ${FOCUS}].join()`;
-    await is("split button and FAB menu shown", STATE, "true,true,true,true,Close,true,one");
+    await is("split button and FAB menu shown", STATE, "true,true,true,true,Create,true,one");
     await run(tab, `$("sp-list").hidden = true; $("fm-list").hidden = true`);
     await is("split button and FAB menu hidden", STATE, "false,false,false,false,Create,false,one");
   });

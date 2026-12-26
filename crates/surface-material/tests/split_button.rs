@@ -47,6 +47,7 @@ struct Example {
     choices: Vec<usize>,
     dismissals: usize,
     motion: SplitButtonMotion,
+    menu_icons: bool,
 }
 
 impl Default for Example {
@@ -68,6 +69,7 @@ impl Default for Example {
             choices: Vec::new(),
             dismissals: 0,
             motion: SplitButtonMotion::default(),
+            menu_icons: false,
         }
     }
 }
@@ -162,7 +164,7 @@ impl Application for Example {
                     .map(|(index, id)| SplitButtonMenuItem {
                         id,
                         label: id,
-                        icon: None,
+                        icon: self.menu_icons.then(icon),
                         disabled: index == 1,
                         on_press: Message::Choice(index),
                     })
@@ -1049,5 +1051,79 @@ fn split_menu_accepts_plain_down_on_the_trailing_face_only() {
         assert_eq!(app.app().primary_hits, 0);
         assert!(app.app().choices.is_empty());
         assert_eq!(app.app().dismissals, 1);
+    }
+}
+
+/// Issue 511: the built-in menu follows the other menus.
+#[test]
+fn the_menu_rows_follow_the_menu_rules() {
+    for dark in [false, true] {
+        for direction in [LayoutDirection::LeftToRight, LayoutDirection::RightToLeft] {
+            let mut app = Runtime::new(Example {
+                dark,
+                direction,
+                open: true,
+                menu_icons: true,
+                ..Example::default()
+            })
+            .unwrap();
+            paint(&mut app, 0.);
+            paint(&mut app, 16.);
+            let theme = if dark { Theme::dark() } else { Theme::light() };
+            assert_eq!(
+                node(&app, "split-menu").style().background,
+                theme.colors.surface_container,
+                "dark={dark}"
+            );
+            let menu = rect(&app, "split-menu");
+            let row = rect(&app, "pdf");
+            assert_eq!((row.x, row.width), (menu.x, menu.width), "{direction:?}");
+            assert_eq!(
+                node(&app, "pdf").explicit_state_layer_alphas(),
+                Some([20, 26, 26])
+            );
+            assert!(node(&app, "pdf").has_press_ripple());
+            assert!(!node(&app, "csv").has_press_ripple());
+            // Focus after keyboard or assistive focus, hover for a mouse.
+            assert!(node(&app, "pdf").uses_keyboard_focus_feedback());
+            assert!(node(&app, "pdf").requires_mouse_for_hover());
+            let row = rect(&app, "pdf");
+            assert!(paint(&mut app, 16.).ops().iter().any(|op| matches!(op, ExtendedPaintOp::FillPath(path) if path.color() == theme.colors.on_surface_variant && path.rect().y >= row.y && path.rect().y < row.y + row.height)), "dark={dark}");
+            let mut children = app.dom().children(app.dom().by_id("pdf").unwrap());
+            children.next();
+            // The leading icon is inside the side padding, the label after it.
+            let label = children.next().unwrap();
+            let label = app.computed().unwrap().nodes[label.index()].bounds;
+            let inset = match direction {
+                LayoutDirection::LeftToRight => label.x - row.x,
+                LayoutDirection::RightToLeft => row.x + row.width - (label.x + label.width),
+            };
+            assert_eq!(inset, 12. + 24. + 12., "{direction:?}");
+        }
+    }
+}
+
+/// Issue 511: the focus ring of a menu row was the default dark color in both
+/// themes.
+#[test]
+fn keyboard_focus_on_a_menu_row_is_a_secondary_ring() {
+    for dark in [false, true] {
+        let mut app = Runtime::new(Example {
+            dark,
+            open: true,
+            ..Example::default()
+        })
+        .unwrap();
+        paint(&mut app, 0.);
+        paint(&mut app, 16.);
+        key(&mut app, EditKey::End);
+        let list = paint(&mut app, 32.);
+        assert_eq!(app.focused(), Some("png"));
+        let theme = if dark { Theme::dark() } else { Theme::light() };
+        let row = rect(&app, "png");
+        assert!(
+            list.ops().iter().any(|op| matches!(op, ExtendedPaintOp::Legacy(PaintOp::Stroke { rect, color, width, .. } | PaintOp::ShapeStroke { rect, color, width, .. }) if *rect == row && *color == theme.colors.secondary && *width == 3.)),
+            "dark={dark}"
+        );
     }
 }

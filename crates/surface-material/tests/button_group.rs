@@ -762,3 +762,56 @@ fn disabled_elevated_buttons_do_not_cast_shadows_or_receive_the_keyboard_pulse()
     paint(&mut rt, 128.);
     close(geometry(&rt, "first").width, original.width);
 }
+
+/// Issue 511: the overflow menu is a menu like the others.
+#[test]
+fn the_overflow_menu_is_surface_container_with_full_width_rows() {
+    for dark in [false, true] {
+        for system in [None, Some(system_palette())] {
+            let mut app = Runtime::new(Demo {
+                use_menu: true,
+                menu: true,
+                width: 260.,
+                scale: 2.,
+                dark,
+                system,
+                ..Demo::default()
+            })
+            .unwrap();
+            paint(&mut app, 0.);
+            paint(&mut app, 16.);
+            let theme = if dark { Theme::dark() } else { Theme::light() };
+            let menu = geometry(&app, "group-menu");
+            let row = geometry(&app, "fourth");
+            assert_eq!((row.x, row.width), (menu.x, menu.width), "{system:?}");
+            if system.is_none() {
+                assert_eq!(
+                    node(&app, "group-menu").style().background,
+                    theme.colors.surface_container,
+                    "dark={dark}"
+                );
+            } else {
+                key(&mut app, EditKey::End);
+                app.set_time(32.);
+                let list = app.render(900., 600., &mut TextMetrics).unwrap();
+                let row = geometry(&app, app.focused().unwrap());
+                assert!(
+                    list.ops.iter().any(|op| matches!(op, surface::PaintOp::Stroke { rect, width, .. } | surface::PaintOp::ShapeStroke { rect, width, .. } if *rect == row && *width == 3.)),
+                    "{:?}",
+                    app.focused()
+                );
+                // The ring is square, as on every other menu row.
+                assert!(
+                    list.ops.iter().any(|op| matches!(op, surface::PaintOp::Stroke { rect, radius, width, .. } if *rect == row && *radius == 0. && *width == 3.)),
+                    "square ring, dark={dark}"
+                );
+                // Label Large.
+                let style = node(&app, "fourth-label").style();
+                assert_eq!(
+                    (style.font_size, style.font_weight, style.letter_spacing),
+                    (14., 500, 0.1)
+                );
+            }
+        }
+    }
+}

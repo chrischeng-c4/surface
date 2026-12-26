@@ -33,6 +33,24 @@ pub trait TextMeasurer {
         let joined: String = spans.iter().map(|s| s.text.as_str()).collect();
         self.measure_text(&joined, style, width)
     }
+    /// Measure text that wraps at words, for a node with
+    /// [`crate::Node::text_wrap`]. A renderer that paints such text must use
+    /// the same lines. The default measures as usual, limits the height to the
+    /// line limit and reports no cut.
+    fn measure_wrapped(
+        &mut self,
+        text: &str,
+        style: &TextStyle,
+        wrap: crate::TextWrap,
+        width: Option<f32>,
+    ) -> crate::WrappedMeasure {
+        let (width, height) = self.measure_text(text, style, width);
+        let limit = wrap.line_limit().map_or(f32::INFINITY, |lines| {
+            f32::from(lines) * style.line_height_px()
+        });
+        // Half a pixel of slack: a measurer may round a height up.
+        crate::WrappedMeasure::new(width, height.min(limit), height > limit + 0.5)
+    }
     /// The cell size of a character grid shaped with `style`, from
     /// [`crate::CellGrid::text_style`]. The width is the advance of "0" and
     /// the height is the style's line height. A renderer that draws grids
@@ -198,6 +216,7 @@ pub enum LayoutError {
 struct Input {
     text: Option<String>,
     spans: Option<Vec<crate::TextSpan>>,
+    wrap: Option<crate::TextWrap>,
     style: Style,
     aspect_ratio: Option<f32>,
     shrink: bool,
@@ -217,7 +236,7 @@ impl Input {
     }
 }
 enum MeasureContext {
-    Text(String, TextStyle),
+    Text(String, TextStyle, Option<crate::TextWrap>),
     Spans(Vec<crate::TextSpan>, TextStyle),
     Group(NodeId),
 }
@@ -522,6 +541,7 @@ impl LayoutEngine {
             .map(|(id, n)| Input {
                 text: n.text_value().map(str::to_owned),
                 spans: n.spans().map(|s| s.to_vec()),
+                wrap: n.text_wrap_mode(),
                 style: n.style().clone(),
                 aspect_ratio: n.aspect_ratio_value(),
                 reverse_row: n.is_row_reversed(),
@@ -578,7 +598,11 @@ impl LayoutEngine {
                 } else if let Some(spans) = &n.spans {
                     MeasureContext::Spans(spans.clone(), n.style.text_style())
                 } else {
-                    MeasureContext::Text(n.text.clone().unwrap_or_default(), n.style.text_style())
+                    MeasureContext::Text(
+                        n.text.clone().unwrap_or_default(),
+                        n.style.text_style(),
+                        n.wrap,
+                    )
                 };
                 self.ids
                     .push(self.tree.new_leaf_with_context(n.taffy_style(), context)?);
@@ -618,6 +642,7 @@ impl LayoutEngine {
                     self.tree.mark_dirty(self.ids[i])?;
                 } else if a.text != b.text
                     || a.spans != b.spans
+                    || a.wrap != b.wrap
                     || !a.style.same_text_style(&b.style)
                 {
                     let ctx = if let Some(spans) = &b.spans {
@@ -626,6 +651,7 @@ impl LayoutEngine {
                         MeasureContext::Text(
                             b.text.clone().unwrap_or_default(),
                             b.style.text_style(),
+                            b.wrap,
                         )
                     };
                     self.tree.set_node_context(self.ids[i], Some(ctx))?;
@@ -677,9 +703,14 @@ impl LayoutEngine {
                     _ => None,
                 });
                 let (w, h) = match context {
-                    Some(MeasureContext::Text(text, style)) if !text.is_empty() => {
-                        measurer.measure_text(text, style, limit)
-                    }
+                    Some(MeasureContext::Text(text, style, wrap)) if !text.is_empty() => match wrap
+                    {
+                        Some(wrap) => {
+                            let size = measurer.measure_wrapped(text, style, *wrap, limit);
+                            (size.width, size.height)
+                        }
+                        None => measurer.measure_text(text, style, limit),
+                    },
                     Some(MeasureContext::Spans(spans, style)) if !spans.is_empty() => {
                         measurer.measure_spans(spans, style, limit)
                     }

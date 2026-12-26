@@ -12,6 +12,7 @@ mod shaping_order_tests;
 #[cfg(all(test, feature = "bundled-fonts"))]
 mod shaping_robustness_tests;
 mod text;
+mod wrapped_text;
 use glyphon::{
     Cache, Resolution, SwashCache, TextArea, TextAtlas, TextBounds, TextRenderer, Viewport,
 };
@@ -56,6 +57,25 @@ pub enum ExtendedRenderError {
     InvalidPaintTransform(&'static str),
     #[error("raster image of {width}x{height} exceeds the device's {max} pixel side limit")]
     RasterTooLarge { width: u32, height: u32, max: u32 },
+}
+
+/// The alignment of a text run, and its option if it wraps at words.
+type TextPaint = (Option<TextAlignment>, Option<surface::TextWrap>);
+
+/// The run of a wrapped text with the alignment and the option that paint it.
+/// `None` for what the renderer cannot paint: it paints static text only.
+fn wrapped_run(text: &surface::WrappedTextPaint) -> Option<(TextRun<'_>, TextPaint)> {
+    let fixed = matches!(
+        text.run(),
+        PaintOp::Text { .. }
+            | PaintOp::StyledText {
+                multiline: true,
+                editable: false,
+                ..
+            }
+    );
+    let run = text_run(text.run()).filter(|_| fixed)?;
+    Some((run, (text.alignment(), Some(text.wrap()))))
 }
 
 /// Largest width or height `Renderer::capture` accepts.
@@ -169,6 +189,7 @@ enum RenderOp<'a> {
     CellGrid(&'a CellGridPaint),
     TextSelection(&'a TextSelectionPaint),
     RichText(&'a surface::RichTextPaint),
+    WrappedText(&'a surface::WrappedTextPaint),
 }
 
 #[derive(Clone, Copy)]
@@ -671,6 +692,9 @@ impl Renderer {
                 {
                     Ok(RenderOp::Paint(text.run(), Some(text.alignment())))
                 }
+                ExtendedPaintOp::WrappedText(text) if wrapped_run(text).is_some() => {
+                    Ok(RenderOp::WrappedText(text))
+                }
                 ExtendedPaintOp::FillPath(fill) => Ok(RenderOp::Fill(fill)),
                 ExtendedPaintOp::BeginOpacityGroup { opacity } => {
                     begin(opacity::Effect::Opacity(*opacity))
@@ -762,6 +786,20 @@ impl Renderer {
                 }
                 _ if schedule.hidden() => continue,
                 RenderOp::Paint(op, alignment) => (op, alignment),
+                RenderOp::WrappedText(text) => {
+                    let (run, paint) = wrapped_run(text).expect("validated static text run");
+                    if let Some(scissor) = space.scissor(*run.clip) {
+                        self.prepare_text_run(
+                            space,
+                            &run,
+                            paint,
+                            [(scissor, *run.color)],
+                            &mut next_text_renderer,
+                            &mut draws,
+                        )?;
+                    }
+                    continue;
+                }
                 RenderOp::TextSelection(selection) => {
                     let regions = selection.pixel_regions(scale, (width, height));
                     if regions.is_empty() {
@@ -783,7 +821,7 @@ impl Renderer {
                     self.prepare_text_run(
                         space,
                         &run,
-                        selection.alignment(),
+                        (selection.alignment(), None),
                         regions.into_iter().map(|region| {
                             let ink = if region.selected {
                                 colors.foreground
@@ -944,7 +982,7 @@ impl Renderer {
                     self.prepare_text_run(
                         space,
                         &run,
-                        alignment,
+                        (alignment, None),
                         [(scissor, *run.color)],
                         &mut next_text_renderer,
                         &mut draws,
@@ -1219,19 +1257,17 @@ impl Renderer {
         &mut self,
         space: RasterSpace,
         run: &TextRun<'_>,
-        alignment: Option<TextAlignment>,
+        (alignment, wrap): TextPaint,
         regions: impl IntoIterator<Item = ([u32; 4], Color)>,
         next_renderer: &mut usize,
         draws: &mut Vec<Draw>,
     ) -> Result<(), RenderError> {
         // Shape the complete run before splitting ink. Glyphon keeps its
         // prepared vertices, so every region can borrow the same buffer.
-        let buffer = self.text.buffer_with_alignment(
-            run.text,
-            &run.style,
-            run.wrap.then_some(run.rect.width),
-            alignment,
-        );
+        let width = run.wrap.then_some(run.rect.width);
+        let buffer = self
+            .text
+            .run_buffer(run.text, &run.style, width, alignment, wrap);
         let left = (run.rect.x - run.scroll.0) * space.scale;
         let top = (run.rect.y - run.scroll.1) * space.scale;
         for (scissor, color) in regions {
@@ -1265,5 +1301,56 @@ impl Renderer {
             draws.push(Draw::Text { index, scissor });
         }
         Ok(())
+    }
+}
+
+/// The paint of a wrapped node, from the compiled list to the chosen buffer.
+/// Needs no adapter.
+#[cfg(all(test, feature = "bundled-fonts"))]
+mod wrapped_paint {
+    use super::*;
+    use surface::{InteractionState, LayoutEngine, MicroDom, Node, Role, Style, TextWrap};
+
+    #[test]
+    fn a_compiled_wrapped_node_is_painted_with_its_lines() {
+        let text = "General settings for the whole application";
+        let style = Style::column().width(surface::Length::Px(100.));
+        let node = Node::new(Role::Text, text)
+            .text(text)
+            .text_wrap(TextWrap::words().max_lines(2))
+            .styled(style);
+        let mut dom = MicroDom::new(Node::new(Role::Group, "").styled(Style::column()));
+        let root = dom.root();
+        dom.append(root, node).unwrap();
+        let mut system = TextSystem::default();
+        let computed = LayoutEngine::default()
+            .compute(&dom, 400., 400., &mut system)
+            .unwrap();
+        let list = surface::ExtendedDisplayList::compile_with_interaction(
+            &dom,
+            &computed,
+            None,
+            &Default::default(),
+            InteractionState::default(),
+        );
+        let wrapped = list
+            .ops()
+            .iter()
+            .find_map(|op| match op {
+                ExtendedPaintOp::WrappedText(wrapped) => Some(wrapped),
+                _ => None,
+            })
+            .expect("the node paints as wrapped text");
+        let (run, (alignment, wrap)) = wrapped_run(wrapped).expect("a static text run");
+        let buffer = system.run_buffer(
+            run.text,
+            &run.style,
+            run.wrap.then_some(run.rect.width),
+            alignment,
+            wrap,
+        );
+        let lines: Vec<_> = buffer.lines.iter().map(|line| line.text()).collect();
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(lines[1].ends_with("..."), "{lines:?}");
     }
 }

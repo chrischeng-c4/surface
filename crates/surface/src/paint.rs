@@ -202,6 +202,29 @@ impl AlignedTextPaint {
     }
 }
 
+/// Static text that wraps at words. It keeps the whole string; the renderer
+/// cuts it while it shapes the lines.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WrappedTextPaint {
+    run: PaintOp,
+    alignment: Option<TextAlignment>,
+    wrap: crate::TextWrap,
+}
+
+impl WrappedTextPaint {
+    pub fn run(&self) -> &PaintOp {
+        &self.run
+    }
+
+    pub fn alignment(&self) -> Option<TextAlignment> {
+        self.alignment
+    }
+
+    pub fn wrap(&self) -> crate::TextWrap {
+        self.wrap
+    }
+}
+
 /// Map an isolated paint group from a source rectangle to a destination.
 ///
 /// All geometry uses logical pixels, in the same coordinates as the display
@@ -278,6 +301,8 @@ pub enum ExtendedPaintOp {
     TextSelection(TextSelectionPaint),
     /// Inline styled text spans (#106).
     RichText(RichTextPaint),
+    /// Static text that wraps at words, with a line limit and an ellipsis.
+    WrappedText(WrappedTextPaint),
     /// A live resource. Use a screenshot to export its rendered pixels.
     /// Serializing an extended list that contains this operation returns an error.
     #[serde(skip)]
@@ -328,6 +353,18 @@ trait CompileOp: From<PaintOp> {
 
     fn with_aligned_text(run: PaintOp, _alignment: TextAlignment) -> Self {
         run.into()
+    }
+
+    /// A list with no place for the wrap keeps the run.
+    fn with_wrapped_text(
+        run: PaintOp,
+        alignment: Option<TextAlignment>,
+        _wrap: crate::TextWrap,
+    ) -> Self {
+        match alignment {
+            Some(alignment) => Self::with_aligned_text(run, alignment),
+            None => run.into(),
+        }
     }
 
     fn with_text_selection(
@@ -386,6 +423,18 @@ impl CompileOp for ExtendedPaintOp {
 
     fn with_aligned_text(run: PaintOp, alignment: TextAlignment) -> Self {
         Self::AlignedText(AlignedTextPaint { run, alignment })
+    }
+
+    fn with_wrapped_text(
+        run: PaintOp,
+        alignment: Option<TextAlignment>,
+        wrap: crate::TextWrap,
+    ) -> Self {
+        Self::WrappedText(WrappedTextPaint {
+            run,
+            alignment,
+            wrap,
+        })
     }
 
     fn with_text_selection(
@@ -962,6 +1011,53 @@ fn node_depth(dom: &MicroDom, mut id: NodeId) -> usize {
     depth
 }
 
+/// The focus stroke of a node under a persistent vertical scrollbar ends at the
+/// left edge of the bar, which is painted over the node.
+fn beside_scrollbar(
+    dom: &MicroDom,
+    computed: &ComputedDom,
+    id: NodeId,
+    mut rect: Rect,
+    scrollbars: Option<&crate::ScrollbarPaint>,
+) -> Rect {
+    let Some(scrollbars) = scrollbars else {
+        return rect;
+    };
+    // A fixed node is painted above the areas around it.
+    if dom
+        .get(id)
+        .is_ok_and(|node| node.style().position == crate::Position::Fixed)
+    {
+        return rect;
+    }
+    let mut current = dom.get(id).ok().and_then(|node| node.parent());
+    while let Some(scroller) = current {
+        let Ok(node) = dom.get(scroller) else {
+            break;
+        };
+        let painted = node.has_persistent_scrollbar()
+            && scrollbars
+                .bars
+                .get(&scroller)
+                .is_some_and(|entry| entry.alpha > 0);
+        if let Some(bar) = painted
+            .then(|| crate::scrollbar_layout(dom, computed, scroller, scrollbars.metrics))
+            .flatten()
+            .and_then(|layout| layout.vertical)
+        {
+            let left = bar.track.x;
+            if left > rect.x && left < rect.x + rect.width {
+                rect.width = left - rect.x;
+            }
+        }
+        if node.style().position == crate::Position::Fixed {
+            break;
+        }
+        current = node.parent();
+    }
+    rect
+}
+
 /// Schedule each active scroller to paint right after its last non-fixed
 /// descendant in `computed.paint_order` (`emit_at = last_index + 1`), ordered
 /// innermost-first when multiple scrollers end at the same index.
@@ -1423,7 +1519,7 @@ fn compile_into<Op: CompileOp>(
                 Outline::from_corners(Corners::all(radius).resolve(g.bounds.width, g.bounds.height))
             });
             FocusPaint {
-                rect: g.bounds,
+                rect: beside_scrollbar(dom, computed, *id, g.bounds, options.scrollbars),
                 clip: g.clip,
                 color,
                 stroke: (corners.is_some() || width.is_some() || radius.is_some())
@@ -1599,12 +1695,17 @@ fn compile_into<Op: CompileOp>(
                     let selected = text_selection::visible_selection(clip, &decoration.selection);
                     (!selected.is_empty()).then_some((colors, selected))
                 });
+            // A placeholder belongs to a text input, which never wraps.
+            let wrap = n.text_wrap_mode();
             let run = match (alignment, selection) {
                 (alignment, Some((colors, selected))) => {
                     Op::with_text_selection(run, colors, selected, alignment)
                 }
-                (Some(alignment), None) => Op::with_aligned_text(run, alignment),
-                (None, None) => run.into(),
+                (alignment, None) => match (wrap, alignment) {
+                    (Some(wrap), _) => Op::with_wrapped_text(run, alignment, wrap),
+                    (None, Some(alignment)) => Op::with_aligned_text(run, alignment),
+                    (None, None) => run.into(),
+                },
             };
             ops.push_owned(*id, run);
             if let Some(d) = decoration {
