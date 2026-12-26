@@ -21,16 +21,23 @@ revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
   Host web frameworks (such as `faberline/weave`) that embed a Surface canvas
   must pin the same exact `wasm-bindgen` version.
 
-## Changes after v0.24.0
+## Changes after v0.25.0
 
 ### Faster character grids with non-ASCII text
 
-When the font's Han characters are not exactly two cells wide, a `CellGrid`
-row with them is split into parts. The rows and screens of a renderer now
-share the shaped characters and clusters of those parts, so a new screen with
-such text is ready sooner. A part with two colors or styles is not shared. The
-picture and the API do not change. The limit of the row cache is still 64 MiB,
-and it counts the shared parts too.
+A `CellGrid` row is split into parts when some of its text misses the cell
+columns, such as Han characters of a face that are not exactly two cells wide,
+emoji or Hebrew. The rows and screens of a renderer now share the shaped
+characters and clusters of those parts, so a new screen with such text is ready
+sooner. A part with two colors or styles is not shared. The picture and the API
+do not change. The limit of the row cache is still 64 MiB, and it counts the
+shared parts too.
+
+## Upgrading to v0.25.0
+
+Nothing to do: Surface has no changes, it is the same as `v0.24.0`. The
+number follows Weave ([why](releasing.md#rules)). From an older version, read
+[v0.24.0](#upgrading-to-v0240) too.
 
 ## Upgrading to v0.24.0
 
@@ -687,7 +694,7 @@ no Surface crate. The page needs two files:
 
 | Source | Version | Use it for |
 | --- | --- | --- |
-| By tag, for example [`surface-material.css`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.24.0/crates/surface-material-html/assets/css/surface-material.css) and [`surface-elements.js`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.24.0/crates/surface-material-html/assets/js/surface-elements.js) of `v0.24.0` | Fixed | Your application |
+| By tag, for example [`surface-material.css`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.25.0/crates/surface-material-html/assets/css/surface-material.css) and [`surface-elements.js`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.25.0/crates/surface-material-html/assets/js/surface-elements.js) of `v0.25.0` | Fixed | Your application |
 | The files of the docs site: [`surface-material.css`](https://chrischeng-c4.github.io/surface/assets/surface-material.css) and [`surface-elements.js`](https://chrischeng-c4.github.io/surface/assets/surface-elements.js) | They follow `main` and change without notice | A trial, together with markup from the site |
 
 From `v0.18.0` on, each file also has a small copy in the same folder of the
