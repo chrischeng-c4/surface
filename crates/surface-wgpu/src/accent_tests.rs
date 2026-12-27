@@ -114,15 +114,17 @@ fn fault(system: &mut TextSystem, text: &str, parts: &[(char, u8)], weight: u16)
             return Some(format!("mark at {center}, letter 0..{}", letter.w));
         }
         let middle = (m[1] + m[3]) / 2.;
-        let above = matches!(class, Some(216 | 228..=234));
-        let below = matches!(class, Some(202 | 218..=222));
-        if above && middle <= (base[1] + base[3]) / 2. {
+        let above = matches!(class, Some(228..=230));
+        let below = matches!(class, Some(218..=222));
+        // A mark above or below stands clear of its letter, but for a little.
+        let room = SIZE / 10.;
+        if above && (m[1] < base[3] - room || middle <= (base[1] + base[3]) / 2.) {
             return Some(format!(
                 "mark above at {middle}, letter {}..{}",
                 base[1], base[3]
             ));
         }
-        if below && middle >= (base[1] + base[3]) / 2. {
+        if below && (m[3] > base[1] + room || middle >= (base[1] + base[3]) / 2.) {
             return Some(format!(
                 "mark below at {middle}, letter {}..{}",
                 base[1], base[3]
@@ -264,5 +266,20 @@ fn a_mark_that_no_face_has_keeps_its_box() {
         let boxes: Vec<f32> = glyphs.iter().filter(|g| g.id == 0).map(|g| g.w).collect();
         assert!(!boxes.is_empty(), "{text:?}");
         assert!(boxes.iter().all(|&w| w > 0.), "{text:?}: {boxes:?}");
+    }
+}
+
+/// An overlay, a mark at the right and a mark over two letters are drawn past
+/// their letter on purpose, so the shaper leaves them.
+#[test]
+fn marks_that_belong_past_their_letter_are_not_placed() {
+    use rustybuzz::test_hooks::places_class;
+    // U+0338, U+0358, U+035C and U+0361.
+    for class in [1, 232, 233, 234] {
+        assert!(!places_class(class), "class {class}");
+    }
+    // A cedilla, a horn, marks below and above, and the iota below.
+    for class in [202, 216, 220, 230, 240] {
+        assert!(places_class(class), "class {class}");
     }
 }

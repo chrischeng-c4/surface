@@ -210,3 +210,9 @@ pub fn letter_and_marks(c: char) -> Option<(char, Vec<(char, u8)>)> {
     }
     (!marks.is_empty()).then_some((letter, marks))
 }
+
+/// Whether the step that places marks past their letter may move a mark of
+/// the combining class `class`.
+pub fn places_class(class: u8) -> bool {
+    super::ot_shape_fallback::is_placed_class(class)
+}

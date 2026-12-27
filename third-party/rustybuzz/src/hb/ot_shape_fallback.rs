@@ -454,7 +454,7 @@ fn may_move(buffer: &hb_buffer_t, start: usize, end: usize) -> bool {
             let class = _hb_glyph_info_get_modified_combining_class(&buffer.info[at]);
             buffer.info[at].glyph_id != 0
                 && buffer.pos[at].attach_type() == 0
-                && (class == 0 || (buffer.pos[at].x_advance == 0 && is_generic(class)))
+                && (class == 0 || (buffer.pos[at].x_advance == 0 && is_placed_class(class)))
         })
 }
 
@@ -465,7 +465,7 @@ fn takes_marks(category: hb_unicode_general_category_t) -> bool {
 
 // The generic classes of Unicode. Marks of scripts that place their marks by
 // rules of their own have other classes.
-fn is_generic(class: u8) -> bool {
+pub(crate) fn is_placed_class(class: u8) -> bool {
     matches!(class, 1 | 202..=240)
 }
 
@@ -474,7 +474,7 @@ fn is_generic(class: u8) -> bool {
 fn is_past_base(face: &hb_font_t, buffer: &hb_buffer_t, at: usize) -> bool {
     let info = &buffer.info[at];
     let pos = &buffer.pos[at];
-    if pos.x_advance != 0 || !is_generic(_hb_glyph_info_get_modified_combining_class(info)) {
+    if pos.x_advance != 0 || !is_placed_class(_hb_glyph_info_get_modified_combining_class(info)) {
         return false;
     }
     let mut extents = GlyphExtents::default();
