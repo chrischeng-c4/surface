@@ -97,7 +97,10 @@ const CJK_BOLD: &[u8] = include_bytes!("../assets/NotoSansCJKtc-Bold.otf");
 ///   not take the place of the bundled one, also when its name is in a
 ///   fallback list of the platform (Menlo, Segoe UI, DejaVu Sans). Such a face
 ///   draws only the characters that the faces before it do not have. The
-///   Bold requests use the same family's Bold face. Tuffy declares weight 500,
+///   Bold requests use the same family's Bold face.
+///   When the face given to `with_cjk_font` is not of weight 400, added
+///   faces of weight 400 are tried for missing characters in the order they
+///   were added, not in the order of the fallback list. Tuffy declares weight 500,
 ///   but it is a separate typeface from Noto. A face
 ///   added with `add_font` joins the default family when it carries the name
 ///   Tuffy, and then a request for its weight selects it, if it has normal
@@ -173,6 +176,9 @@ pub struct TextSystem {
     /// Whether the default family has a face that the shaper takes for
     /// regular text.
     default_regular: bool,
+    /// Whether `add_font` or one of its like has added a face. Until then no
+    /// face can take the place of another, and text is asked for as before.
+    added_faces: bool,
     /// `None` only without `bundled-fonts`, until a usable face is added.
     /// Nothing can be shaped while it is `None`.
     default_family: Option<String>,
@@ -205,6 +211,7 @@ impl TextSystem {
             bundled_medium: None,
             regular_face: None,
             default_regular: false,
+            added_faces: false,
             default_family,
             shaped_cache: HashMap::new(),
             shaped_cache_tick: 0,
@@ -414,6 +421,7 @@ impl TextSystem {
         self.shaped_cache.clear();
         self.font_set = new_font_set();
         self.wrapped_cache.clear();
+        self.added_faces |= !ids.is_empty();
         if self.default_family.is_none() {
             self.default_family = ids.iter().find_map(|id| self.usable_family(*id));
             if let Some(name) = self.default_family.clone() {
@@ -555,10 +563,9 @@ impl TextSystem {
                 && !self.weights.contains(&weight)
             {
                 (Family::Name(CJK_FAMILY), weight)
-            } else if let Some((name, own)) = self
-                .regular_face
-                .filter(|_| weight == TextStyle::WEIGHT_REGULAR && !self.default_regular)
-            {
+            } else if let Some((name, own)) = self.regular_face.filter(|_| {
+                self.added_faces && weight == TextStyle::WEIGHT_REGULAR && !self.default_regular
+            }) {
                 // The alias would find no face, and then the fallback lists
                 // would choose one of the added faces.
                 (Family::Name(name), own)
@@ -825,8 +832,7 @@ impl TextSystem {
                 } else {
                     &style.family
                 };
-                let slanted = span
-                    .italic
+                let slanted = (span.italic && self.regular_face.is_some())
                     .then(|| self.resolve_styled(asked, req_weight, true));
                 let (family, weight) = match slanted {
                     Some((Family::SansSerif, own, Style::Italic, _)) => (Family::SansSerif, own),
