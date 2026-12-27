@@ -115,8 +115,9 @@ const CJK_BOLD: &[u8] = include_bytes!("../assets/NotoSansCJKtc-Bold.otf");
 /// * A monospace `TextSpan` asks for the family `monospace`. While no face
 ///   has that name, its regular text comes from whatever the fallback lists
 ///   find, so it depends on the added faces (issue 671).
-/// * With Noto, accents of letters such as `ź Ć ż` are misplaced (issue 676),
-///   and U+FE0F after some symbols gives an empty box (issue 677).
+/// * Noto has no glyph for letters such as `ź Ć ż`. The shaper draws the
+///   letter and a mark, and places the mark over the letter.
+/// * With Noto, U+FE0F after some symbols gives an empty box (issue 677).
 pub(crate) const SHAPED_CACHE_CAPACITY: usize = 512;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
