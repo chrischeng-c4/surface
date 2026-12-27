@@ -4,6 +4,8 @@ mod cell_grid;
 #[doc(hidden)]
 pub use cell_grid::cached_grid_rows;
 mod cell_shapes;
+#[cfg(all(test, feature = "bundled-fonts"))]
+mod default_face_tests;
 mod opacity;
 mod path;
 mod raster;

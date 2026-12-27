@@ -8,6 +8,8 @@ use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+#[cfg(feature = "bundled-fonts")]
+use std::sync::{Mutex, PoisonError};
 use surface::{
     CellMetrics, Color, FontFamily, Rect, TextAlignment, TextCluster, TextLayout, TextMeasurer,
     TextStyle,
@@ -90,14 +92,31 @@ const CJK_BOLD: &[u8] = include_bytes!("../assets/NotoSansCJKtc-Bold.otf");
 ///   shaped with Noto Sans CJK TC. A name that no face carries shapes like the
 ///   default family.
 /// * `FontFamily::Default` keeps the shaping that text had before text styles
-///   existed: regular text uses Noto Sans CJK TC for Latin and CJK alike. The
-///   Bold requests use the same family's Bold face. Tuffy declares weight 500,
-///   but it is a separate typeface from Noto. A face
-///   added with `add_font` joins the default family when it carries the name
-///   Tuffy, and then a request for its weight selects it. Otherwise a request
-///   nearest 700 selects the bundled Noto Bold. An exact weight 500 request
-///   uses bundled Noto Medium when no custom default face supplies it.
-///   Other weight requests retain the previous nearest-weight behavior.
+///   existed.
+///   - Regular text uses Noto Sans CJK TC for Latin and CJK alike, and Bold
+///     requests use the same family's Bold face.
+///   - Tuffy declares weight 500, but it is a separate typeface from Noto. An
+///     upright face added with `add_font` under the name Tuffy joins the
+///     default family, and a request for its weight selects it. An italic
+///     face of that name serves italic text only.
+///   - Without such a face, a request nearest 700 selects Noto Bold, an exact
+///     500 request selects Noto Medium, and others take the nearest of the
+///     weights that the default family has.
+///   - A face added under another name does not replace Noto, also when its
+///     name is in a fallback list of the platform (Menlo, Segoe UI, DejaVu
+///     Sans). It draws characters that Noto Sans CJK TC does not have; a face
+///     of the fallback list is tried before Tuffy, which has a few letters
+///     that Noto lacks (`Ą ę Ł ő`, some Greek and Cyrillic).
+///   - When the face given to `with_cjk_font` is not of weight 400, added
+///     faces of weight 400 are tried for missing characters in the order they
+///     were added, not in the order of the fallback list. When it is a
+///     collection, its first regular face is the one named after an add, also
+///     for scripts that another of its faces served before.
+/// * A monospace `TextSpan` asks for the family `monospace`. While no face
+///   has that name, its regular text comes from whatever the fallback lists
+///   find, so it depends on the added faces (issue 671).
+/// * With Noto, accents of letters such as `ź Ć ż` are misplaced (issue 676),
+///   and U+FE0F after some symbols gives an empty box (issue 677).
 pub(crate) const SHAPED_CACHE_CAPACITY: usize = 512;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -159,6 +178,15 @@ pub struct TextSystem {
     weights: Vec<u16>,
     bundled_bold: bool,
     bundled_medium: Option<glyphon::fontdb::ID>,
+    /// The family and the weight of the face that draws regular default text
+    /// of the bundled fonts. `None` without them.
+    regular_face: Option<(&'static str, u16)>,
+    /// Whether the default family has a face that the shaper takes for
+    /// regular text.
+    default_regular: bool,
+    /// Whether `add_font` or one of its like has added a face. Until then no
+    /// face can take the place of another, and text is asked for as before.
+    added_faces: bool,
     /// `None` only without `bundled-fonts`, until a usable face is added.
     /// Nothing can be shaped while it is `None`.
     default_family: Option<String>,
@@ -189,6 +217,9 @@ impl TextSystem {
             weights,
             bundled_bold: false,
             bundled_medium: None,
+            regular_face: None,
+            default_regular: false,
+            added_faces: false,
             default_family,
             shaped_cache: HashMap::new(),
             shaped_cache_tick: 0,
@@ -210,11 +241,24 @@ impl TextSystem {
         db.load_font_data(include_bytes!("../assets/Tuffy.ttf").to_vec());
         db.load_font_source(glyphon::fontdb::Source::Binary(Arc::new(cjk)));
         db.set_sans_serif_family(DEFAULT_FAMILY);
-        Self::from_database(
+        // With no face added, the alias finds nothing at 400 and the shaper
+        // takes the normal face of the nearest weight, the lighter and then
+        // the earlier one of equals. Regular text names that face.
+        let regular = db
+            .faces()
+            .filter(|face| matches_normal(face))
+            .min_by_key(|face| {
+                let asked = TextStyle::WEIGHT_REGULAR;
+                (face.weight.0.abs_diff(asked), face.weight.0)
+            })
+            .and_then(|face| Some((interned(&face.families.first()?.0), face.weight.0)));
+        let mut system = Self::from_database(
             db,
             vec![TextStyle::WEIGHT_REGULAR],
             Some(DEFAULT_FAMILY.to_owned()),
-        )
+        );
+        system.regular_face = regular;
+        system
     }
     /// Build the default font database with `cjk` as the CJK face, without
     /// copying it. Without `bundled-fonts`, `cjk` is the only face.
@@ -282,6 +326,22 @@ pub(crate) fn usable_line_height(style: &TextStyle) -> f32 {
     } else {
         style.font_size * 1.5
     }
+}
+/// `name` for the rest of the process. The names are those of the faces that
+/// callers give at construction, so there are few.
+#[cfg(feature = "bundled-fonts")]
+fn interned(name: &str) -> &'static str {
+    static NAMES: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
+    if name == CJK_FAMILY {
+        return CJK_FAMILY;
+    }
+    let mut names = NAMES.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(known) = names.iter().find(|known| **known == name) {
+        return known;
+    }
+    let name: &'static str = Box::leak(name.into());
+    names.push(name);
+    name
 }
 /// Whether cosmic-text can select `face` for text of normal style and stretch.
 fn matches_normal(face: &glyphon::fontdb::FaceInfo) -> bool {
@@ -363,6 +423,7 @@ impl TextSystem {
         self.shaped_cache.clear();
         self.font_set = new_font_set();
         self.wrapped_cache.clear();
+        self.added_faces |= !ids.is_empty();
         if self.default_family.is_none() {
             self.default_family = ids.iter().find_map(|id| self.usable_family(*id));
             if let Some(name) = self.default_family.clone() {
@@ -373,15 +434,17 @@ impl TextSystem {
             return;
         };
         let db = self.fonts.db();
-        let added = ids
+        let added: Vec<u16> = ids
             .iter()
             .filter_map(|id| db.face(*id))
             .filter(|face| face.families.iter().any(|(name, _)| name == default))
-            // A lean default family has no other source of weights, so a
-            // weight counts only when the shaper can use its face.
-            .filter(|face| cfg!(feature = "bundled-fonts") || matches_normal(face))
-            .map(|face| face.weight.0);
-        self.weights.extend(added.collect::<Vec<_>>());
+            // A weight counts only when the shaper can use its face for
+            // upright text. Italic faces are looked up by name.
+            .filter(|face| matches_normal(face))
+            .map(|face| face.weight.0)
+            .collect();
+        self.default_regular |= added.contains(&TextStyle::WEIGHT_REGULAR);
+        self.weights.extend(added);
         self.weights.sort_unstable();
         self.weights.dedup();
     }
@@ -482,6 +545,16 @@ impl TextSystem {
     /// The family and the exact face weight to hand to the shaper. See the
     /// type documentation for why the weight is resolved here.
     pub(crate) fn resolve<'a>(&self, family: &'a FontFamily, requested: u16) -> (Family<'a>, u16) {
+        self.resolve_family(family, requested, true)
+    }
+    /// [`Self::resolve`]. Without `name_regular`, regular default text asks
+    /// for the sans-serif alias, so the fallback lists choose an added face.
+    fn resolve_family<'a>(
+        &self,
+        family: &'a FontFamily,
+        requested: u16,
+        name_regular: bool,
+    ) -> (Family<'a>, u16) {
         let default_face = || {
             if requested == TextStyle::WEIGHT_MEDIUM
                 && self.bundled_medium.is_some()
@@ -502,6 +575,15 @@ impl TextSystem {
                 && !self.weights.contains(&weight)
             {
                 (Family::Name(CJK_FAMILY), weight)
+            } else if let Some((name, own)) = self.regular_face.filter(|_| {
+                name_regular
+                    && self.added_faces
+                    && weight == TextStyle::WEIGHT_REGULAR
+                    && !self.default_regular
+            }) {
+                // The alias would find no face, and then the fallback lists
+                // would choose one of the added faces.
+                (Family::Name(name), own)
             } else {
                 (Family::SansSerif, weight)
             }
@@ -754,11 +836,25 @@ impl TextSystem {
             .map(|span| {
                 let req_weight = span.weight.unwrap_or(style.weight);
                 let (family, weight) = if span.monospace {
-                    self.resolve(&mono_family, req_weight)
+                    // No face may have the name, and a span cannot name
+                    // another one.
+                    self.resolve_family(&mono_family, req_weight, false)
                 } else {
                     self.resolve(&style.family, req_weight)
                 };
                 let ink = span.color.unwrap_or(default_color);
+                // An italic face of the default family is reached by name.
+                let asked = if span.monospace {
+                    &mono_family
+                } else {
+                    &style.family
+                };
+                let slanted = (span.italic && self.regular_face.is_some())
+                    .then(|| self.resolve_styled(asked, req_weight, true));
+                let (family, weight) = match slanted {
+                    Some((Family::SansSerif, own, Style::Italic, _)) => (Family::SansSerif, own),
+                    _ => (family, weight),
+                };
                 let mut attrs = Attrs::new()
                     .family(family)
                     .weight(Weight(weight))

@@ -26,6 +26,41 @@ revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
 After a font is added with `add_font`, `add_shared_font` or `add_font_file`,
 the character grids are drawn with it, also the rows that were drawn before.
 
+### Default text and added fonts (issue 670)
+
+With the bundled fonts, a face that an application adds changes default text
+only when it carries the name of the default family, Tuffy.
+
+Before, a face could take over default text of normal weight when its name is
+in a fallback list of the platform, for example Menlo or Apple Symbols on
+macOS, DejaVu Sans on Linux and Segoe UI on Windows.
+
+- An application that added such a face sees its default text change back to
+  the bundled Noto Sans CJK TC, also in the character grids, in `TextSpan` and
+  in text that wraps at words. Widths change with it.
+- To keep the other face, name its family:
+  `FontFamily::Named("Menlo".into())` in the `TextStyle`.
+- Characters that Noto Sans CJK TC does not have still come from the added
+  faces, in the same order as before. A face of the fallback list is tried
+  before Tuffy, which has a few letters that Noto lacks (`Ą ę Ł ő`, some
+  Greek and Cyrillic).
+- A monospace `TextSpan` keeps the added face that it had, for example
+  Menlo. It asks for the family `monospace`, so until issue 671 its face
+  depends on the added faces when none has that name.
+- Text that now uses Noto shows two older faults: accents of letters such as
+  `ź Ć ż` are misplaced (issue 676), and U+FE0F after some symbols gives an
+  empty box (issue 677).
+- Two cases differ for an application that gives `with_cjk_font` a face of
+  its own. With a face that is not of weight 400, added faces of weight 400
+  are tried for missing characters in the order they were added. With a font
+  collection, Chinese text comes from its first regular face once a face is
+  added.
+- An italic span still takes an added italic face of any name when the
+  default family has no italic face, because no bundled face is italic.
+- An italic face with the name of the default family no longer changes the
+  weight of upright text.
+- Without `bundled-fonts` nothing changes.
+
 ### Scrollbars of Material components (issue 653)
 
 A canvas component paints its scrollbar in the content color of the surface
