@@ -252,18 +252,12 @@ impl TextSystem {
                 (face.weight.0.abs_diff(asked), face.weight.0)
             })
             .and_then(|face| Some((interned(&face.families.first()?.0), face.weight.0)));
-        let default_regular = db.faces().any(|face| {
-            matches_normal(face)
-                && face.weight.0 == TextStyle::WEIGHT_REGULAR
-                && face.families.iter().any(|(name, _)| name == DEFAULT_FAMILY)
-        });
         let mut system = Self::from_database(
             db,
             vec![TextStyle::WEIGHT_REGULAR],
             Some(DEFAULT_FAMILY.to_owned()),
         );
         system.regular_face = regular;
-        system.default_regular = default_regular;
         system
     }
     /// Build the default font database with `cjk` as the CJK face, without
@@ -551,6 +545,16 @@ impl TextSystem {
     /// The family and the exact face weight to hand to the shaper. See the
     /// type documentation for why the weight is resolved here.
     pub(crate) fn resolve<'a>(&self, family: &'a FontFamily, requested: u16) -> (Family<'a>, u16) {
+        self.resolve_family(family, requested, true)
+    }
+    /// [`Self::resolve`]. Without `name_regular`, regular default text asks
+    /// for the sans-serif alias, so the fallback lists choose an added face.
+    fn resolve_family<'a>(
+        &self,
+        family: &'a FontFamily,
+        requested: u16,
+        name_regular: bool,
+    ) -> (Family<'a>, u16) {
         let default_face = || {
             if requested == TextStyle::WEIGHT_MEDIUM
                 && self.bundled_medium.is_some()
@@ -572,7 +576,10 @@ impl TextSystem {
             {
                 (Family::Name(CJK_FAMILY), weight)
             } else if let Some((name, own)) = self.regular_face.filter(|_| {
-                self.added_faces && weight == TextStyle::WEIGHT_REGULAR && !self.default_regular
+                name_regular
+                    && self.added_faces
+                    && weight == TextStyle::WEIGHT_REGULAR
+                    && !self.default_regular
             }) {
                 // The alias would find no face, and then the fallback lists
                 // would choose one of the added faces.
@@ -829,7 +836,9 @@ impl TextSystem {
             .map(|span| {
                 let req_weight = span.weight.unwrap_or(style.weight);
                 let (family, weight) = if span.monospace {
-                    self.resolve(&mono_family, req_weight)
+                    // No face may have the name, and a span cannot name
+                    // another one.
+                    self.resolve_family(&mono_family, req_weight, false)
                 } else {
                     self.resolve(&style.family, req_weight)
                 };
