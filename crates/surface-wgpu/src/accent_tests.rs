@@ -31,6 +31,7 @@ struct Glyph {
     x: f32,
     y: f32,
     w: f32,
+    size: f32,
 }
 
 fn shaped(system: &mut TextSystem, text: &str, weight: u16) -> (Vec<Glyph>, f32) {
@@ -58,6 +59,7 @@ fn placed(buffer: &Buffer) -> Vec<Glyph> {
                 x: g.x + g.x_offset * g.font_size,
                 y: g.y_offset * g.font_size,
                 w: g.w,
+                size: g.font_size,
             })
         })
         .collect()
@@ -68,7 +70,7 @@ fn placed(buffer: &Buffer) -> Vec<Glyph> {
 fn ink(system: &mut TextSystem, glyph: &Glyph) -> Option<[f32; 4]> {
     let font = system.fonts.get_font(glyph.font).expect("face");
     let face = font.rustybuzz();
-    let scale = SIZE / face.units_per_em() as f32;
+    let scale = glyph.size / face.units_per_em() as f32;
     let b = face.glyph_bounding_box(GlyphId(glyph.id))?;
     Some([
         glyph.x + f32::from(b.x_min) * scale,
@@ -78,8 +80,20 @@ fn ink(system: &mut TextSystem, glyph: &Glyph) -> Option<[f32; 4]> {
     ])
 }
 
-/// What is wrong with `text`, which is one letter with marks of `classes`.
-fn fault(system: &mut TextSystem, text: &str, classes: &[u8], weight: u16) -> Option<String> {
+/// The combining class of the mark of `marks` that `glyph` is. The face may
+/// have the letter with some of its marks as one glyph, so the glyphs do not
+/// stand for the marks in order.
+fn class_of(system: &mut TextSystem, glyph: &Glyph, marks: &[(char, u8)]) -> Option<u8> {
+    let font = system.fonts.get_font(glyph.font).expect("face");
+    let face = font.rustybuzz();
+    marks
+        .iter()
+        .find(|mark| face.glyph_index(mark.0) == Some(GlyphId(glyph.id)))
+        .map(|mark| mark.1)
+}
+
+/// What is wrong with `text`, which is one letter with the marks `parts`.
+fn fault(system: &mut TextSystem, text: &str, parts: &[(char, u8)], weight: u16) -> Option<String> {
     let (glyphs, width) = shaped(system, text, weight);
     let (letter, marks) = glyphs.split_first()?;
     if marks.is_empty() {
@@ -92,15 +106,16 @@ fn fault(system: &mut TextSystem, text: &str, classes: &[u8], weight: u16) -> Op
         return Some(format!("width {width}, letter {}", letter.w));
     }
     let base = ink(system, letter)?;
-    for (mark, class) in marks.iter().zip(classes) {
+    for mark in marks {
+        let class = class_of(system, mark, parts);
         let m = ink(system, mark)?;
         let center = (m[0] + m[2]) / 2.;
         if center < letter.x || center > letter.x + letter.w {
             return Some(format!("mark at {center}, letter 0..{}", letter.w));
         }
         let middle = (m[1] + m[3]) / 2.;
-        let above = matches!(class, 216 | 228..=234);
-        let below = matches!(class, 202 | 218..=222);
+        let above = matches!(class, Some(216 | 228..=234));
+        let below = matches!(class, Some(202 | 218..=222));
         if above && middle <= (base[1] + base[3]) / 2. {
             return Some(format!(
                 "mark above at {middle}, letter {}..{}",
@@ -140,8 +155,7 @@ fn every_letter(as_marks: bool) {
                 } else {
                     c.to_string()
                 };
-                let classes: Vec<u8> = marks.iter().map(|m| m.1).collect();
-                if let Some(fault) = fault(&mut system, &text, &classes, weight) {
+                if let Some(fault) = fault(&mut system, &text, &marks, weight) {
                     faults.push(format!("{name} {weight} U+{:04X} {c}: {fault}", c as u32));
                 }
             }

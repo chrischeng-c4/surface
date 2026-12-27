@@ -108,8 +108,9 @@ base is placed by the fallback positioning
 (`position_marks_past_base` in `src/hb/ot_shape_fallback.rs`, called from
 `src/hb/ot_shape.rs`). HarfBuzz does not do this: it places marks by itself
 only for a face without `GPOS`. Noto Sans CJK TC has a `GPOS` table and no
-positions for its combining marks. This is for the default shaper, from left
-to right.
+positions for its combining marks. This is from left to right, and for a
+shaper that may place marks by itself, which leaves out Thai, the Indic
+scripts and Hangul.
 
 The published rustybuzz stays in the dependency tree through
 `glyphon-upstream`, which is used for its error types only.

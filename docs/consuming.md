@@ -70,9 +70,10 @@ a mark over or under its letter. The word keeps its typeface.
 - A mark is moved only when the face has a `GPOS` table and the mark would be
   drawn past the end of its letter. A face that places its marks, or draws
   them back over the letter, looks as before.
-- This is for text from left to right that the default shaper takes, which
-  covers Latin, Greek and Cyrillic. HarfBuzz leaves the mark where the face
-  draws it.
+- This is for text from left to right, in the scripts for which the shaper may
+  place marks by itself, such as Latin, Greek and Cyrillic. Thai, the Indic
+  scripts and Hangul are shaped as before. HarfBuzz leaves the mark where the
+  face draws it.
 
 ### Scrollbars of Material components (issue 653)
 
