@@ -549,7 +549,8 @@ impl Theme {
             .corners(Corners::all(tok::CORNER_RADIUS))
             .background(self.colors.surface)
             .border(tok::BORDER_WIDTH, self.colors.outline_variant)
-            .clip(true);
+            .clip(true)
+            .foreground(self.scrollbar_ink(None));
         View::new(
             Node::new(Role::Table, options.name)
                 .id(options.id)

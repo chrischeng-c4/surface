@@ -26,6 +26,34 @@ revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
 After a font is added with `add_font`, `add_shared_font` or `add_font_file`,
 the character grids are drawn with it, also the rows that were drawn before.
 
+### Scrollbars of Material components (issue 653)
+
+A canvas component paints its scrollbar in the content color of the surface
+that the bar is on. Before, it was a fixed dark color, which was hard to see
+on a dark surface.
+
+- The color is `on_surface` of the theme. Under forced colors it is
+  `CanvasText`.
+- A plain tooltip sits on `inverse_surface` and uses `inverse_on_surface`.
+  An expressive vertical menu uses the content color of its palette.
+- An application needs no color of its own for the bar. To change it, change
+  the color scheme of the `Theme`. There is no hook for the color.
+- A Basic dialog that scrolls keeps its content out from under the bar. The
+  body is 10 dp wider, into the side padding of the dialog. The content does
+  not move and keeps its width.
+- A command menu at a point already keeps this room. An anchored command menu
+  keeps it in the row padding of 12 dp. At `Density::Compact` and
+  `Density::Dense` that padding is 8 dp, so the bar covers 2 dp of it.
+- There is no option for the space, and no hook for it.
+- A panel that can take the focus itself (a dialog, a sheet, a picker or a
+  menu panel) shows its focus ring for keyboard and assistive focus only, not
+  after a click with the pointer. This holds in every theme. A ring in the
+  color of the `foreground` is now light in a dark theme. Before, it was hard
+  to see.
+
+An application that draws its own scroll area sets `Style::foreground` on the
+node that clips. The bar uses that color.
+
 ## Upgrading to v0.26.0
 
 No application needs a change of its code. The public Rust API is the same.

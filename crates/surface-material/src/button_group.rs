@@ -301,7 +301,8 @@ impl Theme {
         let mut viewport_style = Style::column()
             .width(Length::Px(layout.viewport_width))
             .padding(scroll_padding)
-            .clip(layout.scroll);
+            .clip(layout.scroll)
+            .foreground(self.scrollbar_ink(system));
         if layout.scroll && options.direction == LayoutDirection::RightToLeft {
             viewport_style.scroll_x =
                 layout.content_width + 2. * scroll_padding - layout.viewport_width;
@@ -789,6 +790,7 @@ fn overflow_menu<M: Clone>(
         .padding_edges(Edges::new(0., 8., 0., 8.))
         .corners(shape::EXTRA_SMALL)
         .clip(true)
+        .foreground(theme.scrollbar_ink(system))
         .background(system.map_or(theme.colors.surface_container, |colors| {
             colors.canvas.background
         }))
@@ -799,6 +801,7 @@ fn overflow_menu<M: Clone>(
         });
     style.z_index = 1001;
     let mut menu = Node::new(Role::Menu, label)
+        .keyboard_focus_only()
         .id(format!("{}-menu", options.id))
         .styled(style)
         .box_shadows(theme.elevation(Elevation::Level2))

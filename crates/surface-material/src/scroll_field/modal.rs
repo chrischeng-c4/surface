@@ -190,7 +190,8 @@ impl Theme {
                         .padding(FOCUS_OUTSET)
                         .gap(BODY_GAP)
                         .align(start)
-                        .clip(true),
+                        .clip(true)
+                        .foreground(self.scrollbar_ink(None)),
                 ),
         )
         .children([title, body])
@@ -251,6 +252,7 @@ impl Theme {
         let panel_style =
             shared_surface_edge(panel_style, self.colors.surface, self.colors.outline);
         let panel = Node::new(Role::Dialog, options.label)
+            .keyboard_focus_only()
             .id(format!("{}-dialog", options.id))
             .tab_index(-1)
             .focus_color(Color::TRANSPARENT)

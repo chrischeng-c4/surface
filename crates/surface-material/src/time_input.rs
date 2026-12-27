@@ -227,7 +227,12 @@ impl<M: Clone + 'static> TimeInput<'_, '_, M> {
             Node::new(Role::Group, "")
                 .id(self.id("body"))
                 .shrink_to_fit_height()
-                .styled(Style::column().clip(true).gap(12.)),
+                .styled(
+                    Style::column()
+                        .clip(true)
+                        .gap(12.)
+                        .foreground(self.theme.scrollbar_ink(self.colors)),
+                ),
         )
         .children(
             extra
@@ -256,7 +261,8 @@ impl<M: Clone + 'static> TimeInput<'_, '_, M> {
             .gap(gap)
             .corners(shape::EXTRA_LARGE)
             .background(background)
-            .clip(true);
+            .clip(true)
+            .foreground(self.theme.scrollbar_ink(self.colors));
         // Let the actual wrapped action row keep its measured height. A
         // scrollable Input body can give up the remaining column space.
         if let Some(c) = self.colors {
@@ -265,6 +271,7 @@ impl<M: Clone + 'static> TimeInput<'_, '_, M> {
         panel_style.max_height =
             Length::Px((self.options.viewport.height - PANEL_MARGIN * 2.).max(0.));
         let panel = Node::new(Role::Dialog, self.options.title)
+            .keyboard_focus_only()
             .id(self.options.id)
             .tab_index(-1)
             .styled(panel_style);

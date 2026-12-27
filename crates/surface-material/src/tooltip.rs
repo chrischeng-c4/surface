@@ -276,6 +276,7 @@ impl Theme {
             .filter(|_| options.caret)
             .and_then(|placement| tooltip_caret(options, placement, anchor, kind, background));
         let mut surface = Node::new(role, name)
+            .keyboard_focus_only()
             .id(options.id)
             .styled(style)
             .box_shadows(self.elevation(elevation));
@@ -371,7 +372,14 @@ impl Theme {
             (true, false) => (12., 16.),
             (false, _) => (4., 4.),
         };
-        let mut style = Style::column().clip(true);
+        // A plain tooltip sits on the inverse surface, so its bar has the
+        // color of its text.
+        let ink = if rich {
+            self.colors.on_surface
+        } else {
+            foreground
+        };
+        let mut style = Style::column().clip(true).foreground(ink);
         style.max_height = Length::Percent(1.);
         let mut node = Node::new(Role::Group, "").styled(style);
         if interactive {

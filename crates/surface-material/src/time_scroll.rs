@@ -458,9 +458,12 @@ impl<M: Clone + 'static> ScrollPicker<'_, '_, M> {
             main.extend(toggle.take());
         }
         let footer = period.into_iter().chain(toggle).collect::<Vec<_>>();
-        let mut node = Node::new(Role::Group, "")
-            .id(self.input.id("body"))
-            .styled(Style::column().clip(modal).gap(GAP));
+        let mut node = Node::new(Role::Group, "").id(self.input.id("body")).styled(
+            Style::column()
+                .clip(modal)
+                .gap(GAP)
+                .foreground(self.input.theme.scrollbar_ink(self.input.colors)),
+        );
         if modal {
             node = node.shrink_to_fit_height();
         }
@@ -510,6 +513,7 @@ impl<M: Clone + 'static> ScrollPicker<'_, '_, M> {
                     .width(Length::Px(layout.field_width))
                     .height(Length::Px(layout.wheel_height()))
                     .clip(true)
+                    .foreground(colors.on_surface)
                     .corners(shape::LARGE)
                     .background(if disabled {
                         Color::TRANSPARENT
@@ -524,6 +528,7 @@ impl<M: Clone + 'static> ScrollPicker<'_, '_, M> {
                     .width(Length::Px(layout.field_width))
                     .height(Length::Px(layout.wheel_height()))
                     .clip(true)
+                    .foreground(c.canvas.foreground)
                     .corners(shape::LARGE)
                     .background(c.canvas.background)
                     .border(1., c.canvas.foreground)
@@ -687,6 +692,7 @@ impl<M: Clone + 'static> ScrollPicker<'_, '_, M> {
                         .styled(
                             at(centered(w - 16., layout.selected_height()), 8., h)
                                 .clip(true)
+                                .foreground(c.highlight.foreground)
                                 .background(c.highlight.background)
                                 .border(
                                     if crate::fab::needs_edge(palette) {

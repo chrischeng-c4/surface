@@ -216,6 +216,7 @@ impl<M: Clone + 'static> TimeInput<'_, '_, M> {
                     Style::column()
                         .width(Length::Px(inner_width))
                         .clip(true)
+                        .foreground(self.theme.scrollbar_ink(self.colors))
                         .gap(GROUP_GAP),
                 ),
         )

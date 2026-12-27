@@ -738,10 +738,12 @@ impl Theme {
             })
             .clip(true)
             .background(self.colors.surface_container)
+            .foreground(self.scrollbar_ink(None))
             .corners(shape::EXTRA_SMALL);
         panel_style.z_index = 1001;
         let mut popup = View::new(
             Node::new(Role::Menu, options.label)
+                .keyboard_focus_only()
                 .id(popup_node_id(options.id))
                 .listbox_semantics()
                 .styled(panel_style)

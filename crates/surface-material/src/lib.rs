@@ -1,6 +1,6 @@
 //! A small Material 3-inspired component set. Values remain renderer-independent.
 use surface::{Align, Color, Length, Node, Role, Style};
-use surface_app::{CursorStyle, View};
+use surface_app::{CursorStyle, SystemContrastColors, View};
 pub mod adaptive;
 mod adaptive_navigation_scaffold;
 mod app_bar;
@@ -518,6 +518,14 @@ impl Theme {
         self.motion_scheme = source.motion_scheme;
         self.coarse_pointer = source.coarse_pointer;
         self
+    }
+    /// The color of the scrollbar of a node that clips and can scroll. The
+    /// runtime paints the bar in the `foreground` of that node, so each such
+    /// node sets it to this: `on_surface`, or `CanvasText` under forced
+    /// colors. A node on an inverse or accent surface sets the content color
+    /// of that surface instead.
+    pub(crate) fn scrollbar_ink(&self, forced: Option<SystemContrastColors>) -> Color {
+        forced.map_or(self.colors.on_surface, |c| c.canvas.foreground)
     }
     pub fn page<M>(&self, children: impl IntoIterator<Item = View<M>>) -> View<M> {
         View::new(

@@ -548,6 +548,7 @@ impl<M: Clone + 'static> Dial<'_, '_, M> {
                 .max(0.),
         );
         style.clip = true;
+        style.foreground = self.input.theme.scrollbar_ink(self.input.colors);
         View::new(
             Node::new(Role::Group, "")
                 .id(self.input.id("dial-controls"))
@@ -587,7 +588,8 @@ impl<M: Clone + 'static> Dial<'_, '_, M> {
         let mut style = Style::column()
             .width(Length::Px(metrics.controls_width))
             .gap(BODY_GAP)
-            .clip(true);
+            .clip(true)
+            .foreground(self.input.theme.scrollbar_ink(self.input.colors));
         let available_height =
             baseline::body_height_available(self.input.options.viewport.height, self.scale);
         let face_row = if vertical { FACE + BODY_GAP } else { 0. };

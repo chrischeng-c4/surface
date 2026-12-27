@@ -1,7 +1,7 @@
 //! Material 3 Basic dialogs with separate heading, scroll body and actions.
 
 use surface::{
-    Align, Color, FontFamily, Insets, Length, MeasuredGroupLayout, Node, Rect, Role, Style,
+    Align, Color, Edges, FontFamily, Insets, Length, MeasuredGroupLayout, Node, Rect, Role, Style,
     TextAlignment, TextMeasurer, TextScaling, TextStyle,
 };
 use surface_app::{DisplayContrast, ModalDismissal, SystemContrastColors, View};
@@ -421,17 +421,27 @@ impl Theme {
                         ),
                 )
             });
+            // The body is wider than its content by the room for the bar, which
+            // comes out of the right side padding. A clear border of that
+            // width keeps the content in place, also absolute content.
+            let room = surface::ScrollbarMetrics::default().thickness.min(inset);
+            let mut body_style = Style::column()
+                .width(Length::Px(width - 2. * inset + room))
+                .gap(SECTION_GAP)
+                .clip(true)
+                .foreground(self.scrollbar_ink(forced));
+            // The panel must not center the wider body.
+            body_style.align_self = Some(Align::Start);
+            body_style.border_edges = Some(Edges {
+                right: room,
+                ..Edges::ZERO
+            });
             children.push(
                 View::new(
                     Node::new(Role::Group, "")
                         .id(id("body"))
                         .shrink_to_fit_height()
-                        .styled(
-                            Style::column()
-                                .width(content_width)
-                                .gap(SECTION_GAP)
-                                .clip(true),
-                        ),
+                        .styled(body_style),
                 )
                 .children(supporting.into_iter().chain(content.extra))
                 .vertical_touch_scroll()
@@ -489,6 +499,7 @@ impl Theme {
             Align::Stretch
         };
         let mut panel = Node::new(Role::Dialog, options.label)
+            .keyboard_focus_only()
             .id(options.id)
             .tab_index(-1)
             .focus_color(forced.map_or(Color::TRANSPARENT, |c| c.canvas.foreground))

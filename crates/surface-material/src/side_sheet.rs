@@ -311,7 +311,8 @@ impl Theme {
                         .height(Length::Px(0.))
                         .grow(1.)
                         .padding(SIDE_PADDING)
-                        .clip(true),
+                        .clip(true)
+                        .foreground(palette.map_or(self.colors.on_surface, |c| c.foreground)),
                 ),
         )
         .children([panel])
@@ -333,7 +334,8 @@ impl Theme {
             .height(Length::Percent(1.))
             .corners(corners)
             .background(palette.map_or(color, |colors| colors.background))
-            .clip(true);
+            .clip(true)
+            .foreground(palette.map_or(self.colors.on_surface, |c| c.foreground));
         if let Some(colors) = palette {
             style = style.border(1., colors.foreground);
         }
@@ -348,6 +350,7 @@ impl Theme {
             1.
         };
         let mut node = Node::new(Role::Dialog, options.title)
+            .keyboard_focus_only()
             .id(id)
             .dialog_labelled_by_heading(title_id)
             .styled(style)

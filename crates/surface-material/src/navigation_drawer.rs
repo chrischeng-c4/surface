@@ -371,7 +371,8 @@ impl Theme {
                         .height(Length::Px(0.))
                         .grow(1.)
                         .padding(12.)
-                        .clip(true),
+                        .clip(true)
+                        .foreground(self.scrollbar_ink(colors)),
                 ),
         )
         .children(items)
@@ -392,6 +393,7 @@ impl Theme {
             panel_style = panel_style.absolute(start_inset(options.direction, offset, false));
         }
         let node = Node::new(Role::Dialog, options.name)
+            .keyboard_focus_only()
             .id(id)
             .styled(panel_style);
         let node = if colors.is_some() {

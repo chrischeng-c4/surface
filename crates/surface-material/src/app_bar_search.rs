@@ -267,7 +267,13 @@ impl Theme {
         let results = View::new(
             Node::new(Role::Group, "")
                 .id(format!("{id}-results"))
-                .styled(Style::column().height(Length::Px(0.)).grow(1.).clip(true)),
+                .styled(
+                    Style::column()
+                        .height(Length::Px(0.))
+                        .grow(1.)
+                        .clip(true)
+                        .foreground(self.scrollbar_ink(None)),
+                ),
         )
         .children([results])
         .accessibility_scroll_pages();
@@ -289,6 +295,7 @@ impl Theme {
         }
         View::new(
             Node::new(Role::Dialog, options.title)
+                .keyboard_focus_only()
                 .id(format!("{id}-view"))
                 .tab_index(-1)
                 .styled(panel_style),

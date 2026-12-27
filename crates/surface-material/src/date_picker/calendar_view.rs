@@ -139,7 +139,9 @@ impl<M: Clone + 'static> CalendarGrid<'_, '_, M> {
         } else {
             Align::Start
         });
-        clip = clip.clip(clipped);
+        clip = clip
+            .clip(clipped)
+            .foreground(self.theme.scrollbar_ink(self.colors));
         if self.rtl() && !wide {
             clip.scroll_x = GRID_WIDTH - self.width;
         }
