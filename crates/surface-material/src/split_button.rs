@@ -906,6 +906,7 @@ pub(super) fn anchored_menu<'a, M>(
     let colors = options.colors;
     View::new(
         Node::new(Role::Menu, label)
+            .keyboard_focus_only()
             .id(format!("{id}-menu"))
             .tab_index(-1)
             .styled(if let Some(c) = colors {

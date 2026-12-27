@@ -801,6 +801,7 @@ fn overflow_menu<M: Clone>(
         });
     style.z_index = 1001;
     let mut menu = Node::new(Role::Menu, label)
+        .keyboard_focus_only()
         .id(format!("{}-menu", options.id))
         .styled(style)
         .box_shadows(theme.elevation(Elevation::Level2))

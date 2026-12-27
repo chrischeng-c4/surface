@@ -271,6 +271,7 @@ impl<M: Clone + 'static> TimeInput<'_, '_, M> {
         panel_style.max_height =
             Length::Px((self.options.viewport.height - PANEL_MARGIN * 2.).max(0.));
         let panel = Node::new(Role::Dialog, self.options.title)
+            .keyboard_focus_only()
             .id(self.options.id)
             .tab_index(-1)
             .styled(panel_style);

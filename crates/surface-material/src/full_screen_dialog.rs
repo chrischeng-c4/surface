@@ -256,6 +256,7 @@ impl Theme {
             .clip(true);
         let mut panel = View::new(
             Node::new(Role::Dialog, options.title)
+                .keyboard_focus_only()
                 .id(options.id)
                 .dialog_labelled_by_heading(id("title"))
                 .tab_index(-1)

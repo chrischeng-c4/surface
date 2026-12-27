@@ -802,6 +802,7 @@ impl Theme {
             style = style.border(2., c.canvas.foreground);
         }
         let node = Node::new(Role::Menu, options.label)
+            .keyboard_focus_only()
             .id(options.id)
             .styled(style)
             .box_shadows(self.elevation(Elevation::Level2));

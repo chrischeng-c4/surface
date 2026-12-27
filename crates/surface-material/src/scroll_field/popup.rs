@@ -163,6 +163,7 @@ impl Theme {
         style.z_index = 1000;
         let style = shared_surface_edge(style, self.colors.surface, self.colors.outline);
         let panel = Node::new(Role::Dialog, options.label)
+            .keyboard_focus_only()
             .id(options.id)
             // Shield blank panel space while keeping it out of Tab order.
             .tab_index(-1)

@@ -409,7 +409,8 @@ impl Theme {
                 BottomSheetPlacement::DesktopDetached => shape::EXTRA_LARGE,
             })
             .background(colors.map_or(self.colors.surface_container_low, |c| c.canvas.background))
-            .clip(true);
+            .clip(true)
+            .foreground(self.scrollbar_ink(colors));
         if let Some(c) = colors {
             style = style.border(1., c.canvas.foreground);
         }
@@ -421,6 +422,7 @@ impl Theme {
             BottomSheetPresentation::Modal => Role::Dialog,
         };
         let node = Node::new(role, options.title)
+            .keyboard_focus_only()
             .id(id)
             .tab_index(-1)
             .styled(style);

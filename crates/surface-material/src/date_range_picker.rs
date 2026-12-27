@@ -343,6 +343,7 @@ impl<M: Clone + 'static> RangePicker<'_, '_, M> {
         };
         let panel = View::new(
             Node::new(Role::Dialog, self.options.labels.title)
+                .keyboard_focus_only()
                 .id(self.options.id)
                 .tab_index(-1)
                 .styled(
@@ -360,7 +361,8 @@ impl<M: Clone + 'static> RangePicker<'_, '_, M> {
                             self.colors
                                 .map_or(Color::TRANSPARENT, |c| c.canvas.foreground),
                         )
-                        .clip(true),
+                        .clip(true)
+                        .foreground(self.theme.scrollbar_ink(self.colors)),
                 ),
         )
         .children([self.header(calendar, validation, &summary), body])

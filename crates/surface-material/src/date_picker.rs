@@ -296,6 +296,7 @@ impl<M: Clone + 'static> Picker<'_, '_, M> {
         let radius = if self.fullscreen { 0. } else { 28. };
         let panel = View::new(
             Node::new(Role::Dialog, self.options.labels.title)
+                .keyboard_focus_only()
                 .id(self.options.id)
                 .tab_index(-1)
                 .styled(
@@ -309,7 +310,8 @@ impl<M: Clone + 'static> Picker<'_, '_, M> {
                             self.colors
                                 .map_or(Color::TRANSPARENT, |c| c.canvas.foreground),
                         )
-                        .clip(true),
+                        .clip(true)
+                        .foreground(self.theme.scrollbar_ink(self.colors)),
                 ),
         )
         .children(content)

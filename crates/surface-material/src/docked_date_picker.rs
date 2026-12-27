@@ -146,6 +146,7 @@ impl<M: Clone + 'static> Docked<'_, '_, M> {
         let field = self.field(popup.is_some());
         let root = |role, name| {
             Node::new(role, name)
+                .keyboard_focus_only()
                 .id(self.options.id)
                 .styled(Style::column().width(Length::Percent(1.)))
         };

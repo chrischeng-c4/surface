@@ -370,6 +370,7 @@ impl Theme {
         let results_id = id("results");
         let status_id = id("status");
         let panel = Node::new(Role::Dialog, options.title)
+            .keyboard_focus_only()
             .id(&dialog_id)
             .tab_index(-1)
             .focus_color(Color::TRANSPARENT)

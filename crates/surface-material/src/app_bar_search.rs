@@ -295,6 +295,7 @@ impl Theme {
         }
         View::new(
             Node::new(Role::Dialog, options.title)
+                .keyboard_focus_only()
                 .id(format!("{id}-view"))
                 .tab_index(-1)
                 .styled(panel_style),

@@ -45,9 +45,11 @@ on a dark surface.
   keeps it in the row padding of 12 dp. At `Density::Compact` and
   `Density::Dense` that padding is 8 dp, so the bar covers 2 dp of it.
 - There is no option for the space, and no hook for it.
-- The focus outline of a node with no focus color uses the same
-  `foreground`. In a dark theme, the outline of a focused dialog panel, sheet
-  or menu panel is now light. Before, it was hard to see.
+- A panel that can take the focus itself (a dialog, a sheet, a picker or a
+  menu panel) shows its focus ring for keyboard and assistive focus only, not
+  after a click with the pointer. This holds in every theme. A ring in the
+  color of the `foreground` is now light in a dark theme. Before, it was hard
+  to see.
 
 An application that draws its own scroll area sets `Style::foreground` on the
 node that clips. The bar uses that color.

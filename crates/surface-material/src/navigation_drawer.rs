@@ -393,6 +393,7 @@ impl Theme {
             panel_style = panel_style.absolute(start_inset(options.direction, offset, false));
         }
         let node = Node::new(Role::Dialog, options.name)
+            .keyboard_focus_only()
             .id(id)
             .styled(panel_style);
         let node = if colors.is_some() {

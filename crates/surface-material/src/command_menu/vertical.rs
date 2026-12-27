@@ -862,6 +862,7 @@ impl Theme {
             }
         }
         let mut panel = Node::new(Role::Menu, options.label)
+            .keyboard_focus_only()
             .id(options.id)
             .styled(style);
         if !placement.separated {

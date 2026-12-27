@@ -620,6 +620,7 @@ impl Theme {
             space(style)
         };
         let node = Node::new(Role::Dialog, options.name)
+            .keyboard_focus_only()
             .id(panel_id)
             .slide_horizontally(offset)
             .shrink_to_fit_width()

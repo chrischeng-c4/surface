@@ -2028,6 +2028,7 @@ impl Theme {
         style.max_height = Length::Percent(1.);
         let panel = View::new(
             Node::new(Role::Dialog, title)
+                .keyboard_focus_only()
                 .id(id)
                 .tab_index(-1)
                 .styled(style),
@@ -2117,6 +2118,7 @@ impl Theme {
         }
         let panel = View::new(
             Node::new(Role::Dialog, headline)
+                .keyboard_focus_only()
                 .id(id)
                 .tab_index(-1)
                 .styled(style),
@@ -2219,8 +2221,14 @@ impl Theme {
             .clip(true)
             .foreground(self.scrollbar_ink(None));
         style.max_width = Length::Px(max_width);
-        let panel =
-            View::new(Node::new(role, name).id(id).tab_index(-1).styled(style)).children(content);
+        let panel = View::new(
+            Node::new(role, name)
+                .keyboard_focus_only()
+                .id(id)
+                .tab_index(-1)
+                .styled(style),
+        )
+        .children(content);
         match dismiss {
             Some(dismiss) => panel.modal(dismiss),
             None => panel,
@@ -2481,6 +2489,7 @@ impl Theme {
         style.z_index = 1001;
         let mut view = View::new(
             Node::new(Role::Menu, options.name)
+                .keyboard_focus_only()
                 .id(options.id)
                 .tab_index(-1)
                 .styled(style)

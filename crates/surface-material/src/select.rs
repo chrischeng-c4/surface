@@ -743,6 +743,7 @@ impl Theme {
         panel_style.z_index = 1001;
         let mut popup = View::new(
             Node::new(Role::Menu, options.label)
+                .keyboard_focus_only()
                 .id(popup_node_id(options.id))
                 .listbox_semantics()
                 .styled(panel_style)

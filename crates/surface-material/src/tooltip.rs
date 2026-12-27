@@ -276,6 +276,7 @@ impl Theme {
             .filter(|_| options.caret)
             .and_then(|placement| tooltip_caret(options, placement, anchor, kind, background));
         let mut surface = Node::new(role, name)
+            .keyboard_focus_only()
             .id(options.id)
             .styled(style)
             .box_shadows(self.elevation(elevation));
