@@ -436,8 +436,7 @@ pub fn position_marks_past_base(
         if i < len && _hb_glyph_info_is_unicode_mark(&buffer.info[i]) {
             continue;
         }
-        if (start + 1..i).any(|at| is_past_base(face, buffer, at)) && may_move(buffer, start, i)
-        {
+        if (start + 1..i).any(|at| is_past_base(face, buffer, at)) && may_move(buffer, start, i) {
             position_cluster(plan, face, buffer, start, i, false);
         }
         start = i;
