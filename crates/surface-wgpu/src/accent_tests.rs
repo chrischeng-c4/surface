@@ -124,6 +124,13 @@ fn fault(system: &mut TextSystem, text: &str, parts: &[(char, u8)], weight: u16)
                 base[1], base[3]
             ));
         }
+        // A cedilla or an ogonek is attached, so it may reach into its letter.
+        if class == Some(202) && middle >= (base[1] + base[3]) / 2. {
+            return Some(format!(
+                "attached mark at {middle}, letter {}..{}",
+                base[1], base[3]
+            ));
+        }
         if below && (m[3] > base[1] + room || middle >= (base[1] + base[3]) / 2.) {
             return Some(format!(
                 "mark below at {middle}, letter {}..{}",
@@ -270,16 +277,17 @@ fn a_mark_that_no_face_has_keeps_its_box() {
 }
 
 /// An overlay, a mark at the right and a mark over two letters are drawn past
-/// their letter on purpose, so the shaper leaves them.
+/// their letter on purpose, so the shaper leaves them. A horn is at the upper
+/// right of its letter, and the fallback would put it above the letter.
 #[test]
 fn marks_that_belong_past_their_letter_are_not_placed() {
     use rustybuzz::test_hooks::places_class;
-    // U+0338, U+0358, U+035C and U+0361.
-    for class in [1, 232, 233, 234] {
+    // U+0338, U+031B, U+0358, U+035C and U+0361.
+    for class in [1, 216, 232, 233, 234] {
         assert!(!places_class(class), "class {class}");
     }
-    // A cedilla, a horn, marks below and above, and the iota below.
-    for class in [202, 216, 220, 230, 240] {
+    // A cedilla, marks below and above, and the iota below.
+    for class in [202, 220, 230, 240] {
         assert!(places_class(class), "class {class}");
     }
 }
