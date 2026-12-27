@@ -416,9 +416,10 @@ pub fn position_marks(
 /// character (Noto Sans CJK TC and U+0301, for example). Such a cluster is
 /// placed here as for a face without `GPOS`.
 ///
-/// Only a letter, or a spacing accent such as `¨`, with combining diacritical marks (U+0300 to U+036F) is
-/// placed. A mark is left alone when the middle of its ink is before the end
-/// of its letter, so a face that places its marks, or draws them back over the
+/// The step is for a letter, or a spacing accent such as `¨`, whose marks are
+/// all combining diacritical marks (U+0300 to U+036F) of no width, above or
+/// below the letter. One of them must have the middle of its ink past the
+/// letter, so a face that places its marks, or draws them back over the
 /// letter, is shaped as before. So is a cluster in which the face attached a
 /// mark itself, or lacks a glyph.
 pub fn position_marks_past_base(
@@ -436,7 +437,9 @@ pub fn position_marks_past_base(
         if i < len && _hb_glyph_info_is_unicode_mark(&buffer.info[i]) {
             continue;
         }
-        if (start + 1..i).any(|at| is_past_base(face, buffer, at)) && may_move(buffer, start, i) {
+        if (start + 1..i).any(|at| is_past_base(face, buffer, at))
+            && may_move(face, buffer, start, i)
+        {
             position_cluster(plan, face, buffer, start, i, false);
         }
         start = i;
@@ -444,17 +447,20 @@ pub fn position_marks_past_base(
 }
 
 /// Whether the cluster from `start` to `end` is one that this step may place:
-/// it starts with a letter or a spacing accent, the face has all of its glyphs and attached none
-/// of them, and its marks have no width and are of the classes that
-/// `is_past_base` knows.
-fn may_move(buffer: &hb_buffer_t, start: usize, end: usize) -> bool {
+/// it starts with a letter or a spacing accent, the face has all of its glyphs
+/// and attached none of them, and its marks are diacritical marks of no width
+/// with a class of `is_placed_class`.
+fn may_move(face: &hb_font_t, buffer: &hb_buffer_t, start: usize, end: usize) -> bool {
     buffer.info[start].glyph_id != 0
         && takes_marks(_hb_glyph_info_get_general_category(&buffer.info[start]))
         && (start + 1..end).all(|at| {
             let class = _hb_glyph_info_get_modified_combining_class(&buffer.info[at]);
             buffer.info[at].glyph_id != 0
                 && buffer.pos[at].attach_type() == 0
-                && (class == 0 || (buffer.pos[at].x_advance == 0 && is_placed_class(class)))
+                && (class == 0
+                    || (buffer.pos[at].x_advance == 0
+                        && is_placed_class(class)
+                        && is_diacritical(face, buffer.info[at].as_glyph())))
         })
 }
 
@@ -463,13 +469,15 @@ fn takes_marks(category: hb_unicode_general_category_t) -> bool {
     category.is_letter() || category == hb_unicode_general_category_t::ModifierSymbol
 }
 
-// The generic classes of Unicode. Marks of scripts that place their marks by
-// rules of their own have other classes.
+// The generic classes of Unicode for marks above, below and attached to a
+// letter. Marks of scripts that place their marks by rules of their own have
+// other classes. Overlays (1), marks at the upper right (232) and marks over
+// two letters (233, 234) are drawn past the letter on purpose.
 pub(crate) fn is_placed_class(class: u8) -> bool {
-    matches!(class, 1 | 202..=240)
+    matches!(class, 202..=230 | 240)
 }
 
-/// Whether the glyph at `at` is a mark of no width, above, below or through its
+/// Whether the glyph at `at` is a mark of no width, above or below its
 /// letter, with the middle of its ink past the pen after that letter.
 fn is_past_base(face: &hb_font_t, buffer: &hb_buffer_t, at: usize) -> bool {
     let info = &buffer.info[at];
