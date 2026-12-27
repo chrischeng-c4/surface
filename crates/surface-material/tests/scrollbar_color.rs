@@ -27,11 +27,11 @@ use surface_material::{
     DialMode, DialState, DockedDatePickerLabels, DockedDatePickerOptions, DockedDatePickerState,
     FabMenuAppearance, FabMenuContent, FabMenuItem, FabMenuMotion, FabMenuMotionTarget,
     FabMenuOptions, FabMenuPresentation, FullScreenDialogOptions, MenuAnchor, MenuAtOptions,
-    ModalNavigationDrawerOptions, ModalWideNavigationRailOptions, NavigationDrawerItem,
-    NavigationRailItem, ScrollFieldModalOptions, ScrollFieldPopupOptions, SearchOverlayContent,
-    SearchOverlayOptions, SearchStyle, SelectMeasurement, SelectOption, SelectOptions,
-    SideSheetContent, SideSheetEdge, SideSheetOptions, SideSheetPresentation, SideSheetStyle,
-    SplitButtonAppearance, SplitButtonContent, SplitButtonLeading, SplitButtonMenu,
+    ModalNavigationDrawerOptions, ModalWideNavigationRailOptions, NavigationBarDestination,
+    NavigationDrawerItem, NavigationRailItem, ScrollFieldModalOptions, ScrollFieldPopupOptions,
+    SearchOverlayContent, SearchOverlayOptions, SearchStyle, SelectMeasurement, SelectOption,
+    SelectOptions, SideSheetContent, SideSheetEdge, SideSheetOptions, SideSheetPresentation,
+    SideSheetStyle, SplitButtonAppearance, SplitButtonContent, SplitButtonLeading, SplitButtonMenu,
     SplitButtonMenuItem, SplitButtonMotion, SplitButtonOptions, SplitButtonSize,
     StandardNavigationDrawerOptions, TabActivation, TabBarKind, TabBarLayout, TabBarMotion,
     TabBarOptions, TabItem, Theme, TimeDialLabels, TimeDialOptions, TimeInputLabels,
@@ -1054,6 +1054,43 @@ fn cases() -> Vec<Case> {
                         },
                         column("contents"),
                         items,
+                    )
+                    .expect("scaffold")
+            },
+        ),
+        case(
+            "adaptive navigation scaffold, bar contrast",
+            (400., 300.),
+            &["scaffold-content"],
+            |cx| {
+                let icon = icon();
+                let items = names("dest", 4)
+                    .into_iter()
+                    .map(|id| NavigationBarDestination {
+                        item: NavigationRailItem {
+                            id,
+                            label: "Place",
+                            accessible_name: id,
+                            icon: &icon,
+                            state: ChoiceState::default(),
+                            message: (),
+                        },
+                        selected_icon: None,
+                        badge: None,
+                    });
+                cx.theme()
+                    .adaptive_navigation_scaffold_with_bar_contrast(
+                        AdaptiveNavigationScaffoldOptions {
+                            id: "scaffold",
+                            navigation_id: "scaffold-nav",
+                            name: "Places",
+                            available_width: 400.,
+                            available_height: 300.,
+                            direction: Ltr,
+                        },
+                        column("contents"),
+                        items,
+                        cx.system(),
                     )
                     .expect("scaffold")
             },
