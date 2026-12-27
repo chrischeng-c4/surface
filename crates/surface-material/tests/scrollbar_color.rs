@@ -3,14 +3,17 @@
 //! content color of the surface under the bar, in light, dark and forced
 //! colors. A bar must also stay off the content.
 
-use std::{collections::BTreeSet, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 use surface::{
-    scrollbar_layout, Color, Insets, Length, Node, NodeId, Rect, Role, ScrollbarPaint, Style,
-    TextMeasurer,
+    scrollbar_layout, Color, Insets, Length, Node, NodeId, PaintOp, Rect, Role, ScrollbarPaint,
+    Style, TextMeasurer,
 };
 use surface_app::{
-    AnimationFrame, Application, DisplayContrast, FrameInput, FramePress, InputAnimationUpdate,
-    ModalDismissal, Runtime, SystemColorPair, SystemContrastColors, View,
+    AnimationFrame, Application, DisplayContrast, Event, FrameInput, FramePress,
+    InputAnimationUpdate, ModalDismissal, Runtime, SystemColorPair, SystemContrastColors, View,
 };
 use surface_material::{
     shape::LayoutDirection, AdaptiveNavigationScaffoldOptions, AppBarSearchContent,
@@ -582,31 +585,35 @@ fn pickers() -> Vec<Case> {
         ("date picker, year", DatePickerMode::Year),
         ("date picker, calendar", DatePickerMode::Calendar),
     ] {
-        cases.push(case(name, (320., 420.), &["picker-body"], move |cx| {
-            let session = DatePickerSession::new(
-                Some(date(2024, 2, 28)),
-                date(2024, 2, 29),
-                constraints(),
-                &locale(),
-                mode,
-            );
-            let options = DatePickerOptions {
-                id: "picker",
-                today: date(2024, 2, 29),
-                constraints: constraints(),
-                locale: &locale(),
-                labels: &DATE_LABELS,
-                layout: DatePickerLayout::Adaptive,
-                viewport: cx.screen(),
-                restore_focus_to: None,
-            };
-            match cx.system() {
-                Some(c) => cx
-                    .theme()
-                    .date_picker_with_system_colors(options, &session, |_| (), c),
-                None => cx.theme().date_picker(options, &session, |_| ()),
-            }
-        }));
+        cases.push(
+            case(name, (320., 420.), &["picker-body"], move |cx| {
+                let session = DatePickerSession::new(
+                    Some(date(2024, 2, 28)),
+                    date(2024, 2, 29),
+                    constraints(),
+                    &locale(),
+                    mode,
+                );
+                let options = DatePickerOptions {
+                    id: "picker",
+                    today: date(2024, 2, 29),
+                    constraints: constraints(),
+                    locale: &locale(),
+                    labels: &DATE_LABELS,
+                    layout: DatePickerLayout::Adaptive,
+                    viewport: cx.screen(),
+                    restore_focus_to: None,
+                };
+                match cx.system() {
+                    Some(c) => {
+                        cx.theme()
+                            .date_picker_with_system_colors(options, &session, |_| (), c)
+                    }
+                    None => cx.theme().date_picker(options, &session, |_| ()),
+                }
+            })
+            .still(&["picker"]),
+        );
     }
     // A narrow picker scrolls its month grid sideways.
     cases.push(case(
@@ -639,11 +646,8 @@ fn pickers() -> Vec<Case> {
             }
         },
     ));
-    cases.push(case(
-        "docked date picker",
-        (320., 300.),
-        &["docked-body"],
-        |cx| {
+    cases.push(
+        case("docked date picker", (320., 300.), &["docked-body"], |cx| {
             let mut state = DockedDatePickerState::new(
                 Some(date(2024, 2, 28)),
                 date(2024, 2, 29),
@@ -673,13 +677,11 @@ fn pickers() -> Vec<Case> {
                 }
                 None => cx.theme().docked_date_picker(options, &state, |_| ()),
             }
-        },
-    ));
-    cases.push(case(
-        "date range picker",
-        (320., 420.),
-        &["range-body"],
-        |cx| {
+        })
+        .still(&["docked-header"]),
+    );
+    cases.push(
+        case("date range picker", (320., 420.), &["range-body"], |cx| {
             let policy = DateRangeConstraints {
                 dates: constraints(),
                 allowed_span: None,
@@ -723,8 +725,9 @@ fn pickers() -> Vec<Case> {
                 }
                 None => cx.theme().date_range_picker(options, &session, |_| ()),
             }
-        },
-    ));
+        })
+        .still(&["range"]),
+    );
     cases.push(case("time input", (320., 220.), &["time-body"], |cx| {
         let session = time_session();
         match cx.system() {
@@ -769,6 +772,36 @@ fn pickers() -> Vec<Case> {
             None => cx.theme().time_scroll(options, &state, |_| ()),
         }
     }));
+    // The wheels and, with system colors, their lanes.
+    for (name, still) in [
+        (
+            "time scroll, wheels",
+            &["time-hour-wheel", "time-minute-wheel"] as &[&str],
+        ),
+        (
+            "time scroll, lanes, forced",
+            &["time-hour-wheel-lane", "time-minute-wheel-lane"],
+        ),
+    ] {
+        cases.push(
+            case(name, (320., 360.), &[], |cx| {
+                let state = TimeScrollState::new(time_session(), TimeScrollMode::Scroll, true);
+                let options = TimeScrollOptions {
+                    input: time_options(cx),
+                    labels: &SCROLL_LABELS,
+                    text_scale: 1.,
+                };
+                match cx.system() {
+                    Some(c) => {
+                        cx.theme()
+                            .time_scroll_with_system_colors(options, &state, |_| (), c)
+                    }
+                    None => cx.theme().time_scroll(options, &state, |_| ()),
+                }
+            })
+            .still(still),
+        );
+    }
     for (name, baseline) in [("time dial", false), ("time dial, baseline", true)] {
         cases.push(
             case(name, (360., 800.), &[], move |cx| {
@@ -909,7 +942,8 @@ fn cases() -> Vec<Case> {
                     },
                 )
             },
-        ),
+        )
+        .still(&["sheet"]),
         case("side sheet", (600., 300.), &["side-content"], |cx| {
             let options = SideSheetOptions {
                 id: "side",
@@ -933,7 +967,8 @@ fn cases() -> Vec<Case> {
                 cx.contrast(),
                 |_, _| (),
             )
-        }),
+        })
+        .still(&["side"]),
         case(
             "modal navigation drawer",
             (600., 300.),
@@ -1451,7 +1486,7 @@ fn every_scrollbar_has_the_content_color_of_its_surface() {
         let build = std::rc::Rc::new(case.build);
         for mode in MODES {
             // The classic rail scrolls only with system colors.
-            if case.name == "navigation rail, forced" && mode != Mode::Forced {
+            if case.name.ends_with(", forced") && mode != Mode::Forced {
                 continue;
             }
             let runtime = run(build.clone(), mode, case.viewport, case.root);
@@ -1474,6 +1509,13 @@ fn every_scrollbar_has_the_content_color_of_its_surface() {
             });
             for id in found.iter().copied().chain(still) {
                 let actual = runtime.dom().get(id).unwrap().style().foreground;
+                // The lane of a wheel is on the highlight color.
+                let expected =
+                    if mode == Mode::Forced && label(&runtime, id).ends_with("-wheel-lane") {
+                        BUTTON.foreground
+                    } else {
+                        expected
+                    };
                 if (actual.0, actual.1, actual.2) != (expected.0, expected.1, expected.2) {
                     failures.push(format!(
                         "{where_}: `{}` paints its bar {actual:?}, expected {expected:?}",
@@ -1491,69 +1533,243 @@ fn every_scrollbar_has_the_content_color_of_its_surface() {
     );
 }
 
-/// The sources with a scroll area that a case above goes through.
-const COVERED: &[&str] = &[
-    "app_bar_search.rs",
-    "baseline_segmented_button.rs",
-    "basic_dialog.rs",
-    "bottom_sheet.rs",
-    "button_group.rs",
-    "command_menu.rs",
-    "command_menu/vertical.rs",
-    "components.rs",
-    "date_picker.rs",
-    "date_picker/calendar_view.rs",
-    "date_range_picker.rs",
-    "docked_date_picker.rs",
-    "fab_menu.rs",
-    "full_screen_dialog.rs",
-    "navigation_drawer.rs",
-    "scroll_field/modal.rs",
-    "scroll_field/popup.rs",
-    "search_overlay.rs",
-    "select.rs",
-    "side_sheet.rs",
-    "split_button.rs",
-    "standard_navigation_drawer.rs",
-    "tab_bar.rs",
-    "time_dial.rs",
-    "time_input.rs",
-    "time_input/baseline.rs",
-    "time_scroll.rs",
-    "tooltip.rs",
-    "wide_navigation_rail.rs",
+/// The places that clip in each source. A new one must get a case above and
+/// the color, or only trim, and then be counted here. `clip` rows only trim
+/// motion, ripples, glyphs or a node that moves by its own state.
+const CLIPS: &[(&str, usize, &str)] = &[
+    ("adaptive_navigation_scaffold.rs", 1, "trim"),
+    ("app_bar.rs", 2, "trim"),
+    (
+        "app_bar_search.rs",
+        2,
+        "scroll areas with cases; the rest trim",
+    ),
+    (
+        "baseline_segmented_button.rs",
+        3,
+        "scroll areas with cases; the rest trim",
+    ),
+    (
+        "basic_dialog.rs",
+        2,
+        "scroll areas with cases; the rest trim",
+    ),
+    (
+        "bottom_sheet.rs",
+        3,
+        "scroll areas with cases; the rest trim",
+    ),
+    (
+        "button_group.rs",
+        2,
+        "scroll areas with cases; the rest trim",
+    ),
+    ("card.rs", 1, "trim"),
+    ("carousel.rs", 2, "trim"),
+    ("carousel_layout.rs", 1, "trim"),
+    (
+        "command_menu.rs",
+        1,
+        "scroll areas with cases; the rest trim",
+    ),
+    (
+        "command_menu/vertical.rs",
+        1,
+        "scroll areas with cases; the rest trim",
+    ),
+    ("components.rs", 6, "scroll areas with cases; the rest trim"),
+    ("data_table.rs", 1, "trim"),
+    (
+        "date_picker.rs",
+        2,
+        "scroll areas with cases; the rest trim",
+    ),
+    (
+        "date_picker/calendar_view.rs",
+        3,
+        "scroll areas with cases; the rest trim",
+    ),
+    (
+        "date_range_picker.rs",
+        2,
+        "scroll areas with cases; the rest trim",
+    ),
+    ("divider.rs", 1, "trim"),
+    (
+        "docked_date_picker.rs",
+        3,
+        "scroll areas with cases; the rest trim",
+    ),
+    ("extended_fab.rs", 4, "trim"),
+    ("fab_menu.rs", 3, "scroll areas with cases; the rest trim"),
+    ("flexible_navigation_bar.rs", 1, "trim"),
+    (
+        "full_screen_dialog.rs",
+        4,
+        "scroll areas with cases; the rest trim",
+    ),
+    ("full_screen_dialog/motion.rs", 1, "trim"),
+    ("icon.rs", 1, "trim"),
+    ("lib.rs", 1, "trim"),
+    ("list.rs", 2, "trim"),
+    ("list/expansion.rs", 2, "trim"),
+    ("loading_indicator.rs", 2, "trim"),
+    (
+        "navigation_drawer.rs",
+        3,
+        "scroll areas with cases; the rest trim",
+    ),
+    ("outlined_text_field.rs", 4, "trim"),
+    ("progress_indicator/circular.rs", 1, "trim"),
+    ("progress_indicator/linear.rs", 1, "trim"),
+    ("scroll_field.rs", 1, "trim"),
+    (
+        "scroll_field/modal.rs",
+        2,
+        "scroll areas with cases; the rest trim",
+    ),
+    (
+        "scroll_field/popup.rs",
+        1,
+        "scroll areas with cases; the rest trim",
+    ),
+    (
+        "search_overlay.rs",
+        2,
+        "scroll areas with cases; the rest trim",
+    ),
+    ("select.rs", 1, "scroll areas with cases; the rest trim"),
+    ("side_sheet.rs", 4, "scroll areas with cases; the rest trim"),
+    ("snackbar.rs", 1, "trim"),
+    (
+        "split_button.rs",
+        1,
+        "scroll areas with cases; the rest trim",
+    ),
+    (
+        "standard_navigation_drawer.rs",
+        2,
+        "scroll areas with cases; the rest trim",
+    ),
+    ("standard_slider/inset_icon.rs", 1, "trim"),
+    ("tab_bar.rs", 1, "scroll areas with cases; the rest trim"),
+    ("tab_bar/page_swipe.rs", 1, "trim"),
+    ("time_dial.rs", 2, "scroll areas with cases; the rest trim"),
+    ("time_input.rs", 3, "scroll areas with cases; the rest trim"),
+    (
+        "time_input/baseline.rs",
+        1,
+        "scroll areas with cases; the rest trim",
+    ),
+    (
+        "time_scroll.rs",
+        4,
+        "scroll areas with cases; the rest trim",
+    ),
+    ("toolbar.rs", 2, "trim"),
+    ("toolbar_motion.rs", 1, "trim"),
+    ("tooltip.rs", 1, "scroll areas with cases; the rest trim"),
+    ("tooltip_motion.rs", 1, "trim"),
+    ("vector_icon.rs", 1, "trim"),
+    (
+        "wide_navigation_rail.rs",
+        4,
+        "scroll areas with cases; the rest trim",
+    ),
+    ("wide_navigation_rail/item_motion.rs", 1, "trim"),
 ];
 
-fn sources(root: &Path, dir: &Path, found: &mut BTreeSet<String>) {
+#[test]
+fn every_place_that_clips_is_accounted_for() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut found = BTreeMap::new();
+    clips(&root, &root, &mut found);
+    let expected: BTreeMap<String, usize> = CLIPS
+        .iter()
+        .map(|(file, count, _)| (file.to_string(), *count))
+        .collect();
+    assert_eq!(found, expected);
+}
+
+fn clips(root: &Path, dir: &Path, found: &mut BTreeMap<String, usize>) {
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         if path.is_dir() {
             if name != "tests" {
-                sources(root, &path, found);
+                clips(root, &path, found);
             }
         } else if name.ends_with(".rs") && !name.ends_with("tests.rs") {
-            let text = std::fs::read_to_string(&path).unwrap();
-            if text.contains("accessibility_scroll_pages()")
-                || text.contains("vertical_touch_scroll()")
-            {
+            let count = std::fs::read_to_string(&path)
+                .unwrap()
+                .lines()
+                .filter(|line| line.contains(".clip(") || line.contains("clip ="))
+                .count();
+            if count > 0 {
                 let relative = path.strip_prefix(root).unwrap();
-                found.insert(relative.to_string_lossy().replace('\\', "/"));
+                found.insert(relative.to_string_lossy().replace('\\', "/"), count);
             }
         }
     }
 }
 
+// ---- the focus ring of a panel ----
+
 #[test]
-fn every_source_with_a_scroll_area_has_a_case() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut found = BTreeSet::new();
-    sources(&root, &root, &mut found);
-    let missing: Vec<_> = found
-        .iter()
-        .filter(|file| !COVERED.contains(&file.as_str()))
-        .collect();
-    assert!(missing.is_empty(), "add a case for {missing:?}");
+fn every_panel_shows_its_focus_ring_for_the_keyboard_only() {
+    let mut failures = BTreeSet::new();
+    let mut panels = 0;
+    for case in cases() {
+        let runtime = run(
+            std::rc::Rc::new(case.build),
+            Mode::Dark,
+            case.viewport,
+            case.root,
+        );
+        for (id, node) in runtime.dom().iter() {
+            if matches!(node.role(), Role::Dialog | Role::Menu) {
+                panels += 1;
+                if !node.uses_keyboard_focus_feedback() {
+                    failures.insert(format!("{}: `{}`", case.name, label(&runtime, id)));
+                }
+            }
+        }
+    }
+    assert!(panels > 20, "only {panels} panels");
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// A panel with nothing to focus inside takes the focus itself.
+#[test]
+fn a_click_on_a_panel_leaves_no_ring_and_the_keyboard_keeps_it() {
+    let dialog: fn(&Cx) -> View<()> = |cx| cx.theme().dialog("p", "Title", lines(1), [], ());
+    let sheet: fn(&Cx) -> View<()> = |cx| cx.theme().modal_bottom_sheet("p", "Sheet", lines(1), ());
+    for (name, build) in [("dialog", dialog), ("sheet", sheet)] {
+        for mode in [Mode::Light, Mode::Dark] {
+            let size = (600., 400.);
+            let mut runtime = run(std::rc::Rc::new(Box::new(build)), mode, size, false);
+            let ringed = |runtime: &mut Runtime<App>| {
+                let panel = bounds(runtime, by_id(runtime, "p"));
+                runtime
+                    .render(size.0, size.1, &mut Metrics)
+                    .unwrap()
+                    .ops
+                    .iter()
+                    .any(|op| {
+                        matches!(op, PaintOp::Stroke { rect, .. }
+                            | PaintOp::ShapeStroke { rect, .. } if *rect == panel)
+                    })
+            };
+            assert_eq!(runtime.focused(), Some("p"), "{name} {mode:?}");
+            assert!(ringed(&mut runtime), "{name} {mode:?}: no keyboard ring");
+            let panel = bounds(&runtime, by_id(&runtime, "p"));
+            let (x, y) = (panel.x + 4., panel.y + panel.height - 4.);
+            runtime.dispatch(Event::PointerDown { x, y }).unwrap();
+            runtime.dispatch(Event::PointerUp { x, y }).unwrap();
+            assert_eq!(runtime.focused(), Some("p"), "{name} {mode:?}");
+            assert!(!ringed(&mut runtime), "{name} {mode:?}: ring after a click");
+        }
+    }
 }
 
 // ---- the space under the bar ----
@@ -1654,6 +1870,68 @@ fn the_content_of_a_short_basic_dialog_does_not_move() {
                 "{key} {direction:?}"
             );
         }
+    }
+}
+
+/// An absolute child with `right: 0` ends where the content ends, and makes no
+/// horizontal bar.
+#[test]
+fn an_absolute_child_of_a_basic_dialog_keeps_its_place() {
+    for direction in DIRECTIONS {
+        let build: Build = Box::new(move |cx| {
+            let pin = Style::column()
+                .absolute(Insets {
+                    right: Length::Px(0.),
+                    top: Length::Px(0.),
+                    ..Insets::default()
+                })
+                .width(Length::Px(20.))
+                .height(Length::Px(20.));
+            let mut extra = lines(1);
+            extra.push(View::new(Node::new(Role::Group, "").id("pin").styled(pin)));
+            cx.theme()
+                .basic_dialog_with_display_contrast(
+                    dialog_options(cx, direction),
+                    BasicDialogContent {
+                        extra,
+                        confirm: ("Save", ()),
+                        cancel: None,
+                        on_dismiss: (),
+                    },
+                    cx.contrast(),
+                )
+                .expect("dialog")
+        });
+        let runtime = run(std::rc::Rc::new(build), Mode::Dark, (800., 600.), false);
+        let dialog = bounds(&runtime, by_id(&runtime, "d"));
+        let pin = bounds(&runtime, by_id(&runtime, "pin"));
+        assert_eq!(
+            pin.x + pin.width,
+            dialog.x + dialog.width - 24.,
+            "{direction:?}"
+        );
+        assert!(
+            !scrollers(&runtime).contains(&by_id(&runtime, "d-body")),
+            "{direction:?}: the body scrolls"
+        );
+    }
+}
+
+/// A low window has a side padding narrower than the bar. The body still
+/// holds its content.
+#[test]
+fn the_body_of_a_low_basic_dialog_holds_its_content() {
+    for height in [60., 90., 120.] {
+        let runtime = space(LayoutDirection::LeftToRight, (400., height), 1);
+        let body = runtime.dom().get(by_id(&runtime, "d-body")).unwrap();
+        let style = body.style();
+        let right = style.padding_edges.map_or(0., |edges| edges.right);
+        let outer = bounds(&runtime, by_id(&runtime, "d-body")).width;
+        let content = bounds(&runtime, by_id(&runtime, "d-supporting")).width;
+        assert!(
+            content <= outer - right + 0.01,
+            "{height}: {content} {outer} {right}"
+        );
     }
 }
 
