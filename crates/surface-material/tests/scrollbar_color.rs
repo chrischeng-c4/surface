@@ -1537,7 +1537,11 @@ fn every_scrollbar_has_the_content_color_of_its_surface() {
 /// the color, or only trim, and then be counted here. `clip` rows only trim
 /// motion, ripples, glyphs or a node that moves by its own state.
 const CLIPS: &[(&str, usize, &str)] = &[
-    ("adaptive_navigation_scaffold.rs", 1, "trim"),
+    (
+        "adaptive_navigation_scaffold.rs",
+        1,
+        "scroll areas with cases",
+    ),
     ("app_bar.rs", 2, "trim"),
     (
         "app_bar_search.rs",
@@ -1578,7 +1582,7 @@ const CLIPS: &[(&str, usize, &str)] = &[
         "scroll areas with cases; the rest trim",
     ),
     ("components.rs", 6, "scroll areas with cases; the rest trim"),
-    ("data_table.rs", 1, "trim"),
+    ("data_table.rs", 1, "scroll areas with cases"),
     (
         "date_picker.rs",
         2,
@@ -1610,7 +1614,7 @@ const CLIPS: &[(&str, usize, &str)] = &[
     ),
     ("full_screen_dialog/motion.rs", 1, "trim"),
     ("icon.rs", 1, "trim"),
-    ("lib.rs", 1, "trim"),
+    ("lib.rs", 1, "scroll areas with cases"),
     ("list.rs", 2, "trim"),
     ("list/expansion.rs", 2, "trim"),
     ("loading_indicator.rs", 2, "trim"),
@@ -1744,7 +1748,11 @@ fn every_panel_shows_its_focus_ring_for_the_keyboard_only() {
 fn a_click_on_a_panel_leaves_no_ring_and_the_keyboard_keeps_it() {
     let dialog: fn(&Cx) -> View<()> = |cx| cx.theme().dialog("p", "Title", lines(1), [], ());
     let sheet: fn(&Cx) -> View<()> = |cx| cx.theme().modal_bottom_sheet("p", "Sheet", lines(1), ());
-    for (name, build) in [("dialog", dialog), ("sheet", sheet)] {
+    let drawer: fn(&Cx) -> View<()> = |cx| {
+        cx.theme()
+            .modal_navigation_drawer("p", "Places", lines(1), ())
+    };
+    for (name, build) in [("dialog", dialog), ("sheet", sheet), ("drawer", drawer)] {
         for mode in [Mode::Light, Mode::Dark] {
             let size = (600., 400.);
             let mut runtime = run(std::rc::Rc::new(Box::new(build)), mode, size, false);
@@ -1917,22 +1925,54 @@ fn an_absolute_child_of_a_basic_dialog_keeps_its_place() {
     }
 }
 
-/// A low window has a side padding narrower than the bar. The body still
-/// holds its content.
+fn dialog_with_extra(extra: fn() -> View<()>) -> Runtime<App> {
+    let build: Build = Box::new(move |cx| {
+        cx.theme()
+            .basic_dialog_with_display_contrast(
+                dialog_options(cx, LayoutDirection::LeftToRight),
+                BasicDialogContent {
+                    extra: vec![extra()],
+                    confirm: ("Save", ()),
+                    cancel: None,
+                    on_dismiss: (),
+                },
+                cx.contrast(),
+            )
+            .expect("dialog")
+    });
+    run(std::rc::Rc::new(build), Mode::Dark, (800., 400.), false)
+}
+
+/// Content wider than the dialog can still be scrolled to.
 #[test]
-fn the_body_of_a_low_basic_dialog_holds_its_content() {
-    for height in [60., 90., 120.] {
-        let runtime = space(LayoutDirection::LeftToRight, (400., height), 1);
-        let body = runtime.dom().get(by_id(&runtime, "d-body")).unwrap();
-        let style = body.style();
-        let right = style.padding_edges.map_or(0., |edges| edges.right);
-        let outer = bounds(&runtime, by_id(&runtime, "d-body")).width;
-        let content = bounds(&runtime, by_id(&runtime, "d-supporting")).width;
-        assert!(
-            content <= outer - right + 0.01,
-            "{height}: {content} {outer} {right}"
-        );
-    }
+fn a_wide_child_of_a_basic_dialog_scrolls_sideways() {
+    let runtime = dialog_with_extra(|| {
+        let style = Style::column()
+            .width(Length::Px(600.))
+            .height(Length::Px(20.));
+        View::new(Node::new(Role::Group, "").id("wide").styled(style))
+    });
+    assert!(scrollers(&runtime).contains(&by_id(&runtime, "d-body")));
+}
+
+/// A scroll area in the body keeps to the height of the body and scrolls by
+/// itself.
+#[test]
+fn a_scroll_area_in_a_basic_dialog_keeps_to_the_body() {
+    let runtime = dialog_with_extra(|| {
+        let node = Node::new(Role::Group, "")
+            .id("list")
+            .shrink_to_fit_height()
+            .styled(Style::column().clip(true));
+        View::new(node).children(lines(60))
+    });
+    let body = bounds(&runtime, by_id(&runtime, "d-body"));
+    let list = bounds(&runtime, by_id(&runtime, "list"));
+    assert!(
+        list.y + list.height <= body.y + body.height + 0.01,
+        "{list:?} {body:?}"
+    );
+    assert!(scrollers(&runtime).contains(&by_id(&runtime, "list")));
 }
 
 #[test]
