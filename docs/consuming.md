@@ -40,8 +40,16 @@ macOS, DejaVu Sans on Linux and Segoe UI on Windows.
   in text that wraps at words. Widths change with it.
 - To keep the other face, name its family:
   `FontFamily::Named("Menlo".into())` in the `TextStyle`.
-- Characters that the bundled face does not have still come from the added
-  faces, in the same order as before.
+- Characters that Noto Sans CJK TC does not have still come from the added
+  faces, in the same order as before. A face of the fallback list is tried
+  before Tuffy, which has a few letters that Noto lacks (`Ą ę Ł ő`, some
+  Greek and Cyrillic).
+- A monospace `TextSpan` keeps the added face that it had, for example
+  Menlo. It asks for the family `monospace`, so until issue 671 its face
+  depends on the added faces when none has that name.
+- Text that now uses Noto shows two older faults: accents of letters such as
+  `ź Ć ż` are misplaced (issue 676), and U+FE0F after some symbols gives an
+  empty box (issue 677).
 - Two cases differ for an application that gives `with_cjk_font` a face of
   its own. With a face that is not of weight 400, added faces of weight 400
   are tried for missing characters in the order they were added. With a font

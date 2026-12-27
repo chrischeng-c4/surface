@@ -92,25 +92,31 @@ const CJK_BOLD: &[u8] = include_bytes!("../assets/NotoSansCJKtc-Bold.otf");
 ///   shaped with Noto Sans CJK TC. A name that no face carries shapes like the
 ///   default family.
 /// * `FontFamily::Default` keeps the shaping that text had before text styles
-///   existed: regular text uses Noto Sans CJK TC for Latin and CJK alike. The
-///   family is asked for by name, so that a face added under another name does
-///   not take the place of the bundled one, also when its name is in a
-///   fallback list of the platform (Menlo, Segoe UI, DejaVu Sans). Such a face
-///   draws only the characters that the faces before it do not have. The
-///   Bold requests use the same family's Bold face.
-///   When the face given to `with_cjk_font` is not of weight 400, added
-///   faces of weight 400 are tried for missing characters in the order they
-///   were added, not in the order of the fallback list. When it is a
-///   collection, its first regular face is the one named after an add, also
-///   for scripts that another of its faces served before. Tuffy declares weight 500,
-///   but it is a separate typeface from Noto. A face
-///   added with `add_font` joins the default family when it carries the name
-///   Tuffy, and then a request for its weight selects it, if it has normal
-///   style and stretch. An italic face of that name serves italic text only.
-///   Otherwise a request
-///   nearest 700 selects the bundled Noto Bold. An exact weight 500 request
-///   uses bundled Noto Medium when no custom default face supplies it.
-///   Other weight requests retain the previous nearest-weight behavior.
+///   existed.
+///   - Regular text uses Noto Sans CJK TC for Latin and CJK alike, and Bold
+///     requests use the same family's Bold face.
+///   - Tuffy declares weight 500, but it is a separate typeface from Noto. An
+///     upright face added with `add_font` under the name Tuffy joins the
+///     default family, and a request for its weight selects it. An italic
+///     face of that name serves italic text only.
+///   - Without such a face, a request nearest 700 selects Noto Bold, an exact
+///     500 request selects Noto Medium, and others take the nearest of the
+///     weights that the default family has.
+///   - A face added under another name does not replace Noto, also when its
+///     name is in a fallback list of the platform (Menlo, Segoe UI, DejaVu
+///     Sans). It draws characters that Noto Sans CJK TC does not have; a face
+///     of the fallback list is tried before Tuffy, which has a few letters
+///     that Noto lacks (`Ą ę Ł ő`, some Greek and Cyrillic).
+///   - When the face given to `with_cjk_font` is not of weight 400, added
+///     faces of weight 400 are tried for missing characters in the order they
+///     were added, not in the order of the fallback list. When it is a
+///     collection, its first regular face is the one named after an add, also
+///     for scripts that another of its faces served before.
+/// * A monospace `TextSpan` asks for the family `monospace`. While no face
+///   has that name, its regular text comes from whatever the fallback lists
+///   find, so it depends on the added faces (issue 671).
+/// * With Noto, accents of letters such as `ź Ć ż` are misplaced (issue 676),
+///   and U+FE0F after some symbols gives an empty box (issue 677).
 pub(crate) const SHAPED_CACHE_CAPACITY: usize = 512;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
