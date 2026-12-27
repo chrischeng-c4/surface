@@ -62,7 +62,7 @@ fn face(source: &[u8], family: &str, weight: u16, italic: bool) -> Vec<u8> {
     let mut table: Vec<u8> = header.into_iter().flat_map(u16::to_be_bytes).collect();
     table.extend(records);
     table.extend(strings);
-    while bytes.len() % 4 != 0 {
+    while !bytes.len().is_multiple_of(4) {
         bytes.push(0);
     }
     let name = record(&bytes, b"name");
