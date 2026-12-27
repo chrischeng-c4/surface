@@ -254,3 +254,15 @@ fn grid_cells_carry_accents() {
         assert!(marks >= 4, "{flags:?}: {marks} marks");
     }
 }
+
+#[test]
+fn a_mark_that_no_face_has_keeps_its_box() {
+    let mut system = TextSystem::default();
+    // U+0591 is in no bundled face.
+    for text in ["z\u{301}\u{591}", "z\u{591}\u{301}"] {
+        let (glyphs, _) = shaped(&mut system, text, 400);
+        let boxes: Vec<f32> = glyphs.iter().filter(|g| g.id == 0).map(|g| g.w).collect();
+        assert!(!boxes.is_empty(), "{text:?}");
+        assert!(boxes.iter().all(|&w| w > 0.), "{text:?}: {boxes:?}");
+    }
+}

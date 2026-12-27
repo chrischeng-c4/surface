@@ -67,9 +67,11 @@ shaper draws them as the letter and a mark, and the face gives no position for
 the mark, so it was drawn over the next character. The shaper now places such
 a mark over or under its letter. The word keeps its typeface.
 
-- A mark is moved only when the face has a `GPOS` table and the mark would be
-  drawn past the end of its letter. A face that places its marks, or draws
-  them back over the letter, looks as before.
+- A mark is moved only when the face has a `GPOS` table, the mark is a
+  combining diacritical mark (U+0300 to U+036F) of a letter or a spacing
+  accent such as `¨`, and it would be drawn past the end of it. A face that places the mark, or draws it
+  back over the letter, looks as before. An added face that draws such a mark
+  past its letter changes too.
 - This is for text from left to right, in the scripts for which the shaper may
   place marks by itself, such as Latin, Greek and Cyrillic. Thai, the Indic
   scripts and Hangul are shaped as before. HarfBuzz leaves the mark where the

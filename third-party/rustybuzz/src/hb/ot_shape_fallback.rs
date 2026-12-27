@@ -414,9 +414,13 @@ pub fn position_marks(
 /// HarfBuzz does. A face can have such a table and no positions for a mark
 /// whose ink lies after its origin: the mark is then drawn over the next
 /// character (Noto Sans CJK TC and U+0301, for example). Such a cluster is
-/// placed here as for a face without `GPOS`. A mark is left alone when the
-/// middle of its ink is before the end of its letter, so a face that places
-/// its marks, or draws them back over the letter, is shaped as before.
+/// placed here as for a face without `GPOS`.
+///
+/// Only a letter, or a spacing accent such as `¨`, with combining diacritical marks (U+0300 to U+036F) is
+/// placed. A mark is left alone when the middle of its ink is before the end
+/// of its letter, so a face that places its marks, or draws them back over the
+/// letter, is shaped as before. So is a cluster in which the face attached a
+/// mark itself, or lacks a glyph.
 pub fn position_marks_past_base(
     plan: &hb_ot_shape_plan_t,
     face: &hb_font_t,
@@ -432,11 +436,38 @@ pub fn position_marks_past_base(
         if i < len && _hb_glyph_info_is_unicode_mark(&buffer.info[i]) {
             continue;
         }
-        if (start + 1..i).any(|at| is_past_base(face, buffer, at)) {
+        if (start + 1..i).any(|at| is_past_base(face, buffer, at)) && may_move(buffer, start, i)
+        {
             position_cluster(plan, face, buffer, start, i, false);
         }
         start = i;
     }
+}
+
+/// Whether the cluster from `start` to `end` is one that this step may place:
+/// it starts with a letter or a spacing accent, the face has all of its glyphs and attached none
+/// of them, and its marks have no width and are of the classes that
+/// `is_past_base` knows.
+fn may_move(buffer: &hb_buffer_t, start: usize, end: usize) -> bool {
+    buffer.info[start].glyph_id != 0
+        && takes_marks(_hb_glyph_info_get_general_category(&buffer.info[start]))
+        && (start + 1..end).all(|at| {
+            let class = _hb_glyph_info_get_modified_combining_class(&buffer.info[at]);
+            buffer.info[at].glyph_id != 0
+                && buffer.pos[at].attach_type() == 0
+                && (class == 0 || (buffer.pos[at].x_advance == 0 && is_generic(class)))
+        })
+}
+
+/// A letter, or a spacing accent that Unicode can take apart, such as U+0385.
+fn takes_marks(category: hb_unicode_general_category_t) -> bool {
+    category.is_letter() || category == hb_unicode_general_category_t::ModifierSymbol
+}
+
+// The generic classes of Unicode. Marks of scripts that place their marks by
+// rules of their own have other classes.
+fn is_generic(class: u8) -> bool {
+    matches!(class, 1 | 202..=240)
 }
 
 /// Whether the glyph at `at` is a mark of no width, above, below or through its
@@ -444,20 +475,20 @@ pub fn position_marks_past_base(
 fn is_past_base(face: &hb_font_t, buffer: &hb_buffer_t, at: usize) -> bool {
     let info = &buffer.info[at];
     let pos = &buffer.pos[at];
-    // The generic classes of Unicode. Marks of scripts that place their marks
-    // by rules of their own have other classes.
-    if pos.x_advance != 0
-        || !matches!(
-            _hb_glyph_info_get_modified_combining_class(info),
-            1 | 202..=240
-        )
-    {
+    if pos.x_advance != 0 || !is_generic(_hb_glyph_info_get_modified_combining_class(info)) {
         return false;
     }
     let mut extents = GlyphExtents::default();
     face.glyph_extents(info.as_glyph(), &mut extents)
         && extents.width != 0
         && 2 * (pos.x_offset + extents.x_bearing) + extents.width >= 0
+        && is_diacritical(face, info.as_glyph())
+}
+
+/// Whether `glyph` is the one of a combining diacritical mark. Few marks are
+/// drawn past their letter, so few glyphs are looked for.
+fn is_diacritical(face: &hb_font_t, glyph: GlyphId) -> bool {
+    ('\u{300}'..='\u{36f}').any(|c| face.get_nominal_glyph(u32::from(c)) == Some(glyph))
 }
 
 pub fn _hb_ot_shape_fallback_kern(_: &hb_ot_shape_plan_t, _: &hb_font_t, _: &mut hb_buffer_t) {
