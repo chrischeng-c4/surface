@@ -327,6 +327,8 @@ pub(crate) struct Rows {
     /// `HashMap::capacity`, and the table never shrinks.
     table: usize,
     limit: usize,
+    /// The set of fonts that the rows and the pieces were shaped with.
+    font_set: u64,
     pieces: Pieces,
     /// The next to go, the oldest last: when it was needed, whether it is a
     /// piece, and its key. What is not listed was needed later.
@@ -347,6 +349,7 @@ impl Default for Rows {
             bytes: 0,
             table: 0,
             limit: CACHE_LIMIT_BYTES,
+            font_set: 0,
             pieces: Pieces::default(),
             oldest: Vec::new(),
             listed: LISTED,
@@ -483,6 +486,34 @@ impl Rows {
         self.bytes + table_bytes::<(u64, Row)>(self.table) + self.pieces.held_bytes()
     }
 
+    /// The fonts changed: drop the rows and the unused pieces that were shaped
+    /// with the old ones, now, not at the limit. The rows of this frame stay,
+    /// because keys that this frame has given out must still find them. Their
+    /// keys hold the old set of fonts, so a new row never finds them.
+    fn change_fonts(&mut self, font_set: u64) {
+        let frame = self.frame;
+        self.font_set = font_set;
+        self.oldest.clear();
+        let mut freed = 0;
+        self.rows.retain(|_, row| {
+            let keep = row.used == frame;
+            if !keep {
+                freed += row.bytes;
+            }
+            keep
+        });
+        self.bytes -= freed;
+        let mut freed = 0;
+        self.pieces.pieces.retain(|_, piece| {
+            let keep = !piece.unused(frame);
+            if !keep {
+                freed += piece.bytes;
+            }
+            keep
+        });
+        self.pieces.bytes -= freed;
+    }
+
     /// Shape one row if it is not cached. Returns its key, or `None` for a
     /// row without glyphs.
     pub(crate) fn prepare(
@@ -497,7 +528,10 @@ impl Rows {
         let last = inks.iter().rposition(Ink::has_glyph)?;
         let inks = &inks[..=last];
         let ligatures = grid.ligatures_enabled();
-        let key = key(inks, style, cell_width, ligatures);
+        if self.font_set != text.font_set {
+            self.change_fonts(text.font_set);
+        }
+        let key = key(inks, style, cell_width, ligatures, text.font_set);
         let frame = self.frame;
         self.pieces.frame = frame;
         let entry = self.rows.entry(key).or_insert_with(|| {
@@ -602,8 +636,9 @@ fn inks(grid: &CellGrid, row: u32) -> Vec<Ink> {
         .collect()
 }
 
-fn key(inks: &[Ink], style: &TextStyle, cell_width: f32, ligatures: bool) -> u64 {
+fn key(inks: &[Ink], style: &TextStyle, cell_width: f32, ligatures: bool, font_set: u64) -> u64 {
     let mut hasher = DefaultHasher::new();
+    font_set.hash(&mut hasher);
     style.family.hash(&mut hasher);
     style.font_size.to_bits().hash(&mut hasher);
     style.line_height.map(f32::to_bits).hash(&mut hasher);
