@@ -191,3 +191,18 @@ pub fn base_after_syllables(face: &Face, syllables: &[u8]) -> Option<usize> {
     ctx.buffer.idx = syllables.len() - 1;
     search_base(&mut ctx, true).0.ok()
 }
+
+/// The letter and the marks, each with its combining class, that the shaper
+/// takes `c` apart into. None when `c` is not a letter with marks.
+pub fn letter_and_marks(c: char) -> Option<(char, Vec<(char, u8)>)> {
+    let (first, second) = super::unicode::decompose(c)?;
+    let (letter, mut marks) = letter_and_marks(first).unwrap_or((first, Vec::new()));
+    if second != '\0' {
+        let class = unicode_ccc::get_canonical_combining_class(second) as u8;
+        if class == 0 {
+            return None;
+        }
+        marks.push((second, class));
+    }
+    (!marks.is_empty()).then_some((letter, marks))
+}
