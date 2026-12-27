@@ -290,7 +290,6 @@ fn spans_keep_their_faces() {
         span("plain ", None, false, false),
         span("bold ", Some(700), false, false),
         span("slant ", None, true, false),
-        span("code 中文", None, false, true),
     ];
     let style = TextStyle::new(16.);
     let shape = |system: &mut TextSystem| {
@@ -298,6 +297,58 @@ fn spans_keep_their_faces() {
     };
     let before = shape(&mut TextSystem::default());
     assert_eq!(shape(&mut with_fallback_faces()), before);
+}
+
+/// A span has no family field, so an application cannot name the face of a
+/// code span: it keeps the one that the fallback lists give.
+#[test]
+fn a_monospace_span_keeps_the_added_face_of_the_fallback_list() {
+    // The first of the names that each platform's list has.
+    let listed = if cfg!(target_os = "macos") {
+        "Menlo"
+    } else if cfg!(target_os = "linux") {
+        "Noto Sans"
+    } else {
+        "Segoe UI"
+    };
+    let span = TextSpan {
+        text: "code".into(),
+        weight: None,
+        italic: false,
+        monospace: true,
+        color: None,
+        link: None,
+    };
+    for base in [FontFamily::Default, FontFamily::Named("DejaVu Sans".into())] {
+        let mut system = with_fallback_faces();
+        let style = styled(400, base);
+        let buffer = system.rich_buffer(
+            std::slice::from_ref(&span),
+            &style,
+            Color::rgb(0, 0, 0),
+            None,
+        );
+        let glyphs = glyphs(&buffer);
+        assert!(!glyphs.is_empty());
+        for glyph in glyphs {
+            let face = system.fonts.db().face(glyph.1).expect("face");
+            assert_eq!(face.families[0].0, listed);
+        }
+    }
+}
+
+#[test]
+fn a_letter_that_only_tuffy_has_comes_from_an_added_face() {
+    let style = styled(400, FontFamily::Default);
+    let mut system = TextSystem::default();
+    let bundled = faces(&mut system, "\u{104}", &style);
+    assert!(all_from(&bundled, "Tuffy", 500), "{bundled:?}");
+    system.add_font(face(TUFFY, "Menlo", 400, false));
+    assert!(all_from(
+        &faces(&mut system, "\u{104}", &style),
+        "Menlo",
+        400
+    ));
 }
 
 #[test]
@@ -439,5 +490,8 @@ fn without_an_added_face_a_collection_keeps_its_script_fallback() {
     }
     let mut system = TextSystem::with_cjk_font(collection(&fonts).leak());
     let style = styled(400, FontFamily::Default);
+    assert!(all_from(&faces(&mut system, "中文", &style), han, 400));
+    // Bytes that are no font add no face.
+    system.add_font(vec![0; 64]);
     assert!(all_from(&faces(&mut system, "中文", &style), han, 400));
 }
