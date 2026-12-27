@@ -21,6 +21,11 @@ revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
   Host web frameworks (such as `faberline/weave`) that embed a Surface canvas
   must pin the same exact `wasm-bindgen` version.
 
+## Changes after v0.26.0
+
+After a font is added with `add_font`, `add_shared_font` or `add_font_file`,
+the character grids are drawn with it, also the rows that were drawn before.
+
 ## Upgrading to v0.26.0
 
 No application needs a change of its code. The public Rust API is the same.
