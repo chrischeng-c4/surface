@@ -47,9 +47,8 @@ macOS, DejaVu Sans on Linux and Segoe UI on Windows.
 - A monospace `TextSpan` keeps the added face that it had, for example
   Menlo. It asks for the family `monospace`, so until issue 671 its face
   depends on the added faces when none has that name.
-- Text that now uses Noto shows two older faults: accents of letters such as
-  `ź Ć ż` are misplaced (issue 676), and U+FE0F after some symbols gives an
-  empty box (issue 677).
+- Text that now uses Noto shows an older fault: U+FE0F after some symbols
+  gives an empty box (issue 677).
 - Two cases differ for an application that gives `with_cjk_font` a face of
   its own. With a face that is not of weight 400, added faces of weight 400
   are tried for missing characters in the order they were added. With a font
@@ -60,6 +59,30 @@ macOS, DejaVu Sans on Linux and Segoe UI on Windows.
 - An italic face with the name of the default family no longer changes the
   weight of upright text.
 - Without `bundled-fonts` nothing changes.
+
+### Accents over their own letter (issue 676)
+
+The bundled Noto Sans CJK TC has no glyph for letters such as `ź Ć ż`. The
+shaper draws them as the letter and a mark, and the face gives no position for
+the mark, so it was drawn over the next character. The shaper now places such
+a mark over or under its letter. The word keeps its typeface.
+
+- Marks are moved only when the face has a `GPOS` table, they are combining
+  diacritical marks (U+0300 to U+036F) above or below a letter or a spacing
+  accent such as `¨`, and the middle of the ink of one of them is at or past
+  the end of it. A face that places its marks, or draws them back over the
+  letter, looks as before.
+- Overlays such as U+0338, the horn U+031B, marks at the upper right such as
+  U+0358 and marks over two letters such as U+0361 are left where the face
+  draws them.
+- Added faces change too when they draw another such mark there. About 50 of
+  223 faces with `GPOS` on macOS move at least one pair of a letter and a
+  mark, among them Hiragino, Times New Roman, Courier New and Tahoma. A
+  Chinese character is a letter, so a mark after it is placed over it.
+- This is for text from left to right, in the scripts for which the shaper may
+  place marks by itself, such as Latin, Greek and Cyrillic. Thai, the Indic
+  scripts and Hangul are shaped as before. HarfBuzz leaves the mark where the
+  face draws it.
 
 ### Scrollbars of Material components (issue 653)
 

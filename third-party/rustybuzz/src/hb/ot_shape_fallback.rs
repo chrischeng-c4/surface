@@ -1,6 +1,6 @@
 use ttf_parser::GlyphId;
 
-use super::buffer::{hb_buffer_t, GlyphPosition};
+use super::buffer::{hb_buffer_t, GlyphPosition, HB_BUFFER_SCRATCH_FLAG_HAS_NON_ASCII};
 use super::face::GlyphExtents;
 use super::ot_layout::*;
 use super::ot_shape_plan::hb_ot_shape_plan_t;
@@ -406,6 +406,97 @@ pub fn position_marks(
     }
 
     position_cluster(plan, face, buffer, start, len, adjust_offsets_when_zeroing);
+}
+
+/// Surface: place the marks that the face would draw past their letter.
+///
+/// With a `GPOS` table the shaper leaves marks where the face draws them, as
+/// HarfBuzz does. A face can have such a table and no positions for a mark
+/// whose ink lies after its origin: the mark is then drawn over the next
+/// character (Noto Sans CJK TC and U+0301, for example). Such a cluster is
+/// placed here as for a face without `GPOS`.
+///
+/// The step is for a letter, or a spacing accent such as `¨`, whose marks are
+/// all combining diacritical marks (U+0300 to U+036F) of no width, above or
+/// below the letter. One of them must have the middle of its ink at or past
+/// the pen after the letter, so a face that places its marks, or draws them back over the
+/// letter, is shaped as before. So is a cluster in which the face attached a
+/// mark itself, or lacks a glyph.
+pub fn position_marks_past_base(
+    plan: &hb_ot_shape_plan_t,
+    face: &hb_font_t,
+    buffer: &mut hb_buffer_t,
+) {
+    if buffer.scratch_flags & HB_BUFFER_SCRATCH_FLAG_HAS_NON_ASCII == 0 {
+        return;
+    }
+
+    let mut start = 0;
+    let len = buffer.len;
+    for i in 1..=len {
+        if i < len && _hb_glyph_info_is_unicode_mark(&buffer.info[i]) {
+            continue;
+        }
+        if (start + 1..i).any(|at| is_past_base(face, buffer, at))
+            && may_move(face, buffer, start, i)
+        {
+            position_cluster(plan, face, buffer, start, i, false);
+        }
+        start = i;
+    }
+}
+
+/// Whether the cluster from `start` to `end` is one that this step may place:
+/// it starts with a letter or a spacing accent, the face has all of its glyphs
+/// and attached none of them, and its marks are diacritical marks of no width
+/// with a class of `is_placed_class`.
+fn may_move(face: &hb_font_t, buffer: &hb_buffer_t, start: usize, end: usize) -> bool {
+    buffer.info[start].glyph_id != 0
+        && takes_marks(_hb_glyph_info_get_general_category(&buffer.info[start]))
+        && (start + 1..end).all(|at| {
+            let class = _hb_glyph_info_get_modified_combining_class(&buffer.info[at]);
+            buffer.info[at].glyph_id != 0
+                && buffer.pos[at].attach_type() == 0
+                && (class == 0
+                    || (buffer.pos[at].x_advance == 0
+                        && is_placed_class(class)
+                        && is_diacritical(face, buffer.info[at].as_glyph())))
+        })
+}
+
+/// A letter, or a spacing accent that Unicode can take apart, such as U+0385.
+fn takes_marks(category: hb_unicode_general_category_t) -> bool {
+    category.is_letter() || category == hb_unicode_general_category_t::ModifierSymbol
+}
+
+// The generic classes of Unicode for marks above, below and attached to a
+// letter. Marks of scripts that place their marks by rules of their own have
+// other classes. Overlays (1), marks at the upper right (232) and marks over
+// two letters (233, 234) are drawn past the letter on purpose. A horn (216)
+// belongs at the upper right, and `position_mark` would put it above.
+pub(crate) fn is_placed_class(class: u8) -> bool {
+    matches!(class, 202..=214 | 218..=230 | 240)
+}
+
+/// Whether the glyph at `at` is a mark of no width, above or below its
+/// letter, with the middle of its ink at or past the pen after that letter.
+fn is_past_base(face: &hb_font_t, buffer: &hb_buffer_t, at: usize) -> bool {
+    let info = &buffer.info[at];
+    let pos = &buffer.pos[at];
+    if pos.x_advance != 0 || !is_placed_class(_hb_glyph_info_get_modified_combining_class(info)) {
+        return false;
+    }
+    let mut extents = GlyphExtents::default();
+    face.glyph_extents(info.as_glyph(), &mut extents)
+        && extents.width != 0
+        && 2 * (pos.x_offset + extents.x_bearing) + extents.width >= 0
+        && is_diacritical(face, info.as_glyph())
+}
+
+/// Whether `glyph` is the one of a combining diacritical mark. Few marks are
+/// drawn past their letter, so few glyphs are looked for.
+fn is_diacritical(face: &hb_font_t, glyph: GlyphId) -> bool {
+    ('\u{300}'..='\u{36f}').any(|c| face.get_nominal_glyph(u32::from(c)) == Some(glyph))
 }
 
 pub fn _hb_ot_shape_fallback_kern(_: &hb_ot_shape_plan_t, _: &hb_font_t, _: &mut hb_buffer_t) {

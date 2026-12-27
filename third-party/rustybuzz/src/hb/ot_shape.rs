@@ -487,6 +487,12 @@ fn position_complex(ctx: &mut ShapeContext) {
             ctx.buffer,
             adjust_offsets_when_zeroing,
         );
+    } else if ctx.plan.apply_gpos
+        && ctx.buffer.direction == Direction::LeftToRight
+        && ctx.plan.shaper.fallback_position
+    {
+        // Surface: HarfBuzz has no such step. See the function.
+        ot_shape_fallback::position_marks_past_base(ctx.plan, ctx.face, ctx.buffer);
     }
 }
 

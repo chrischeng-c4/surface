@@ -1,4 +1,6 @@
 //! One ordered wgpu renderer for native GPU surfaces and browser WebGPU.
+#[cfg(all(test, feature = "bundled-fonts"))]
+mod accent_tests;
 mod buffers;
 mod cell_grid;
 #[doc(hidden)]

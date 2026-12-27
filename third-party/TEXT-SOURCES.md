@@ -103,5 +103,15 @@ capacity. Such a buffer can be drawn and hit tested, and must not be shaped or
 laid out again. The second counts the bytes it still holds. `surface-wgpu`
 uses both for the shaped rows of a character grid.
 
+In a face with a `GPOS` table, the combining diacritical marks above and below
+a letter or a spacing accent, when one of them would be drawn past it, are
+placed by the fallback positioning
+(`position_marks_past_base` in `src/hb/ot_shape_fallback.rs`, called from
+`src/hb/ot_shape.rs`). HarfBuzz does not do this: it places marks by itself
+only for a face without `GPOS`. Noto Sans CJK TC has a `GPOS` table and no
+positions for its combining marks. This is from left to right, and for a
+shaper that may place marks by itself, which leaves out Thai, the Indic
+scripts and Hangul.
+
 The published rustybuzz stays in the dependency tree through
 `glyphon-upstream`, which is used for its error types only.
