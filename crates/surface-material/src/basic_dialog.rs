@@ -1,7 +1,7 @@
 //! Material 3 Basic dialogs with separate heading, scroll body and actions.
 
 use surface::{
-    Align, Color, FontFamily, Insets, Length, MeasuredGroupLayout, Node, Rect, Role, Style,
+    Align, Color, Edges, FontFamily, Insets, Length, MeasuredGroupLayout, Node, Rect, Role, Style,
     TextAlignment, TextMeasurer, TextScaling, TextStyle,
 };
 use surface_app::{DisplayContrast, ModalDismissal, SystemContrastColors, View};
@@ -422,20 +422,20 @@ impl Theme {
                 )
             });
             // The body is wider than its content by the room for the bar, which
-            // comes out of the right side padding. An inner column keeps the
-            // width of the content, so the content does not move.
+            // comes out of the right side padding. A clear border of that
+            // width keeps the content in place, also absolute content.
             let room = surface::ScrollbarMetrics::default().thickness.min(inset);
             let mut body_style = Style::column()
                 .width(Length::Px(width - 2. * inset + room))
+                .gap(SECTION_GAP)
                 .clip(true)
                 .foreground(self.scrollbar_ink(forced));
             // The panel must not center the wider body.
             body_style.align_self = Some(Align::Start);
-            let inner = View::new(
-                Node::new(Role::Group, "")
-                    .styled(Style::column().width(content_width).gap(SECTION_GAP)),
-            )
-            .children(supporting.into_iter().chain(content.extra));
+            body_style.border_edges = Some(Edges {
+                right: room,
+                ..Edges::ZERO
+            });
             children.push(
                 View::new(
                     Node::new(Role::Group, "")
@@ -443,7 +443,7 @@ impl Theme {
                         .shrink_to_fit_height()
                         .styled(body_style),
                 )
-                .children([inner])
+                .children(supporting.into_iter().chain(content.extra))
                 .vertical_touch_scroll()
                 .accessibility_scroll_pages(),
             );

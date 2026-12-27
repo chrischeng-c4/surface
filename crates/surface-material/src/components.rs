@@ -1761,6 +1761,7 @@ impl Theme {
         style.max_width = Length::Percent(1.);
         let panel = View::new(
             Node::new(Role::Navigation, name)
+                .keyboard_focus_only()
                 .id(id)
                 .tab_index(-1)
                 .styled(style)
