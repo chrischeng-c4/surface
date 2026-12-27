@@ -346,3 +346,53 @@ fn text_that_wraps_at_words_keeps_its_faces() {
     let before = shape(&mut TextSystem::default());
     assert_eq!(shape(&mut with_fallback_faces()), before);
 }
+
+#[test]
+fn an_italic_face_of_the_default_name_leaves_upright_bold_text_as_it_was() {
+    for (italic, asked) in [(700, 700), (900, 800), (600, 600)] {
+        let style = styled(asked, FontFamily::Default);
+        let before = label(&mut TextSystem::default(), SAMPLES[1], &style);
+        let mut system = TextSystem::default();
+        system.add_font(face(TUFFY, "Tuffy", italic, true));
+        let after = label(&mut system, SAMPLES[1], &style);
+        assert_eq!(after, before, "italic {italic}, asked {asked}");
+    }
+}
+
+#[test]
+fn italic_spans_take_the_italic_face_of_the_default_name() {
+    for weight in [400, 700] {
+        let mut system = TextSystem::default();
+        system.add_font(face(TUFFY, "Menlo", 400, true));
+        system.add_font(face(TUFFY, "Tuffy", 400, true));
+        system.add_font(face(TUFFY, "Tuffy", 700, true));
+        let spans = [TextSpan {
+            text: "Hello".into(),
+            weight: Some(weight),
+            italic: true,
+            monospace: false,
+            color: None,
+            link: None,
+        }];
+        let style = TextStyle::new(16.);
+        let buffer = system.rich_buffer(&spans, &style, Color::rgb(0, 0, 0), None);
+        let ids: Vec<_> = glyphs(&buffer).iter().map(|glyph| glyph.1).collect();
+        assert!(!ids.is_empty());
+        for id in ids {
+            let face = system.fonts.db().face(id).expect("face");
+            assert_eq!(
+                (face.families[0].0.as_str(), face.weight.0),
+                ("Tuffy", weight)
+            );
+        }
+    }
+}
+
+#[test]
+fn a_regular_face_of_another_weight_keeps_default_text_as_it_was() {
+    const MEDIUM_LATIN: &[u8] = include_bytes!("../assets/NotoSansCJKtc-Medium-Latin.otf");
+    let before = defaults(&mut TextSystem::with_cjk_font(MEDIUM_LATIN));
+    let mut system = TextSystem::with_cjk_font(MEDIUM_LATIN);
+    system.add_font(face(TUFFY, "Menlo", 400, false));
+    assert!(defaults(&mut system) == before);
+}
