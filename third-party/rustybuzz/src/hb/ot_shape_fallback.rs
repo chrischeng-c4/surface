@@ -418,8 +418,8 @@ pub fn position_marks(
 ///
 /// The step is for a letter, or a spacing accent such as `¨`, whose marks are
 /// all combining diacritical marks (U+0300 to U+036F) of no width, above or
-/// below the letter. One of them must have the middle of its ink past the
-/// letter, so a face that places its marks, or draws them back over the
+/// below the letter. One of them must have the middle of its ink at or past
+/// the pen after the letter, so a face that places its marks, or draws them back over the
 /// letter, is shaped as before. So is a cluster in which the face attached a
 /// mark itself, or lacks a glyph.
 pub fn position_marks_past_base(
@@ -472,13 +472,14 @@ fn takes_marks(category: hb_unicode_general_category_t) -> bool {
 // The generic classes of Unicode for marks above, below and attached to a
 // letter. Marks of scripts that place their marks by rules of their own have
 // other classes. Overlays (1), marks at the upper right (232) and marks over
-// two letters (233, 234) are drawn past the letter on purpose.
+// two letters (233, 234) are drawn past the letter on purpose. A horn (216)
+// belongs at the upper right, and `position_mark` would put it above.
 pub(crate) fn is_placed_class(class: u8) -> bool {
-    matches!(class, 202..=230 | 240)
+    matches!(class, 202..=214 | 218..=230 | 240)
 }
 
 /// Whether the glyph at `at` is a mark of no width, above or below its
-/// letter, with the middle of its ink past the pen after that letter.
+/// letter, with the middle of its ink at or past the pen after that letter.
 fn is_past_base(face: &hb_font_t, buffer: &hb_buffer_t, at: usize) -> bool {
     let info = &buffer.info[at];
     let pos = &buffer.pos[at];
