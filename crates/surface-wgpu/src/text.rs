@@ -8,6 +8,8 @@ use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+#[cfg(feature = "bundled-fonts")]
+use std::sync::{Mutex, PoisonError};
 use surface::{
     CellMetrics, Color, FontFamily, Rect, TextAlignment, TextCluster, TextLayout, TextMeasurer,
     TextStyle,
@@ -164,6 +166,11 @@ pub struct TextSystem {
     weights: Vec<u16>,
     bundled_bold: bool,
     bundled_medium: Option<glyphon::fontdb::ID>,
+    /// The family of the regular face given at construction, with the bundled
+    /// fonts. `None` without them.
+    regular_family: Option<&'static str>,
+    /// The weights that the shaper can take from the default family.
+    default_weights: Vec<u16>,
     /// `None` only without `bundled-fonts`, until a usable face is added.
     /// Nothing can be shaped while it is `None`.
     default_family: Option<String>,
@@ -194,6 +201,8 @@ impl TextSystem {
             weights,
             bundled_bold: false,
             bundled_medium: None,
+            regular_family: None,
+            default_weights: Vec::new(),
             default_family,
             shaped_cache: HashMap::new(),
             shaped_cache_tick: 0,
@@ -215,11 +224,26 @@ impl TextSystem {
         db.load_font_data(include_bytes!("../assets/Tuffy.ttf").to_vec());
         db.load_font_source(glyphon::fontdb::Source::Binary(Arc::new(cjk)));
         db.set_sans_serif_family(DEFAULT_FAMILY);
-        Self::from_database(
+        let regular = db
+            .faces()
+            .last()
+            .filter(|face| face.weight.0 == TextStyle::WEIGHT_REGULAR && matches_normal(face))
+            .and_then(|face| face.families.first())
+            .map(|(name, _)| interned(name));
+        let default_weights = db
+            .faces()
+            .filter(|face| matches_normal(face))
+            .filter(|face| face.families.iter().any(|(name, _)| name == DEFAULT_FAMILY))
+            .map(|face| face.weight.0)
+            .collect();
+        let mut system = Self::from_database(
             db,
             vec![TextStyle::WEIGHT_REGULAR],
             Some(DEFAULT_FAMILY.to_owned()),
-        )
+        );
+        system.regular_family = regular;
+        system.default_weights = default_weights;
+        system
     }
     /// Build the default font database with `cjk` as the CJK face, without
     /// copying it. Without `bundled-fonts`, `cjk` is the only face.
@@ -287,6 +311,22 @@ pub(crate) fn usable_line_height(style: &TextStyle) -> f32 {
     } else {
         style.font_size * 1.5
     }
+}
+/// `name` for the rest of the process. The names are those of the faces that
+/// callers give at construction, so there are few.
+#[cfg(feature = "bundled-fonts")]
+fn interned(name: &str) -> &'static str {
+    static NAMES: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
+    if name == CJK_FAMILY {
+        return CJK_FAMILY;
+    }
+    let mut names = NAMES.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(known) = names.iter().find(|known| **known == name) {
+        return known;
+    }
+    let name: &'static str = Box::leak(name.into());
+    names.push(name);
+    name
 }
 /// Whether cosmic-text can select `face` for text of normal style and stretch.
 fn matches_normal(face: &glyphon::fontdb::FaceInfo) -> bool {
@@ -378,6 +418,13 @@ impl TextSystem {
             return;
         };
         let db = self.fonts.db();
+        let usable = ids
+            .iter()
+            .filter_map(|id| db.face(*id))
+            .filter(|face| face.families.iter().any(|(name, _)| name == default))
+            .filter(|face| matches_normal(face))
+            .map(|face| face.weight.0);
+        self.default_weights.extend(usable);
         let added = ids
             .iter()
             .filter_map(|id| db.face(*id))
@@ -507,6 +554,13 @@ impl TextSystem {
                 && !self.weights.contains(&weight)
             {
                 (Family::Name(CJK_FAMILY), weight)
+            } else if let Some(regular) = self
+                .regular_family
+                .filter(|_| !self.default_weights.contains(&weight))
+            {
+                // The alias would find no face, and then the fallback lists
+                // would choose one of the added faces.
+                (Family::Name(regular), TextStyle::WEIGHT_REGULAR)
             } else {
                 (Family::SansSerif, weight)
             }
