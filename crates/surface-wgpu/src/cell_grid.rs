@@ -2786,6 +2786,30 @@ mod tests {
         recount(&rows);
     }
 
+    /// A font that changes inside a frame keeps the rows of that frame, and
+    /// the row that is prepared after it has the new fonts and another key.
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn rows_of_the_frame_stay_when_the_fonts_change_in_it() {
+        let (mut text, family) = mono_text();
+        let mut rows = Rows::default();
+        let lines = grid(&["ab中"], family);
+        let (style, cell) = metrics(&mut text, &lines);
+        rows.begin_frame();
+        let old = rows
+            .prepare(&mut text, &style, cell.width, &lines, 0)
+            .unwrap();
+        text.add_font(CJK_BYTES.to_vec());
+        let new = rows
+            .prepare(&mut text, &style, cell.width, &lines, 0)
+            .unwrap();
+        rows.end_frame();
+        assert_ne!(old, new, "the key holds the set of fonts");
+        assert!(!rows.segments(old).is_empty(), "a row of this frame stays");
+        assert!(!rows.segments(new).is_empty());
+        recount(&rows);
+    }
+
     #[cfg(feature = "bundled-fonts")]
     fn random(mut x: u64) -> impl FnMut(usize) -> usize {
         move |below| {
