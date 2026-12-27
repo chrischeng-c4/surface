@@ -119,7 +119,7 @@ impl Theme {
                 colors,
             ),
         };
-        let ink = self.scrollbar_ink(None);
+        let ink = self.scrollbar_ink(colors);
         Some(adaptive_scaffold_shell(
             options, page, navigation, rail, ink,
         ))
