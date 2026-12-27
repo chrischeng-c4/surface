@@ -91,10 +91,15 @@ const CJK_BOLD: &[u8] = include_bytes!("../assets/NotoSansCJKtc-Bold.otf");
 ///   default family.
 /// * `FontFamily::Default` keeps the shaping that text had before text styles
 ///   existed: regular text uses Noto Sans CJK TC for Latin and CJK alike. The
+///   family is asked for by name, so that a face added under another name does
+///   not take the place of the bundled one, also when its name is in a
+///   fallback list of the platform (Menlo, Segoe UI, DejaVu Sans). Such a face
+///   draws only the characters that the faces before it do not have. The
 ///   Bold requests use the same family's Bold face. Tuffy declares weight 500,
 ///   but it is a separate typeface from Noto. A face
 ///   added with `add_font` joins the default family when it carries the name
-///   Tuffy, and then a request for its weight selects it. Otherwise a request
+///   Tuffy, and then a request for its weight selects it, if it has normal
+///   style and stretch. Otherwise a request
 ///   nearest 700 selects the bundled Noto Bold. An exact weight 500 request
 ///   uses bundled Noto Medium when no custom default face supplies it.
 ///   Other weight requests retain the previous nearest-weight behavior.

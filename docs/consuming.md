@@ -26,6 +26,24 @@ revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
 After a font is added with `add_font`, `add_shared_font` or `add_font_file`,
 the character grids are drawn with it, also the rows that were drawn before.
 
+### Default text and added fonts (issue 670)
+
+With the bundled fonts, a face that an application adds changes default text
+only when it carries the name of the default family, Tuffy.
+
+Before, a face could take over default text of normal weight when its name is
+in a fallback list of the platform, for example Menlo or Apple Symbols on
+macOS, DejaVu Sans on Linux and Segoe UI on Windows.
+
+- An application that added such a face sees its default text change back to
+  the bundled Noto Sans CJK TC, also in the character grids, in `TextSpan` and
+  in text that wraps at words. Widths change with it.
+- To keep the other face, name its family:
+  `FontFamily::Named("Menlo".into())` in the `TextStyle`.
+- Characters that the bundled face does not have still come from the added
+  faces, in the same order as before.
+- Without `bundled-fonts` nothing changes.
+
 ### Scrollbars of Material components (issue 653)
 
 A canvas component paints its scrollbar in the content color of the surface
