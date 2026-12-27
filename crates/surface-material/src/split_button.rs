@@ -911,6 +911,7 @@ pub(super) fn anchored_menu<'a, M>(
             .styled(if let Some(c) = colors {
                 menu_style(theme, position)
                     .background(c.canvas.background)
+                    .foreground(c.canvas.foreground)
                     .border(1., c.canvas.foreground)
             } else {
                 menu_style(theme, position)
@@ -936,6 +937,7 @@ fn menu_style(theme: &Theme, rect: Rect) -> Style {
             ..Insets::default()
         })
         .clip(true)
+        .foreground(theme.scrollbar_ink(None))
         .background(theme.colors.surface_container)
         .corners(shape::EXTRA_SMALL);
     style.z_index = 1001;

@@ -680,7 +680,7 @@ impl<M: Clone + 'static> RangePicker<'_, '_, M> {
             );
         }
         let wide = self.width >= GRID_WIDTH;
-        let mut style = body_style();
+        let mut style = body_style(self.theme.scrollbar_ink(self.colors));
         if wide {
             style.align = Align::Center;
         } else if self.rtl() {
@@ -759,9 +759,11 @@ impl<M: Clone + 'static> RangePicker<'_, '_, M> {
         });
         let emit = self.emit.clone();
         View::new(
-            Node::new(Role::Group, "")
-                .id(self.id("body"))
-                .styled(body_style().padding(12.).gap(12.)),
+            Node::new(Role::Group, "").id(self.id("body")).styled(
+                body_style(self.theme.scrollbar_ink(self.colors))
+                    .padding(12.)
+                    .gap(12.),
+            ),
         )
         .children(
             children.chain(
@@ -783,10 +785,11 @@ fn endpoint_name(endpoint: DateRangeEndpoint) -> &'static str {
     }
 }
 
-fn body_style() -> Style {
+fn body_style(ink: Color) -> Style {
     Style::column()
         .width(Length::Percent(1.))
         .height(Length::Px(0.))
         .grow(1.)
         .clip(true)
+        .foreground(ink)
 }

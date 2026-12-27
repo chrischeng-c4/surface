@@ -275,7 +275,8 @@ impl<M: Clone + 'static> Picker<'_, '_, M> {
                     .width(Length::Percent(1.))
                     .height(Length::Px(0.))
                     .grow(1.)
-                    .clip(true),
+                    .clip(true)
+                    .foreground(self.theme.scrollbar_ink(self.colors)),
             ),
         )
         .children(body_contents)

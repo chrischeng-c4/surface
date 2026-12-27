@@ -459,7 +459,8 @@ impl MenuContext<'_> {
         .align(align)
         .gap(ITEM_GAP)
         .padding(FAB_MENU_LIST_INSET)
-        .clip(true);
+        .clip(true)
+        .foreground(self.theme.scrollbar_ink(self.colors));
         // Keep the first animated pill next to the close button visible.
         // The runtime takes over when the user scrolls or focuses a pill.
         style.scroll_y = initial_offset;

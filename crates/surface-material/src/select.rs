@@ -738,6 +738,7 @@ impl Theme {
             })
             .clip(true)
             .background(self.colors.surface_container)
+            .foreground(self.scrollbar_ink(None))
             .corners(shape::EXTRA_SMALL);
         panel_style.z_index = 1001;
         let mut popup = View::new(

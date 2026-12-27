@@ -1609,7 +1609,10 @@ impl Theme {
             .width(Length::Px(80.))
             .background(colors.map_or(self.colors.surface, |c| c.canvas.background));
         let style = if let Some(c) = colors {
-            style.border(1., c.canvas.foreground).clip(true)
+            style
+                .border(1., c.canvas.foreground)
+                .clip(true)
+                .foreground(self.scrollbar_ink(colors))
         } else {
             style
         };
@@ -2019,7 +2022,8 @@ impl Theme {
             .gap(16.)
             .corners(shape::EXTRA_LARGE)
             .background(self.container)
-            .clip(true);
+            .clip(true)
+            .foreground(self.scrollbar_ink(None));
         style.max_width = Length::Px(560.);
         style.max_height = Length::Percent(1.);
         let panel = View::new(
@@ -2104,7 +2108,8 @@ impl Theme {
             .gap(16.)
             .corners(shape::EXTRA_LARGE)
             .background(self.colors.surface_container_high)
-            .clip(true);
+            .clip(true)
+            .foreground(self.scrollbar_ink(None));
         style.max_width = Length::Px(560.);
         style.max_height = Length::Percent(1.);
         if icon.is_some() {
@@ -2211,7 +2216,8 @@ impl Theme {
             .gap(16.)
             .corners(shape::EXTRA_LARGE_TOP)
             .background(self.colors.surface_container_low)
-            .clip(true);
+            .clip(true)
+            .foreground(self.scrollbar_ink(None));
         style.max_width = Length::Px(max_width);
         let panel =
             View::new(Node::new(role, name).id(id).tab_index(-1).styled(style)).children(content);
@@ -2467,6 +2473,7 @@ impl Theme {
             .corners(shape::EXTRA_SMALL)
             .background(self.colors.surface_container)
             .clip(true)
+            .foreground(self.scrollbar_ink(None))
             .fixed(offset(Length::Px(bounds.x), Length::Px(bounds.y)));
         if crate::command_menu::menu_at_viewport(&options).is_some() {
             style = style.height(Length::Px(bounds.height));

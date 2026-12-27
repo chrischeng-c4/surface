@@ -320,7 +320,8 @@ impl Theme {
             } else {
                 Align::Start
             })
-            .clip(true);
+            .clip(true)
+            .foreground(self.scrollbar_ink(colors));
         if rtl && scroll {
             viewport.scroll_x = min_width - options.available_width;
         }
@@ -628,7 +629,11 @@ fn outline<M>(
     let cap = (!matches!(edge, Edge::Middle)).then(|| {
         passive(
             Node::new(Role::Group, "")
-                .styled(Style::column().clip(true))
+                .styled(
+                    Style::column()
+                        .clip(true)
+                        .foreground(theme.scrollbar_ink(colors)),
+                )
                 .measured_group(ClipCap(edge)),
         )
         .children([passive(

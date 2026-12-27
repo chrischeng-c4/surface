@@ -701,8 +701,6 @@ impl Theme {
             let inset = surface_material_tokens::components::menu::SAFE_VIEWPORT_INSET;
             style.max_height = Length::Px((region.height - 2. * inset).max(0.));
         }
-        // The color of the scrollbar.
-        style.foreground = self.colors.on_surface;
         node.styled(style)
             .persistent_scrollbar()
             .place_fixed(move |(_, height), window| {
@@ -796,6 +794,7 @@ impl Theme {
                 ..Insets::default()
             })
             .clip(true)
+            .foreground(self.scrollbar_ink(forced))
             .background(forced.map_or(self.colors.surface_container, |c| c.canvas.background))
             .corners(shape::EXTRA_SMALL);
         style.z_index = 1001;

@@ -285,9 +285,13 @@ impl<M: Clone + 'static> Docked<'_, '_, M> {
             ),
         };
         let body = View::new(
-            Node::new(Role::Group, "")
-                .id(self.id("body"))
-                .styled(Style::column().height(Length::Px(0.)).grow(1.).clip(true)),
+            Node::new(Role::Group, "").id(self.id("body")).styled(
+                Style::column()
+                    .height(Length::Px(0.))
+                    .grow(1.)
+                    .clip(true)
+                    .foreground(self.theme.scrollbar_ink(self.colors)),
+            ),
         )
         .children([content])
         .accessibility_scroll_pages();
@@ -449,7 +453,8 @@ impl<M: Clone + 'static> Docked<'_, '_, M> {
         let mut style = Style::column()
             .align(Align::Start)
             .justify(Align::Center)
-            .clip(true);
+            .clip(true)
+            .foreground(self.theme.scrollbar_ink(self.colors));
         style.min_height = height;
         View::new(
             Node::new(Role::Group, "")

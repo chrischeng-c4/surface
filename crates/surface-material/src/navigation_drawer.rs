@@ -371,7 +371,8 @@ impl Theme {
                         .height(Length::Px(0.))
                         .grow(1.)
                         .padding(12.)
-                        .clip(true),
+                        .clip(true)
+                        .foreground(self.scrollbar_ink(colors)),
                 ),
         )
         .children(items)

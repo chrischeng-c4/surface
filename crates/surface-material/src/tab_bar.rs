@@ -289,13 +289,7 @@ impl Theme {
             return None;
         }
         let entries = items.into_iter().map(|item| (item, None)).collect();
-        self.build_tab_bar(
-            options,
-            entries,
-            motion,
-            on_input,
-            forced_disabled_text(contrast),
-        )
+        self.build_tab_bar(options, entries, motion, on_input, contrast)
     }
 
     /// Build a Material tab bar with optional decorative badges.
@@ -342,13 +336,7 @@ impl Theme {
             .into_iter()
             .map(|item| (item.item, Some(item.badge)))
             .collect();
-        self.build_tab_bar(
-            options,
-            entries,
-            motion,
-            on_input,
-            forced_disabled_text(contrast),
-        )
+        self.build_tab_bar(options, entries, motion, on_input, contrast)
     }
 
     fn build_tab_bar<'a, M>(
@@ -357,8 +345,13 @@ impl Theme {
         items: Vec<(TabItem<'a, M>, Option<BadgeContent<'a>>)>,
         motion: &TabBarMotion,
         on_input: impl Fn(TabBarInput) -> M + 'static,
-        disabled_text: Option<Color>,
+        contrast: DisplayContrast,
     ) -> Option<View<M>> {
+        let disabled_text = forced_disabled_text(contrast);
+        let bar_ink = self.scrollbar_ink(match contrast {
+            DisplayContrast::Forced(colors) => Some(colors),
+            _ => None,
+        });
         let width = options.available_width;
         let scrollable = options.layout == TabBarLayout::Scrollable;
         let fixed_width = width / items.len() as f32;
@@ -433,7 +426,8 @@ impl Theme {
                     Style::column()
                         .align(Align::Start)
                         .width(Length::Px(width))
-                        .clip(true),
+                        .clip(true)
+                        .foreground(bar_ink),
                 ),
         )
         .children([strip]);

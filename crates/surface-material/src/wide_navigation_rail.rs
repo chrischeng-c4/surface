@@ -272,7 +272,13 @@ impl Theme {
             let viewport = View::new(
                 Node::new(Role::Group, "")
                     .id(format!("{id}-scroll"))
-                    .styled(Style::column().height(Length::Px(0.)).grow(1.).clip(true)),
+                    .styled(
+                        Style::column()
+                            .height(Length::Px(0.))
+                            .grow(1.)
+                            .clip(true)
+                            .foreground(self.scrollbar_ink(colors)),
+                    ),
             )
             .children(children)
             .accessibility_scroll_pages()
@@ -572,7 +578,13 @@ impl Theme {
         let navigation = View::new(
             Node::new(Role::Navigation, options.navigation_name)
                 .id(format!("{}-navigation", options.id))
-                .styled(Style::column().height(Length::Px(0.)).grow(1.).clip(true)),
+                .styled(
+                    Style::column()
+                        .height(Length::Px(0.))
+                        .grow(1.)
+                        .clip(true)
+                        .foreground(self.scrollbar_ink(layout.colors)),
+                ),
         )
         .children(items.into_iter().map(View::accessibility_scroll_into_view))
         .roving(Roving::vertical(false))

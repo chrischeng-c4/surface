@@ -426,7 +426,8 @@ impl Theme {
                     layout.results_viewport,
                     layout.results_surface,
                 )
-                .clip(true),
+                .clip(true)
+                .foreground(self.scrollbar_ink(forced)),
             );
         let results_view = View::new(results_node)
             .on_key_focus_navigation(move |press| {

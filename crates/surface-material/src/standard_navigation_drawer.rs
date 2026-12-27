@@ -193,7 +193,8 @@ impl Theme {
             .padding(SHEET_PADDING)
             .corners(shape::large_end(options.direction))
             .background(colors.map_or(self.colors.surface, |c| c.canvas.background))
-            .clip(true);
+            .clip(true)
+            .foreground(self.scrollbar_ink(colors));
         if let Some(c) = colors {
             sheet = sheet.border(1., c.canvas.foreground);
         }

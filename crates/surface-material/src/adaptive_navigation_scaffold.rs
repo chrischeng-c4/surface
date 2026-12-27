@@ -1,6 +1,6 @@
 //! A shared page and persistent navigation for width-based Material layouts.
 
-use surface::{Align, Length, Node, Role, Style};
+use surface::{Align, Color, Length, Node, Role, Style};
 use surface_app::{SystemContrastColors, View};
 
 use crate::{
@@ -119,7 +119,10 @@ impl Theme {
                 colors,
             ),
         };
-        Some(adaptive_scaffold_shell(options, page, navigation, rail))
+        let ink = self.scrollbar_ink(None);
+        Some(adaptive_scaffold_shell(
+            options, page, navigation, rail, ink,
+        ))
     }
 
     /// Place one caller-owned page beside a leading rail or above a bottom bar.
@@ -181,7 +184,10 @@ impl Theme {
                 None,
             ),
         };
-        Some(adaptive_scaffold_shell(options, page, navigation, rail))
+        let ink = self.scrollbar_ink(None);
+        Some(adaptive_scaffold_shell(
+            options, page, navigation, rail, ink,
+        ))
     }
 
     /// Place a caller-owned page beside adaptive navigation destinations with
@@ -241,7 +247,10 @@ impl Theme {
                 None,
             ),
         };
-        Some(adaptive_scaffold_shell(options, page, navigation, rail))
+        let ink = self.scrollbar_ink(None);
+        Some(adaptive_scaffold_shell(
+            options, page, navigation, rail, ink,
+        ))
     }
 }
 
@@ -250,6 +259,7 @@ fn adaptive_scaffold_shell<M>(
     page: View<M>,
     navigation: View<M>,
     rail: bool,
+    ink: Color,
 ) -> View<M> {
     let style = if rail { Style::row() } else { Style::column() }
         .width(Length::Px(options.available_width))
@@ -267,7 +277,7 @@ fn adaptive_scaffold_shell<M>(
     let content = View::new(
         Node::new(Role::Group, "")
             .id(format!("{}-content", options.id))
-            .styled(content_style.grow(1.).clip(true)),
+            .styled(content_style.grow(1.).clip(true).foreground(ink)),
     )
     .children([page]);
     let children = if rail {

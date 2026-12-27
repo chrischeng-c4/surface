@@ -190,7 +190,8 @@ impl Theme {
                         .padding(FOCUS_OUTSET)
                         .gap(BODY_GAP)
                         .align(start)
-                        .clip(true),
+                        .clip(true)
+                        .foreground(self.scrollbar_ink(None)),
                 ),
         )
         .children([title, body])

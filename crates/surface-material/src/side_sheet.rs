@@ -311,7 +311,8 @@ impl Theme {
                         .height(Length::Px(0.))
                         .grow(1.)
                         .padding(SIDE_PADDING)
-                        .clip(true),
+                        .clip(true)
+                        .foreground(palette.map_or(self.colors.on_surface, |c| c.foreground)),
                 ),
         )
         .children([panel])

@@ -236,7 +236,8 @@ impl Theme {
                         .grow(1.)
                         .align(if rtl { Align::End } else { Align::Start })
                         .padding(BODY_GUTTER)
-                        .clip(true),
+                        .clip(true)
+                        .foreground(self.scrollbar_ink(forced)),
                 ),
         )
         .children([body])

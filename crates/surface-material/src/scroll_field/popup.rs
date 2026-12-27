@@ -121,7 +121,8 @@ impl Theme {
                     .height(Length::Px(bounds.height - TARGET))
                     .padding(BODY_PADDING)
                     .align(if rtl { Align::End } else { Align::Start })
-                    .clip(true),
+                    .clip(true)
+                    .foreground(self.scrollbar_ink(None)),
             ),
         )
         .children([body])

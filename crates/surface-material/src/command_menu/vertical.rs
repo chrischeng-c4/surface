@@ -837,7 +837,9 @@ impl Theme {
                     Style::column()
                         .height(Length::Px(0.))
                         .grow(1.)
-                        .clip(!placement.separated),
+                        .clip(!placement.separated)
+                        // The content color of the palette.
+                        .foreground(colors.forced.map_or(colors.label, |c| c.canvas.foreground)),
                 ),
         )
         .children([content])
