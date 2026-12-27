@@ -100,7 +100,9 @@ const CJK_BOLD: &[u8] = include_bytes!("../assets/NotoSansCJKtc-Bold.otf");
 ///   Bold requests use the same family's Bold face.
 ///   When the face given to `with_cjk_font` is not of weight 400, added
 ///   faces of weight 400 are tried for missing characters in the order they
-///   were added, not in the order of the fallback list. Tuffy declares weight 500,
+///   were added, not in the order of the fallback list. When it is a
+///   collection, its first regular face is the one named after an add, also
+///   for scripts that another of its faces served before. Tuffy declares weight 500,
 ///   but it is a separate typeface from Noto. A face
 ///   added with `add_font` joins the default family when it carries the name
 ///   Tuffy, and then a request for its weight selects it, if it has normal

@@ -42,6 +42,11 @@ macOS, DejaVu Sans on Linux and Segoe UI on Windows.
   `FontFamily::Named("Menlo".into())` in the `TextStyle`.
 - Characters that the bundled face does not have still come from the added
   faces, in the same order as before.
+- Two cases differ for an application that gives `with_cjk_font` a face of
+  its own. With a face that is not of weight 400, added faces of weight 400
+  are tried for missing characters in the order they were added. With a font
+  collection, Chinese text comes from its first regular face once a face is
+  added.
 - An italic span still takes an added italic face of any name when the
   default family has no italic face, because no bundled face is italic.
 - An italic face with the name of the default family no longer changes the
