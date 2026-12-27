@@ -660,8 +660,11 @@ unchanged row is not shaped again.
   screens use it. The color of the cells is given when the part is drawn, so
   the picture does not change. A part with two colors or styles, such as an
   emoji with a skin tone of another color, is shaped for its row only. ASCII
-  stretches and whole runs are not shared. After a font is added, new rows
-  get new pieces; a row that is already cached keeps what it has.
+  stretches and whole runs are not shared. After a font is added, the rows and
+  the pieces of the old fonts are dropped at the next row with text that is
+  prepared, so each row is shaped again with the new fonts. The row key holds
+  the set of fonts too, so a row of the new fonts never finds one of the old
+  fonts.
   The cache finds a piece by a 64-bit hash, and each piece keeps what it was
   shaped from. A hit compares it. When two pieces have one hash, the second
   is shaped for its row only, so a wrong character is never drawn.
