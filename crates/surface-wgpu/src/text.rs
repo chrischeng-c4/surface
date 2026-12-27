@@ -101,7 +101,8 @@ const CJK_BOLD: &[u8] = include_bytes!("../assets/NotoSansCJKtc-Bold.otf");
 ///   but it is a separate typeface from Noto. A face
 ///   added with `add_font` joins the default family when it carries the name
 ///   Tuffy, and then a request for its weight selects it, if it has normal
-///   style and stretch. Otherwise a request
+///   style and stretch. An italic face of that name serves italic text only.
+///   Otherwise a request
 ///   nearest 700 selects the bundled Noto Bold. An exact weight 500 request
 ///   uses bundled Noto Medium when no custom default face supplies it.
 ///   Other weight requests retain the previous nearest-weight behavior.
@@ -166,11 +167,12 @@ pub struct TextSystem {
     weights: Vec<u16>,
     bundled_bold: bool,
     bundled_medium: Option<glyphon::fontdb::ID>,
-    /// The family of the regular face given at construction, with the bundled
-    /// fonts. `None` without them.
-    regular_family: Option<&'static str>,
-    /// The weights that the shaper can take from the default family.
-    default_weights: Vec<u16>,
+    /// The family and the weight of the face that draws regular default text
+    /// of the bundled fonts. `None` without them.
+    regular_face: Option<(&'static str, u16)>,
+    /// Whether the default family has a face that the shaper takes for
+    /// regular text.
+    default_regular: bool,
     /// `None` only without `bundled-fonts`, until a usable face is added.
     /// Nothing can be shaped while it is `None`.
     default_family: Option<String>,
@@ -201,8 +203,8 @@ impl TextSystem {
             weights,
             bundled_bold: false,
             bundled_medium: None,
-            regular_family: None,
-            default_weights: Vec::new(),
+            regular_face: None,
+            default_regular: false,
             default_family,
             shaped_cache: HashMap::new(),
             shaped_cache_tick: 0,
@@ -224,25 +226,29 @@ impl TextSystem {
         db.load_font_data(include_bytes!("../assets/Tuffy.ttf").to_vec());
         db.load_font_source(glyphon::fontdb::Source::Binary(Arc::new(cjk)));
         db.set_sans_serif_family(DEFAULT_FAMILY);
+        // With no face added, the alias finds nothing at 400 and the shaper
+        // takes the normal face of the nearest weight, the lighter and then
+        // the earlier one of equals. Regular text names that face.
         let regular = db
             .faces()
-            .last()
-            .filter(|face| face.weight.0 == TextStyle::WEIGHT_REGULAR && matches_normal(face))
-            .and_then(|face| face.families.first())
-            .map(|(name, _)| interned(name));
-        let default_weights = db
-            .faces()
             .filter(|face| matches_normal(face))
-            .filter(|face| face.families.iter().any(|(name, _)| name == DEFAULT_FAMILY))
-            .map(|face| face.weight.0)
-            .collect();
+            .min_by_key(|face| {
+                let asked = TextStyle::WEIGHT_REGULAR;
+                (face.weight.0.abs_diff(asked), face.weight.0)
+            })
+            .and_then(|face| Some((interned(&face.families.first()?.0), face.weight.0)));
+        let default_regular = db.faces().any(|face| {
+            matches_normal(face)
+                && face.weight.0 == TextStyle::WEIGHT_REGULAR
+                && face.families.iter().any(|(name, _)| name == DEFAULT_FAMILY)
+        });
         let mut system = Self::from_database(
             db,
             vec![TextStyle::WEIGHT_REGULAR],
             Some(DEFAULT_FAMILY.to_owned()),
         );
-        system.regular_family = regular;
-        system.default_weights = default_weights;
+        system.regular_face = regular;
+        system.default_regular = default_regular;
         system
     }
     /// Build the default font database with `cjk` as the CJK face, without
@@ -418,22 +424,17 @@ impl TextSystem {
             return;
         };
         let db = self.fonts.db();
-        let usable = ids
+        let added: Vec<u16> = ids
             .iter()
             .filter_map(|id| db.face(*id))
             .filter(|face| face.families.iter().any(|(name, _)| name == default))
+            // A weight counts only when the shaper can use its face for
+            // upright text. Italic faces are looked up by name.
             .filter(|face| matches_normal(face))
-            .map(|face| face.weight.0);
-        self.default_weights.extend(usable);
-        let added = ids
-            .iter()
-            .filter_map(|id| db.face(*id))
-            .filter(|face| face.families.iter().any(|(name, _)| name == default))
-            // A lean default family has no other source of weights, so a
-            // weight counts only when the shaper can use its face.
-            .filter(|face| cfg!(feature = "bundled-fonts") || matches_normal(face))
-            .map(|face| face.weight.0);
-        self.weights.extend(added.collect::<Vec<_>>());
+            .map(|face| face.weight.0)
+            .collect();
+        self.default_regular |= added.contains(&TextStyle::WEIGHT_REGULAR);
+        self.weights.extend(added);
         self.weights.sort_unstable();
         self.weights.dedup();
     }
@@ -554,13 +555,13 @@ impl TextSystem {
                 && !self.weights.contains(&weight)
             {
                 (Family::Name(CJK_FAMILY), weight)
-            } else if let Some(regular) = self
-                .regular_family
-                .filter(|_| !self.default_weights.contains(&weight))
+            } else if let Some((name, own)) = self
+                .regular_face
+                .filter(|_| weight == TextStyle::WEIGHT_REGULAR && !self.default_regular)
             {
                 // The alias would find no face, and then the fallback lists
                 // would choose one of the added faces.
-                (Family::Name(regular), TextStyle::WEIGHT_REGULAR)
+                (Family::Name(name), own)
             } else {
                 (Family::SansSerif, weight)
             }
@@ -818,6 +819,19 @@ impl TextSystem {
                     self.resolve(&style.family, req_weight)
                 };
                 let ink = span.color.unwrap_or(default_color);
+                // An italic face of the default family is reached by name.
+                let asked = if span.monospace {
+                    &mono_family
+                } else {
+                    &style.family
+                };
+                let slanted = span
+                    .italic
+                    .then(|| self.resolve_styled(asked, req_weight, true));
+                let (family, weight) = match slanted {
+                    Some((Family::SansSerif, own, Style::Italic, _)) => (Family::SansSerif, own),
+                    _ => (family, weight),
+                };
                 let mut attrs = Attrs::new()
                     .family(family)
                     .weight(Weight(weight))

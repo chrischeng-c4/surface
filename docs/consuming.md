@@ -42,6 +42,10 @@ macOS, DejaVu Sans on Linux and Segoe UI on Windows.
   `FontFamily::Named("Menlo".into())` in the `TextStyle`.
 - Characters that the bundled face does not have still come from the added
   faces, in the same order as before.
+- An italic span still takes an added italic face of any name, because no
+  bundled face is italic.
+- An italic face with the name of the default family no longer changes the
+  weight of upright text.
 - Without `bundled-fonts` nothing changes.
 
 ### Scrollbars of Material components (issue 653)
