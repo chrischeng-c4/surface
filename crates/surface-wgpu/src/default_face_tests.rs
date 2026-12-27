@@ -396,3 +396,48 @@ fn a_regular_face_of_another_weight_keeps_default_text_as_it_was() {
     system.add_font(face(TUFFY, "Menlo", 400, false));
     assert!(defaults(&mut system) == before);
 }
+
+/// A font collection of `fonts`.
+fn collection(fonts: &[Vec<u8>]) -> Vec<u8> {
+    let mut bytes = b"ttcf\0\x01\0\0".to_vec();
+    bytes.extend((fonts.len() as u32).to_be_bytes());
+    let mut base = bytes.len() + 4 * fonts.len();
+    for font in fonts {
+        assert!(font.len().is_multiple_of(4));
+        bytes.extend((base as u32).to_be_bytes());
+        base += font.len();
+    }
+    for font in fonts {
+        let base = bytes.len();
+        let mut font = font.clone();
+        // Table offsets count from the start of the file.
+        let count = usize::from(u16::from_be_bytes([font[4], font[5]]));
+        for at in (0..count).map(|i| 12 + 16 * i + 8) {
+            let offset = (word(&font, at) + base) as u32;
+            font[at..at + 4].copy_from_slice(&offset.to_be_bytes());
+        }
+        bytes.extend(font);
+    }
+    bytes
+}
+
+#[test]
+fn without_an_added_face_a_collection_keeps_its_script_fallback() {
+    let han = if cfg!(target_os = "macos") {
+        "PingFang TC"
+    } else if cfg!(target_os = "linux") {
+        "Noto Sans CJK TC"
+    } else {
+        "Microsoft JhengHei UI"
+    };
+    let mut fonts = [
+        face(CJK_SUBSET, "First of the collection", 400, false),
+        face(CJK_SUBSET, han, 400, false),
+    ];
+    for font in &mut fonts {
+        font.resize(font.len().next_multiple_of(4), 0);
+    }
+    let mut system = TextSystem::with_cjk_font(collection(&fonts).leak());
+    let style = styled(400, FontFamily::Default);
+    assert!(all_from(&faces(&mut system, "中文", &style), han, 400));
+}
