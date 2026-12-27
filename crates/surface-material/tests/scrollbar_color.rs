@@ -126,9 +126,11 @@ impl Ink {
         let colors = cx.plain().colors;
         match (self, cx.mode) {
             (Ink::Tooltip, _) => colors.inverse_on_surface,
+            // An accent surface keeps its own content color. Under forced
+            // colors it is the button face, so that color is `ButtonText`.
+            (Ink::Vibrant, _) => colors.on_tertiary_container,
             (_, Mode::Forced) => CANVAS.foreground,
             (Ink::OnSurface, _) => colors.on_surface,
-            (Ink::Vibrant, _) => colors.on_tertiary_container,
         }
     }
 }
