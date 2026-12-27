@@ -23,6 +23,9 @@ revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
 
 ## Changes after v0.26.0
 
+After a font is added with `add_font`, `add_shared_font` or `add_font_file`,
+the character grids are drawn with it, also the rows that were drawn before.
+
 ### Scrollbars of Material components (issue 653)
 
 A canvas component paints its scrollbar in the content color of the surface

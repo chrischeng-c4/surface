@@ -327,6 +327,8 @@ pub(crate) struct Rows {
     /// `HashMap::capacity`, and the table never shrinks.
     table: usize,
     limit: usize,
+    /// The set of fonts that the rows and the pieces were shaped with.
+    font_set: u64,
     pieces: Pieces,
     /// The next to go, the oldest last: when it was needed, whether it is a
     /// piece, and its key. What is not listed was needed later.
@@ -347,6 +349,7 @@ impl Default for Rows {
             bytes: 0,
             table: 0,
             limit: CACHE_LIMIT_BYTES,
+            font_set: 0,
             pieces: Pieces::default(),
             oldest: Vec::new(),
             listed: LISTED,
@@ -483,6 +486,34 @@ impl Rows {
         self.bytes + table_bytes::<(u64, Row)>(self.table) + self.pieces.held_bytes()
     }
 
+    /// The fonts changed: drop the rows and the unused pieces that were shaped
+    /// with the old ones, now, not at the limit. The rows of this frame stay,
+    /// because keys that this frame has given out must still find them. Their
+    /// keys hold the old set of fonts, so a new row never finds them.
+    fn change_fonts(&mut self, font_set: u64) {
+        let frame = self.frame;
+        self.font_set = font_set;
+        self.oldest.clear();
+        let mut freed = 0;
+        self.rows.retain(|_, row| {
+            let keep = row.used == frame;
+            if !keep {
+                freed += row.bytes;
+            }
+            keep
+        });
+        self.bytes -= freed;
+        let mut freed = 0;
+        self.pieces.pieces.retain(|_, piece| {
+            let keep = !piece.unused(frame);
+            if !keep {
+                freed += piece.bytes;
+            }
+            keep
+        });
+        self.pieces.bytes -= freed;
+    }
+
     /// Shape one row if it is not cached. Returns its key, or `None` for a
     /// row without glyphs.
     pub(crate) fn prepare(
@@ -497,7 +528,10 @@ impl Rows {
         let last = inks.iter().rposition(Ink::has_glyph)?;
         let inks = &inks[..=last];
         let ligatures = grid.ligatures_enabled();
-        let key = key(inks, style, cell_width, ligatures);
+        if self.font_set != text.font_set {
+            self.change_fonts(text.font_set);
+        }
+        let key = key(inks, style, cell_width, ligatures, text.font_set);
         let frame = self.frame;
         self.pieces.frame = frame;
         let entry = self.rows.entry(key).or_insert_with(|| {
@@ -602,8 +636,9 @@ fn inks(grid: &CellGrid, row: u32) -> Vec<Ink> {
         .collect()
 }
 
-fn key(inks: &[Ink], style: &TextStyle, cell_width: f32, ligatures: bool) -> u64 {
+fn key(inks: &[Ink], style: &TextStyle, cell_width: f32, ligatures: bool, font_set: u64) -> u64 {
     let mut hasher = DefaultHasher::new();
+    font_set.hash(&mut hasher);
     style.family.hash(&mut hasher);
     style.font_size.to_bits().hash(&mut hasher);
     style.line_height.map(f32::to_bits).hash(&mut hasher);
@@ -2649,6 +2684,130 @@ mod tests {
         rows.begin_frame();
         // Two were listed and one of them went.
         assert_eq!(rows.oldest.len(), 1);
+    }
+
+    /// The bundled CJK face. Tuffy has no `中`.
+    const CJK_BYTES: &[u8] = include_bytes!("../assets/NotoSansCJKtc-Regular.otf");
+    const CJK_PATH: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/assets/NotoSansCJKtc-Regular.otf"
+    );
+
+    /// Tuffy and no other face, so `中` has no glyph.
+    fn tuffy_only() -> (TextSystem, FontFamily) {
+        let mut text = TextSystem::without_fonts();
+        text.add_font(mono_font());
+        (text, FontFamily::Named("Tuffm".into()))
+    }
+
+    /// The face and the glyph of each glyph of a row.
+    fn faces(rows: &Rows, key: u64) -> Vec<(glyphon::fontdb::ID, u16)> {
+        rows.segments(key)
+            .iter()
+            .flat_map(|segment| segment.buffer.layout_runs())
+            .flat_map(|run| run.glyphs.iter())
+            .map(|glyph| (glyph.font_id, glyph.glyph_id))
+            .collect()
+    }
+
+    /// A row that was drawn before a face was added is drawn with that face.
+    fn drawn_row_gets_the_added_face(add: impl FnOnce(&mut TextSystem)) {
+        let (mut text, family) = tuffy_only();
+        let mut rows = Rows::default();
+        let only = grid(&["中"], family);
+        let old = prepare(&mut rows, &mut text, &only)[0].unwrap();
+        let before = faces(&rows, old);
+        assert_eq!(before.len(), 1, "{before:?}");
+        assert_eq!(before[0].1, 0, "no face has the character: glyph 0");
+
+        add(&mut text);
+        let new = prepare(&mut rows, &mut text, &only)[0].unwrap();
+        let after = faces(&rows, new);
+        assert_eq!(after.len(), 1, "{after:?}");
+        assert_ne!(after[0].1, 0, "the added face has the character");
+        assert_ne!(after[0].0, before[0].0, "and the glyph comes from it");
+    }
+
+    #[test]
+    fn a_face_added_with_add_font_reaches_a_drawn_row() {
+        drawn_row_gets_the_added_face(|text| text.add_font(CJK_BYTES.to_vec()));
+    }
+
+    #[test]
+    fn a_face_added_with_add_shared_font_reaches_a_drawn_row() {
+        drawn_row_gets_the_added_face(|text| text.add_shared_font(std::sync::Arc::new(CJK_BYTES)));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_face_added_with_add_font_file_reaches_a_drawn_row() {
+        drawn_row_gets_the_added_face(|text| text.add_font_file(CJK_PATH).unwrap());
+    }
+
+    /// Passes before the font change too: a row that is drawn again with the
+    /// same fonts is found in the cache.
+    #[test]
+    fn a_frame_without_a_font_change_shapes_no_row_again() {
+        let (mut text, family) = mono_text();
+        let mut rows = Rows::default();
+        let lines = grid(&["ab中", "cd"], family);
+        prepare(&mut rows, &mut text, &lines);
+        let shaped = rows.shaped();
+        assert_eq!(shaped, 2);
+        prepare(&mut rows, &mut text, &lines);
+        assert_eq!(rows.shaped(), shaped);
+    }
+
+    /// The rows and the pieces of the old fonts go with the font change, not
+    /// at the limit, and the counts are the sums of what is left.
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn a_font_change_drops_the_rows_and_pieces_of_the_old_fonts_at_once() {
+        let (mut text, family) = mono_text();
+        let mut rows = Rows::default();
+        let old = grid(&["ab中文", "cd中"], family.clone());
+        prepare(&mut rows, &mut text, &old);
+        assert_eq!(rows.rows.len(), 2);
+        let held = rows.held_bytes();
+
+        text.add_font(CJK_BYTES.to_vec());
+        let same = grid(&["ab中文"], family);
+        let key = prepare(&mut rows, &mut text, &same)[0].unwrap();
+        assert_eq!(rows.rows.len(), 1, "the rows of the old fonts are gone");
+        assert!(rows.rows.contains_key(&key));
+        assert!(
+            rows.pieces
+                .pieces
+                .values()
+                .all(|piece| piece.content.font_set == text.font_set),
+            "only the pieces of the new fonts are left"
+        );
+        assert!(rows.held_bytes() < held, "{} {held}", rows.held_bytes());
+        recount(&rows);
+    }
+
+    /// A font that changes inside a frame keeps the rows of that frame, and
+    /// the row that is prepared after it has the new fonts and another key.
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn rows_of_the_frame_stay_when_the_fonts_change_in_it() {
+        let (mut text, family) = mono_text();
+        let mut rows = Rows::default();
+        let lines = grid(&["ab中"], family);
+        let (style, cell) = metrics(&mut text, &lines);
+        rows.begin_frame();
+        let old = rows
+            .prepare(&mut text, &style, cell.width, &lines, 0)
+            .unwrap();
+        text.add_font(CJK_BYTES.to_vec());
+        let new = rows
+            .prepare(&mut text, &style, cell.width, &lines, 0)
+            .unwrap();
+        rows.end_frame();
+        assert_ne!(old, new, "the key holds the set of fonts");
+        assert!(!rows.segments(old).is_empty(), "a row of this frame stays");
+        assert!(!rows.segments(new).is_empty());
+        recount(&rows);
     }
 
     #[cfg(feature = "bundled-fonts")]
