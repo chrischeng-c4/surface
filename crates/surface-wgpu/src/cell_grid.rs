@@ -2651,6 +2651,106 @@ mod tests {
         assert_eq!(rows.oldest.len(), 1);
     }
 
+    /// The bundled CJK face. Tuffy has no `中`.
+    const CJK_BYTES: &[u8] = include_bytes!("../assets/NotoSansCJKtc-Regular.otf");
+    const CJK_PATH: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/assets/NotoSansCJKtc-Regular.otf"
+    );
+
+    /// Tuffy and no other face, so `中` has no glyph.
+    fn tuffy_only() -> (TextSystem, FontFamily) {
+        let mut text = TextSystem::without_fonts();
+        text.add_font(mono_font());
+        (text, FontFamily::Named("Tuffm".into()))
+    }
+
+    /// The face and the glyph of each glyph of a row.
+    fn faces(rows: &Rows, key: u64) -> Vec<(glyphon::fontdb::ID, u16)> {
+        rows.segments(key)
+            .iter()
+            .flat_map(|segment| segment.buffer.layout_runs())
+            .flat_map(|run| run.glyphs.iter())
+            .map(|glyph| (glyph.font_id, glyph.glyph_id))
+            .collect()
+    }
+
+    /// A row that was drawn before a face was added is drawn with that face.
+    fn drawn_row_gets_the_added_face(add: impl FnOnce(&mut TextSystem)) {
+        let (mut text, family) = tuffy_only();
+        let mut rows = Rows::default();
+        let only = grid(&["中"], family);
+        let old = prepare(&mut rows, &mut text, &only)[0].unwrap();
+        let before = faces(&rows, old);
+        assert_eq!(before.len(), 1, "{before:?}");
+        assert_eq!(before[0].1, 0, "no face has the character: glyph 0");
+
+        add(&mut text);
+        let new = prepare(&mut rows, &mut text, &only)[0].unwrap();
+        let after = faces(&rows, new);
+        assert_eq!(after.len(), 1, "{after:?}");
+        assert_ne!(after[0].1, 0, "the added face has the character");
+        assert_ne!(after[0].0, before[0].0, "and the glyph comes from it");
+    }
+
+    #[test]
+    fn a_face_added_with_add_font_reaches_a_drawn_row() {
+        drawn_row_gets_the_added_face(|text| text.add_font(CJK_BYTES.to_vec()));
+    }
+
+    #[test]
+    fn a_face_added_with_add_shared_font_reaches_a_drawn_row() {
+        drawn_row_gets_the_added_face(|text| text.add_shared_font(std::sync::Arc::new(CJK_BYTES)));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_face_added_with_add_font_file_reaches_a_drawn_row() {
+        drawn_row_gets_the_added_face(|text| text.add_font_file(CJK_PATH).unwrap());
+    }
+
+    /// Passes before the font change too: a row that is drawn again with the
+    /// same fonts is found in the cache.
+    #[test]
+    fn a_frame_without_a_font_change_shapes_no_row_again() {
+        let (mut text, family) = mono_text();
+        let mut rows = Rows::default();
+        let lines = grid(&["ab中", "cd"], family);
+        prepare(&mut rows, &mut text, &lines);
+        let shaped = rows.shaped();
+        assert_eq!(shaped, 2);
+        prepare(&mut rows, &mut text, &lines);
+        assert_eq!(rows.shaped(), shaped);
+    }
+
+    /// The rows and the pieces of the old fonts go with the font change, not
+    /// at the limit, and the counts are the sums of what is left.
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn a_font_change_drops_the_rows_and_pieces_of_the_old_fonts_at_once() {
+        let (mut text, family) = mono_text();
+        let mut rows = Rows::default();
+        let old = grid(&["ab中文", "cd中"], family.clone());
+        prepare(&mut rows, &mut text, &old);
+        assert_eq!(rows.rows.len(), 2);
+        let held = rows.held_bytes();
+
+        text.add_font(CJK_BYTES.to_vec());
+        let same = grid(&["ab中文"], family);
+        let key = prepare(&mut rows, &mut text, &same)[0].unwrap();
+        assert_eq!(rows.rows.len(), 1, "the rows of the old fonts are gone");
+        assert!(rows.rows.contains_key(&key));
+        assert!(
+            rows.pieces
+                .pieces
+                .values()
+                .all(|piece| piece.content.font_set == text.font_set),
+            "only the pieces of the new fonts are left"
+        );
+        assert!(rows.held_bytes() < held, "{} {held}", rows.held_bytes());
+        recount(&rows);
+    }
+
     #[cfg(feature = "bundled-fonts")]
     fn random(mut x: u64) -> impl FnMut(usize) -> usize {
         move |below| {

@@ -225,6 +225,13 @@ impl TextSystem {
         system
     }
 }
+#[cfg(test)]
+impl TextSystem {
+    /// No face at all, for a test that adds the faces one at a time.
+    pub(crate) fn without_fonts() -> Self {
+        Self::from_database(glyphon::fontdb::Database::new(), Vec::new(), None)
+    }
+}
 #[cfg(not(feature = "bundled-fonts"))]
 impl Default for TextSystem {
     fn default() -> Self {
