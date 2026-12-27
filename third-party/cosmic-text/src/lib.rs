@@ -140,6 +140,33 @@ pub use self::swash::*;
 #[cfg(feature = "swash")]
 mod swash;
 
+mod work;
+
+/// What the tests of Surface call. Not an API.
+#[cfg(feature = "test-hooks")]
+#[doc(hidden)]
+pub mod test_hooks {
+    use crate::ShapeGlyph;
+    #[cfg(not(feature = "std"))]
+    use alloc::vec::Vec;
+
+    /// The steps of this thread since the last call.
+    pub fn take_steps() -> u64 {
+        crate::work::take()
+    }
+
+    /// The replacement of missing clusters in a fallback.
+    pub fn replace_missing(
+        glyphs: &mut Vec<ShapeGlyph>,
+        glyph_start: usize,
+        fallback: Vec<ShapeGlyph>,
+        missing: &mut Vec<usize>,
+        fb_missing: &[usize],
+    ) {
+        crate::shape::replace_missing(glyphs, glyph_start, fallback, missing, fb_missing)
+    }
+}
+
 mod math;
 
 type BuildHasher = core::hash::BuildHasherDefault<rustc_hash::FxHasher>;

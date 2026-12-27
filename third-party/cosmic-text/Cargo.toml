@@ -123,6 +123,9 @@ fontconfig = [
     "std",
 ]
 monospace_fallback = []
+# Surface patch: step counters and calls into internals, for the tests of
+# Surface. Not for a normal build.
+test-hooks = []
 no_std = [
     "rustybuzz/libm",
     "hashbrown",

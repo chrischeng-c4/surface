@@ -125,7 +125,10 @@ pub fn match_input(
             }
         }
 
-        total_component_count += _hb_glyph_info_get_lig_num_comps(&this);
+        // Only the low four bits are kept, so the count can go round: the
+        // result is that of HarfBuzz, which counts further.
+        total_component_count =
+            total_component_count.wrapping_add(_hb_glyph_info_get_lig_num_comps(&this));
     }
 
     *end_position = iter.index() + 1;
@@ -193,6 +196,9 @@ pub struct skipping_iterator_t<'a, 'b> {
     buf_len: usize,
     buf_idx: usize,
     num_items: u16,
+    /// `prev` does not look below this glyph. It reports `usize::MAX` when it
+    /// gets there.
+    floor: usize,
 }
 
 impl<'a, 'b> skipping_iterator_t<'a, 'b> {
@@ -223,6 +229,7 @@ impl<'a, 'b> skipping_iterator_t<'a, 'b> {
             buf_len: ctx.buffer.len,
             buf_idx: start_buf_index,
             num_items,
+            floor: 0,
         }
     }
 
@@ -273,7 +280,7 @@ impl<'a, 'b> skipping_iterator_t<'a, 'b> {
 
     pub fn prev(&mut self, unsafe_from: Option<&mut usize>) -> bool {
         assert!(self.num_items > 0);
-        while self.buf_idx >= usize::from(self.num_items) {
+        while self.buf_idx >= usize::from(self.num_items) && self.buf_idx > self.floor {
             self.buf_idx -= 1;
             let info = &self.ctx.buffer.out_info()[self.buf_idx];
 
@@ -298,10 +305,14 @@ impl<'a, 'b> skipping_iterator_t<'a, 'b> {
         }
 
         if let Some(unsafe_from) = unsafe_from {
-            *unsafe_from = 0;
+            *unsafe_from = if self.floor == 0 { 0 } else { usize::MAX };
         }
 
         false
+    }
+
+    pub fn set_floor(&mut self, floor: usize) {
+        self.floor = floor;
     }
 
     pub fn reject(&mut self) {
@@ -948,6 +959,22 @@ pub mod OT {
         pub auto_zwj: bool,
         pub random: bool,
         pub random_state: u32,
+        /// What the last search for the base of a mark found.
+        pub base_search: Option<BaseSearch>,
+    }
+
+    /// The base of a mark, kept so that the next mark does not search again
+    /// through the marks before it. Positioning changes no glyph, so it holds
+    /// for as long as the lookup and what it skips stay the same.
+    #[derive(Clone, Copy)]
+    pub struct BaseSearch {
+        /// The lookup, its mask, ZWNJ, ZWJ and the rule of the search.
+        pub key: (LookupIndex, hb_mask_t, bool, bool, bool),
+        /// The glyphs before this one have been searched.
+        pub upto: usize,
+        pub outcome: Result<usize, usize>,
+        /// The glyphs from the base to `upto` belong to one cluster.
+        pub one_cluster: bool,
     }
 
     impl<'a, 'b> hb_ot_apply_context_t<'a, 'b> {
@@ -969,6 +996,7 @@ pub mod OT {
                 auto_zwj: true,
                 random: false,
                 random_state: 1,
+                base_search: None,
             }
         }
 
@@ -1224,7 +1252,9 @@ pub fn ligate_input(
                 if this_comp == 0 {
                     this_comp = last_num_comps;
                 }
-                let new_lig_comp = comps_so_far - last_num_comps + this_comp.min(last_num_comps);
+                let new_lig_comp = comps_so_far
+                    .wrapping_sub(last_num_comps)
+                    .wrapping_add(this_comp.min(last_num_comps));
                 _hb_glyph_info_set_lig_props_for_mark(cur, lig_id, new_lig_comp);
             }
             buffer.next_glyph();
@@ -1233,7 +1263,7 @@ pub fn ligate_input(
         let cur = buffer.cur(0);
         last_lig_id = _hb_glyph_info_get_lig_id(cur);
         last_num_comps = _hb_glyph_info_get_lig_num_comps(cur);
-        comps_so_far += last_num_comps;
+        comps_so_far = comps_so_far.wrapping_add(last_num_comps);
 
         // Skip the base glyph.
         buffer.idx += 1;
@@ -1252,7 +1282,9 @@ pub fn ligate_input(
                 break;
             }
 
-            let new_lig_comp = comps_so_far - last_num_comps + this_comp.min(last_num_comps);
+            let new_lig_comp = comps_so_far
+                .wrapping_sub(last_num_comps)
+                .wrapping_add(this_comp.min(last_num_comps));
             _hb_glyph_info_set_lig_props_for_mark(info, lig_id, new_lig_comp)
         }
     }

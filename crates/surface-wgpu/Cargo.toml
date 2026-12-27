@@ -26,7 +26,10 @@ workspace = true
 [dev-dependencies]
 glyphon-registry = { package = "glyphon", version = "=0.8.0" }
 pollster.workspace = true
-rustybuzz = { path = "../../third-party/rustybuzz" }
+rustybuzz = { path = "../../third-party/rustybuzz", features = ["test-hooks"] }
+# The same crate that glyphon uses, with what the tests call. A normal build
+# has neither.
+cosmic-text = { path = "../../third-party/cosmic-text", default-features = false, features = ["test-hooks"] }
 png = "0.17"
 # The tests count the buffers that wgpu makes inside its calls.
 wgpu = { workspace = true, features = ["counters"] }

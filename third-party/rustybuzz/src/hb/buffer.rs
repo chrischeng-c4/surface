@@ -364,6 +364,9 @@ pub struct hb_buffer_t {
 
     // Managed by enter / leave
     pub serial: u8,
+    /// Steps over the glyphs in a part of positioning that the tests watch.
+    #[cfg(feature = "test-hooks")]
+    pub work: usize,
     pub scratch_flags: hb_buffer_scratch_flags_t,
     /// Maximum allowed len.
     pub max_len: usize,
@@ -404,6 +407,8 @@ impl hb_buffer_t {
             pos: Vec::new(),
             have_separate_output: false,
             serial: 0,
+            #[cfg(feature = "test-hooks")]
+            work: 0,
             context: [
                 ['\0', '\0', '\0', '\0', '\0'],
                 ['\0', '\0', '\0', '\0', '\0'],
@@ -474,7 +479,20 @@ impl hb_buffer_t {
         &mut self.out_info_mut()[idx]
     }
 
+    /// Count steps over the glyphs, when the tests of Surface watch them.
+    #[inline]
+    pub(crate) fn count_work(&mut self, _steps: usize) {
+        #[cfg(feature = "test-hooks")]
+        {
+            self.work += _steps;
+        }
+    }
+
     fn clear(&mut self) {
+        #[cfg(feature = "test-hooks")]
+        {
+            self.work = 0;
+        }
         self.direction = Direction::Invalid;
         self.script = None;
         self.language = None;
@@ -516,8 +534,9 @@ impl hb_buffer_t {
     }
 
     #[inline]
-    fn next_serial(&mut self) -> u8 {
-        self.serial += 1;
+    pub(crate) fn next_serial(&mut self) -> u8 {
+        // It goes round, as in HarfBuzz, and skips zero.
+        self.serial = self.serial.wrapping_add(1);
 
         if self.serial == 0 {
             self.serial += 1;
@@ -864,19 +883,26 @@ impl hb_buffer_t {
             cluster = core::cmp::min(cluster, self.info[i].cluster);
         }
 
-        // Extend end
-        while end < self.len && self.info[end - 1].cluster == self.info[end].cluster {
-            end += 1;
+        // Extend end. As in HarfBuzz, only when its cluster changes: glyphs
+        // that already have the new one would not change.
+        if cluster != self.info[end - 1].cluster {
+            while end < self.len && self.info[end - 1].cluster == self.info[end].cluster {
+                end += 1;
+                self.count_work(1);
+            }
         }
 
         // Extend start
         // Surface patch: `idx < start`, as in HarfBuzz.
-        while self.idx < start && self.info[start - 1].cluster == self.info[start].cluster {
-            start -= 1;
+        if cluster != self.info[start].cluster {
+            while self.idx < start && self.info[start - 1].cluster == self.info[start].cluster {
+                start -= 1;
+                self.count_work(1);
+            }
         }
 
         // If we hit the start of buffer, continue in out-buffer.
-        if self.idx == start {
+        if self.idx == start && self.info[start].cluster != cluster {
             let mut i = self.out_len;
             while i != 0 && self.out_info()[i - 1].cluster == self.info[start].cluster {
                 Self::set_cluster(&mut self.out_info_mut()[i - 1], cluster, 0);
@@ -904,19 +930,27 @@ impl hb_buffer_t {
             cluster = core::cmp::min(cluster, self.out_info()[i].cluster);
         }
 
-        // Extend start
-        while start != 0 && self.out_info()[start - 1].cluster == self.out_info()[start].cluster {
-            start -= 1;
+        // Extend start. Each end, only when its cluster changes.
+        if cluster != self.out_info()[start].cluster {
+            while start != 0 && self.out_info()[start - 1].cluster == self.out_info()[start].cluster
+            {
+                start -= 1;
+                self.count_work(1);
+            }
         }
 
         // Extend end
-        while end < self.out_len && self.out_info()[end - 1].cluster == self.out_info()[end].cluster
-        {
-            end += 1;
+        if cluster != self.out_info()[end - 1].cluster {
+            while end < self.out_len
+                && self.out_info()[end - 1].cluster == self.out_info()[end].cluster
+            {
+                end += 1;
+                self.count_work(1);
+            }
         }
 
         // If we hit the start of buffer, continue in out-buffer.
-        if end == self.out_len {
+        if end == self.out_len && self.out_info()[end - 1].cluster != cluster {
             let mut i = self.idx;
             while i < self.len && self.info[i].cluster == self.out_info()[end - 1].cluster {
                 Self::set_cluster(&mut self.info[i], cluster, 0);
@@ -1119,6 +1153,11 @@ impl hb_buffer_t {
     }
 
     pub fn unsafe_to_concat_from_outbuffer(&mut self, start: Option<usize>, end: Option<usize>) {
+        // Only when asked for, as in HarfBuzz and `unsafe_to_concat`.
+        if !self.flags.contains(BufferFlags::PRODUCE_UNSAFE_TO_CONCAT) {
+            return;
+        }
+        self.count_work(end.unwrap_or(self.len).saturating_sub(start.unwrap_or(0)));
         self._set_glyph_flags(UNSAFE_TO_CONCAT, start, end, Some(false), Some(true));
     }
 

@@ -23,6 +23,15 @@ revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
 
 ## Changes after v0.25.0
 
+### Very long syllables and words
+
+Some very long text could stop the application. It is laid out now. Upgrade if
+your application shows text of others.
+
+### Long text
+
+Some unusual text is shaped in less time. The layout does not change.
+
 ### Faster character grids with non-ASCII text
 
 A `CellGrid` row is split into parts when some of its text misses the cell

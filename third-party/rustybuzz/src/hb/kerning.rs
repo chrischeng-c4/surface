@@ -74,6 +74,7 @@ fn machine_kern(
 
     let horizontal = ctx.buffer.direction.is_horizontal();
 
+    let mut steps = 0;
     let mut i = 0;
     while i < ctx.buffer.len {
         if (ctx.buffer.info[i].mask & kern_mask) == 0 {
@@ -84,8 +85,13 @@ fn machine_kern(
         let mut iter = skipping_iterator_t::new(&ctx, i, 1, false);
 
         let mut unsafe_to = 0;
-        if !iter.next(Some(&mut unsafe_to)) {
-            i += 1;
+        let found = iter.next(Some(&mut unsafe_to));
+        let reached = if found { iter.index() + 1 } else { unsafe_to };
+        steps += reached - i;
+        if !found {
+            // Each glyph up to where the search stopped would stop there too,
+            // so a run of marks is not searched again from each of them.
+            i = (i + 1).max(unsafe_to.saturating_sub(1));
             continue;
         }
 
@@ -125,6 +131,7 @@ fn machine_kern(
 
         i = j;
     }
+    ctx.buffer.count_work(steps);
 }
 
 fn apply_simple_kerning(

@@ -274,6 +274,9 @@ fn do_pua_shaping(face: &hb_font_t, buffer: &mut hb_buffer_t) {
     let mut above_state = ABOVE_START_STATE[Consonant::NotConsonant as usize];
     let mut below_state = BELOW_START_STATE[Consonant::NotConsonant as usize];
     let mut base = 0;
+    // Whether the glyphs from `base` up to the one at hand are of more than
+    // one cluster. Only then does one of them get a flag.
+    let mut mixed = false;
 
     for i in 0..buffer.len {
         let mt = get_mark_type(buffer.info[i].glyph_id);
@@ -283,6 +286,7 @@ fn do_pua_shaping(face: &hb_font_t, buffer: &mut hb_buffer_t) {
             above_state = ABOVE_START_STATE[ct as usize];
             below_state = BELOW_START_STATE[ct as usize];
             base = i;
+            mixed = false;
             continue;
         }
 
@@ -298,7 +302,13 @@ fn do_pua_shaping(face: &hb_font_t, buffer: &mut hb_buffer_t) {
             below_edge.action
         };
 
-        buffer.unsafe_to_break(Some(base), Some(i));
+        if mixed {
+            buffer.count_work(i - base);
+            buffer.unsafe_to_break(Some(base), Some(i));
+        } else if i - base >= 2 {
+            buffer.scratch_flags |= HB_BUFFER_SCRATCH_FLAG_HAS_GLYPH_FLAGS;
+        }
+        mixed |= buffer.info[i].cluster != buffer.info[base].cluster;
         if action == Action::RD {
             buffer.info[base].glyph_id = pua_shape(buffer.info[base].glyph_id, action, face);
         } else {

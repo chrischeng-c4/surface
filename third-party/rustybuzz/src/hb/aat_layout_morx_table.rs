@@ -277,7 +277,8 @@ fn apply_subtable(kind: &morx::SubtableKind, buffer: &mut hb_buffer_t, face: &hb
             let face_if_has_glyph_classes =
                 matches!(face.tables().gdef, Some(gdef) if gdef.has_glyph_classes())
                     .then_some(face);
-            for info in &mut buffer.info {
+            // Only the glyphs in use: the rest of the vector holds old values.
+            for info in &mut buffer.info[..buffer.len] {
                 if let Some(replacement) = lookup.value(info.as_glyph()) {
                     info.glyph_id = u32::from(replacement);
                     if let Some(face) = face_if_has_glyph_classes {

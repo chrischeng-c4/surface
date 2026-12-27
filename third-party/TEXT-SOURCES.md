@@ -44,6 +44,48 @@ The local rustybuzz patch is in `src/hb/buffer.rs`. `reverse_groups` reverses
 the last group and the whole buffer once, after its loop. The published
 version did this on each turn of the loop, which gave a wrong glyph order.
 
+`initial_reordering_consonant_syllable` in `src/hb/ot_shape_complex_indic.rs`
+keeps the sort index of a glyph in one byte, as HarfBuzz does. In a syllable
+longer than 127 the value is not read.
+
+The local rustybuzz also has these changes, so that text of any length can be
+shaped. Shorter text is shaped as before.
+
+- The ligature serial (`src/hb/buffer.rs`) goes round and skips zero, as in
+  HarfBuzz.
+- The two walks along attachment chains (`src/hb/ot_layout_gpos_table.rs`) use
+  a list and not recursion, with the same result.
+- A glyph that is more than 32,767 glyphs from the one it would be attached to
+  is not attached, in GPOS and in `kerx`
+  (`src/hb/aat_layout_kerx_table.rs`).
+- `src/hb/test_hooks.rs` and the step counter are only in a build with the
+  `test-hooks` feature, which the tests of Surface turn on.
+
+The local rustybuzz and cosmic-text also do less work for long text, with the
+same layout:
+
+- A merge of clusters walks out from an end of its range only when the cluster
+  there changes, as in HarfBuzz.
+- The Thai shaper for a face without a Thai `GSUB` sets no flags over glyphs
+  that are all one cluster.
+- The two simple kerning loops do not search again from each glyph that a
+  search passed over.
+- Positioning keeps the base of the last mark, and adds up the advances under
+  attached marks once.
+- `unsafe_to_concat_from_outbuffer` sets flags only when they are asked for, as
+  in HarfBuzz.
+- cosmic-text resets the levels of one paragraph at a time, finds U+FE0F by
+  position and replaces long lists of missing clusters with a set
+  (`replace_missing`). Short lists are replaced as before.
+- The step counter in `src/work.rs` of cosmic-text and `test_hooks` in its
+  `src/lib.rs` are only in a build with the `test-hooks` feature.
+
+Three more places of rustybuzz follow HarfBuzz: the `morx` non-contextual loop
+(`src/hb/aat_layout_morx_table.rs`) stays within the glyphs in use, the
+component counts of a ligature (`src/hb/ot_layout_gsubgpos.rs`) go round, and
+Arabic stretching (`src/hb/ot_shape_complex_arabic.rs`) stops when there is no
+room.
+
 The local cosmic-text copy also never ends a cluster before its start, and
 reads cluster text with `get` so that a bad range cannot stop the process.
 
