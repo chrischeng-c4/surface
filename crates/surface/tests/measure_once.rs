@@ -278,3 +278,92 @@ fn invalid_measured_group_fails_and_does_not_leak_cache_to_next_compute() {
         .unwrap();
     assert_eq!(computed.nodes[label.index()].bounds.width, 80.0);
 }
+
+#[derive(Clone, Copy)]
+enum Leaf {
+    Text(&'static str),
+    Spans(&'static str, &'static str),
+}
+
+fn three_leaf_dom(leaves: [Leaf; 3]) -> (MicroDom, [surface::NodeId; 3]) {
+    let mut dom = MicroDom::new(
+        Node::new(Role::Window, "Window").styled(Style::column().align(Align::Start)),
+    );
+    let mut ids = [dom.root(); 3];
+    for (slot, leaf) in ids.iter_mut().zip(leaves) {
+        let node = match leaf {
+            Leaf::Text(text) => Node::new(Role::Text, "Leaf").text(text),
+            Leaf::Spans(a, b) => {
+                Node::new(Role::Text, "Leaf").text_spans(vec![TextSpan::new(a), TextSpan::new(b)])
+            }
+        };
+        *slot = dom.append(dom.root(), node).unwrap();
+    }
+    (dom, ids)
+}
+
+#[test]
+fn reused_tree_updated_nodes_keep_distinct_cache_indices() {
+    let mut reused = LayoutEngine::default();
+    let mut m_reused = CountingMeasurer::new(8.0);
+    let mut m_fresh = CountingMeasurer::new(8.0);
+
+    let steps = [
+        (
+            "initial text",
+            [Leaf::Text("a"), Leaf::Text("bb"), Leaf::Text("ccc")],
+        ),
+        (
+            "change second and third text nodes",
+            [
+                Leaf::Text("a"),
+                Leaf::Text("second-text"),
+                Leaf::Text("third-much-longer-text"),
+            ],
+        ),
+        (
+            "change second and third text nodes to spans",
+            [
+                Leaf::Text("a"),
+                Leaf::Spans("sp-", "two"),
+                Leaf::Spans("longer-span-", "three"),
+            ],
+        ),
+        (
+            "change second node back to text",
+            [
+                Leaf::Text("a"),
+                Leaf::Text("back-to-text"),
+                Leaf::Spans("longer-span-", "three"),
+            ],
+        ),
+        (
+            "change third node back to text",
+            [
+                Leaf::Text("a"),
+                Leaf::Text("back-to-text"),
+                Leaf::Text("final-text-three-long"),
+            ],
+        ),
+    ];
+
+    for (label, leaves) in steps {
+        let (dom, ids) = three_leaf_dom(leaves);
+        let actual = reused.compute(&dom, 400., 200., &mut m_reused).unwrap();
+        let expected = LayoutEngine::default()
+            .compute(&dom, 400., 200., &mut m_fresh)
+            .unwrap();
+        assert_eq!(actual.nodes.len(), expected.nodes.len(), "{label}");
+        for (a, e) in actual.nodes.iter().zip(&expected.nodes) {
+            assert_eq!(a.bounds, e.bounds, "{label}: bounds mismatch for {:?}", a.id);
+            assert_eq!(a.clip, e.clip, "{label}: clip mismatch for {:?}", a.id);
+        }
+        let w0 = actual.nodes[ids[0].index()].bounds.width;
+        let w1 = actual.nodes[ids[1].index()].bounds.width;
+        let w2 = actual.nodes[ids[2].index()].bounds.width;
+        assert!(
+            w0 != w1 && w1 != w2 && w0 != w2,
+            "{label}: expected distinct widths, got {w0}, {w1}, {w2}"
+        );
+    }
+}
