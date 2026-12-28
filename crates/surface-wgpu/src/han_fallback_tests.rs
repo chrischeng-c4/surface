@@ -207,3 +207,21 @@ fn fallback_cache_is_bounded_and_cleared_on_add_font() {
         0
     );
 }
+
+#[test]
+fn excluded_cjk_chars_take_full_fallback() {
+    let mut system = system_with_latin_primary_and_common_fallbacks();
+    let style = named_latin_style();
+
+    // Voiced Kana (NFD), Hangul syllable (Hangul shaper decomposition),
+    // CJK compatibility ideograph (NFD), and combining dakuten must not skip.
+    for sample in ["が", "가", "\u{F900}", "\u{3099}"] {
+        let _ = cosmic_text::test_hooks::take_shaped_faces();
+        let _buf = system.shape_buffer(sample, &style, None, None);
+        let faces = cosmic_text::test_hooks::take_shaped_faces();
+        assert!(
+            faces >= 2 + COMMON_FALLBACKS.len() as u64,
+            "{sample:?} should take full fallback, got {faces} faces"
+        );
+    }
+}

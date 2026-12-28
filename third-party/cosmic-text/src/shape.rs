@@ -786,6 +786,9 @@ fn shape_run(
     let cache_key = if attrs.family != crate::Family::Monospace && font_iter.is_after_default_only()
     {
         if let SkippableMissing::Single(ch) = skippable {
+            // Only cache single-character runs so contextual GSUB in a
+            // multi-character run cannot affect a bare single-character lookup.
+            let single_char_run = end_run - start_run == ch.len_utf8();
             let expected_script = match ch.script() {
                 Script::Common | Script::Inherited | Script::Latin | Script::Unknown => None,
                 s => Some(s),
@@ -794,7 +797,7 @@ fn shape_run(
                 None => scripts.is_empty(),
                 Some(s) => scripts.as_slice() == [s],
             };
-            if scripts_match {
+            if single_char_run && scripts_match {
                 Some(crate::FallbackFaceKey {
                     stretch: attrs.stretch,
                     style: attrs.style,

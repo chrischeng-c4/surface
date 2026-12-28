@@ -291,10 +291,10 @@ whose character map has none of those characters is skipped without shaping:
   IVS or `U+FE0F` after a Han character), and mirrored punctuation in
   right-to-left runs.
 
-For a single-character missing cluster after a matched non-monospace default
-face, `FontSystem` remembers the first fallback face that maps it, up to 4,096
-entries. Adding or mutating fonts through `db_mut` clears this cache so a newly
-added face takes effect at once.
+For a single-character run after a matched non-monospace default face,
+`FontSystem` remembers the first fallback face that maps it (or that no face
+does), up to 4,096 entries. Adding or mutating fonts through `db_mut` clears
+this cache so a newly added face takes effect at once.
 
 ### Expanded state
 
