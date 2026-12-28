@@ -218,21 +218,16 @@ DOM diff. Text measurement and paint use the same font system and width.
 Coordinates use logical pixels. Only the host converts them to device
 pixels.
 
-During a single `LayoutEngine::compute` call, `LayoutEngine` also memoizes
-text, wrapped-text, and span measurements per node and width limit (issue 683).
-Nested auto-sized flex containers can cause Taffy to query the same leaf at the
-same width many times in one pass; memoizing within the call ensures each
-`(node, width)` pair invokes `TextMeasurer` once while producing the same
-rectangles. Width limits are keyed by `Option<u32>` IEEE-754 bit patterns
-(canonicalizing `NaN` to a single key so non-finite widths cannot panic or grow
-the table). `MeasuredGroupLayout` nodes are not memoized because the trait
-contract does not guarantee that `measure` depends only on the children, the
-available width, and the `TextMeasurer`. All cached answers are cleared when
-`compute` finishes (including on error) so fonts or measurer state changed
-between frames are never served stale results; only the backing `Vec` buffers
-are reused across calls. The cache uses 4 bytes per node (head index) plus
-20 bytes per distinct `(node, width)` pair measured in that `compute`, so
-memory does not grow with container depth beyond the distinct pairs asked.
+During a single `LayoutEngine::compute`, the engine remembers the measured size
+for each text, wrapped-text, and span node and width limit (issue 683). Every
+remembered size is cleared when `compute` finishes (including on error) and only
+the backing `Vec` buffers are kept, while Taffy still keeps the sizes of
+unchanged nodes between frames as before. `MeasuredGroupLayout` nodes are left
+out because their trait contract does not guarantee that `measure` depends only
+on the children, the available width, and the measurer. Within one `compute`,
+the `TextMeasurer` must return the same answer for the same input. The cache
+uses 4 bytes per node plus 20 bytes per distinct `(node, width)` pair measured
+in that call.
 
 `ComputedDom` holds absolute bounds and ancestor clips. Scroll offsets
 shift descendants. Stable sibling sorting by `z_index` defines paint order.
