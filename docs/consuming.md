@@ -23,6 +23,23 @@ revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
 
 ## Changes after v0.27.0
 
+### Text shaped once across widths and alignments (issue 685)
+
+`TextSystem` in `surface-wgpu` now keeps shaped lines apart from per-width
+line layout, so plain text and styled spans measured at several widths and then
+painted are shaped once per `(text, style)` instead of once per
+`(text, style, width, alignment)`.
+
+- No public API changes and no visual or layout changes.
+- Measurements keep only sizes and skip line layout when the width limit is at
+  least as wide as the text's unbounded `no_wrap_width`.
+- Caches are bounded by both entries and bytes (plain shaped: 4,096 entries /
+  8 MiB; plain laid-out buffers: 2,048 entries / 8 MiB; span shaped and
+  laid-out: 1,024 entries / 4 MiB each; oversized single entries use a separate
+  2-slot ring so one very long text does not push out normal UI labels).
+- Every cache clears when a font is added with `add_font`, `add_shared_font`
+  or `add_font_file`. See [Shaped text cache](architecture.md#shaped-text-cache).
+
 ### Per-layout text measurement memoization (issue 683)
 
 During a single `LayoutEngine::compute`, each text, wrapped-text, and span node

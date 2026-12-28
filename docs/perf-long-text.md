@@ -169,3 +169,33 @@ Render CPU dropped **5.3x to 11.3x** across all six scenarios (8.4x–10.5x in
 the last 10% of growing frames), and layout dropped **2.5x to 2.8x** because
 repeated Taffy measure probes reuse the cached shaped buffer. Every scenario
 now stays well below the 16.7 ms 60 Hz frame budget at 5,000 CJK characters.
+
+## Optimization: shape once per style, lay out per width (issue 685)
+
+The 512-entry cache above keyed on `(text, style, width, alignment)` with no
+byte bound: measuring one text at several widths shaped it again for each
+width, windows with more than 512 `(text, width)` pairs thrashed, and a
+growing 5,000-character chat kept hundreds of old versions in memory.
+
+`TextSystem` now uses a two-level cache bounded by both entries and bytes
+(see [Shaped text cache](architecture.md#shaped-text-cache)):
+
+- Shaped lines (`Arc<ShapeLine>`, trimmed of spare capacity) are cached by
+  `(text, style)` without width or alignment (plain: 4,096 entries / 8 MiB;
+  spans: 1,024 entries / 4 MiB), together with unbounded natural metrics and
+  up to 8 narrow-width sizes.
+- Measurements (`measure_text`, `measure_spans`) never allocate or store a
+  laid-out `Buffer`; widths at least as wide as the unbounded `no_wrap_width`
+  return the unbounded size directly without running line layout.
+- Laid-out `Arc<Buffer>`s (minimal post-layout buffers without shaping spans
+  or scratch) are cached only for painting and `text_layout` (plain: 2,048
+  entries / 8 MiB; spans: 1,024 entries / 4 MiB).
+- Entries above the per-entry threshold (512 KiB shaped, 256 KiB laid-out) use
+  a separate 2-slot oversized ring so one very long text does not evict normal
+  UI texts and a growing long text drops old versions.
+- All caches use zero-allocation hit lookups, O(1) 2-random recency eviction
+  (avoiding full-cache thrashing when a window exceeds the limit), and clear
+  on `add_font`, `add_shared_font` and `add_font_file`.
+
+*(Release-build before/after timing and memory measurements will be recorded
+here once the implementation is complete.)*
