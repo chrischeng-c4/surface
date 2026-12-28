@@ -194,6 +194,14 @@ impl WrappedCache {
         self.bytes = 0;
     }
 
+    pub(crate) fn advances_has_over_budget(&self) -> bool {
+        self.advances.has_over_budget()
+    }
+
+    pub(crate) fn expire_advances_over_budget(&mut self, now: u64, max_idle_lookups: u64) -> bool {
+        self.advances.expire_over_budget(now, max_idle_lookups)
+    }
+
     #[cfg(all(test, feature = "bundled-fonts"))]
     pub(crate) fn advances_len(&self) -> usize {
         self.advances.len()
@@ -416,6 +424,7 @@ impl TextSystem {
         width: Option<f32>,
         alignment: Option<TextAlignment>,
     ) -> Wrapped {
+        let now = self.next_lookup_tick();
         let style_ref = WrappedStyleRef::new(style, width, alignment);
         let lines = wrap.line_limit();
         let mut hasher = DefaultHasher::new();
@@ -446,7 +455,7 @@ impl TextSystem {
                 cut: base.cut,
             }
         } else {
-            self.make_wrapped(text, style, wrap, width)
+            self.make_wrapped(text, style, wrap, width, now)
         };
         let entry = Entry {
             text: text.into(),
@@ -484,6 +493,7 @@ impl TextSystem {
         style: &TextStyle,
         wrap: TextWrap,
         width: Option<f32>,
+        now: u64,
     ) -> Wrapped {
         let metrics = Metrics::new(style.font_size, usable_line_height(style));
         if !self.has_font() {
@@ -508,7 +518,7 @@ impl TextSystem {
             let hash = query.hash_u64();
             self.wrapped_cache
                 .advances
-                .get_mut(hash, &query)
+                .get_mut(hash, &query, now)
                 .map(|entry| {
                     entry
                         .paragraphs
@@ -565,7 +575,8 @@ impl TextSystem {
             let bytes = entry.heap_bytes();
             self.wrapped_cache
                 .advances
-                .insert(hash, query.to_owned(), entry, bytes);
+                .insert(hash, query.to_owned(), entry, bytes, now);
+            self.has_huge_entry |= self.wrapped_cache.advances_has_over_budget();
         }
 
         let mut cut = false;
