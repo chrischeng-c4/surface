@@ -123,5 +123,17 @@ fullwidth forms and CJK punctuation in right-to-left runs are left to full
 fallback). `test_hooks::take_shaped_faces` exposes the shaped-face counter
 under the `test-hooks` feature.
 
+The local cosmic-text also stores `BufferLine`'s cached shaping as
+`Option<Arc<ShapeLine>>` and adds `BufferLine::new_shaped`,
+`BufferLine::new_laid_out`, `Buffer::from_laid_out_lines`,
+`ShapeLine::shrink_to_fit`, `ShapeLine::heap_bytes`,
+`ShapeLine::measure_unbounded`, and makes `ShapeLine::layout_tracked_text`
+public (issue 685). This lets `TextSystem` share immutable shaped lines across
+widths and alignments without cloning glyph arrays, trim the excess `spans`
+reservation (`line_range.end - start + 1`) after shaping, measure sizes
+directly into reusable scratch without building a `Buffer`, and construct
+post-layout `Buffer`s for painting without retaining shaping spans or scratch
+memory.
+
 The published rustybuzz stays in the dependency tree through
 `glyphon-upstream`, which is used for its error types only.

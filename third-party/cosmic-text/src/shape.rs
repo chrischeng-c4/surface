@@ -1660,7 +1660,121 @@ impl ShapeLine {
         );
     }
 
-    pub(crate) fn layout_tracked_text(
+    /// Release spare vector capacity held by this shaped line so cached shaped
+    /// lines do not keep `ShapeLine::new_in_buffer`'s worst-case `spans`
+    /// reservation (up to one `ShapeSpan` per byte of text).
+    pub fn shrink_to_fit(&mut self) {
+        self.spans.shrink_to_fit();
+        for span in &mut self.spans {
+            span.words.shrink_to_fit();
+            for word in &mut span.words {
+                word.glyphs.shrink_to_fit();
+            }
+        }
+    }
+
+    /// Approximate heap bytes held by this shaped line, counted from vector
+    /// capacities.
+    pub fn heap_bytes(&self) -> usize {
+        self.spans.capacity() * mem::size_of::<ShapeSpan>()
+            + self
+                .spans
+                .iter()
+                .map(|span| {
+                    span.words.capacity() * mem::size_of::<ShapeWord>()
+                        + span
+                            .words
+                            .iter()
+                            .map(|word| word.glyphs.capacity() * mem::size_of::<ShapeGlyph>())
+                            .sum::<usize>()
+                })
+                .sum::<usize>()
+    }
+
+    /// Measure this shaped line with no width limit (`width = None`),
+    /// returning `(line_w, max_ascent, max_descent, line_height_opt, no_wrap_width)`.
+    ///
+    /// Any wrap width `w >= no_wrap_width` (with `Wrap::WordOrGlyph` and no
+    /// justification) produces no line break and the same line width and
+    /// vertical metrics as `width = None`.
+    pub fn measure_unbounded(
+        &self,
+        font_size: f32,
+        match_mono_width: Option<f32>,
+        text: &str,
+        spacing: f32,
+    ) -> (f32, f32, f32, Option<f32>, f32) {
+        if let Some(tracking) = Tracking::new(self, text, font_size, match_mono_width, spacing) {
+            return tracking.measure_unbounded(self, font_size, match_mono_width);
+        }
+        let mut has_any_range = false;
+        let mut vl_w = 0.0_f32;
+        let mut no_wrap_width = 0.0_f32;
+        let mut max_ascent = 0.0_f32;
+        let mut max_descent = 0.0_f32;
+        let mut line_height_opt: Option<f32> = None;
+
+        for span in &self.spans {
+            if span.words.is_empty() {
+                continue;
+            }
+            has_any_range = true;
+            let mut word_range_width = 0.0_f32;
+            let mut visit_word = |word: &ShapeWord| {
+                let word_width = word.width(font_size);
+                let before = vl_w + word_range_width;
+                let after = vl_w + (word_range_width + word_width);
+                if before > no_wrap_width {
+                    no_wrap_width = before;
+                }
+                if after > no_wrap_width {
+                    no_wrap_width = after;
+                }
+                word_range_width += word_width;
+                for glyph in &word.glyphs {
+                    let glyph_font_size = glyph.layout_font_size(font_size, match_mono_width);
+                    max_ascent = max_ascent.max(glyph_font_size * glyph.ascent);
+                    max_descent = max_descent.max(glyph_font_size * glyph.descent);
+                    if let Some(metrics) = glyph.metrics_opt {
+                        line_height_opt = Some(
+                            line_height_opt
+                                .map_or(metrics.line_height, |lh| lh.max(metrics.line_height)),
+                        );
+                    }
+                }
+            };
+            if self.rtl != span.level.is_rtl() {
+                for word in span.words.iter().rev() {
+                    visit_word(word);
+                }
+            } else {
+                for word in &span.words {
+                    visit_word(word);
+                }
+            }
+            vl_w += word_range_width;
+        }
+
+        if !has_any_range {
+            return (
+                0.0,
+                0.0,
+                0.0,
+                self.metrics_opt.map(|m| m.line_height),
+                0.0,
+            );
+        }
+        let no_wrap = if vl_w.is_finite() && no_wrap_width.is_finite() {
+            no_wrap_width.max(vl_w)
+        } else {
+            f32::INFINITY
+        };
+        (vl_w, max_ascent, max_descent, line_height_opt, no_wrap)
+    }
+
+    /// Lay out this shaped line into `layout_lines` using a caller-owned
+    /// `ShapeBuffer` scratch and paragraph letter spacing.
+    pub fn layout_tracked_text(
         &self,
         scratch: &mut ShapeBuffer,
         font_size: f32,
