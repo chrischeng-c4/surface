@@ -354,6 +354,14 @@ impl BufferLine {
 
     /// See [`crate::Buffer::heap_bytes`].
     pub(crate) fn heap_bytes(&self) -> usize {
+        // Surface patch (issue 685): `shape_opt` is heap-allocated behind an
+        // `Arc<ShapeLine>`, so include the `Arc` inner allocation and any
+        // retained shaping spans.
+        let shape = self.shape_opt.as_ref().map_or(0, |shape| {
+            2 * core::mem::size_of::<usize>()
+                + core::mem::size_of::<ShapeLine>()
+                + shape.heap_bytes()
+        });
         let layout = self.layout_opt.as_ref().map_or(0, |layout| {
             layout.capacity() * core::mem::size_of::<LayoutLine>()
                 + layout
@@ -361,7 +369,7 @@ impl BufferLine {
                     .map(|line| line.glyphs.capacity() * core::mem::size_of::<crate::LayoutGlyph>())
                     .sum::<usize>()
         });
-        self.text.capacity() + layout
+        self.text.capacity() + shape + layout
     }
 
     /// Get line metadata. This will be None if [`BufferLine::set_metadata`] has not been called
