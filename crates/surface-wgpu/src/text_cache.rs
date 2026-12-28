@@ -1,0 +1,224 @@
+//! Bounded O(1) cache with dual entry/byte limits, 2-random recency eviction,
+//! and an isolated oversized-entry ring.
+//!
+//! Lookup hashes a borrowed query without allocating. Eviction picks two random
+//! slots and drops the older `last_used`, which stays O(1) and avoids full-cache
+//! LRU thrashing when a window holds more texts than the limit. Entries larger
+//! than `max_entry_bytes` live in a 2-slot oversized ring so one very long text
+//! cannot push out normal UI labels.
+
+use std::collections::HashMap;
+use std::mem::size_of;
+
+/// A stored cache key that can be matched against a borrowed query `Q` without
+/// allocating.
+pub(crate) trait CacheKey<Q: ?Sized> {
+    fn matches(&self, query: &Q) -> bool;
+    /// Heap bytes owned by this key (excluding `size_of::<Self>()`).
+    fn key_bytes(&self) -> usize;
+}
+
+struct Slot<K, V> {
+    hash: u64,
+    key: K,
+    value: V,
+    last_used: u64,
+    bytes: usize,
+}
+
+pub(crate) struct BoundedCache<K, V> {
+    slots: Vec<Slot<K, V>>,
+    index: HashMap<u64, usize>,
+    bytes: usize,
+    oversized: Vec<Slot<K, V>>,
+    oversized_bytes: usize,
+    tick: u64,
+    rng: u64,
+    max_entries: usize,
+    max_bytes: usize,
+    max_entry_bytes: usize,
+    oversized_max_bytes: usize,
+}
+
+impl<K, V> BoundedCache<K, V> {
+    pub(crate) fn new(
+        max_entries: usize,
+        max_bytes: usize,
+        max_entry_bytes: usize,
+        oversized_max_bytes: usize,
+    ) -> Self {
+        Self {
+            slots: Vec::new(),
+            index: HashMap::new(),
+            bytes: 0,
+            oversized: Vec::new(),
+            oversized_bytes: 0,
+            tick: 0,
+            rng: 0x9E37_79B9_7F4A_7C15,
+            max_entries,
+            max_bytes,
+            max_entry_bytes,
+            oversized_max_bytes,
+        }
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.slots.clear();
+        self.index.clear();
+        self.bytes = 0;
+        self.oversized.clear();
+        self.oversized_bytes = 0;
+    }
+
+    #[cfg(all(test, feature = "bundled-fonts"))]
+    pub(crate) fn len(&self) -> usize {
+        self.slots.len() + self.oversized.len()
+    }
+
+    /// Total tracked bytes held in the main table and oversized ring,
+    /// including `HashMap` bucket overhead.
+    #[allow(dead_code)]
+    pub(crate) fn held_bytes(&self) -> usize {
+        let table = self.index.capacity() * 8 / 7 * (size_of::<(u64, usize)>() + 1);
+        let spare_slots = (self.slots.capacity() - self.slots.len()) * size_of::<Slot<K, V>>();
+        self.bytes + self.oversized_bytes + table + spare_slots
+    }
+
+    fn next_tick(&mut self) -> u64 {
+        self.tick = self.tick.wrapping_add(1);
+        self.tick
+    }
+
+    fn next_rand(&mut self) -> usize {
+        let mut x = self.rng;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.rng = x;
+        x as usize
+    }
+
+    pub(crate) fn get_mut<Q: ?Sized>(&mut self, hash: u64, query: &Q) -> Option<&mut V>
+    where
+        K: CacheKey<Q>,
+    {
+        if let Some(pos) = self
+            .oversized
+            .iter()
+            .position(|slot| slot.hash == hash && slot.key.matches(query))
+        {
+            let tick = self.next_tick();
+            let slot = &mut self.oversized[pos];
+            slot.last_used = tick;
+            return Some(&mut slot.value);
+        }
+        let &idx = self.index.get(&hash)?;
+        if !self.slots[idx].key.matches(query) {
+            return None;
+        }
+        let tick = self.next_tick();
+        let slot = &mut self.slots[idx];
+        slot.last_used = tick;
+        Some(&mut slot.value)
+    }
+
+    fn remove_slot(&mut self, idx: usize) {
+        let removed = self.slots.swap_remove(idx);
+        self.bytes -= removed.bytes;
+        self.index.remove(&removed.hash);
+        if idx < self.slots.len() {
+            let moved_hash = self.slots[idx].hash;
+            self.index.insert(moved_hash, idx);
+        }
+    }
+
+    fn remove_oversized_by_hash(&mut self, hash: u64) {
+        if let Some(pos) = self.oversized.iter().position(|slot| slot.hash == hash) {
+            let removed = self.oversized.swap_remove(pos);
+            self.oversized_bytes -= removed.bytes;
+        }
+    }
+
+    fn evict_one(&mut self) {
+        let len = self.slots.len();
+        if len == 0 {
+            return;
+        }
+        let victim = if len == 1 {
+            0
+        } else {
+            let a = self.next_rand() % len;
+            let mut b = self.next_rand() % len;
+            if a == b {
+                b = (b + 1) % len;
+            }
+            if self.slots[a].last_used <= self.slots[b].last_used {
+                a
+            } else {
+                b
+            }
+        };
+        self.remove_slot(victim);
+    }
+
+    pub(crate) fn insert<Q: ?Sized>(
+        &mut self,
+        hash: u64,
+        key: K,
+        value: V,
+        value_bytes: usize,
+    ) -> &mut V
+    where
+        K: CacheKey<Q>,
+    {
+        let entry_bytes = size_of::<Slot<K, V>>() + key.key_bytes() + value_bytes;
+        let tick = self.next_tick();
+        if let Some(&existing) = self.index.get(&hash) {
+            self.remove_slot(existing);
+        }
+        self.remove_oversized_by_hash(hash);
+
+        if entry_bytes > self.max_entry_bytes {
+            while !self.oversized.is_empty()
+                && (self.oversized.len() >= 2
+                    || self.oversized_bytes + entry_bytes > self.oversized_max_bytes)
+            {
+                let oldest = self
+                    .oversized
+                    .iter()
+                    .enumerate()
+                    .min_by_key(|(_, slot)| slot.last_used)
+                    .map(|(i, _)| i)
+                    .expect("oversized is non-empty");
+                let removed = self.oversized.swap_remove(oldest);
+                self.oversized_bytes -= removed.bytes;
+            }
+            self.oversized_bytes += entry_bytes;
+            self.oversized.push(Slot {
+                hash,
+                key,
+                value,
+                last_used: tick,
+                bytes: entry_bytes,
+            });
+            return &mut self.oversized.last_mut().expect("just pushed").value;
+        }
+
+        while self.slots.len() >= self.max_entries
+            || (self.bytes + entry_bytes > self.max_bytes && !self.slots.is_empty())
+        {
+            self.evict_one();
+        }
+        let idx = self.slots.len();
+        self.bytes += entry_bytes;
+        self.slots.push(Slot {
+            hash,
+            key,
+            value,
+            last_used: tick,
+            bytes: entry_bytes,
+        });
+        self.index.insert(hash, idx);
+        &mut self.slots[idx].value
+    }
+}

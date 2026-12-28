@@ -20,6 +20,7 @@ mod shaping_order_tests;
 #[cfg(all(test, feature = "bundled-fonts"))]
 mod shaping_robustness_tests;
 mod text;
+mod text_cache;
 mod wrapped_text;
 use glyphon::{
     Cache, Resolution, SwashCache, TextArea, TextAtlas, TextBounds, TextRenderer, Viewport,
