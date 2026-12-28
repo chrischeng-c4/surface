@@ -1712,6 +1712,14 @@ impl ShapeLine {
         if let Some(tracking) = Tracking::new(self, text, font_size, match_mono_width, spacing) {
             return tracking.measure_unbounded(self, font_size, match_mono_width);
         }
+        self.measure_unbounded_untracked(font_size, match_mono_width)
+    }
+
+    fn measure_unbounded_untracked(
+        &self,
+        font_size: f32,
+        match_mono_width: Option<f32>,
+    ) -> (f32, f32, f32, Option<f32>, f32, bool) {
         let mut has_any_range = false;
         let mut vl_w = 0.0_f32;
         let mut no_wrap_width = 0.0_f32;
@@ -1790,6 +1798,77 @@ impl ShapeLine {
         )
     }
 
+    fn measure_wrapped_with_tracking(
+        &self,
+        scratch: &mut ShapeBuffer,
+        font_size: f32,
+        width_opt: Option<f32>,
+        wrap: Wrap,
+        tracking: Option<&Tracking>,
+    ) -> (f32, usize) {
+        let mut visual_lines = {
+            let mut vl = mem::take(&mut scratch.visual_lines);
+            vl.clear();
+            vl
+        };
+        self.fit_visual_lines(font_size, width_opt, wrap, tracking, &mut visual_lines);
+        let mut widest = 0.0_f32;
+        let mut count = 0usize;
+        for vl in &visual_lines {
+            if vl.ranges.is_empty() {
+                continue;
+            }
+            widest = widest.max(vl.w);
+            count += 1;
+        }
+        scratch.visual_lines = visual_lines;
+        if count == 0 {
+            (0.0, 1)
+        } else {
+            (widest, count)
+        }
+    }
+
+    /// Measure both unbounded metrics and (when `width_opt` is `Some(w)` and
+    /// `can_fast_measure` holds) wrapped visual-line count/width in one pass,
+    /// building letter-spacing [`Tracking`] data at most once.
+    #[allow(clippy::too_many_arguments)]
+    pub fn measure_unbounded_and_wrapped(
+        &self,
+        scratch: &mut ShapeBuffer,
+        font_size: f32,
+        width_opt: Option<f32>,
+        wrap: Wrap,
+        text: &str,
+        spacing: f32,
+    ) -> (
+        (f32, f32, f32, Option<f32>, f32, bool),
+        Option<(f32, usize)>,
+    ) {
+        let tracking = Tracking::new(self, text, font_size, None, spacing);
+        let unbounded = match &tracking {
+            Some(t) => t.measure_unbounded(self, font_size, None),
+            None => self.measure_unbounded_untracked(font_size, None),
+        };
+        let wrapped = match width_opt {
+            Some(w) if unbounded.5 => {
+                if w >= unbounded.4 {
+                    Some((unbounded.0, 1))
+                } else {
+                    Some(self.measure_wrapped_with_tracking(
+                        scratch,
+                        font_size,
+                        Some(w),
+                        wrap,
+                        tracking.as_ref(),
+                    ))
+                }
+            }
+            _ => None,
+        };
+        (unbounded, wrapped)
+    }
+
     /// Measure the widest visual line and visual line count at `width_opt`
     /// without running bidi reorder or allocating `LayoutGlyph`s (uses
     /// `match_mono_width = None`).
@@ -1807,33 +1886,7 @@ impl ShapeLine {
         spacing: f32,
     ) -> (f32, usize) {
         let tracking = Tracking::new(self, text, font_size, None, spacing);
-        let mut visual_lines = {
-            let mut vl = mem::take(&mut scratch.visual_lines);
-            vl.clear();
-            vl
-        };
-        self.fit_visual_lines(
-            font_size,
-            width_opt,
-            wrap,
-            tracking.as_ref(),
-            &mut visual_lines,
-        );
-        let mut widest = 0.0_f32;
-        let mut count = 0usize;
-        for vl in &visual_lines {
-            if vl.ranges.is_empty() {
-                continue;
-            }
-            widest = widest.max(vl.w);
-            count += 1;
-        }
-        scratch.visual_lines = visual_lines;
-        if count == 0 {
-            (0.0, 1)
-        } else {
-            (widest, count)
-        }
+        self.measure_wrapped_with_tracking(scratch, font_size, width_opt, wrap, tracking.as_ref())
     }
 
     /// Lay out this shaped line into `layout_lines` using a caller-owned

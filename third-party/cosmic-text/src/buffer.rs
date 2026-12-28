@@ -773,6 +773,21 @@ impl Buffer {
     ) where
         I: IntoIterator<Item = (&'s str, Attrs<'r>)>,
     {
+        self.set_rich_text_unshaped(spans, default_attrs, shaping);
+        self.shape_until_scroll(font_system, false);
+    }
+
+    /// Populate buffer lines from styled spans without shaping or laying out.
+    /// Callers can shape each [`BufferLine`] directly with their own
+    /// [`ShapeBuffer`] scratch without running an unused layout pass.
+    pub fn set_rich_text_unshaped<'r, 's, I>(
+        &mut self,
+        spans: I,
+        default_attrs: Attrs,
+        shaping: Shaping,
+    ) where
+        I: IntoIterator<Item = (&'s str, Attrs<'r>)>,
+    {
         self.lines.clear();
 
         let mut attrs_list = AttrsList::new(default_attrs);
@@ -855,8 +870,6 @@ impl Buffer {
         }
 
         self.scroll = Scroll::default();
-
-        self.shape_until_scroll(font_system, false);
     }
 
     /// True if a redraw is needed
