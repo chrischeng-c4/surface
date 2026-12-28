@@ -575,3 +575,456 @@ fn edge_case_widths_spacings_and_line_heights_match_fresh_shaping() {
         }
     }
 }
+
+fn cjk_text(seed: usize, len: usize) -> String {
+    const POOL: &[char] = &[
+        '的', '一', '是', '不', '了', '人', '我', '在', '有', '他', '這', '中', '大', '來', '上',
+        '國', '個', '到', '說', '們', '為', '子', '和', '你', '地', '出', '道', '也', '時', '年',
+        '得', '就', '那', '要', '下', '以', '生', '會', '自', '著', '去', '之', '過', '家', '學',
+        '對', '可', '她', '裡', '後', '小', '麼', '心', '多', '天', '而', '能', '好', '都', '然',
+    ];
+    let mut s = (0x2545_f491_u32).wrapping_add((seed as u32).wrapping_mul(0x9e37_79b9));
+    let mut out = String::with_capacity(len * 3);
+    // Distinct prefix so every generated text is unique even at short lengths.
+    out.push(char::from_u32(0x4E00 + (seed as u32 % 4096)).unwrap());
+    for _ in 1..len {
+        s = s.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let ch = match (s >> 24) % 24 {
+            0 => '，',
+            1 => '。',
+            _ => POOL[((s >> 8) as usize) % POOL.len()],
+        };
+        out.push(ch);
+    }
+    out
+}
+
+#[test]
+fn long_texts_painted_twice_reshape_nothing_plain_and_spans() {
+    let style = TextStyle::new(14.);
+    let default_color = Color::rgb(20, 20, 20);
+    let accent = Color::rgb(180, 40, 20);
+
+    for &(count, len) in &[
+        (3usize, 8_000usize),
+        (8, 8_000),
+        (2, 20_000),
+        (8, 20_000),
+        (20, 5_000),
+    ] {
+        let texts: Vec<String> = (0..count).map(|k| cjk_text(k + len, len)).collect();
+
+        // Plain text: paint all texts twice; second pass must shape nothing.
+        let mut plain_sys = TextSystem::default();
+        for text in &texts {
+            let _ = plain_sys.run_buffer(text, &style, Some(600.), None, None);
+        }
+        let _ = cosmic_text::test_hooks::take_shaped_faces();
+        for text in &texts {
+            let _ = plain_sys.run_buffer(text, &style, Some(600.), None, None);
+        }
+        let plain_faces = cosmic_text::test_hooks::take_shaped_faces();
+        assert_eq!(
+            plain_faces, 0,
+            "plain paint pass 2 reshaped {plain_faces} faces for {count} texts of {len} CJK chars"
+        );
+
+        // Styled spans: paint all texts twice; second pass must shape nothing.
+        let span_lists: Vec<Vec<TextSpan>> = texts
+            .iter()
+            .map(|text| {
+                let mid = text.floor_char_boundary(text.len() / 2);
+                vec![
+                    TextSpan::new(&text[..mid]),
+                    TextSpan::new(&text[mid..])
+                        .weight(TextStyle::WEIGHT_BOLD)
+                        .color(accent),
+                ]
+            })
+            .collect();
+        let mut span_sys = TextSystem::default();
+        for spans in &span_lists {
+            let _ = span_sys.rich_buffer(spans, &style, default_color, Some(600.));
+        }
+        let _ = cosmic_text::test_hooks::take_shaped_faces();
+        for spans in &span_lists {
+            let _ = span_sys.rich_buffer(spans, &style, default_color, Some(600.));
+        }
+        let span_faces = cosmic_text::test_hooks::take_shaped_faces();
+        assert_eq!(
+            span_faces, 0,
+            "span paint pass 2 reshaped {span_faces} faces for {count} texts of {len} CJK chars"
+        );
+    }
+}
+
+#[test]
+fn many_long_texts_measured_at_three_widths_reshape_nothing_on_second_pass() {
+    let style = TextStyle::new(14.);
+    let widths = [600.0_f32, 320.0, 180.0];
+
+    for &(count, len) in &[(100usize, 1_000usize), (300, 500), (50, 5_000)] {
+        let texts: Vec<String> = (0..count).map(|k| cjk_text(k + len * 7, len)).collect();
+        let mut system = TextSystem::default();
+
+        for text in &texts {
+            for w in widths {
+                let _ = system.measure_text(text, &style, Some(w));
+            }
+        }
+        let _ = cosmic_text::test_hooks::take_shaped_faces();
+        for text in &texts {
+            for w in widths {
+                let _ = system.measure_text(text, &style, Some(w));
+            }
+        }
+        let pass2_faces = cosmic_text::test_hooks::take_shaped_faces();
+        assert_eq!(
+            pass2_faces, 0,
+            "layout pass 2 reshaped {pass2_faces} faces for {count} texts of {len} CJK chars x 3 widths"
+        );
+    }
+}
+
+#[test]
+fn huge_500k_text_is_kept_while_drawn_and_dropped_when_unused() {
+    let mut system = TextSystem::default();
+    let style = TextStyle::new(14.);
+    let labels: Vec<String> = (0..200).map(|i| format!("Label item {i}")).collect();
+    for label in &labels {
+        let _ = system.measure_text(label, &style, Some(160.));
+        let _ = system.run_buffer(label, &style, Some(160.), None, None);
+    }
+
+    // One 500,000-character text (alone larger than both large-pool budgets).
+    let huge = "word ".repeat(100_000);
+    assert_eq!(huge.len(), 500_000);
+    let _ = system.measure_text(&huge, &style, Some(600.));
+    let _ = system.run_buffer(&huge, &style, Some(600.), None, None);
+
+    // The huge text must not push out normal UI labels.
+    let _ = cosmic_text::test_hooks::take_shaped_faces();
+    for label in &labels {
+        let _ = system.measure_text(label, &style, Some(160.));
+        let _ = system.run_buffer(label, &style, Some(160.), None, None);
+    }
+    assert_eq!(
+        cosmic_text::test_hooks::take_shaped_faces(),
+        0,
+        "500k text pushed out normal UI labels"
+    );
+
+    // While still drawn across frames, the huge text stays cached without reshaping.
+    let _ = cosmic_text::test_hooks::take_shaped_faces();
+    for _ in 0..5 {
+        for label in &labels[..100] {
+            let _ = system.run_buffer(label, &style, Some(160.), None, None);
+        }
+        let _ = system.measure_text(&huge, &style, Some(600.));
+        let _ = system.run_buffer(&huge, &style, Some(600.), None, None);
+    }
+    assert_eq!(
+        cosmic_text::test_hooks::take_shaped_faces(),
+        0,
+        "active 500k text must stay cached while drawn"
+    );
+    let held_while_active = system.cache_held_bytes();
+    assert!(
+        held_while_active > 30 << 20,
+        "expected huge text bytes to be held while active, got {held_while_active}"
+    );
+
+    // Once no longer drawn for several thousand lookups, the huge text is dropped.
+    for _ in 0..25 {
+        for label in &labels {
+            let _ = system.run_buffer(label, &style, Some(160.), None, None);
+        }
+    }
+    let held_after_idle = system.cache_held_bytes();
+    assert!(
+        held_after_idle < 10 << 20,
+        "unused 500k text stayed in cache after 5,000 lookups ({held_after_idle} bytes)"
+    );
+}
+
+#[test]
+fn growing_text_by_one_char_does_not_keep_old_versions() {
+    let mut system = TextSystem::default();
+    let style = TextStyle::new(14.);
+    // Start at 1,500 CJK chars and append 1 char 300 times (~63 MiB shaped +
+    // ~40 MiB laid out if all 300 versions were kept, each <= 512 KiB / 256 KiB).
+    let mut growing = cjk_text(42, 1_500);
+    let extra = cjk_text(99, 300);
+    for ch in extra.chars() {
+        growing.push(ch);
+        let _ = system.measure_text(&growing, &style, Some(600.));
+        let _ = system.run_buffer(&growing, &style, Some(600.), None, None);
+    }
+    let held = system.cache_held_bytes();
+    assert!(
+        held < 20 << 20,
+        "growing text kept too many old versions: {held} bytes"
+    );
+    assert!(
+        system.shaped_cache_len() < 80,
+        "growing text kept {} shaped entries out of 300",
+        system.shaped_cache_len()
+    );
+}
+
+#[test]
+fn unbounded_shortcut_boundary_exact_rtl_and_trailing_spaces() {
+    let mut warm = TextSystem::default();
+    let mut reference = TextSystem::default();
+    let style = TextStyle::new(16.);
+
+    // 1. Exact width, one ULP below, one ULP above, and within 1 px below.
+    let plain = "Hello world test line";
+    let exact = reference
+        .shape_buffer(plain, &style, None, None)
+        .layout_runs()
+        .fold(0.0_f32, |w, r| w.max(r.line_w));
+    let unbounded = warm.measure_text(plain, &style, None);
+    let below_1ulp = warm.measure_text(plain, &style, Some(exact.next_down()));
+    let expected_below_1ulp =
+        measure_from_buffer(&reference.shape_buffer(plain, &style, Some(exact.next_down()), None));
+    assert!(
+        expected_below_1ulp.1 > unbounded.1,
+        "fixture must wrap at exact.next_down()"
+    );
+    assert_eq!(below_1ulp, expected_below_1ulp);
+
+    for width in [
+        exact,
+        exact.next_down(),
+        exact.next_up(),
+        exact - 0.5,
+        exact - 1.0,
+    ] {
+        let got = warm.measure_text(plain, &style, Some(width));
+        let want = measure_from_buffer(&reference.shape_buffer(plain, &style, Some(width), None));
+        assert_eq!(got, want, "plain width {width} (exact={exact})");
+    }
+
+    // 2. RTL part and trailing spaces at exact, one bit below/above, and within 1 px.
+    let cases = [
+        ("שלום עולם abc def", style.clone()),
+        ("abc שלום עולם", style.clone()),
+        ("Hello world   ", style.clone()),
+        ("Hello   ", style.clone()),
+        ("設定 測試   ", style.clone()),
+        (
+            "שלום עולם abc def",
+            TextStyle {
+                letter_spacing: -1.5,
+                ..style.clone()
+            },
+        ),
+        (
+            "Hello world   ",
+            TextStyle {
+                letter_spacing: 1.0,
+                ..style.clone()
+            },
+        ),
+        // Tiny line height causes line 0 to have line_y < 0 so unbounded_size.0 == 0
+        // while no_wrap_width > 0; comparing against unbounded_size.0 fails here.
+        (
+            "Hello world test line\nsecond",
+            TextStyle {
+                line_height: Some(0.5),
+                ..style.clone()
+            },
+        ),
+        (
+            "שלום עולם abc def\nsecond",
+            TextStyle {
+                line_height: Some(0.5),
+                ..style.clone()
+            },
+        ),
+    ];
+
+    for (text, st) in &cases {
+        let line_w = reference
+            .shape_buffer(text, st, None, None)
+            .layout_runs()
+            .fold(0.0_f32, |w, r| w.max(r.line_w));
+        let _ = warm.measure_text(text, st, None);
+        for width in [
+            line_w,
+            line_w.next_down(),
+            line_w.next_up(),
+            (line_w - 0.5).max(0.01),
+            (line_w - 1.0).max(0.01),
+            10.0,
+        ] {
+            let got = warm.measure_text(text, st, Some(width));
+            let want = measure_from_buffer(&reference.shape_buffer(text, st, Some(width), None));
+            assert_eq!(
+                got, want,
+                "shortcut boundary mismatch for {text:?} style={st:?} width={width} line_w={line_w}"
+            );
+        }
+    }
+}
+
+#[test]
+fn span_color_and_default_color_are_part_of_cache_keys() {
+    let mut system = TextSystem::default();
+    let style = TextStyle::new(16.);
+    let red = Color::rgb(220, 20, 20);
+    let green = Color::rgb(20, 200, 40);
+    let blue = Color::rgb(30, 80, 230);
+    let gray = Color::rgb(120, 120, 120);
+
+    // 1. Span color must distinguish entries in both span_shaped_cache and span_layout_cache.
+    let spans_red = vec![TextSpan::new("Status OK").color(red)];
+    let spans_green = vec![TextSpan::new("Status OK").color(green)];
+    let _ = system.measure_spans(&spans_red, &style, Some(200.));
+    let buf_red = system.rich_buffer(&spans_red, &style, gray, Some(200.));
+    let buf_green = system.rich_buffer(&spans_green, &style, gray, Some(200.));
+    let red_colors: Vec<_> = buf_red
+        .layout_runs()
+        .flat_map(|r| r.glyphs.iter().map(|g| g.color_opt))
+        .collect();
+    let green_colors: Vec<_> = buf_green
+        .layout_runs()
+        .flat_map(|r| r.glyphs.iter().map(|g| g.color_opt))
+        .collect();
+    assert!(!red_colors.is_empty());
+    assert!(red_colors
+        .iter()
+        .all(|c| *c == Some(glyphon::Color::rgba(red.0, red.1, red.2, red.3))));
+    assert!(green_colors
+        .iter()
+        .all(|c| *c == Some(glyphon::Color::rgba(green.0, green.1, green.2, green.3))));
+
+    // 2. Default color must distinguish entries in span_layout_cache.
+    let spans_uncolored = vec![TextSpan::new("Default color check")];
+    let buf_blue = system.rich_buffer(&spans_uncolored, &style, blue, Some(200.));
+    let buf_gray = system.rich_buffer(&spans_uncolored, &style, gray, Some(200.));
+    let blue_colors: Vec<_> = buf_blue
+        .layout_runs()
+        .flat_map(|r| r.glyphs.iter().map(|g| g.color_opt))
+        .collect();
+    let gray_colors: Vec<_> = buf_gray
+        .layout_runs()
+        .flat_map(|r| r.glyphs.iter().map(|g| g.color_opt))
+        .collect();
+    assert!(!blue_colors.is_empty());
+    assert!(blue_colors
+        .iter()
+        .all(|c| *c == Some(glyphon::Color::rgba(blue.0, blue.1, blue.2, blue.3))));
+    assert!(gray_colors
+        .iter()
+        .all(|c| *c == Some(glyphon::Color::rgba(gray.0, gray.1, gray.2, gray.3))));
+}
+
+#[test]
+fn font_add_clears_span_layout_and_wrapped_advances() {
+    let style = TextStyle::new(16.);
+    let spans = vec![
+        TextSpan::new("Span layout "),
+        TextSpan::new("bold").weight(TextStyle::WEIGHT_BOLD),
+    ];
+    let default_color = Color::rgb(10, 20, 30);
+    // Single uncut paragraph: if wrapped_cache.advances is NOT cleared,
+    // make_wrapped reuses whole_paragraph_shape and shapes 0 faces!
+    let short_wrapped = "Short";
+    let wrap = TextWrap::words();
+
+    let warm = |system: &mut TextSystem| {
+        let _ = system.rich_buffer(&spans, &style, default_color, Some(140.));
+        let _ = system.measure_wrapped(short_wrapped, &style, wrap, Some(200.));
+    };
+    let verify = |system: &mut TextSystem, label: &str| {
+        assert_eq!(
+            system.span_layout_cache_len(),
+            0,
+            "{label}: span_layout_cache not cleared"
+        );
+        assert_eq!(
+            system.wrapped_advances_len(),
+            0,
+            "{label}: wrapped_cache.advances not cleared"
+        );
+        // Call rich_buffer directly (before measure_spans) to verify span_layout_cache missed.
+        let _ = cosmic_text::test_hooks::take_shaped_faces();
+        let _ = system.rich_buffer(&spans, &style, default_color, Some(140.));
+        assert!(
+            cosmic_text::test_hooks::take_shaped_faces() > 0,
+            "{label}: rich_buffer did not reshape after font add"
+        );
+        // Call measure_wrapped on the uncut paragraph to verify advances missed.
+        let _ = cosmic_text::test_hooks::take_shaped_faces();
+        let _ = system.measure_wrapped(short_wrapped, &style, wrap, Some(200.));
+        assert!(
+            cosmic_text::test_hooks::take_shaped_faces() > 0,
+            "{label}: wrapped advances were not cleared after font add"
+        );
+    };
+
+    let mut s1 = TextSystem::default();
+    warm(&mut s1);
+    s1.add_font(TUFFY.to_vec());
+    verify(&mut s1, "add_font");
+
+    let mut s2 = TextSystem::default();
+    warm(&mut s2);
+    s2.add_shared_font(Arc::new(TUFFY));
+    verify(&mut s2, "add_shared_font");
+
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let mut s3 = TextSystem::default();
+        warm(&mut s3);
+        let path =
+            std::env::temp_dir().join(format!("surface-685-font-extra-{}.ttf", std::process::id()));
+        std::fs::write(&path, TUFFY).expect("write temp font");
+        s3.add_font_file(&path).expect("add_font_file");
+        let _ = std::fs::remove_file(&path);
+        verify(&mut s3, "add_font_file");
+    }
+}
+
+#[test]
+fn shaped_and_layout_caches_enforce_byte_limits_and_count_entry_bytes() {
+    let mut system = TextSystem::default();
+    let style = TextStyle::new(14.);
+
+    // 40 texts of 2,500 CJK chars: each ~325 KiB shaped (<= 512 KiB main threshold),
+    // ~13 MiB total > 8 MiB main shaped cap, while count 40 << 4,096.
+    for i in 0..40 {
+        let text = cjk_text(10_000 + i, 2_500);
+        let _ = system.measure_text(&text, &style, Some(600.));
+    }
+    let shaped_held = system.cache_held_bytes();
+    assert!(
+        shaped_held > 2 << 20,
+        "shaped entry bytes not accounted for (held={shaped_held})"
+    );
+    assert!(
+        system.shaped_cache_len() < 35,
+        "shaped main table did not evict by byte limit (len={})",
+        system.shaped_cache_len()
+    );
+
+    // 40 texts of 2,000 CJK chars painted: each ~170 KiB laid out (<= 256 KiB main threshold),
+    // ~6.8 MiB total > 4 MiB main layout cap, while count 40 << 2,048.
+    let mut paint_sys = TextSystem::default();
+    for i in 0..40 {
+        let text = cjk_text(20_000 + i, 2_000);
+        let _ = paint_sys.run_buffer(&text, &style, Some(600.), None, None);
+    }
+    let layout_held = paint_sys.cache_held_bytes();
+    assert!(
+        layout_held > 2 << 20,
+        "layout entry bytes not accounted for (held={layout_held})"
+    );
+    assert!(
+        paint_sys.layout_cache_len() < 35,
+        "layout main table did not evict by byte limit (len={})",
+        paint_sys.layout_cache_len()
+    );
+}

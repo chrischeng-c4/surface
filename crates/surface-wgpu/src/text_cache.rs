@@ -78,7 +78,7 @@ impl<K, V> BoundedCache<K, V> {
 
     /// Total tracked bytes held in the main table and oversized ring,
     /// including `HashMap` bucket overhead.
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub(crate) fn held_bytes(&self) -> usize {
         let table = self.index.capacity() * 8 / 7 * (size_of::<(u64, usize)>() + 1);
         let spare_slots = (self.slots.capacity() - self.slots.len()) * size_of::<Slot<K, V>>();
@@ -298,5 +298,82 @@ mod tests {
                 assert_eq!(cache.index.get(&slot.hash), Some(&idx));
             }
         }
+    }
+
+    #[test]
+    fn eviction_drops_older_entry_not_newest() {
+        // With 2 slots, 2-random always compares slot 0 and slot 1, so it must
+        // deterministically drop the older `last_used` entry and keep the newer one.
+        let mut cache: BoundedCache<StrKey, u32> = BoundedCache::new(2, 4096, 1024, 2048);
+        cache.insert(1, StrKey("old".into()), 1, 16);
+        cache.insert(2, StrKey("new".into()), 2, 16);
+        cache.insert(3, StrKey("newest".into()), 3, 16);
+        assert_eq!(
+            cache.get_mut(1, "old"),
+            None,
+            "oldest entry must be evicted"
+        );
+        assert_eq!(
+            cache.get_mut(2, "new"),
+            Some(&mut 2),
+            "newer entry must survive eviction"
+        );
+        assert_eq!(cache.get_mut(3, "newest"), Some(&mut 3));
+
+        // Touching "new" makes it newer than "newest"; inserting "fourth" drops "newest".
+        let _ = cache.get_mut(2, "new");
+        cache.insert(4, StrKey("fourth".into()), 4, 16);
+        assert_eq!(cache.get_mut(3, "newest"), None);
+        assert_eq!(cache.get_mut(2, "new"), Some(&mut 2));
+        assert_eq!(cache.get_mut(4, "fourth"), Some(&mut 4));
+    }
+
+    #[test]
+    fn main_table_enforces_byte_limit() {
+        let mut cache: BoundedCache<StrKey, u32> = BoundedCache::new(1000, 1024, 512, 2048);
+        for i in 0..20u64 {
+            let k = format!("entry-{i}");
+            cache.insert(i + 1, StrKey(k), i as u32, 200);
+        }
+        assert!(
+            cache.bytes <= 1024,
+            "main table exceeded byte limit: {} > 1024",
+            cache.bytes
+        );
+        assert!(
+            cache.slots.len() < 10,
+            "main table did not evict by bytes: len={}",
+            cache.slots.len()
+        );
+    }
+
+    #[test]
+    fn growing_text_5000_times_by_one_char_drops_old_versions() {
+        // Production plain-shaped limits: 4,096 main entries / 8 MiB main /
+        // 512 KiB threshold / 24 MiB large pool.
+        let mut cache: BoundedCache<StrKey, u32> =
+            BoundedCache::new(4_096, 8 << 20, 512 << 10, 24 << 20);
+        let mut s = String::with_capacity(5_000);
+        for i in 1..=5_000usize {
+            s.push('a');
+            // ~128 bytes per CJK char shaped -> 5,000 versions would total ~1.6 GiB.
+            cache.insert(i as u64, StrKey(s.clone()), i as u32, i * 128);
+        }
+        assert!(
+            cache.bytes <= 8 << 20,
+            "main pool exceeded 8 MiB: {}",
+            cache.bytes
+        );
+        assert!(
+            cache.oversized_bytes <= 24 << 20,
+            "large pool exceeded 24 MiB: {}",
+            cache.oversized_bytes
+        );
+        assert!(
+            cache.slots.len() + cache.oversized.len() < 200,
+            "growing text kept too many old versions: main={} large={}",
+            cache.slots.len(),
+            cache.oversized.len()
+        );
     }
 }

@@ -1517,8 +1517,17 @@ impl TextSystem {
         self.layout_cache.len()
     }
 
+    #[cfg(all(test, feature = "bundled-fonts"))]
+    pub(crate) fn span_layout_cache_len(&self) -> usize {
+        self.span_layout_cache.len()
+    }
+
+    #[cfg(all(test, feature = "bundled-fonts"))]
+    pub(crate) fn wrapped_advances_len(&self) -> usize {
+        self.wrapped_cache.advances_len()
+    }
+
     #[cfg(test)]
-    #[allow(dead_code)]
     pub(crate) fn cache_held_bytes(&self) -> usize {
         self.shaped_cache.held_bytes()
             + self.layout_cache.held_bytes()
