@@ -177,72 +177,94 @@ byte bound: measuring one text at several widths shaped it again for each
 width, windows with more than 512 `(text, width)` pairs thrashed, and a
 growing 5,000-character chat kept hundreds of old versions in memory.
 
-`TextSystem` now uses a two-level cache bounded by both entries and bytes
-(see [Shaped text cache](architecture.md#shaped-text-cache)):
+`TextSystem` now separates lightweight measured sizes, shaped lines
+(`Arc<ShapeLine>`), and laid-out buffers (`Arc<Buffer>`), all bounded by both
+entries and bytes (see [Shaped text cache](architecture.md#shaped-text-cache)):
 
-- Shaped lines (`Arc<ShapeLine>`, trimmed of spare capacity) are cached by
-  `(text, style)` without width or alignment (plain: 4,096 entries / 8 MiB;
-  spans: 1,024 entries / 2 MiB), together with unbounded natural metrics and
-  up to 8 narrow-width sizes.
+- Plain text and styled spans each keep a lightweight size cache (unbounded
+  size, `no_wrap_width`, and up to 8 narrow-width sizes) so repeated layouts
+  answer without retaining heavy shaped lines.
 - Measurements (`measure_text`, `measure_spans`) never allocate or store a
-  laid-out `Buffer`; widths at least as wide as the unbounded `no_wrap_width`
-  return the unbounded size directly without running line layout, and narrow
-  widths run line breaking without constructing `LayoutGlyph`s.
-- Laid-out `Arc<Buffer>`s (minimal post-layout buffers without shaping spans
-  or scratch) are cached only for painting and `text_layout` (plain: 2,048
-  entries / 4 MiB; spans: 1,024 entries / 2 MiB).
+  laid-out `Buffer`; widths at least `no_wrap_width` return the unbounded size
+  directly, and narrow widths run line breaking without constructing
+  `LayoutGlyph`s (computing letter-spaced unbounded and wrapped measurements
+  in one tracking pass).
+- Laid-out `Arc<Buffer>`s are cached only for painting and `text_layout`,
+  without shaping spans or scratch memory.
 - Entries above the per-entry threshold (512 KiB shaped, 256 KiB laid-out) use
-  a separate 2-slot oversized ring so one very long text does not evict normal
-  UI texts and a growing long text drops old versions.
-- All caches use zero-allocation hit lookups, O(1) 2-random recency eviction
-  (avoiding full-cache thrashing when a window exceeds the limit), and clear
-  on `add_font`, `add_shared_font` and `add_font_file`.
+  a separate byte-budgeted LRU large pool (24 MiB shaped / 16 MiB laid-out for
+  plain and spans each, fitting 8 texts of 20,000 Chinese characters) so long
+  texts neither thrash nor evict normal UI labels. One active entry larger than
+  the large-pool budget may stay while used and is dropped after 4,096 idle
+  lookups.
+- All caches use zero-allocation hit lookups, O(1) 2-random recency eviction in
+  the main pools, and clear on `add_font`, `add_shared_font`, and
+  `add_font_file`.
 
 ### Before/after measurements (issue 685)
 
 Machine: Apple M1 Max, 10 CPU cores, macOS. Release build, 11 interleaved
-rounds (`before` = 512-entry `(text, style, width, alignment)` LRU cache,
-`after` = two-level bounded cache), load average 6.94 to 10.45.
+rounds (`before` = unmodified `origin/main` at `f1e7fadc`, `after` = this
+branch), load average 4.79 to 18.03 (median ~7.5).
 
-#### Layout speed (ms, min / median)
+#### Layout and paint-prepare speed (ms, min / median over 11 interleaved rounds)
 
-| scenario | full layout (before -> after) | 1 changed text (before -> after) | nothing changed (before -> after) |
+| scenario | before (`origin/main`) | after | ratio |
 |---|---:|---:|---:|
-| 48-question panel (773 nodes, 240 texts) | 37.71 / 38.26 -> **11.96 / 12.32** | 24.26 / 24.45 -> **3.33 / 3.52** | 0.155 / 0.167 -> 0.146 / 0.171 |
-| Flat window (760 elements) | 13.55 / 13.65 -> **6.11 / 6.44** | 0.214 / 0.225 -> **0.157 / 0.173** | 0.142 / 0.149 -> 0.128 / 0.148 |
-| Small window (20 elements) | 0.387 / 0.400 -> **0.248 / 0.263** | 0.030 / 0.031 -> **0.018 / 0.018** | 0.003 / 0.003 -> 0.003 / 0.003 |
+| 48-question panel: full layout | 38.68 / 39.50 | **12.09 / 12.37** | 0.31x |
+| 48-question panel: 1 changed text | 23.64 / 24.42 | **3.27 / 3.41** | 0.14x |
+| 48-question panel: nothing changed (x20) | 3.47 / 3.67 | 3.49 / 3.64 | 1.00x |
+| 48-question panel: drag 200 widths | 5,543 / 5,640 | **633 / 643** | 0.11x |
+| Flat window (760): full layout | 12.77 / 13.46 | **6.01 / 6.12** | 0.45x |
+| Flat window (760): 1 changed text | 6.27 / 6.73 | **0.30 / 0.32** | 0.05x |
+| Flat window (760): nothing changed (x20) | 123.3 / 129.3 | **4.45 / 4.82** | 0.04x |
+| Flat window (760): drag 200 widths | 2,548 / 2,718 | **114.5 / 116.6** | 0.04x |
+| Small window (20): full layout | 0.288 / 0.304 | **0.159 / 0.165** | 0.54x |
+| Small window (20): first paint after layout | 0.005 / 0.005 | 0.013 / 0.015 | 2.75x |
+| Small window (20): 1 changed text | 0.032 / 0.034 | **0.025 / 0.026** | 0.77x |
+| Small window (20): nothing changed (x20) | 0.118 / 0.123 | 0.120 / 0.123 | 1.01x |
 
-#### Long growing CJK text (5,000 chars, 625 frames, CPU layout + text buffer prepare, total ms min / median)
+*(First paint after a cold layout costs slightly more — 0.005 → 0.015 ms for 20
+elements — because `measure_text` no longer builds a painted `Buffer`.)*
 
-| scenario | before (min / med, ms/frame) | after (min / med, ms/frame) |
-|---|---:|---:|
-| chat 20x250 growing | 64.0 / 65.5 (0.105) | 65.8 / 67.1 (0.107) |
-| chat 20x250 static | 29.4 / 29.9 (0.048) | 29.6 / 29.9 (0.048) |
-| one-node 5,000 growing | 901.6 / 907.6 (1.452) | 940.5 / 951.3 (1.522) |
-| one-node 5,000 static | 17.1 / 17.4 (0.028) | 17.2 / 17.5 (0.028) |
+#### Long growing CJK text (5,000 chars, 625 frames, CPU layout + paint-prepare, total ms min / median)
 
-*(Note: the `before` baseline above shared the same `cosmic-text` allocation
-fixes (`spans.reserve(1)`, `glyphs.reserve_exact`, exact `LayoutGlyph`
-pre-sizing); against unmodified `origin/main` before those fixes, one-node
-growing was 908.9 ms at load 5.96 while using 886 MiB of heap.)*
-
-#### Over-limit window (pass 2 over distinct 20-char texts)
-
-| window size | before (512 LRU) | after (4,096 / 8 MiB 2-random) |
-|---|---:|---:|
-| 3,600 texts (~1.12x byte limit) | 41.01 ms (25,200 / 25,200 faces, 0% hit) | **9.06 ms** (6,461 / 25,200 faces, 74% hit) |
-| 5,000 texts (~1.56x byte limit) | 56.58 ms (35,000 / 35,000 faces, 0% hit) | **38.84 ms** (26,628 / 35,000 faces, 24% hit) |
-
-#### Cache memory (live heap delta via `malloc_zone_statistics`)
-
-| scenario | before (`origin/main`) | before (with `cosmic-text` alloc fixes) | after (heap / tracked) |
+| scenario | before (`origin/main`) | after | ratio |
 |---|---:|---:|---:|
-| 48-question panel, layout only | 15.95 MiB | 10.73 MiB | **3.75 MiB** (1.71 MiB tracked) |
-| 48-question panel, layout + paint | 14.60 MiB | 10.01 MiB | **5.20 MiB** (3.09 MiB tracked, 240 shaped + 240 laid-out) |
-| 5,000 CJK chat (20x250 growing) | 40.70 MiB | 16.31 MiB | **13.07 MiB** (12.04 MiB tracked) |
-| 5,000 CJK one-node (growing) | 886.34 MiB | 344.39 MiB | **14.86 MiB** (13.80 MiB tracked) |
+| chat 20x250 growing | 62.16 / 65.02 | **61.65 / 63.06** | 0.97x |
+| chat 20x250 static | 23.52 / 24.09 | 23.63 / 24.25 | 1.00x |
+| one-node 5,000 growing | 936.8 / 955.9 | **897.7 / 921.3** | 0.96x |
+| one-node 5,000 static | 11.99 / 12.44 | 12.30 / 12.49 | 1.00x |
 
-A typical large UI window (240–760 texts) needs about 2 to 6 MiB total and
-stays well below the 8 MiB shaped + 4 MiB laid-out limits. Above roughly
-2.5x–3x the 8 MiB byte limit (about 8,000–10,000 distinct 20-character texts
-or ~3,000 80-character sentences), 2-random hit rate drops into single digits.
+#### Long texts painted with nothing changed (ms per frame, load average 4.78)
+
+| scenario (CJK at 600 px) | paint frame (`origin/main` -> after) | measure + paint frame (`origin/main` -> after) |
+|---|---:|---:|
+| 3 x 8,000 chars | 0.024 -> 0.028 | 0.052 -> 0.057 |
+| 8 x 8,000 chars | 0.064 -> 0.065 | 0.139 -> 0.133 |
+| 2 x 20,000 chars | 0.041 -> 0.041 | 0.086 -> 0.082 |
+| 8 x 20,000 chars | 0.159 -> 0.163 | 0.345 -> 0.331 |
+
+#### Rich spans and letter-spaced long text
+
+| scenario | before (`origin/main`) | after |
+|---|---:|---:|
+| 200 rich texts, drag 50 widths (11-round median) | 627.3 ms | **24.59 ms** (0.04x) |
+| 200 rich texts, static x100 (11-round median) | 1,252.7 ms | **7.97 ms** (0.01x) |
+| 40,000 CJK chars, tracked spans at 100 px (cold) | 36.3 ms | **32.4 ms** |
+
+#### Cache memory (live heap delta via global allocator counter, `origin/main` vs after)
+
+| scenario | before (`origin/main`) | after |
+|---|---:|---:|
+| latin grows by 1 (5,000 steps) | 734.52 MiB | **55.67 MiB** |
+| CJK grows by 1 (5,000 steps) | 1,473.50 MiB | **54.85 MiB** |
+| 8 long lines of 100,000 chars | 259.57 MiB | **37.15 MiB** |
+| 1 long line of 500,000 chars (while active) | 160.07 MiB | **92.00 MiB** (dropped after 4,096 idle lookups) |
+| window drag 3,000 widths x 20 texts | 19.17 MiB (3.56s) | **4.26 MiB** (0.16s) |
+| 600 wrapped paragraphs of 3,000 chars | 40.02 MiB | **25.69 MiB** |
+| wrapped grows by 1 (5,000 steps) | 24.09 MiB | **11.93 MiB** |
+
+A typical UI window (240–760 texts) uses only the main pools (a few MiB). The
+sum of all heap-byte limits is 107 MiB in the worst case (see
+[Shaped text cache](architecture.md#shaped-text-cache)).
