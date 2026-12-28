@@ -207,7 +207,7 @@ impl WrappedCache {
         self.advances.len()
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "bundled-fonts"))]
     pub(crate) fn held_bytes(&self) -> usize {
         let entries_bytes: usize = self
             .entries

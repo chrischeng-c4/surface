@@ -1686,7 +1686,7 @@ impl TextSystem {
         self.wrapped_cache.advances_len()
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "bundled-fonts"))]
     pub(crate) fn cache_held_bytes(&self) -> usize {
         self.size_cache.held_bytes()
             + self.shaped_cache.held_bytes()

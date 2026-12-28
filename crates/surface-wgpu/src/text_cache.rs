@@ -103,7 +103,7 @@ impl<K, V> BoundedCache<K, V> {
 
     /// Total tracked bytes held in the main table and large pool,
     /// including `HashMap` bucket overhead.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "bundled-fonts"))]
     pub(crate) fn held_bytes(&self) -> usize {
         let table = self.index.capacity() * 8 / 7 * (size_of::<(u64, usize)>() + 1);
         let spare_slots = (self.slots.capacity() - self.slots.len()) * size_of::<Slot<K, V>>();
