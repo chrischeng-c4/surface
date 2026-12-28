@@ -148,6 +148,7 @@ fn shape_fallback(
     end_run: usize,
     span_rtl: bool,
 ) -> Vec<usize> {
+    crate::work::add_shaped_face();
     let run = &line[start_run..end_run];
 
     let font_scale = font.rustybuzz().units_per_em() as f32;

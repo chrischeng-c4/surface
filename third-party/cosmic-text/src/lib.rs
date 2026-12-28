@@ -155,6 +155,11 @@ pub mod test_hooks {
         crate::work::take()
     }
 
+    /// The faces shaped on this thread since the last call.
+    pub fn take_shaped_faces() -> u64 {
+        crate::work::take_shaped_faces()
+    }
+
     /// The replacement of missing clusters in a fallback.
     pub fn replace_missing(
         glyphs: &mut Vec<ShapeGlyph>,
