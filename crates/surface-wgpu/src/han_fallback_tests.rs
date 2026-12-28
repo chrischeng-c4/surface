@@ -1,9 +1,10 @@
 use crate::TextSystem;
 use std::sync::Arc;
-use surface::{FontFamily, TextStyle};
+use surface::{Color, FontFamily, TextSpan, TextStyle};
 
 const LATIN_FONT: &[u8] = include_bytes!("../assets/NotoSansCJKtc-Regular-Latin.otf");
 const FULL_CJK_FONT: &[u8] = include_bytes!("../assets/NotoSansCJKtc-Regular.otf");
+const BOLD_CJK_FONT: &[u8] = include_bytes!("../assets/NotoSansCJKtc-Bold.otf");
 
 /// Platform `common_fallback()` names that cosmic-text tries before the
 /// remaining faces in the database.
@@ -123,7 +124,7 @@ fn kana_fullwidth_and_cjk_punctuation_skip_fallback_faces() {
 }
 
 #[test]
-fn fallback_cache_clears_when_font_is_added() {
+fn added_font_resolves_previously_missing_han_character() {
     let mut system = TextSystem::with_cjk_font(LATIN_FONT);
     add_latin_face_as(&mut system, "TestLatinMono");
     for name in COMMON_FALLBACKS {
@@ -131,7 +132,7 @@ fn fallback_cache_clears_when_font_is_added() {
     }
     let style = named_latin_style();
 
-    // First shape misses in every face (and may cache a negative result).
+    // First shape misses in every face.
     let before = system.shape_buffer("中", &style, None, None);
     let before_glyphs: Vec<_> = before
         .layout_runs()
@@ -140,7 +141,7 @@ fn fallback_cache_clears_when_font_is_added() {
     assert_eq!(before_glyphs.len(), 1);
     assert_eq!(before_glyphs[0].glyph_id, 0);
 
-    // Adding a CJK font must invalidate any cached fallback lookup.
+    // Adding a CJK font resolves the character on the next shape.
     system.add_shared_font(Arc::new(FULL_CJK_FONT));
 
     let _ = cosmic_text::test_hooks::take_shaped_faces();
@@ -193,27 +194,117 @@ fn variation_selector_after_han_does_not_skip_fallback() {
     );
 }
 
+fn add_face_styled(
+    system: &mut TextSystem,
+    font_bytes: &'static [u8],
+    family_name: &str,
+    weight: u16,
+    style: glyphon::fontdb::Style,
+) {
+    let db = system.fonts.db_mut();
+    let ids = db.load_font_source(glyphon::fontdb::Source::Binary(Arc::new(font_bytes)));
+    let id = ids[0];
+    let mut face = db.face(id).expect("loaded face").clone();
+    let language = face.families[0].1;
+    db.remove_face(id);
+    face.families = vec![(family_name.to_owned(), language)];
+    face.weight = glyphon::fontdb::Weight(weight);
+    face.style = style;
+    db.push_face_info(face);
+}
+
 #[test]
-fn fallback_cache_is_bounded_and_cleared_on_add_font() {
-    let mut system = system_with_latin_primary_and_common_fallbacks();
-    let style = named_latin_style();
+fn han_across_weights_and_italic_matches_fresh_text_system() {
+    let build_system = || {
+        let mut system = TextSystem::with_cjk_font(LATIN_FONT);
+        add_face_styled(
+            &mut system,
+            LATIN_FONT,
+            "TestLatinMono",
+            400,
+            glyphon::fontdb::Style::Normal,
+        );
+        add_face_styled(
+            &mut system,
+            LATIN_FONT,
+            "TestLatinMono",
+            700,
+            glyphon::fontdb::Style::Normal,
+        );
+        add_face_styled(
+            &mut system,
+            LATIN_FONT,
+            "TestLatinMono",
+            400,
+            glyphon::fontdb::Style::Italic,
+        );
+        for name in COMMON_FALLBACKS {
+            add_latin_face_as(&mut system, name);
+        }
+        add_face_styled(
+            &mut system,
+            FULL_CJK_FONT,
+            "TestCJK",
+            400,
+            glyphon::fontdb::Style::Normal,
+        );
+        add_face_styled(
+            &mut system,
+            BOLD_CJK_FONT,
+            "TestCJK",
+            700,
+            glyphon::fontdb::Style::Normal,
+        );
+        add_face_styled(
+            &mut system,
+            FULL_CJK_FONT,
+            "TestCJK",
+            400,
+            glyphon::fontdb::Style::Italic,
+        );
+        system
+    };
 
-    // Shape more than 4,096 distinct Han characters.
-    let mut buf = [0u8; 4];
-    for offset in 0..4200u32 {
-        let c = char::from_u32(0x4E00 + offset).unwrap();
-        let s = c.encode_utf8(&mut buf);
-        let _ = system.shape_buffer(s, &style, None, None);
+    let base_style = named_latin_style();
+    let shape_one = |system: &mut TextSystem, weight: u16, italic: bool| {
+        let span = TextSpan {
+            text: "中".into(),
+            weight: Some(weight),
+            italic,
+            monospace: false,
+            color: None,
+            link: None,
+        };
+        let buffer = system.rich_buffer(
+            std::slice::from_ref(&span),
+            &base_style,
+            Color::rgb(0, 0, 0),
+            None,
+        );
+        let glyphs: Vec<_> = buffer
+            .layout_runs()
+            .flat_map(|run| run.glyphs.iter())
+            .map(|g| {
+                let face = system.fonts.db().face(g.font_id).expect("glyph face");
+                (face.families.clone(), face.weight, face.style, g.glyph_id)
+            })
+            .collect();
+        assert_eq!(glyphs.len(), 1);
+        assert_ne!(glyphs[0].3, 0, "expected Han character to resolve");
+        glyphs
+    };
+
+    let cases = [(400, false), (700, false), (400, true)];
+    let mut shared = build_system();
+    for (weight, italic) in cases {
+        let from_shared = shape_one(&mut shared, weight, italic);
+        let mut fresh = build_system();
+        let from_fresh = shape_one(&mut fresh, weight, italic);
+        assert_eq!(
+            from_shared, from_fresh,
+            "mismatch for weight={weight}, italic={italic}"
+        );
     }
-    let len = cosmic_text::test_hooks::cjk_fallback_cache_len(&system.fonts);
-    assert!(len > 0 && len <= 4096, "expected bounded cache, got {len}");
-
-    // Adding a font clears the cache.
-    system.add_shared_font(Arc::new(LATIN_FONT));
-    assert_eq!(
-        cosmic_text::test_hooks::cjk_fallback_cache_len(&system.fonts),
-        0
-    );
 }
 
 #[test]
