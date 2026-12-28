@@ -21,6 +21,23 @@ revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
   Host web frameworks (such as `faberline/weave`) that embed a Surface canvas
   must pin the same exact `wasm-bindgen` version.
 
+## Changes after v0.27.0
+
+### Faster CJK fallback when symbol or emoji faces are added (issue 678)
+
+When an application adds symbol or emoji faces alongside a Latin primary face
+(for example a terminal adding Menlo, Apple Symbols, STIX Two Math, Zapf
+Dingbats, Apple Braille and Apple Color Emoji), fallback faces whose character
+map lacks the missing CJK characters are now skipped without shaping them, and
+single-character CJK fallbacks after a matched non-monospace face are cached up
+to 4,096 entries and cleared whenever a font is added.
+
+- No application code changes and the shaped layout is unchanged.
+- Applies to Han unified ideographs, unvoiced Kana, and in left-to-right runs
+  fullwidth forms and non-combining CJK punctuation; characters with canonical
+  or Hangul-shaper decompositions, combining marks, variation selectors and
+  ideographic space still take full fallback.
+
 ## Upgrading to v0.27.0
 
 No application needs a change of its code. The public Rust API is the same.

@@ -38,26 +38,34 @@ const COMMON_FALLBACKS: &[&str] = &[
 #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 const COMMON_FALLBACKS: &[&str] = &[];
 
-/// Load `LATIN_FONT` under `family_name` at regular weight so it participates
-/// in cosmic-text's family and `common_fallback` lookup without containing any
-/// CJK glyphs.
-fn add_latin_face_as(system: &mut TextSystem, family_name: &str) {
+/// Load `font_bytes` under `family_name` at regular weight so it participates
+/// in cosmic-text's family and `common_fallback` lookup under a deterministic
+/// name across macOS, Linux, and Windows.
+fn add_face_as(system: &mut TextSystem, font_bytes: &'static [u8], family_name: &str) {
     let db = system.fonts.db_mut();
-    let ids = db.load_font_source(glyphon::fontdb::Source::Binary(Arc::new(LATIN_FONT)));
+    let ids = db.load_font_source(glyphon::fontdb::Source::Binary(Arc::new(font_bytes)));
     let id = ids[0];
-    let mut face = db.face(id).expect("loaded Latin face").clone();
+    let mut face = db.face(id).expect("loaded face").clone();
     let language = face.families[0].1;
     db.remove_face(id);
     face.families = vec![(family_name.to_owned(), language)];
     db.push_face_info(face);
 }
 
+fn add_latin_face_as(system: &mut TextSystem, family_name: &str) {
+    add_face_as(system, LATIN_FONT, family_name);
+}
+
 fn system_with_latin_primary_and_common_fallbacks() -> TextSystem {
-    let mut system = TextSystem::default();
+    // Use a renamed CJK face ("TestCJK") so Linux's `script_fallback(Han)`
+    // (which names "Noto Sans CJK TC") does not bypass `common_fallback()`
+    // before the fallback loop is exercised.
+    let mut system = TextSystem::with_cjk_font(LATIN_FONT);
     add_latin_face_as(&mut system, "TestLatinMono");
     for name in COMMON_FALLBACKS {
         add_latin_face_as(&mut system, name);
     }
+    add_face_as(&mut system, FULL_CJK_FONT, "TestCJK");
     system
 }
 
