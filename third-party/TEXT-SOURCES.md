@@ -127,7 +127,8 @@ The local cosmic-text also stores `BufferLine`'s cached shaping as
 `Option<Arc<ShapeLine>>` (updating `BufferLine::shape_opt` to return
 `&Option<Arc<ShapeLine>>` and `BufferLine::heap_bytes` to include the
 `Arc<ShapeLine>` allocation) and adds `BufferLine::new_shaped`,
-`BufferLine::new_laid_out`, `Buffer::from_laid_out_lines`,
+`BufferLine::new_laid_out`, `BufferLine::into_text`,
+`Buffer::from_laid_out_lines`,
 `Buffer::set_rich_text_unshaped`, `ShapeLine::shrink_to_fit`,
 `ShapeLine::heap_bytes`, `ShapeLine::measure_unbounded`,
 `ShapeLine::measure_wrapped_lines`,

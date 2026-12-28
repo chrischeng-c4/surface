@@ -722,7 +722,7 @@ fn measure_unbounded_and_width(
             line.shape.measure_unbounded_and_wrapped(
                 scratch,
                 font_size,
-                clamped_width,
+                if fast_measure { clamped_width } else { None },
                 Wrap::WordOrGlyph,
                 &line.text,
                 letter_spacing,

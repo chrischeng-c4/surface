@@ -1852,7 +1852,7 @@ impl ShapeLine {
         };
         let wrapped = match width_opt {
             Some(w) if unbounded.5 => {
-                if w >= unbounded.4 {
+                if wrap != Wrap::Glyph && w >= unbounded.4 {
                     Some((unbounded.0, 1))
                 } else {
                     Some(self.measure_wrapped_with_tracking(

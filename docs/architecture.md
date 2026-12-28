@@ -357,8 +357,9 @@ hit testing reuse the same shaped lines that layout produced.
     may stay while it is used (evicting other large-pool entries, never the
     main pool). It is dropped once unused for 4,096 `TextSystem` lookups.
   - **Wrapped painted lines (`*`):** This cache counts only the text bytes
-    (256 KiB), not the heap bytes of its buffers; 600 paragraphs of 3,000
-    characters keep about 25 MiB.
+    (256 KiB) and always keeps at least two entries (for the measure and paint
+    of one long text), not the heap bytes of its buffers; 600 paragraphs of
+    3,000 characters keep about 25 MiB.
 - **Font invalidation.** `add_font`, `add_shared_font`, and `add_font_file`
   clear every text cache and advance `font_set`. (`with_cjk_font` creates a
   fresh `TextSystem` with empty caches.)

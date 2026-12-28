@@ -684,6 +684,35 @@ fn many_long_texts_measured_at_three_widths_reshape_nothing_on_second_pass() {
             "layout pass 2 reshaped {pass2_faces} faces for {count} texts of {len} CJK chars x 3 widths"
         );
     }
+
+    // Also verify span_size_cache holds 50 texts of 5,000 CJK chars x 3 widths.
+    let span_lists: Vec<Vec<TextSpan>> = (0..50usize)
+        .map(|k| {
+            let text = cjk_text(k + 90_000, 5_000);
+            let mid = text.floor_char_boundary(text.len() / 2);
+            vec![
+                TextSpan::new(&text[..mid]),
+                TextSpan::new(&text[mid..]).weight(TextStyle::WEIGHT_BOLD),
+            ]
+        })
+        .collect();
+    let mut span_sys = TextSystem::default();
+    for spans in &span_lists {
+        for w in widths {
+            let _ = span_sys.measure_spans(spans, &style, Some(w));
+        }
+    }
+    let _ = cosmic_text::test_hooks::take_shaped_faces();
+    for spans in &span_lists {
+        for w in widths {
+            let _ = span_sys.measure_spans(spans, &style, Some(w));
+        }
+    }
+    assert_eq!(
+        cosmic_text::test_hooks::take_shaped_faces(),
+        0,
+        "span layout pass 2 reshaped faces for 50 texts of 5,000 CJK chars x 3 widths"
+    );
 }
 
 #[test]
@@ -827,8 +856,7 @@ fn unbounded_shortcut_boundary_exact_rtl_and_trailing_spaces() {
                 ..style.clone()
             },
         ),
-        // Tiny line height causes line 0 to have line_y < 0 so unbounded_size.0 == 0
-        // while no_wrap_width > 0; comparing against unbounded_size.0 fails here.
+        // Tiny line height forces the slow fallback path (`line_height < max_descent`).
         (
             "Hello world test line\nsecond",
             TextStyle {
