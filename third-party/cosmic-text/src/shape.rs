@@ -516,6 +516,206 @@ impl Replacing {
     }
 }
 
+/// Whether `c` is a CJK character that rustybuzz cannot synthesize from
+/// decomposed parts, spaces, or Bidi mirroring when absent from a face's cmap.
+///
+/// Surface patch (issue 678): skipping faces that lack `c` in their character
+/// map avoids shaping every fallback face for each Han/Kana/CJK word.
+/// Excluded:
+/// - CJK Compatibility Ideographs (`U+F900..=U+FAFF`, `U+2F800..=U+2FA1F`),
+///   voiced/semi-voiced Kana, and Hangul Syllables (`U+AC00..=U+D7A3`), because
+///   HarfBuzz/rustybuzz can decompose them and draw them from parts.
+/// - Ideographic space (`U+3000`), combining marks (`U+302A..=U+302F`,
+///   `U+3099..=U+309A`), and variation selectors (`U+FE00..=U+FE0F`,
+///   `U+E0100..=U+E01EF`).
+/// - Fullwidth forms and CJK punctuation in right-to-left runs, where paired
+///   brackets can be Bidi-mirrored to a different codepoint.
+fn is_skippable_cjk(c: char, span_rtl: bool) -> bool {
+    let cp = c as u32;
+    // Han Unified Ideographs (Main, Ext A, Ext B-F & I, Ext G-H).
+    if matches!(
+        cp,
+        0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0x2_0000..=0x2_EE5F | 0x3_0000..=0x3_23AF
+    ) {
+        return true;
+    }
+    // Unvoiced Hiragana (excludes combining U+3099..=U+309A and canonically
+    // decomposable voiced/semi-voiced syllables).
+    if matches!(cp, 0x3041..=0x3096 | 0x309D | 0x309F) {
+        return !matches!(
+            cp,
+            0x304C
+                | 0x304E
+                | 0x3050
+                | 0x3052
+                | 0x3054
+                | 0x3056
+                | 0x3058
+                | 0x305A
+                | 0x305C
+                | 0x305E
+                | 0x3060
+                | 0x3062
+                | 0x3065
+                | 0x3067
+                | 0x3069
+                | 0x3070
+                | 0x3071
+                | 0x3073
+                | 0x3074
+                | 0x3076
+                | 0x3077
+                | 0x3079
+                | 0x307A
+                | 0x307C
+                | 0x307D
+                | 0x3094
+                | 0x309E
+        );
+    }
+    // Unvoiced Katakana, Katakana Phonetic Extensions, and Halfwidth Katakana.
+    if matches!(cp, 0x30A0..=0x30FF) {
+        return !matches!(
+            cp,
+            0x30AC
+                | 0x30AE
+                | 0x30B0
+                | 0x30B2
+                | 0x30B4
+                | 0x30B6
+                | 0x30B8
+                | 0x30BA
+                | 0x30BC
+                | 0x30BE
+                | 0x30C0
+                | 0x30C2
+                | 0x30C5
+                | 0x30C7
+                | 0x30C9
+                | 0x30D0
+                | 0x30D1
+                | 0x30D3
+                | 0x30D4
+                | 0x30D6
+                | 0x30D7
+                | 0x30D9
+                | 0x30DA
+                | 0x30DC
+                | 0x30DD
+                | 0x30F4
+                | 0x30F7
+                | 0x30F8
+                | 0x30F9
+                | 0x30FA
+                | 0x30FE
+        );
+    }
+    if matches!(cp, 0x31F0..=0x31FF | 0xFF65..=0xFF9F) {
+        return true;
+    }
+    // Fullwidth forms and non-combining CJK punctuation in LTR runs only.
+    if !span_rtl
+        && matches!(
+            cp,
+            0x3001..=0x3029
+                | 0x3030..=0x303F
+                | 0xFE30..=0xFE4F
+                | 0xFE50..=0xFE6B
+                | 0xFF01..=0xFF60
+                | 0xFFE0..=0xFFE6
+        )
+    {
+        return true;
+    }
+    false
+}
+
+/// Result of inspecting the missing clusters of a run for safe cmap skipping.
+enum SkippableMissing {
+    /// At least one missing cluster contains a non-skippable character (or has
+    /// too many distinct missing characters to scan cheaply).
+    NotSkippable,
+    /// Every missing cluster consists solely of this single safe CJK character.
+    Single(char),
+    /// Every missing cluster consists solely of these safe CJK characters.
+    Many(Vec<char>),
+}
+
+/// Inspect the missing clusters of `glyphs`. Allocates nothing for the common
+/// single-character case and avoids quadratic scans for long runs.
+fn skippable_missing_chars(
+    line: &str,
+    glyphs: &[ShapeGlyph],
+    missing: &[usize],
+    span_rtl: bool,
+) -> SkippableMissing {
+    const SHORT: usize = 32;
+    let missing_set: Option<BTreeSet<usize>> = if missing.len() > SHORT {
+        Some(missing.iter().copied().collect())
+    } else {
+        None
+    };
+
+    let mut single: Option<char> = None;
+    let mut many: Option<Vec<char>> = None;
+    let mut found_any = false;
+
+    for glyph in glyphs {
+        let is_missing = match &missing_set {
+            Some(set) => set.contains(&glyph.start),
+            None => missing.contains(&glyph.start),
+        };
+        if !is_missing {
+            continue;
+        }
+        let text = cluster_text(line, glyph.start, glyph.end);
+        if text.is_empty() {
+            return SkippableMissing::NotSkippable;
+        }
+        for c in text.chars() {
+            if !is_skippable_cjk(c, span_rtl) {
+                return SkippableMissing::NotSkippable;
+            }
+            found_any = true;
+            if let Some(ref mut list) = many {
+                if !list.contains(&c) {
+                    if list.len() >= SHORT {
+                        return SkippableMissing::NotSkippable;
+                    }
+                    list.push(c);
+                }
+            } else if let Some(prev) = single {
+                if prev != c {
+                    let mut list = Vec::with_capacity(4);
+                    list.push(prev);
+                    list.push(c);
+                    many = Some(list);
+                }
+            } else {
+                single = Some(c);
+            }
+        }
+    }
+
+    if !found_any {
+        return SkippableMissing::NotSkippable;
+    }
+    if let Some(list) = many {
+        SkippableMissing::Many(list)
+    } else if let Some(c) = single {
+        SkippableMissing::Single(c)
+    } else {
+        SkippableMissing::NotSkippable
+    }
+}
+
+#[inline]
+fn face_has_char(font: &Font, c: char) -> bool {
+    font.rustybuzz()
+        .glyph_index(c)
+        .is_some_and(|glyph_id| glyph_id.0 != 0)
+}
+
 fn shape_run(
     scratch: &mut ShapeBuffer,
     glyphs: &mut Vec<ShapeGlyph>,
@@ -573,12 +773,96 @@ fn shape_run(
         span_rtl,
     );
 
+    // Surface patch (issue 678): when all missing clusters hold safe CJK
+    // characters, avoid shaping fallback faces whose cmap has none of them.
+    // For a single missing character after a matched non-monospace default
+    // face, consult the bounded fallback cache first.
+    let mut skippable = if missing.is_empty() {
+        SkippableMissing::NotSkippable
+    } else {
+        skippable_missing_chars(line, &glyphs[glyph_start..], &missing, span_rtl)
+    };
+
+    let cache_key = if attrs.family != crate::Family::Monospace && font_iter.is_after_default_only()
+    {
+        if let SkippableMissing::Single(ch) = skippable {
+            let expected_script = match ch.script() {
+                Script::Common | Script::Inherited | Script::Latin | Script::Unknown => None,
+                s => Some(s),
+            };
+            let scripts_match = match expected_script {
+                None => scripts.is_empty(),
+                Some(s) => scripts.as_slice() == [s],
+            };
+            if scripts_match {
+                Some(crate::FallbackFaceKey {
+                    stretch: attrs.stretch,
+                    style: attrs.style,
+                    weight: attrs.weight,
+                    ch,
+                })
+            } else {
+                None
+            }
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    if let Some(key) = cache_key {
+        if let Some(cached_id_opt) = font_iter.font_system().cjk_fallback_get(key) {
+            if let Some(cached_id) = cached_id_opt {
+                if let Some(font) = font_iter.font_system().get_font(cached_id) {
+                    let mut fb_glyphs = Vec::new();
+                    let fb_missing = shape_fallback(
+                        scratch,
+                        &mut fb_glyphs,
+                        font_iter.shape_plan_cache(),
+                        &font,
+                        line,
+                        attrs_list,
+                        start_run,
+                        end_run,
+                        span_rtl,
+                    );
+                    replace_missing(glyphs, glyph_start, fb_glyphs, &mut missing, &fb_missing);
+                    if !missing.is_empty() {
+                        skippable = skippable_missing_chars(
+                            line,
+                            &glyphs[glyph_start..],
+                            &missing,
+                            span_rtl,
+                        );
+                    }
+                }
+            } else {
+                missing.clear();
+            }
+        }
+    }
+
     //TODO: improve performance!
     while !missing.is_empty() {
         let font = match font_iter.next() {
             Some(some) => some,
-            None => break,
+            None => {
+                if let Some(key) = cache_key {
+                    font_iter.font_system().cjk_fallback_insert(key, None);
+                }
+                break;
+            }
         };
+
+        let has_any = match &skippable {
+            SkippableMissing::NotSkippable => true,
+            SkippableMissing::Single(c) => face_has_char(&font, *c),
+            SkippableMissing::Many(chars) => chars.iter().any(|&c| face_has_char(&font, c)),
+        };
+        if !has_any {
+            continue;
+        }
 
         log::trace!(
             "Evaluating fallback with font '{}'",
@@ -597,7 +881,19 @@ fn shape_run(
             span_rtl,
         );
 
+        let had_missing = missing.len();
         replace_missing(glyphs, glyph_start, fb_glyphs, &mut missing, &fb_missing);
+        if missing.is_empty() {
+            if let Some(key) = cache_key {
+                if had_missing > 0 {
+                    font_iter
+                        .font_system()
+                        .cjk_fallback_insert(key, Some(font.id()));
+                }
+            }
+        } else if missing.len() != had_missing {
+            skippable = skippable_missing_chars(line, &glyphs[glyph_start..], &missing, span_rtl);
+        }
     }
 
     // Debug missing font fallbacks

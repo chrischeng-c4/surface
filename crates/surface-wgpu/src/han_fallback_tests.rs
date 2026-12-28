@@ -184,3 +184,26 @@ fn variation_selector_after_han_does_not_skip_fallback() {
         "VS16 cluster should take full fallback, got {vs16_faces} faces"
     );
 }
+
+#[test]
+fn fallback_cache_is_bounded_and_cleared_on_add_font() {
+    let mut system = system_with_latin_primary_and_common_fallbacks();
+    let style = named_latin_style();
+
+    // Shape more than 4,096 distinct Han characters.
+    let mut buf = [0u8; 4];
+    for offset in 0..4200u32 {
+        let c = char::from_u32(0x4E00 + offset).unwrap();
+        let s = c.encode_utf8(&mut buf);
+        let _ = system.shape_buffer(s, &style, None, None);
+    }
+    let len = cosmic_text::test_hooks::cjk_fallback_cache_len(&system.fonts);
+    assert!(len > 0 && len <= 4096, "expected bounded cache, got {len}");
+
+    // Adding a font clears the cache.
+    system.add_shared_font(Arc::new(LATIN_FONT));
+    assert_eq!(
+        cosmic_text::test_hooks::cjk_fallback_cache_len(&system.fonts),
+        0
+    );
+}

@@ -160,6 +160,11 @@ pub mod test_hooks {
         crate::work::take_shaped_faces()
     }
 
+    /// Current entry count of the bounded CJK fallback cache.
+    pub fn cjk_fallback_cache_len(font_system: &crate::FontSystem) -> usize {
+        font_system.cjk_fallback_cache_len()
+    }
+
     /// The replacement of missing clusters in a fallback.
     pub fn replace_missing(
         glyphs: &mut Vec<ShapeGlyph>,
