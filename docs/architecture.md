@@ -269,6 +269,28 @@ that no registered face carries shapes like the default family.
 The editor and renderer share shaped caret and selection geometry.
 See [text input](text-input.md) for the tested input paths and remaining gates.
 
+### Fallback skipping for CJK characters
+
+When an application adds symbol or emoji faces alongside a Latin primary face,
+each Chinese character would otherwise be shaped in full by every fallback face
+before reaching the CJK face (issue 678). In the local `cosmic-text`
+(`shape_run`), when every character in the missing clusters is in a safe CJK
+set that the shaper cannot synthesize from decomposed parts, a fallback face
+whose character map has none of those characters is skipped without shaping:
+
+- **Included:** Han unified ideographs (`U+3400–U+4DBF`, `U+4E00–U+9FFF`,
+  `U+20000–U+2EE5F`, `U+30000–U+323AF`), unvoiced Hiragana and Katakana
+  (including phonetic extensions and halfwidth Katakana), and in left-to-right
+  runs fullwidth forms (`U+FF01–U+FF60`, `U+FFE0–U+FFE6`) and non-combining CJK
+  punctuation (`U+3001–U+3029`, `U+3030–U+303F`, `U+FE30–U+FE4F`,
+  `U+FE50–U+FE6B`).
+- **Excluded:** CJK compatibility ideographs, voiced/semi-voiced Kana, and
+  Hangul syllables (all have canonical or Hangul-shaper decompositions that a
+  face can draw from parts not in its map for the precomposed codepoint),
+  ideographic space `U+3000`, combining marks, variation selectors (such as
+  IVS or `U+FE0F` after a Han character), and fullwidth forms and CJK
+  punctuation in right-to-left runs.
+
 ### Expanded state
 
 A node says whether the part that it opens is open:
