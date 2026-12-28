@@ -355,7 +355,11 @@ fn reused_tree_updated_nodes_keep_distinct_cache_indices() {
             .unwrap();
         assert_eq!(actual.nodes.len(), expected.nodes.len(), "{label}");
         for (a, e) in actual.nodes.iter().zip(&expected.nodes) {
-            assert_eq!(a.bounds, e.bounds, "{label}: bounds mismatch for {:?}", a.id);
+            assert_eq!(
+                a.bounds, e.bounds,
+                "{label}: bounds mismatch for {:?}",
+                a.id
+            );
             assert_eq!(a.clip, e.clip, "{label}: clip mismatch for {:?}", a.id);
         }
         let w0 = actual.nodes[ids[0].index()].bounds.width;
