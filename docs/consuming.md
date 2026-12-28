@@ -23,6 +23,19 @@ revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
 
 ## Changes after v0.27.0
 
+### Per-layout text measurement memoization (issue 683)
+
+During a single `LayoutEngine::compute`, each text, wrapped-text, and span node
+is now measured at most once per width limit, avoiding repeated shaping inside
+deeply nested auto-sized flex containers.
+
+- No application code changes; computed bounds and clips are unchanged.
+- Cached answers are cleared at the end of every `compute` call, so adding
+  fonts or changing measurer behavior between frames works as before.
+- `MeasuredGroupLayout` nodes are not memoized by `LayoutEngine` because the
+  trait contract does not guarantee that `measure` depends only on its
+  children, available width, and `TextMeasurer`.
+
 ### Faster CJK fallback when symbol or emoji faces are added (issue 678)
 
 When an application adds symbol or emoji faces alongside a Latin primary face

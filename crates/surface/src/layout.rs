@@ -236,9 +236,88 @@ impl Input {
     }
 }
 enum MeasureContext {
-    Text(String, TextStyle, Option<crate::TextWrap>),
-    Spans(Vec<crate::TextSpan>, TextStyle),
+    Text {
+        index: usize,
+        text: String,
+        style: TextStyle,
+        wrap: Option<crate::TextWrap>,
+    },
+    Spans {
+        index: usize,
+        spans: Vec<crate::TextSpan>,
+        style: TextStyle,
+    },
     Group(NodeId),
+}
+
+const NO_CACHE_ENTRY: u32 = u32::MAX;
+
+#[derive(Clone, Copy)]
+struct MeasureCacheEntry {
+    width: Option<u32>,
+    size: (f32, f32),
+    next: u32,
+}
+
+#[derive(Default)]
+struct MeasureCache {
+    heads: Vec<u32>,
+    entries: Vec<MeasureCacheEntry>,
+}
+
+impl MeasureCache {
+    fn key(limit: Option<f32>) -> Option<u32> {
+        limit.map(|w| {
+            if w.is_nan() {
+                f32::NAN.to_bits()
+            } else {
+                w.to_bits()
+            }
+        })
+    }
+
+    fn begin(&mut self, node_count: usize) {
+        self.entries.clear();
+        self.heads.clear();
+        self.heads.resize(node_count, NO_CACHE_ENTRY);
+    }
+
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.heads.clear();
+    }
+
+    fn get_or_insert(
+        &mut self,
+        node_index: usize,
+        limit: Option<f32>,
+        measure: impl FnOnce() -> (f32, f32),
+    ) -> (f32, f32) {
+        let key = Self::key(limit);
+        let Some(&head) = self.heads.get(node_index) else {
+            return measure();
+        };
+        let mut cursor = head;
+        while cursor != NO_CACHE_ENTRY {
+            let entry = self.entries[cursor as usize];
+            if entry.width == key {
+                return entry.size;
+            }
+            cursor = entry.next;
+        }
+        let size = measure();
+        if let Ok(entry_index) = u32::try_from(self.entries.len()) {
+            if entry_index != NO_CACHE_ENTRY {
+                self.entries.push(MeasureCacheEntry {
+                    width: key,
+                    size,
+                    next: head,
+                });
+                self.heads[node_index] = entry_index;
+            }
+        }
+        size
+    }
 }
 
 fn valid_size(width: f32, height: f32) -> bool {
@@ -264,6 +343,7 @@ pub struct LayoutEngine {
     ids: Vec<t::NodeId>,
     previous: Vec<Input>,
     viewport: Option<t::NodeId>,
+    measure_cache: MeasureCache,
 }
 impl Default for LayoutEngine {
     fn default() -> Self {
@@ -272,6 +352,7 @@ impl Default for LayoutEngine {
             ids: Vec::new(),
             previous: Vec::new(),
             viewport: None,
+            measure_cache: MeasureCache::default(),
         }
     }
 }
@@ -533,6 +614,17 @@ impl LayoutEngine {
         height: f32,
         measurer: &mut impl TextMeasurer,
     ) -> Result<ComputedDom, LayoutError> {
+        self.compute_inner(dom, width, height, measurer, true)
+    }
+
+    fn compute_inner(
+        &mut self,
+        dom: &MicroDom,
+        width: f32,
+        height: f32,
+        measurer: &mut impl TextMeasurer,
+        use_cache: bool,
+    ) -> Result<ComputedDom, LayoutError> {
         if !width.is_finite() || !height.is_finite() || width <= 0. || height <= 0. {
             return Err(LayoutError::InvalidViewport);
         }
@@ -596,13 +688,18 @@ impl LayoutEngine {
                 let context = if n.measured {
                     MeasureContext::Group(id)
                 } else if let Some(spans) = &n.spans {
-                    MeasureContext::Spans(spans.clone(), n.style.text_style())
+                    MeasureContext::Spans {
+                        index: id.index(),
+                        spans: spans.clone(),
+                        style: n.style.text_style(),
+                    }
                 } else {
-                    MeasureContext::Text(
-                        n.text.clone().unwrap_or_default(),
-                        n.style.text_style(),
-                        n.wrap,
-                    )
+                    MeasureContext::Text {
+                        index: id.index(),
+                        text: n.text.clone().unwrap_or_default(),
+                        style: n.style.text_style(),
+                        wrap: n.wrap,
+                    }
                 };
                 self.ids
                     .push(self.tree.new_leaf_with_context(n.taffy_style(), context)?);
@@ -646,13 +743,18 @@ impl LayoutEngine {
                     || !a.style.same_text_style(&b.style)
                 {
                     let ctx = if let Some(spans) = &b.spans {
-                        MeasureContext::Spans(spans.clone(), b.style.text_style())
+                        MeasureContext::Spans {
+                            index: i,
+                            spans: spans.clone(),
+                            style: b.style.text_style(),
+                        }
                     } else {
-                        MeasureContext::Text(
-                            b.text.clone().unwrap_or_default(),
-                            b.style.text_style(),
-                            b.wrap,
-                        )
+                        MeasureContext::Text {
+                            index: i,
+                            text: b.text.clone().unwrap_or_default(),
+                            style: b.style.text_style(),
+                            wrap: b.wrap,
+                        }
                     };
                     self.tree.set_node_context(self.ids[i], Some(ctx))?;
                 }
@@ -691,7 +793,11 @@ impl LayoutEngine {
             self.tree.set_style(viewport_id, viewport_style)?;
         }
         let mut invalid_measurement = None;
-        self.tree.compute_layout_with_measure(
+        if use_cache {
+            self.measure_cache.begin(dom.len());
+        }
+        let measure_cache = &mut self.measure_cache;
+        let layout_result = self.tree.compute_layout_with_measure(
             viewport_id,
             t::Size {
                 width: t::AvailableSpace::Definite(width),
@@ -703,16 +809,36 @@ impl LayoutEngine {
                     _ => None,
                 });
                 let (w, h) = match context {
-                    Some(MeasureContext::Text(text, style, wrap)) if !text.is_empty() => match wrap
-                    {
-                        Some(wrap) => {
-                            let size = measurer.measure_wrapped(text, style, *wrap, limit);
-                            (size.width, size.height)
+                    Some(MeasureContext::Text {
+                        index,
+                        text,
+                        style,
+                        wrap,
+                    }) if !text.is_empty() => {
+                        let mut measure = || match wrap {
+                            Some(wrap) => {
+                                let size = measurer.measure_wrapped(text, style, *wrap, limit);
+                                (size.width, size.height)
+                            }
+                            None => measurer.measure_text(text, style, limit),
+                        };
+                        if use_cache {
+                            measure_cache.get_or_insert(*index, limit, measure)
+                        } else {
+                            measure()
                         }
-                        None => measurer.measure_text(text, style, limit),
-                    },
-                    Some(MeasureContext::Spans(spans, style)) if !spans.is_empty() => {
-                        measurer.measure_spans(spans, style, limit)
+                    }
+                    Some(MeasureContext::Spans {
+                        index,
+                        spans,
+                        style,
+                    }) if !spans.is_empty() => {
+                        let mut measure = || measurer.measure_spans(spans, style, limit);
+                        if use_cache {
+                            measure_cache.get_or_insert(*index, limit, measure)
+                        } else {
+                            measure()
+                        }
                     }
                     Some(MeasureContext::Group(id)) => {
                         let group = dom.get(*id).expect("valid measured group");
@@ -733,7 +859,9 @@ impl LayoutEngine {
                     height: known.height.unwrap_or(h),
                 }
             },
-        )?;
+        );
+        self.measure_cache.clear();
+        layout_result?;
         self.previous = input;
         if let Some(index) = invalid_measurement {
             return Err(LayoutError::InvalidStyle(index));
@@ -857,3 +985,6 @@ impl LayoutEngine {
         })
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -218,6 +218,17 @@ DOM diff. Text measurement and paint use the same font system and width.
 Coordinates use logical pixels. Only the host converts them to device
 pixels.
 
+During a single `LayoutEngine::compute`, the engine remembers the measured size
+for each text, wrapped-text, and span node and width limit (issue 683). Every
+remembered size is cleared when `compute` finishes (including on error) and only
+the backing `Vec` buffers are kept, while Taffy still keeps the sizes of
+unchanged nodes between frames as before. `MeasuredGroupLayout` nodes are left
+out because their trait contract does not guarantee that `measure` depends only
+on the children, the available width, and the measurer. Within one `compute`,
+the `TextMeasurer` must return the same answer for the same input. The cache
+uses 4 bytes per node plus 20 bytes per distinct `(node, width)` pair measured
+in that call.
+
 `ComputedDom` holds absolute bounds and ancestor clips. Scroll offsets
 shift descendants. Stable sibling sorting by `z_index` defines paint order.
 Fixed layers use viewport coordinates and escape ancestor clips and scroll.
