@@ -28,15 +28,14 @@ revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
 When an application adds symbol or emoji faces alongside a Latin primary face
 (for example a terminal adding Menlo, Apple Symbols, STIX Two Math, Zapf
 Dingbats, Apple Braille and Apple Color Emoji), fallback faces whose character
-map lacks the missing CJK characters are now skipped without shaping them, and
-single-character CJK fallbacks after a matched non-monospace face are cached up
-to 4,096 entries and cleared whenever a font is added.
+map lacks the missing CJK characters are now skipped without shaping them.
 
 - No application code changes and the shaped layout is unchanged.
 - Applies to Han unified ideographs, unvoiced Kana, and in left-to-right runs
   fullwidth forms and non-combining CJK punctuation; characters with canonical
-  or Hangul-shaper decompositions, combining marks, variation selectors and
-  ideographic space still take full fallback.
+  or Hangul-shaper decompositions, combining marks, variation selectors,
+  ideographic space, and fullwidth forms and CJK punctuation in right-to-left
+  runs still take full fallback.
 
 ## Upgrading to v0.27.0
 

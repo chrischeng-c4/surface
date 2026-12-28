@@ -118,13 +118,10 @@ the missing characters when every character in the missing clusters is a CJK
 character that HarfBuzz cannot synthesize from decomposed parts or spaces (Han
 unified ideographs, unvoiced Kana, and in left-to-right runs fullwidth forms and
 non-combining CJK punctuation; CJK compatibility ideographs, voiced Kana,
-combining marks, variation selectors, Hangul syllables and ideographic space are
-left to full fallback). For a single-character run after a matched
-non-monospace default face, `FontSystem` caches the first fallback face that
-maps it — or `None` when none does — bounded to 4,096 entries and cleared
-whenever `db_mut` is called, such as when a font is added.
-`test_hooks::take_shaped_faces` and `test_hooks::cjk_fallback_cache_len` expose
-the shaped-face counter and cache size under the `test-hooks` feature.
+combining marks, variation selectors, Hangul syllables, ideographic space, and
+fullwidth forms and CJK punctuation in right-to-left runs are left to full
+fallback). `test_hooks::take_shaped_faces` exposes the shaped-face counter
+under the `test-hooks` feature.
 
 The published rustybuzz stays in the dependency tree through
 `glyphon-upstream`, which is used for its error types only.

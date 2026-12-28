@@ -288,13 +288,8 @@ whose character map has none of those characters is skipped without shaping:
   Hangul syllables (all have canonical or Hangul-shaper decompositions that a
   face can draw from parts not in its map for the precomposed codepoint),
   ideographic space `U+3000`, combining marks, variation selectors (such as
-  IVS or `U+FE0F` after a Han character), and mirrored punctuation in
-  right-to-left runs.
-
-For a single-character run after a matched non-monospace default face,
-`FontSystem` remembers the first fallback face that maps it (or that no face
-does), up to 4,096 entries. Adding or mutating fonts through `db_mut` clears
-this cache so a newly added face takes effect at once.
+  IVS or `U+FE0F` after a Han character), and fullwidth forms and CJK
+  punctuation in right-to-left runs.
 
 ### Expanded state
 
