@@ -163,8 +163,16 @@ fn nested_containers_measure_each_node_and_width_once() {
             .compute(&dom, 1200., 800., &mut measurer)
             .unwrap();
         assert!(
-            measurer.total_calls > 0,
-            "depth {depth}: expected at least one measure call"
+            !measurer.text_calls.is_empty(),
+            "depth {depth}: expected plain text measure calls"
+        );
+        assert!(
+            !measurer.wrapped_calls.is_empty(),
+            "depth {depth}: expected wrapped text measure calls"
+        );
+        assert!(
+            !measurer.spans_calls.is_empty(),
+            "depth {depth}: expected spans measure calls"
         );
         for ((text, width), count) in &measurer.text_calls {
             assert_eq!(
