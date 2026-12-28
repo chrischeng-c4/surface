@@ -47,6 +47,7 @@ impl<K, V> BoundedCache<K, V> {
         max_entry_bytes: usize,
         oversized_max_bytes: usize,
     ) -> Self {
+        assert!(max_entries > 0, "BoundedCache requires max_entries > 0");
         Self {
             slots: Vec::new(),
             index: HashMap::new(),
@@ -220,5 +221,82 @@ impl<K, V> BoundedCache<K, V> {
         });
         self.index.insert(hash, idx);
         &mut self.slots[idx].value
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BoundedCache, CacheKey};
+
+    struct StrKey(String);
+
+    impl CacheKey<str> for StrKey {
+        fn matches(&self, query: &str) -> bool {
+            self.0 == query
+        }
+
+        fn key_bytes(&self) -> usize {
+            self.0.len()
+        }
+    }
+
+    #[test]
+    fn hash_collision_never_returns_wrong_entry_and_replaces_cleanly() {
+        let mut cache: BoundedCache<StrKey, u32> = BoundedCache::new(8, 4096, 1024, 2048);
+        cache.insert(42, StrKey("alpha".into()), 1, 16);
+        assert_eq!(cache.get_mut(42, "alpha"), Some(&mut 1));
+        assert_eq!(cache.get_mut(42, "beta"), None);
+
+        cache.insert(42, StrKey("beta".into()), 2, 16);
+        assert_eq!(cache.get_mut(42, "alpha"), None);
+        assert_eq!(cache.get_mut(42, "beta"), Some(&mut 2));
+        assert_eq!(cache.slots.len(), 1);
+        assert_eq!(cache.index.len(), 1);
+    }
+
+    #[test]
+    fn oversized_ring_isolates_huge_entries_and_caps_count_and_bytes() {
+        let mut cache: BoundedCache<StrKey, u32> = BoundedCache::new(16, 4096, 200, 600);
+        for i in 0..5 {
+            let k = format!("k{i}");
+            cache.insert(i as u64 + 1, StrKey(k), i as u32, 16);
+        }
+        assert_eq!(cache.slots.len(), 5);
+
+        // Two oversized entries within oversized_max_bytes (each ~250 B <= 600 B).
+        cache.insert(100, StrKey("big1".into()), 100, 220);
+        cache.insert(101, StrKey("big2".into()), 101, 220);
+        assert_eq!(cache.slots.len(), 5, "normal entries must not be evicted");
+        assert_eq!(cache.oversized.len(), 2);
+
+        // A third oversized entry drops the older of the two.
+        let _ = cache.get_mut(101, "big2");
+        cache.insert(102, StrKey("big3".into()), 102, 220);
+        assert_eq!(cache.oversized.len(), 2);
+        assert_eq!(cache.get_mut(100, "big1"), None);
+        assert_eq!(cache.get_mut(101, "big2"), Some(&mut 101));
+        assert_eq!(cache.get_mut(102, "big3"), Some(&mut 102));
+
+        // One single entry larger than oversized_max_bytes still fits alone.
+        cache.insert(103, StrKey("huge".into()), 103, 900);
+        assert_eq!(cache.oversized.len(), 1);
+        assert_eq!(cache.get_mut(103, "huge"), Some(&mut 103));
+        assert_eq!(cache.slots.len(), 5, "normal entries remain untouched");
+    }
+
+    #[test]
+    fn swap_remove_keeps_index_and_byte_invariants_across_evictions() {
+        let mut cache: BoundedCache<StrKey, u32> = BoundedCache::new(4, 4096, 1024, 2048);
+        for i in 0..50u64 {
+            let k = format!("key-{i}");
+            cache.insert(i, StrKey(k), i as u32, 32);
+            assert!(cache.slots.len() <= 4);
+            assert_eq!(cache.index.len(), cache.slots.len());
+            let sum: usize = cache.slots.iter().map(|s| s.bytes).sum();
+            assert_eq!(cache.bytes, sum);
+            for (idx, slot) in cache.slots.iter().enumerate() {
+                assert_eq!(cache.index.get(&slot.hash), Some(&idx));
+            }
+        }
     }
 }

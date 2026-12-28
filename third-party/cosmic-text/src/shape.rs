@@ -1791,11 +1791,12 @@ impl ShapeLine {
     }
 
     /// Measure the widest visual line and visual line count at `width_opt`
-    /// without running bidi reorder or allocating `LayoutGlyph`s.
+    /// without running bidi reorder or allocating `LayoutGlyph`s (uses
+    /// `match_mono_width = None`).
     ///
-    /// Valid when `measure_unbounded` reported `can_fast_measure == true` and
-    /// `line_height >= max_descent` (so no visual line has `line_y < 0.0` or a
-    /// custom `line_height_opt`).
+    /// Valid when `measure_unbounded` reported `can_fast_measure == true`,
+    /// `line_height >= max_descent`, and `max_ascent + max_descent` is finite
+    /// (so no visual line has `line_y < 0.0` or a custom `line_height_opt`).
     pub fn measure_wrapped_lines(
         &self,
         scratch: &mut ShapeBuffer,
@@ -1811,7 +1812,13 @@ impl ShapeLine {
             vl.clear();
             vl
         };
-        self.fit_visual_lines(font_size, width_opt, wrap, tracking.as_ref(), &mut visual_lines);
+        self.fit_visual_lines(
+            font_size,
+            width_opt,
+            wrap,
+            tracking.as_ref(),
+            &mut visual_lines,
+        );
         let mut widest = 0.0_f32;
         let mut count = 0usize;
         for vl in &visual_lines {
@@ -1884,12 +1891,7 @@ impl ShapeLine {
         let mut current_visual_line = VisualLine::default();
 
         if let Some(tracking) = tracking {
-            tracking.fit(
-                self,
-                width_opt.unwrap_or(f32::INFINITY),
-                wrap,
-                visual_lines,
-            );
+            tracking.fit(self, width_opt.unwrap_or(f32::INFINITY), wrap, visual_lines);
         } else if wrap == Wrap::None {
             for (span_index, span) in self.spans.iter().enumerate() {
                 let mut word_range_width = 0.;

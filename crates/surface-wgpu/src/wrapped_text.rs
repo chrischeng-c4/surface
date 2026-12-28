@@ -11,7 +11,7 @@ use crate::text::{
 };
 use crate::text_cache::BoundedCache;
 use crate::TextSystem;
-use glyphon::cosmic_text::{Align, AttrsList, BufferLine, LineEnding, ShapeBuffer, ShapeLine};
+use glyphon::cosmic_text::{Align, AttrsList, BufferLine, LineEnding, ShapeLine};
 use glyphon::{Attrs, Buffer, Metrics, Shaping, Weight, Wrap};
 use std::borrow::Cow;
 use std::collections::hash_map::DefaultHasher;
@@ -797,9 +797,8 @@ impl TextSystem {
         let shape = self.shape_paragraph_line(paragraph, style);
         let letter_spacing = f32::from_bits(normalize_letter_spacing_bits(style.letter_spacing));
         let mut layout = Vec::with_capacity(1);
-        let mut scratch = ShapeBuffer::default();
         shape.layout_tracked_text(
-            &mut scratch,
+            &mut self.layout_scratch,
             style.font_size,
             None,
             Wrap::WordOrGlyph,

@@ -333,9 +333,10 @@ same shaped lines that layout produced.
 - **Wrapped text.** `WrappedCache` keeps finished `TextWrap::words()` buffers
   (at most 512 entries and 256 KiB of text bytes) and a bounded cache of
   paragraph advances and `Arc<ShapeLine>`s keyed by `(text, style)` (at most
-  512 entries and 2 MiB) so measuring a wrapped text at multiple widths does
-  not reshape its paragraphs. Creating an aligned wrapped buffer shares the
-  base buffer's `Arc<ShapeLine>`s without cloning glyph arrays.
+  512 entries and 2 MiB; entries above 256 KiB go into a 2-slot oversized ring
+  capped at 1 MiB) so measuring a wrapped text at multiple widths does not
+  reshape its paragraphs. Creating an aligned wrapped buffer shares the base
+  buffer's `Arc<ShapeLine>`s without cloning glyph arrays.
 - **Bounds and eviction.** Every cache is bounded by both entry count and heap
   bytes:
   - Plain shaped lines: at most 4,096 entries and 8 MiB (entries larger than

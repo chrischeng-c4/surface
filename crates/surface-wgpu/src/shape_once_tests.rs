@@ -271,6 +271,16 @@ fn font_add_paths_clear_all_caches() {
     let wrap = TextWrap::words().max_lines(2);
 
     let verify_cleared = |system: &mut TextSystem, label: &str| {
+        assert_eq!(
+            system.shaped_cache_len(),
+            0,
+            "{label}: shaped_cache not cleared"
+        );
+        assert_eq!(
+            system.layout_cache_len(),
+            0,
+            "{label}: layout_cache not cleared"
+        );
         let _ = cosmic_text::test_hooks::take_shaped_faces();
         let _ = system.measure_text(plain, &style, Some(140.));
         assert!(
@@ -493,6 +503,75 @@ fn fixed_seed_random_equivalence_matches_fresh_shaping() {
                 snapshot_buffer(&ref_wb),
                 "step {step} wrapped runs"
             );
+        }
+    }
+}
+
+#[test]
+fn wrapped_text_increasing_line_limit_reuses_prefix_and_matches_fresh() {
+    let mut warm = TextSystem::default();
+    let text = "Paragraph one with several words\nParagraph two 繁體中文\nParagraph three end";
+    let style = TextStyle::new(14.);
+    let w1 = TextWrap::words().max_lines(1);
+    let w3 = TextWrap::words().max_lines(3);
+
+    let m1 = warm.measure_wrapped(text, &style, w1, Some(140.));
+    let m3 = warm.measure_wrapped(text, &style, w3, Some(140.));
+    let b3 = warm.wrapped_buffer(text, &style, w3, Some(140.), Some(TextAlignment::Center));
+
+    let mut cold = TextSystem::default();
+    assert_eq!(m1, cold.measure_wrapped(text, &style, w1, Some(140.)));
+    let mut cold3 = TextSystem::default();
+    assert_eq!(m3, cold3.measure_wrapped(text, &style, w3, Some(140.)));
+    assert_eq!(
+        snapshot_buffer(&b3),
+        snapshot_buffer(&cold3.wrapped_buffer(
+            text,
+            &style,
+            w3,
+            Some(140.),
+            Some(TextAlignment::Center)
+        ))
+    );
+}
+
+#[test]
+fn edge_case_widths_spacings_and_line_heights_match_fresh_shaping() {
+    let mut warm = TextSystem::default();
+    let mut reference = TextSystem::default();
+    let texts = ["", "Hello world", "繁體中文\n第二行\n", "שלום abc"];
+    let widths = [
+        None,
+        Some(f32::NAN),
+        Some(f32::INFINITY),
+        Some(f32::NEG_INFINITY),
+        Some(-10.0),
+        Some(-0.0),
+        Some(0.0),
+        Some(20.0),
+    ];
+    let spacings = [0.0, -0.0, f32::NAN, f32::INFINITY, -100.0, 2.0];
+    let line_heights = [None, Some(0.5), Some(2.0), Some(24.0)];
+
+    for &text in &texts {
+        for &letter_spacing in &spacings {
+            for &line_height in &line_heights {
+                let style = TextStyle {
+                    font_size: 16.,
+                    line_height,
+                    letter_spacing,
+                    ..TextStyle::new(16.)
+                };
+                for &width in &widths {
+                    let got = warm.measure_text(text, &style, width);
+                    let expected =
+                        measure_from_buffer(&reference.shape_buffer(text, &style, width, None));
+                    assert_eq!(
+                        got, expected,
+                        "edge case mismatch: text={text:?} spacing={letter_spacing} lh={line_height:?} width={width:?}"
+                    );
+                }
+            }
         }
     }
 }

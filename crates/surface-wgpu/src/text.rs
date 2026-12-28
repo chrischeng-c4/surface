@@ -149,7 +149,7 @@ pub struct TextSystem {
     /// Level-2 cache of laid-out styled-span `Buffer`s for painting `RichText`.
     span_layout_cache: BoundedCache<SpanLayoutKey, Arc<Buffer>>,
     /// Reusable scratch buffer for shaping and layout.
-    layout_scratch: ShapeBuffer,
+    pub(crate) layout_scratch: ShapeBuffer,
     /// Reusable layout line buffer for size-only measurements.
     layout_lines: Vec<LayoutLine>,
     /// A number that no other set of fonts has. It is part of the key of a
@@ -645,7 +645,8 @@ fn measure_unbounded_lines(
             .shape
             .measure_unbounded(font_size, None, &line.text, letter_spacing);
         no_wrap_width = no_wrap_width.max(line_no_wrap);
-        fast_measure &= line_fast && line_height >= max_descent;
+        fast_measure &=
+            line_fast && line_height >= max_descent && (max_ascent + max_descent).is_finite();
         let lh = line_height_opt.unwrap_or(line_height);
         let line_top = y;
         let glyph_height = max_ascent + max_descent;
