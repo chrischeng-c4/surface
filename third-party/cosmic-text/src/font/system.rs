@@ -9,18 +9,6 @@ use core::ops::{Deref, DerefMut};
 pub use fontdb;
 pub use rustybuzz;
 
-/// Key for the bounded single-character CJK fallback cache (Surface patch,
-/// issue 678). After a matched non-monospace default face, `FontFallbackIter`
-/// depends only on `(stretch, style, weight)` and the character's script
-/// (determined by `ch`), plus the immutable locale and database.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub(crate) struct FallbackFaceKey {
-    pub(crate) stretch: crate::Stretch,
-    pub(crate) style: crate::Style,
-    pub(crate) weight: crate::Weight,
-    pub(crate) ch: char,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct FontMatchKey {
     pub(crate) font_weight_diff: u16,
@@ -112,12 +100,6 @@ pub struct FontSystem {
     /// Cache for font matches.
     font_matches_cache: HashMap<FontMatchAttrs, Arc<Vec<FontMatchKey>>>,
 
-    /// Bounded cache mapping `(stretch, style, weight, ch)` to the first
-    /// fallback face whose character map contains `ch` (or `None` when none
-    /// does). Cleared in `db_mut` so newly added fonts take effect immediately
-    /// (Surface patch, issue 678).
-    cjk_fallback_cache: HashMap<FallbackFaceKey, Option<fontdb::ID>>,
-
     /// Cache for rustybuzz shape plans.
     shape_plan_cache: ShapePlanCache,
 
@@ -137,7 +119,6 @@ impl fmt::Debug for FontSystem {
 
 impl FontSystem {
     const FONT_MATCHES_CACHE_SIZE_LIMIT: usize = 256;
-    const CJK_FALLBACK_CACHE_SIZE_LIMIT: usize = 4096;
     /// Create a new [`FontSystem`], that allows access to any installed system fonts
     ///
     /// # Timing
@@ -186,7 +167,6 @@ impl FontSystem {
             per_script_monospace_font_ids: Default::default(),
             font_cache: Default::default(),
             font_matches_cache: Default::default(),
-            cjk_fallback_cache: Default::default(),
             font_codepoint_support_info_cache: Default::default(),
             shape_plan_cache: ShapePlanCache::default(),
             #[cfg(feature = "shape-run-cache")]
@@ -224,24 +204,7 @@ impl FontSystem {
     /// Get a mutable reference to the database.
     pub fn db_mut(&mut self) -> &mut fontdb::Database {
         self.font_matches_cache.clear();
-        self.cjk_fallback_cache.clear();
         &mut self.db
-    }
-
-    pub(crate) fn cjk_fallback_get(&self, key: FallbackFaceKey) -> Option<Option<fontdb::ID>> {
-        self.cjk_fallback_cache.get(&key).copied()
-    }
-
-    pub(crate) fn cjk_fallback_insert(&mut self, key: FallbackFaceKey, face: Option<fontdb::ID>) {
-        if self.cjk_fallback_cache.len() >= Self::CJK_FALLBACK_CACHE_SIZE_LIMIT {
-            self.cjk_fallback_cache.clear();
-        }
-        self.cjk_fallback_cache.insert(key, face);
-    }
-
-    #[cfg(feature = "test-hooks")]
-    pub(crate) fn cjk_fallback_cache_len(&self) -> usize {
-        self.cjk_fallback_cache.len()
     }
 
     /// Consume this [`FontSystem`] and return the locale and database.

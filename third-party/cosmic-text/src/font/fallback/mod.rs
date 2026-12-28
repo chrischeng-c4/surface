@@ -123,20 +123,6 @@ impl<'a> FontFallbackIter<'a> {
         self.font_system.shape_plan_cache()
     }
 
-    /// Surface patch (issue 678): whether only the matched non-monospace
-    /// default face has been yielded so far, so the remaining fallback order
-    /// depends solely on `(stretch, style, weight)` and `scripts`.
-    pub(crate) fn is_after_default_only(&self) -> bool {
-        self.monospace_fallbacks.is_empty()
-            && self.script_i == (0, 0)
-            && self.common_i == 0
-            && self.other_i == 0
-    }
-
-    pub(crate) fn font_system(&mut self) -> &mut FontSystem {
-        self.font_system
-    }
-
     fn face_contains_family(&self, id: fontdb::ID, family_name: &str) -> bool {
         if let Some(face) = self.font_system.db().face(id) {
             face.families.iter().any(|(name, _)| name == family_name)

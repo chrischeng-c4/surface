@@ -775,87 +775,17 @@ fn shape_run(
 
     // Surface patch (issue 678): when all missing clusters hold safe CJK
     // characters, avoid shaping fallback faces whose cmap has none of them.
-    // For a single missing character after a matched non-monospace default
-    // face, consult the bounded fallback cache first.
     let mut skippable = if missing.is_empty() {
         SkippableMissing::NotSkippable
     } else {
         skippable_missing_chars(line, &glyphs[glyph_start..], &missing, span_rtl)
     };
 
-    let cache_key = if attrs.family != crate::Family::Monospace && font_iter.is_after_default_only()
-    {
-        if let SkippableMissing::Single(ch) = skippable {
-            // Only cache single-character runs so contextual GSUB in a
-            // multi-character run cannot affect a bare single-character lookup.
-            let single_char_run = end_run - start_run == ch.len_utf8();
-            let expected_script = match ch.script() {
-                Script::Common | Script::Inherited | Script::Latin | Script::Unknown => None,
-                s => Some(s),
-            };
-            let scripts_match = match expected_script {
-                None => scripts.is_empty(),
-                Some(s) => scripts.as_slice() == [s],
-            };
-            if single_char_run && scripts_match {
-                Some(crate::FallbackFaceKey {
-                    stretch: attrs.stretch,
-                    style: attrs.style,
-                    weight: attrs.weight,
-                    ch,
-                })
-            } else {
-                None
-            }
-        } else {
-            None
-        }
-    } else {
-        None
-    };
-
-    if let Some(key) = cache_key {
-        if let Some(cached_id_opt) = font_iter.font_system().cjk_fallback_get(key) {
-            if let Some(cached_id) = cached_id_opt {
-                if let Some(font) = font_iter.font_system().get_font(cached_id) {
-                    let mut fb_glyphs = Vec::new();
-                    let fb_missing = shape_fallback(
-                        scratch,
-                        &mut fb_glyphs,
-                        font_iter.shape_plan_cache(),
-                        &font,
-                        line,
-                        attrs_list,
-                        start_run,
-                        end_run,
-                        span_rtl,
-                    );
-                    replace_missing(glyphs, glyph_start, fb_glyphs, &mut missing, &fb_missing);
-                    if !missing.is_empty() {
-                        skippable = skippable_missing_chars(
-                            line,
-                            &glyphs[glyph_start..],
-                            &missing,
-                            span_rtl,
-                        );
-                    }
-                }
-            } else {
-                missing.clear();
-            }
-        }
-    }
-
     //TODO: improve performance!
     while !missing.is_empty() {
         let font = match font_iter.next() {
             Some(some) => some,
-            None => {
-                if let Some(key) = cache_key {
-                    font_iter.font_system().cjk_fallback_insert(key, None);
-                }
-                break;
-            }
+            None => break,
         };
 
         let has_any = match &skippable {
@@ -886,15 +816,7 @@ fn shape_run(
 
         let had_missing = missing.len();
         replace_missing(glyphs, glyph_start, fb_glyphs, &mut missing, &fb_missing);
-        if missing.is_empty() {
-            if let Some(key) = cache_key {
-                if had_missing > 0 {
-                    font_iter
-                        .font_system()
-                        .cjk_fallback_insert(key, Some(font.id()));
-                }
-            }
-        } else if missing.len() != had_missing {
+        if !missing.is_empty() && missing.len() != had_missing {
             skippable = skippable_missing_chars(line, &glyphs[glyph_start..], &missing, span_rtl);
         }
     }
