@@ -304,63 +304,64 @@ whose character map has none of those characters is skipped without shaping:
 
 ### Shaped text cache
 
-`TextSystem` in `surface-wgpu` separates shaping from line layout so a text is
-shaped once for its style and laid out again for each width or alignment
-(issue 685). Painting, caret geometry, selection and hit testing reuse the
-same shaped lines that layout produced.
+`TextSystem` in `surface-wgpu` separates measured sizes, shaped lines, and
+laid-out buffers so a text is shaped once per style and laid out again only for
+a new width or alignment (issue 685). Painting, caret geometry, selection, and
+hit testing reuse the same shaped lines that layout produced.
 
-- **Level 1 (shaped lines).** Keyed by text (or spans, without default color
-  or links) and style (`font_size`, `line_height`, `weight`, `letter_spacing`,
-  `family`), with no width and no alignment. Each paragraph stores its
-  `Arc<ShapeLine>` with spare capacity trimmed (`ShapeLine::shrink_to_fit`),
-  its unbounded natural size and `no_wrap_width` (the largest prefix width
-  across paragraphs), and up to 8 cached `(width, (w, h))` sizes for narrow
-  probes.
-- **Unbounded width shortcut.** For plain text and styled spans, when a
-  measurement asks for a width limit at least as wide as `no_wrap_width`,
-  `TextSystem` returns the unbounded size directly without running line layout.
-  This shortcut stays inside `TextSystem`; `LayoutEngine` never assumes it for
-  other `TextMeasurer` implementations, and it is not applied to `TextWrap`
-  text whose cut width equals the requested limit.
-- **Level 2 (laid-out buffers).** Keyed by text (or spans), style, width,
-  alignment (and default color for spans). Built only when a full `Buffer` is
-  needed (`buffer`, `buffer_with_alignment`, `text_layout`, `rich_buffer`, and
-  painting) — never by `measure_text` or `measure_spans`. Each buffer lays out
-  from Level 1's shaped lines using reusable scratch without retaining shaping
-  spans or scratch memory (`BufferLine::new_laid_out`), and is returned as an
-  immutable `Arc<Buffer>` so a buffer held during a frame never mutates
-  underneath its caller.
+- **Sizes.** Plain text and styled spans each have a small size cache keyed by
+  text (or spans) and style, with no width or alignment. Each entry stores the
+  unbounded size, `no_wrap_width` (the largest prefix width across paragraphs),
+  and up to 8 narrow-width sizes. Keys share `Arc<str>` (plain) or
+  `Arc<[CachedSpan]>` (spans) with the other caches. When a width limit is at
+  least `no_wrap_width`, measurement returns the unbounded size without running
+  line layout. This shortcut stays inside `TextSystem` and does not apply to
+  `TextWrap` text.
+- **Shaped lines.** Keyed by text (or spans) and style, holding trimmed
+  `Arc<ShapeLine>` paragraphs. Needed only for a new narrow width or the first
+  paint.
+- **Laid-out buffers.** Keyed by text (or spans), style, width, alignment, and
+  (for spans) default color. Built only for painting and `text_layout`, never
+  for `measure_text` or `measure_spans`, and returned as immutable
+  `Arc<Buffer>` without shaping spans or scratch memory.
 - **Wrapped text.** `WrappedCache` keeps finished `TextWrap::words()` buffers
-  (at most 512 entries and 256 KiB of text bytes) and a bounded cache of
-  paragraph advances and `Arc<ShapeLine>`s keyed by `(text, style)` (at most
-  512 entries and 2 MiB; entries above 256 KiB go into a 2-slot oversized ring
-  capped at 1 MiB) so measuring a wrapped text at multiple widths does not
-  reshape its paragraphs. Creating an aligned wrapped buffer shares the base
-  buffer's `Arc<ShapeLine>`s without cloning glyph arrays.
-- **Bounds and eviction.** Every cache is bounded by both entry count and heap
-  bytes:
-  - Plain shaped lines: at most 4,096 entries and 8 MiB (entries larger than
-    512 KiB go into a 2-slot oversized ring capped at 2 MiB unless holding one
-    single larger entry).
-  - Plain laid-out buffers: at most 2,048 entries and 4 MiB (entries larger
-    than 256 KiB go into a 2-slot oversized ring capped at 2 MiB unless
-    holding one single larger entry).
-  - Span shaped lines: at most 1,024 entries and 2 MiB (same oversized rule
-    above 512 KiB).
-  - Span laid-out buffers: at most 1,024 entries and 2 MiB (same oversized
-    rule above 256 KiB).
-  - Lookup hashes borrowed strings and performs no allocation on a hit.
-    Eviction uses O(1) 2-random recency sampling (pick two entries, evict the
-    older `last_used`), avoiding both linear scans and full-cache LRU
-    thrashing when a window holds slightly more texts than the limit (around
-    74% hit rate at 1.1x and 24% at 1.6x the 8 MiB limit; above ~2.5x–3x, hit
-    rate drops toward single digits). Placing very long texts in the oversized
-    slot keeps one huge text from pushing out normal UI labels, and the byte
-    cap stops a growing chat from keeping all old versions.
-- **Font invalidation.** `add_font`, `add_shared_font` and `add_font_file`
-  clear every text cache and advance `font_set`, so all subsequent shaping and
-  painting uses the updated font database (`with_cjk_font` builds a fresh
-  `TextSystem` with empty caches).
+  and a bounded cache of paragraph advances and `Arc<ShapeLine>`s keyed by
+  `(text, style)`. Aligned wrapped buffers share the base buffer's
+  `Arc<ShapeLine>`s.
+- **Eviction.** Lookups hash borrowed inputs with no allocation on a hit. Each
+  main pool evicts in O(1) by 2-random recency sampling (pick two slots, drop
+  the older `last_used`), avoiding full-cache thrashing just past the limit.
+  Entries larger than the per-entry threshold go into a separate large pool
+  that evicts least recently used entries first, so long texts do not push out
+  normal UI labels.
+- **Limits.** The sum of all heap-byte limits below is **107 MiB** in the worst
+  case (plus 256 KiB of text bytes for wrapped lines). A normal window uses
+  only the main pools and stays at a few MiB. Large-pool sizes are chosen from
+  measured CJK entries: one 20,000-character Chinese text takes about 2.5 MiB
+  shaped and 1.7 MiB laid out, so eight of them (about 20 MiB shaped, 13.5 MiB
+  laid out) fit together.
+
+| Cache | Main entries | Main bytes | Large over | Large bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Plain sizes | 8,192 | 4 MiB | 256 KiB | 1 MiB |
+| Span sizes | 2,048 | 2 MiB | 256 KiB | 1 MiB |
+| Plain shaped lines | 4,096 | 8 MiB | 512 KiB | 24 MiB |
+| Plain laid-out buffers | 2,048 | 4 MiB | 256 KiB | 16 MiB |
+| Span shaped lines | 1,024 | 2 MiB | 512 KiB | 24 MiB |
+| Span laid-out buffers | 1,024 | 2 MiB | 256 KiB | 16 MiB |
+| Wrapped paragraph advances | 512 | 2 MiB | 256 KiB | 1 MiB |
+| Wrapped painted lines | 512 | 256 KiB* | — | — |
+
+- **Exceptions to the byte limits:**
+  - **One huge text:** At most one entry larger than a cache's large-pool limit
+    may stay while it is used (evicting other large-pool entries, never the
+    main pool). It is dropped once unused for 4,096 `TextSystem` lookups.
+  - **Wrapped painted lines (`*`):** This cache counts only the text bytes
+    (256 KiB), not the heap bytes of its buffers; 600 paragraphs of 3,000
+    characters keep about 25 MiB.
+- **Font invalidation.** `add_font`, `add_shared_font`, and `add_font_file`
+  clear every text cache and advance `font_set`. (`with_cjk_font` creates a
+  fresh `TextSystem` with empty caches.)
 
 ### Expanded state
 
