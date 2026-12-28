@@ -182,14 +182,15 @@ growing 5,000-character chat kept hundreds of old versions in memory.
 
 - Shaped lines (`Arc<ShapeLine>`, trimmed of spare capacity) are cached by
   `(text, style)` without width or alignment (plain: 4,096 entries / 8 MiB;
-  spans: 1,024 entries / 4 MiB), together with unbounded natural metrics and
+  spans: 1,024 entries / 2 MiB), together with unbounded natural metrics and
   up to 8 narrow-width sizes.
 - Measurements (`measure_text`, `measure_spans`) never allocate or store a
   laid-out `Buffer`; widths at least as wide as the unbounded `no_wrap_width`
-  return the unbounded size directly without running line layout.
+  return the unbounded size directly without running line layout, and narrow
+  widths run line breaking without constructing `LayoutGlyph`s.
 - Laid-out `Arc<Buffer>`s (minimal post-layout buffers without shaping spans
   or scratch) are cached only for painting and `text_layout` (plain: 2,048
-  entries / 8 MiB; spans: 1,024 entries / 4 MiB).
+  entries / 4 MiB; spans: 1,024 entries / 2 MiB).
 - Entries above the per-entry threshold (512 KiB shaped, 256 KiB laid-out) use
   a separate 2-slot oversized ring so one very long text does not evict normal
   UI texts and a growing long text drops old versions.
@@ -197,5 +198,51 @@ growing 5,000-character chat kept hundreds of old versions in memory.
   (avoiding full-cache thrashing when a window exceeds the limit), and clear
   on `add_font`, `add_shared_font` and `add_font_file`.
 
-*(Release-build before/after timing and memory measurements will be recorded
-here once the implementation is complete.)*
+### Before/after measurements (issue 685)
+
+Machine: Apple M1 Max, 10 CPU cores, macOS. Release build, 11 interleaved
+rounds (`before` = 512-entry `(text, style, width, alignment)` LRU cache,
+`after` = two-level bounded cache), load average 6.94 to 10.45.
+
+#### Layout speed (ms, min / median)
+
+| scenario | full layout (before -> after) | 1 changed text (before -> after) | nothing changed (before -> after) |
+|---|---:|---:|---:|
+| 48-question panel (773 nodes, 240 texts) | 37.71 / 38.26 -> **11.96 / 12.32** | 24.26 / 24.45 -> **3.33 / 3.52** | 0.155 / 0.167 -> 0.146 / 0.171 |
+| Flat window (760 elements) | 13.55 / 13.65 -> **6.11 / 6.44** | 0.214 / 0.225 -> **0.157 / 0.173** | 0.142 / 0.149 -> 0.128 / 0.148 |
+| Small window (20 elements) | 0.387 / 0.400 -> **0.248 / 0.263** | 0.030 / 0.031 -> **0.018 / 0.018** | 0.003 / 0.003 -> 0.003 / 0.003 |
+
+#### Long growing CJK text (5,000 chars, 625 frames, CPU layout + text buffer prepare, total ms min / median)
+
+| scenario | before (min / med, ms/frame) | after (min / med, ms/frame) |
+|---|---:|---:|
+| chat 20x250 growing | 64.0 / 65.5 (0.105) | 65.8 / 67.1 (0.107) |
+| chat 20x250 static | 29.4 / 29.9 (0.048) | 29.6 / 29.9 (0.048) |
+| one-node 5,000 growing | 901.6 / 907.6 (1.452) | 940.5 / 951.3 (1.522) |
+| one-node 5,000 static | 17.1 / 17.4 (0.028) | 17.2 / 17.5 (0.028) |
+
+*(Note: the `before` baseline above shared the same `cosmic-text` allocation
+fixes (`spans.reserve(1)`, `glyphs.reserve_exact`, exact `LayoutGlyph`
+pre-sizing); against unmodified `origin/main` before those fixes, one-node
+growing was 908.9 ms at load 5.96 while using 886 MiB of heap.)*
+
+#### Over-limit window (pass 2 over distinct 20-char texts)
+
+| window size | before (512 LRU) | after (4,096 / 8 MiB 2-random) |
+|---|---:|---:|
+| 3,600 texts (~1.12x byte limit) | 41.01 ms (25,200 / 25,200 faces, 0% hit) | **9.06 ms** (6,461 / 25,200 faces, 74% hit) |
+| 5,000 texts (~1.56x byte limit) | 56.58 ms (35,000 / 35,000 faces, 0% hit) | **38.84 ms** (26,628 / 35,000 faces, 24% hit) |
+
+#### Cache memory (live heap delta via `malloc_zone_statistics`)
+
+| scenario | before (`origin/main`) | before (with `cosmic-text` alloc fixes) | after (heap / tracked) |
+|---|---:|---:|---:|
+| 48-question panel, layout only | 15.95 MiB | 10.73 MiB | **3.75 MiB** (1.71 MiB tracked) |
+| 48-question panel, layout + paint | 14.60 MiB | 10.01 MiB | **5.20 MiB** (3.09 MiB tracked, 240 shaped + 240 laid-out) |
+| 5,000 CJK chat (20x250 growing) | 40.70 MiB | 16.31 MiB | **13.07 MiB** (12.04 MiB tracked) |
+| 5,000 CJK one-node (growing) | 886.34 MiB | 344.39 MiB | **14.86 MiB** (13.80 MiB tracked) |
+
+A typical large UI window (240–760 texts) needs about 2 to 6 MiB total and
+stays well below the 8 MiB shaped + 4 MiB laid-out limits. Above roughly
+2.5x–3x the 8 MiB byte limit (about 8,000–10,000 distinct 20-character texts
+or ~3,000 80-character sentences), 2-random hit rate drops into single digits.

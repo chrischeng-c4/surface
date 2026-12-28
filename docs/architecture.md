@@ -341,20 +341,21 @@ same shaped lines that layout produced.
   - Plain shaped lines: at most 4,096 entries and 8 MiB (entries larger than
     512 KiB go into a 2-slot oversized ring capped at 2 MiB unless holding one
     single larger entry).
-  - Plain laid-out buffers: at most 2,048 entries and 8 MiB (entries larger
+  - Plain laid-out buffers: at most 2,048 entries and 4 MiB (entries larger
     than 256 KiB go into a 2-slot oversized ring capped at 2 MiB unless
     holding one single larger entry).
-  - Span shaped lines: at most 1,024 entries and 4 MiB (same oversized rule
+  - Span shaped lines: at most 1,024 entries and 2 MiB (same oversized rule
     above 512 KiB).
-  - Span laid-out buffers: at most 1,024 entries and 4 MiB (same oversized
+  - Span laid-out buffers: at most 1,024 entries and 2 MiB (same oversized
     rule above 256 KiB).
   - Lookup hashes borrowed strings and performs no allocation on a hit.
     Eviction uses O(1) 2-random recency sampling (pick two entries, evict the
     older `last_used`), avoiding both linear scans and full-cache LRU
-    thrashing when a window holds more texts than the limit. Placing very long
-    texts in the oversized slot keeps one huge text from pushing out normal UI
-    labels, and the byte cap stops a growing chat from keeping all old
-    versions.
+    thrashing when a window holds slightly more texts than the limit (around
+    74% hit rate at 1.1x and 24% at 1.6x the 8 MiB limit; above ~2.5x–3x, hit
+    rate drops toward single digits). Placing very long texts in the oversized
+    slot keeps one huge text from pushing out normal UI labels, and the byte
+    cap stops a growing chat from keeping all old versions.
 - **Font invalidation.** `add_font`, `add_shared_font` and `add_font_file`
   clear every text cache and advance `font_set`, so all subsequent shaping and
   painting uses the updated font database (`with_cjk_font` builds a fresh
