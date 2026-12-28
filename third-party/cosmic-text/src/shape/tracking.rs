@@ -182,12 +182,13 @@ impl Tracking {
         shape: &ShapeLine,
         font_size: f32,
         match_mono_width: Option<f32>,
-    ) -> (f32, f32, f32, Option<f32>, f32) {
+    ) -> (f32, f32, f32, Option<f32>, f32, bool) {
         let mut measure = Measure::default();
         let mut has_segments = false;
         let mut no_wrap_width = 0.0_f32;
         let mut max_ascent = 0.0_f32;
         let mut max_descent = 0.0_f32;
+        let mut min_ascent = 0.0_f32;
         let mut line_height_opt: Option<f32> = None;
 
         for (span_index, words) in self.spans.iter().enumerate() {
@@ -213,7 +214,9 @@ impl Tracking {
                 }
                 for glyph in &shape.spans[span_index].words[word_index].glyphs {
                     let glyph_font_size = glyph.layout_font_size(font_size, match_mono_width);
-                    max_ascent = max_ascent.max(glyph_font_size * glyph.ascent);
+                    let ascent = glyph_font_size * glyph.ascent;
+                    max_ascent = max_ascent.max(ascent);
+                    min_ascent = min_ascent.min(ascent);
                     max_descent = max_descent.max(glyph_font_size * glyph.descent);
                     if let Some(metrics) = glyph.metrics_opt {
                         line_height_opt = Some(
@@ -225,6 +228,8 @@ impl Tracking {
             }
         }
 
+        let can_fast_measure =
+            shape.metrics_opt.is_none() && line_height_opt.is_none() && min_ascent >= 0.0;
         if !has_segments {
             return (
                 0.0,
@@ -232,6 +237,7 @@ impl Tracking {
                 0.0,
                 shape.metrics_opt.map(|m| m.line_height),
                 0.0,
+                shape.metrics_opt.is_none(),
             );
         }
         let line_w = measure.width;
@@ -240,7 +246,14 @@ impl Tracking {
         } else {
             f32::INFINITY
         };
-        (line_w, max_ascent, max_descent, line_height_opt, no_wrap)
+        (
+            line_w,
+            max_ascent,
+            max_descent,
+            line_height_opt,
+            no_wrap,
+            can_fast_measure,
+        )
     }
 
     pub(super) fn fit(

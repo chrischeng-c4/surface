@@ -177,17 +177,17 @@ const SHAPED_ENTRY_MAX_BYTES: usize = 512 << 10;
 /// Maximum entries kept in the Level-2 plain-text laid-out `Buffer` cache.
 const LAYOUT_CACHE_CAPACITY: usize = 2_048;
 /// Maximum heap bytes kept in the Level-2 plain-text laid-out `Buffer` cache.
-const LAYOUT_CACHE_MAX_BYTES: usize = 8 << 20;
+const LAYOUT_CACHE_MAX_BYTES: usize = 4 << 20;
 /// Single-entry threshold above which a laid-out buffer goes to the 2-slot oversized ring.
 const LAYOUT_ENTRY_MAX_BYTES: usize = 256 << 10;
 /// Maximum entries kept in the Level-1 rich-span shaped-lines cache.
 const SPAN_SHAPED_CACHE_CAPACITY: usize = 1_024;
 /// Maximum heap bytes kept in the Level-1 rich-span shaped-lines cache.
-const SPAN_SHAPED_CACHE_MAX_BYTES: usize = 4 << 20;
+const SPAN_SHAPED_CACHE_MAX_BYTES: usize = 2 << 20;
 /// Maximum entries kept in the Level-2 rich-span laid-out `Buffer` cache.
 const SPAN_LAYOUT_CACHE_CAPACITY: usize = 1_024;
 /// Maximum heap bytes kept in the Level-2 rich-span laid-out `Buffer` cache.
-const SPAN_LAYOUT_CACHE_MAX_BYTES: usize = 4 << 20;
+const SPAN_LAYOUT_CACHE_MAX_BYTES: usize = 2 << 20;
 /// Maximum combined bytes for the 2-slot oversized ring (one larger entry always fits).
 const OVERSIZED_MAX_BYTES: usize = 2 << 20;
 
@@ -366,15 +366,6 @@ impl<'a> PlainLayoutQuery<'a> {
         self.width_bits.hash(&mut hasher);
         self.alignment.hash(&mut hasher);
         hasher.finish()
-    }
-
-    fn to_owned(&self) -> PlainLayoutKey {
-        PlainLayoutKey {
-            text: Arc::from(self.text),
-            style: self.style.to_owned(),
-            width_bits: self.width_bits,
-            alignment: self.alignment,
-        }
     }
 }
 
@@ -556,7 +547,7 @@ impl CacheKey<SpanLayoutQuery<'_>> for SpanLayoutKey {
 
 /// One shaped paragraph stored in Level-1 caches.
 struct ShapedLine {
-    text: Box<str>,
+    text: Arc<str>,
     ending: LineEnding,
     shape: Arc<ShapeLine>,
 }
@@ -567,17 +558,26 @@ struct ShapedText {
     lines: Box<[ShapedLine]>,
     unbounded_size: (f32, f32),
     no_wrap_width: f32,
+    /// True when every paragraph can be measured at narrow widths via
+    /// `ShapeLine::measure_wrapped_lines` (Phase 1 only, no `LayoutGlyph`s).
+    fast_measure: bool,
     width_sizes: [(u32, (f32, f32)); 8],
     width_sizes_len: u8,
     width_sizes_next: u8,
 }
 
 impl ShapedText {
-    fn new(lines: Box<[ShapedLine]>, unbounded_size: (f32, f32), no_wrap_width: f32) -> Self {
+    fn new(
+        lines: Box<[ShapedLine]>,
+        unbounded_size: (f32, f32),
+        no_wrap_width: f32,
+        fast_measure: bool,
+    ) -> Self {
         Self {
             lines,
             unbounded_size,
             no_wrap_width,
+            fast_measure,
             width_sizes: [(0, (0., 0.)); 8],
             width_sizes_len: 0,
             width_sizes_next: 0,
@@ -609,7 +609,14 @@ impl ShapedText {
                 .lines
                 .iter()
                 .map(|line| {
-                    line.text.len()
+                    // Single-line plain texts share `Arc<str>` with the key;
+                    // count text bytes here only when not shared.
+                    let text_bytes = if Arc::strong_count(&line.text) == 1 {
+                        2 * size_of::<usize>() + line.text.len()
+                    } else {
+                        0
+                    };
+                    text_bytes
                         + 2 * size_of::<usize>()
                         + size_of::<ShapeLine>()
                         + line.shape.heap_bytes()
@@ -627,16 +634,18 @@ fn measure_unbounded_lines(
     font_size: f32,
     line_height: f32,
     letter_spacing: f32,
-) -> ((f32, f32), f32) {
+) -> ((f32, f32), f32, bool) {
     let mut widest = 0.0_f32;
     let mut height = 0.0_f32;
     let mut y = 0.0_f32;
     let mut no_wrap_width = 0.0_f32;
+    let mut fast_measure = true;
     for line in lines {
-        let (line_w, max_ascent, max_descent, line_height_opt, line_no_wrap) = line
+        let (line_w, max_ascent, max_descent, line_height_opt, line_no_wrap, line_fast) = line
             .shape
             .measure_unbounded(font_size, None, &line.text, letter_spacing);
         no_wrap_width = no_wrap_width.max(line_no_wrap);
+        fast_measure &= line_fast && line_height >= max_descent;
         let lh = line_height_opt.unwrap_or(line_height);
         let line_top = y;
         let glyph_height = max_ascent + max_descent;
@@ -649,11 +658,13 @@ fn measure_unbounded_lines(
         widest = widest.max(line_w);
         height = height.max(line_top + lh);
     }
-    ((widest.ceil(), height.ceil()), no_wrap_width)
+    ((widest.ceil(), height.ceil()), no_wrap_width, fast_measure)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn measure_lines_at_width(
     lines: &[ShapedLine],
+    fast_measure: bool,
     scratch: &mut ShapeBuffer,
     layout_lines: &mut Vec<LayoutLine>,
     font_size: f32,
@@ -661,6 +672,28 @@ fn measure_lines_at_width(
     letter_spacing: f32,
     width: Option<f32>,
 ) -> (f32, f32) {
+    if fast_measure {
+        let mut widest = 0.0_f32;
+        let mut y = 0.0_f32;
+        let mut height = 0.0_f32;
+        for line in lines {
+            let (line_w, count) = line.shape.measure_wrapped_lines(
+                scratch,
+                font_size,
+                width,
+                Wrap::WordOrGlyph,
+                &line.text,
+                letter_spacing,
+            );
+            widest = widest.max(line_w);
+            for _ in 0..count {
+                let line_top = y;
+                y += line_height;
+                height = height.max(line_top + line_height);
+            }
+        }
+        return (widest.ceil(), height.ceil());
+    }
     let mut widest = 0.0_f32;
     let mut height = 0.0_f32;
     let mut y = 0.0_f32;
@@ -694,6 +727,41 @@ fn measure_lines_at_width(
     (widest.ceil(), height.ceil())
 }
 
+fn measure_shaped_entry(
+    entry: &mut ShapedText,
+    scratch: &mut ShapeBuffer,
+    layout_lines: &mut Vec<LayoutLine>,
+    style: &TextStyle,
+    width: Option<f32>,
+) -> (f32, f32) {
+    let clamped_width = width.map(|w| w.max(0.01));
+    match clamped_width {
+        None => entry.unbounded_size,
+        Some(w) if w >= entry.no_wrap_width => entry.unbounded_size,
+        Some(w) => {
+            let w_bits = w.to_bits();
+            if let Some(size) = entry.lookup_width_size(w_bits) {
+                return size;
+            }
+            let line_height = usable_line_height(style);
+            let letter_spacing =
+                f32::from_bits(normalize_letter_spacing_bits(style.letter_spacing));
+            let size = measure_lines_at_width(
+                &entry.lines,
+                entry.fast_measure,
+                scratch,
+                layout_lines,
+                style.font_size,
+                line_height,
+                letter_spacing,
+                Some(w),
+            );
+            entry.record_width_size(w_bits, size);
+            size
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn build_laid_out_buffer(
     lines: &[ShapedLine],
@@ -708,7 +776,7 @@ fn build_laid_out_buffer(
     let align = alignment.map(to_cosmic_align);
     let mut buffer_lines = Vec::with_capacity(lines.len());
     for line in lines {
-        let mut layout = Vec::with_capacity(1);
+        let mut layout = Vec::new();
         line.shape.layout_tracked_text(
             scratch,
             font_size,
@@ -1276,71 +1344,86 @@ impl TextSystem {
 
         let shaped_query = PlainTextQuery::new(text, style);
         let shaped_hash = shaped_query.hash_u64();
-        let buffer = if let Some(entry) = self.shaped_cache.get_mut(shaped_hash, &shaped_query) {
-            #[cfg(all(test, feature = "bundled-fonts"))]
-            {
-                self.shaped_cache_hits += 1;
-            }
-            build_laid_out_buffer(
-                &entry.lines,
-                &mut self.layout_scratch,
-                style.font_size,
-                line_height,
-                letter_spacing,
-                clamped_width,
-                alignment,
-                None,
-            )
-        } else {
-            #[cfg(all(test, feature = "bundled-fonts"))]
-            {
-                self.shaped_cache_misses += 1;
-            }
-            let shaped = self.shape_plain_text(text, style);
-            let value_bytes = shaped.heap_bytes();
-            let entry =
-                self.shaped_cache
-                    .insert(shaped_hash, shaped_query.to_owned(), shaped, value_bytes);
-            build_laid_out_buffer(
-                &entry.lines,
-                &mut self.layout_scratch,
-                style.font_size,
-                line_height,
-                letter_spacing,
-                clamped_width,
-                alignment,
-                None,
-            )
-        };
+        let (buffer, shared_text) =
+            if let Some(entry) = self.shaped_cache.get_mut(shaped_hash, &shaped_query) {
+                #[cfg(all(test, feature = "bundled-fonts"))]
+                {
+                    self.shaped_cache_hits += 1;
+                }
+                let shared = (entry.lines.len() == 1 && entry.lines[0].text.as_ref() == text)
+                    .then(|| Arc::clone(&entry.lines[0].text));
+                (
+                    build_laid_out_buffer(
+                        &entry.lines,
+                        &mut self.layout_scratch,
+                        style.font_size,
+                        line_height,
+                        letter_spacing,
+                        clamped_width,
+                        alignment,
+                        None,
+                    ),
+                    shared,
+                )
+            } else {
+                #[cfg(all(test, feature = "bundled-fonts"))]
+                {
+                    self.shaped_cache_misses += 1;
+                }
+                let key = shaped_query.to_owned();
+                let shared = Arc::clone(&key.text);
+                let shaped = self.shape_plain_text(&shared, style);
+                let value_bytes = shaped.heap_bytes();
+                let entry = self
+                    .shaped_cache
+                    .insert(shaped_hash, key, shaped, value_bytes);
+                (
+                    build_laid_out_buffer(
+                        &entry.lines,
+                        &mut self.layout_scratch,
+                        style.font_size,
+                        line_height,
+                        letter_spacing,
+                        clamped_width,
+                        alignment,
+                        None,
+                    ),
+                    Some(shared),
+                )
+            };
         let buffer = Arc::new(buffer);
         let bytes = buffer_heap_bytes(&buffer);
-        self.layout_cache.insert(
-            layout_hash,
-            layout_query.to_owned(),
-            Arc::clone(&buffer),
-            bytes,
-        );
+        let layout_key = PlainLayoutKey {
+            text: shared_text.unwrap_or_else(|| Arc::from(text)),
+            style: layout_query.style.to_owned(),
+            width_bits: layout_query.width_bits,
+            alignment: layout_query.alignment,
+        };
+        self.layout_cache
+            .insert(layout_hash, layout_key, Arc::clone(&buffer), bytes);
         buffer
     }
 
-    fn shape_plain_text(&mut self, text: &str, style: &TextStyle) -> ShapedText {
+    fn shape_plain_text(&mut self, text: &Arc<str>, style: &TextStyle) -> ShapedText {
+        let text_str = text.as_ref();
         let (family, weight) = self.resolve(&style.family, style.weight);
         let attrs = Attrs::new()
             .family(family)
             .weight(Weight(weight))
             .with_letter_spacing(style.letter_spacing);
         let attrs_list = AttrsList::new(attrs);
-        let mut raw_lines: Vec<(&str, LineEnding)> = LineIter::new(text)
-            .map(|(range, ending)| (&text[range], ending))
+        let mut raw_lines: Vec<(&str, LineEnding)> = LineIter::new(text_str)
+            .map(|(range, ending)| (&text_str[range], ending))
             .collect();
         if raw_lines.is_empty() {
             raw_lines.push(("", LineEnding::default()));
         }
         // cosmic-text keeps the terminator on the previous line and omits
         // the final empty row. Give measure, paint and caret geometry that row.
-        if text.ends_with(['\n', '\r']) {
+        if text_str.ends_with(['\n', '\r']) {
             raw_lines.push(("", LineEnding::None));
         }
+        let single_full = raw_lines.len() == 1 && raw_lines[0].0.len() == text_str.len();
         let mut lines = Vec::with_capacity(raw_lines.len());
         for (line_text, ending) in raw_lines {
             let mut shape = ShapeLine::new_in_buffer(
@@ -1352,8 +1435,13 @@ impl TextSystem {
                 8,
             );
             shape.shrink_to_fit();
+            let owned_text = if single_full {
+                Arc::clone(text)
+            } else {
+                Arc::from(line_text)
+            };
             lines.push(ShapedLine {
-                text: Box::from(line_text),
+                text: owned_text,
                 ending,
                 shape: Arc::new(shape),
             });
@@ -1364,9 +1452,14 @@ impl TextSystem {
         }
         let letter_spacing = f32::from_bits(normalize_letter_spacing_bits(style.letter_spacing));
         let line_height = usable_line_height(style);
-        let (unbounded_size, no_wrap_width) =
+        let (unbounded_size, no_wrap_width, fast_measure) =
             measure_unbounded_lines(&lines, style.font_size, line_height, letter_spacing);
-        ShapedText::new(lines.into_boxed_slice(), unbounded_size, no_wrap_width)
+        ShapedText::new(
+            lines.into_boxed_slice(),
+            unbounded_size,
+            no_wrap_width,
+            fast_measure,
+        )
     }
 
     /// Shape one single paragraph without caching in `shaped_cache` (used by
@@ -1619,7 +1712,7 @@ impl TextSystem {
                 inner.shrink_to_fit();
             }
             let ending = bl.ending();
-            let text = bl.into_text().into_boxed_str();
+            let text = Arc::from(bl.into_text());
             lines.push(ShapedLine {
                 text,
                 ending,
@@ -1627,9 +1720,14 @@ impl TextSystem {
             });
         }
         let letter_spacing = f32::from_bits(normalize_letter_spacing_bits(style.letter_spacing));
-        let (unbounded_size, no_wrap_width) =
+        let (unbounded_size, no_wrap_width, fast_measure) =
             measure_unbounded_lines(&lines, style.font_size, line_height, letter_spacing);
-        ShapedText::new(lines.into_boxed_slice(), unbounded_size, no_wrap_width)
+        ShapedText::new(
+            lines.into_boxed_slice(),
+            unbounded_size,
+            no_wrap_width,
+            fast_measure,
+        )
     }
 }
 impl TextSystem {
@@ -1790,49 +1888,35 @@ impl TextMeasurer for TextSystem {
         }
         let query = PlainTextQuery::new(text, style);
         let hash = query.hash_u64();
-        let entry = if self.shaped_cache.get_mut(hash, &query).is_some() {
+        if let Some(entry) = self.shaped_cache.get_mut(hash, &query) {
             #[cfg(all(test, feature = "bundled-fonts"))]
             {
                 self.shaped_cache_hits += 1;
             }
-            self.shaped_cache
-                .get_mut(hash, &query)
-                .expect("just hit shaped_cache")
-        } else {
-            #[cfg(all(test, feature = "bundled-fonts"))]
-            {
-                self.shaped_cache_misses += 1;
-            }
-            let shaped = self.shape_plain_text(text, style);
-            let value_bytes = shaped.heap_bytes();
-            self.shaped_cache
-                .insert(hash, query.to_owned(), shaped, value_bytes)
-        };
-        let clamped_width = width.map(|w| w.max(0.01));
-        match clamped_width {
-            None => entry.unbounded_size,
-            Some(w) if w >= entry.no_wrap_width => entry.unbounded_size,
-            Some(w) => {
-                let w_bits = w.to_bits();
-                if let Some(size) = entry.lookup_width_size(w_bits) {
-                    return size;
-                }
-                let line_height = usable_line_height(style);
-                let letter_spacing =
-                    f32::from_bits(normalize_letter_spacing_bits(style.letter_spacing));
-                let size = measure_lines_at_width(
-                    &entry.lines,
-                    &mut self.layout_scratch,
-                    &mut self.layout_lines,
-                    style.font_size,
-                    line_height,
-                    letter_spacing,
-                    Some(w),
-                );
-                entry.record_width_size(w_bits, size);
-                size
-            }
+            return measure_shaped_entry(
+                entry,
+                &mut self.layout_scratch,
+                &mut self.layout_lines,
+                style,
+                width,
+            );
         }
+        #[cfg(all(test, feature = "bundled-fonts"))]
+        {
+            self.shaped_cache_misses += 1;
+        }
+        let key = query.to_owned();
+        let shared = Arc::clone(&key.text);
+        let shaped = self.shape_plain_text(&shared, style);
+        let value_bytes = shaped.heap_bytes();
+        let entry = self.shaped_cache.insert(hash, key, shaped, value_bytes);
+        measure_shaped_entry(
+            entry,
+            &mut self.layout_scratch,
+            &mut self.layout_lines,
+            style,
+            width,
+        )
     }
     fn measure_wrapped(
         &mut self,
@@ -1860,41 +1944,27 @@ impl TextMeasurer for TextSystem {
         }
         let query = SpanShapeQuery::new(spans, style);
         let hash = query.hash_u64();
-        let entry = if self.span_shaped_cache.get_mut(hash, &query).is_some() {
-            self.span_shaped_cache
-                .get_mut(hash, &query)
-                .expect("just hit span_shaped_cache")
-        } else {
-            let shaped = self.shape_span_text(spans, style);
-            let value_bytes = shaped.heap_bytes();
-            self.span_shaped_cache
-                .insert(hash, query.to_owned(), shaped, value_bytes)
-        };
-        let clamped_width = width.map(|w| w.max(0.01));
-        match clamped_width {
-            None => entry.unbounded_size,
-            Some(w) if w >= entry.no_wrap_width => entry.unbounded_size,
-            Some(w) => {
-                let w_bits = w.to_bits();
-                if let Some(size) = entry.lookup_width_size(w_bits) {
-                    return size;
-                }
-                let line_height = usable_line_height(style);
-                let letter_spacing =
-                    f32::from_bits(normalize_letter_spacing_bits(style.letter_spacing));
-                let size = measure_lines_at_width(
-                    &entry.lines,
-                    &mut self.layout_scratch,
-                    &mut self.layout_lines,
-                    style.font_size,
-                    line_height,
-                    letter_spacing,
-                    Some(w),
-                );
-                entry.record_width_size(w_bits, size);
-                size
-            }
+        if let Some(entry) = self.span_shaped_cache.get_mut(hash, &query) {
+            return measure_shaped_entry(
+                entry,
+                &mut self.layout_scratch,
+                &mut self.layout_lines,
+                style,
+                width,
+            );
         }
+        let shaped = self.shape_span_text(spans, style);
+        let value_bytes = shaped.heap_bytes();
+        let entry = self
+            .span_shaped_cache
+            .insert(hash, query.to_owned(), shaped, value_bytes);
+        measure_shaped_entry(
+            entry,
+            &mut self.layout_scratch,
+            &mut self.layout_lines,
+            style,
+            width,
+        )
     }
     fn text_layout(&mut self, text: &str, size: f32, width: Option<f32>) -> TextLayout {
         self.text_layout_styled(text, &TextStyle::new(size), width)
