@@ -321,19 +321,32 @@ hit testing reuse the same shaped lines that layout produced.
   `Arc<ShapeLine>` paragraphs. Needed only for a new narrow width or the first
   paint.
 - **Laid-out buffers.** Keyed by text (or spans), style, width, alignment, and
-  (for spans) default color. Built only for painting and `text_layout`, never
-  for `measure_text` or `measure_spans`, and returned as immutable
-  `Arc<Buffer>` without shaping spans or scratch memory.
+  (for spans) default color, returned as immutable `Arc<Buffer>` without
+  shaping spans or scratch memory. A cold `measure_text` miss also populates
+  the plain laid-out buffer for its measured width with `alignment = None`, so
+  an immediate first paint after layout or an edit hits `layout_cache`. Warm
+  width probes never build a laid-out buffer, keeping resize and drag fast.
+  `measure_spans` still does not build a `Buffer` because it has no default
+  color.
 - **Wrapped text.** `WrappedCache` keeps finished `TextWrap::words()` buffers
   and a bounded cache of paragraph advances and `Arc<ShapeLine>`s keyed by
   `(text, style)`. Aligned wrapped buffers share the base buffer's
   `Arc<ShapeLine>`s.
-- **Eviction.** Lookups hash borrowed inputs with no allocation on a hit. Each
-  main pool evicts in O(1) by 2-random recency sampling (pick two slots, drop
-  the older `last_used`), avoiding full-cache thrashing just past the limit.
-  Entries larger than the per-entry threshold go into a separate large pool
-  that evicts least recently used entries first, so long texts do not push out
-  normal UI labels.
+- **Eviction.** Lookups hash borrowed inputs with a fast non-cryptographic
+  64-bit hash (with full key comparison on match so collisions never return a
+  wrong entry) and check the main hash table before the disjoint large pool,
+  with no allocation on a hit. Each main pool evicts in O(1) by 2-random
+  recency sampling (pick two slots, drop the older `last_used`), avoiding
+  full-cache thrashing just past the limit. Entries larger than the per-entry
+  threshold go into a separate byte-budgeted large pool so long texts do not
+  push out normal UI labels. When the large pool overflows, it keeps the most
+  recently used entry (so a text painted right after measurement stays cached)
+  and evicts the next-most-recently-used entry instead of strict LRU. Pure LRU
+  suffers a 100% miss cliff on any cyclic working set slightly larger than
+  the pool budget (for example 10 texts of 20,000 Chinese characters where 9
+  fit); keeping the newest entry and evicting the second newest limits misses
+  to roughly the excess over capacity instead of reshaping every segment on
+  every frame.
 - **Limits.** The sum of all heap-byte limits below is **107 MiB** in the worst
   case (plus 256 KiB of text bytes for wrapped lines). A normal window uses
   only the main pools and stays at a few MiB. Large-pool sizes are chosen from
