@@ -336,19 +336,22 @@ hit testing reuse the same shaped lines that layout produced.
   `Arc<ShapeLine>`s.
 - **Eviction.** Lookups hash borrowed inputs with a fast non-cryptographic
   64-bit word-wise hash (deriving `layout_hash` from `shaped_hash` so text is
-  hashed once, with full key comparison on match so collisions never return a
-  wrong entry) and check the main hash table before the disjoint large pool,
-  with no allocation on a hit. Each main pool evicts in O(1) by 2-random
-  recency sampling (pick two slots, drop the older `last_used`), avoiding
-  full-cache thrashing just past the limit. Entries larger than the per-entry
-  threshold go into a separate byte-budgeted large pool so long texts do not
-  push out normal UI labels. Each large pool tracks its own per-pool access
-  counter (`oversized_tick`, unaffected by small main-pool lookups) and uses
-  aging-MRU eviction on overflow: if the oldest entry has not been used for
-  more than `2 * pool_len` large-pool accesses (stale from a previous working
-  set), it is evicted oldest-first (LRU) so a new working set that fits in the
-  pool converges to full hits. Otherwise (all entries are actively cycling),
-  the single most recently used entry is protected and the second newest is
+  hashed once, and reusing `PlainStyleRef` inside `buffer_with_alignment`),
+  index the main `HashMap<u64, usize>` directly by that 64-bit hash without
+  re-hashing it through SipHash (still verifying full key equality via
+  `CacheKey::matches` on every hit so collisions never return a wrong entry),
+  and check the main hash table before the disjoint large pool, with no
+  allocation on a hit. Each main pool evicts in O(1) by 2-random recency
+  sampling (pick two slots, drop the older `last_used`), avoiding full-cache
+  thrashing just past the limit. Entries larger than the per-entry threshold
+  go into a separate byte-budgeted large pool so long texts do not push out
+  normal UI labels. Each large pool tracks its own per-pool access counter
+  (`oversized_tick`, unaffected by small main-pool lookups) and uses aging-MRU
+  eviction on overflow: if the oldest entry has not been used for more than
+  `2 * pool_len` large-pool accesses (stale from a previous working set), it
+  is evicted oldest-first (LRU) so a new working set that fits in the pool
+  converges to full hits. Otherwise (all entries are actively cycling), the
+  single most recently used entry is protected and the second newest is
   evicted to avoid the 100%-miss cliff of strict LRU on cyclic scans.
 - **Limits.** The sum of all heap-byte limits below is **107 MiB** in the worst
   case (plus 256 KiB of text bytes for wrapped lines). A normal window uses
