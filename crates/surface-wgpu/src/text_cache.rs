@@ -1,15 +1,18 @@
 //! Bounded O(1) cache with dual entry/byte limits, 2-random recency eviction,
-//! and a byte-budgeted scan-resistant large-entry pool.
+//! and a byte-budgeted aging-MRU large-entry pool.
 //!
 //! Lookup hashes a borrowed query without allocating and checks the main hash
 //! table before the disjoint large pool. The main pool picks two random slots
 //! and drops the older `last_used`, which stays O(1) and avoids full-cache LRU
 //! thrashing when a window holds more texts than the limit. Entries larger than
 //! `max_entry_bytes` live in a separate byte-budgeted large pool so long texts
-//! cannot push out normal UI labels. On large-pool overflow, the single most
-//! recently used entry is protected and the next-most-recently-used entry is
-//! evicted to avoid a 100%-miss cliff on cyclic scans. At most one entry larger
-//! than `oversized_max_bytes` may remain while active and is dropped after
+//! cannot push out normal UI labels. The large pool tracks its own per-pool
+//! `oversized_tick` (unaffected by main-pool traffic): stale entries idle for
+//! more than `2 * pool_len` large-pool accesses are evicted oldest-first (LRU)
+//! so working-set shifts converge to full hits, while active cyclic scans
+//! protect the most recently used entry and evict the second newest to avoid
+//! strict-LRU 100%-miss cliffs. At most one entry larger than
+//! `oversized_max_bytes` may remain while active and is dropped after
 //! `max_idle_lookups` without use.
 
 use std::collections::HashMap;
@@ -36,6 +39,8 @@ pub(crate) struct BoundedCache<K, V> {
     index: HashMap<u64, usize>,
     bytes: usize,
     oversized: Vec<Slot<K, V>>,
+    oversized_used: Vec<u64>,
+    oversized_tick: u64,
     oversized_bytes: usize,
     rng: u64,
     max_entries: usize,
@@ -57,6 +62,8 @@ impl<K, V> BoundedCache<K, V> {
             index: HashMap::new(),
             bytes: 0,
             oversized: Vec::new(),
+            oversized_used: Vec::new(),
+            oversized_tick: 0,
             oversized_bytes: 0,
             rng: 0x9E37_79B9_7F4A_7C15,
             max_entries,
@@ -71,6 +78,8 @@ impl<K, V> BoundedCache<K, V> {
         self.index.clear();
         self.bytes = 0;
         self.oversized.clear();
+        self.oversized_used.clear();
+        self.oversized_tick = 0;
         self.oversized_bytes = 0;
     }
 
@@ -98,6 +107,7 @@ impl<K, V> BoundedCache<K, V> {
             .all(|slot| now.wrapping_sub(slot.last_used) >= max_idle_lookups);
         if idle {
             self.oversized.clear();
+            self.oversized_used.clear();
             self.oversized_bytes = 0;
             return true;
         }
@@ -144,6 +154,8 @@ impl<K, V> BoundedCache<K, V> {
                 .iter()
                 .position(|slot| slot.hash == hash && slot.key.matches(query))
             {
+                self.oversized_tick = self.oversized_tick.wrapping_add(1);
+                self.oversized_used[pos] = self.oversized_tick;
                 let slot = &mut self.oversized[pos];
                 slot.last_used = now;
                 return Some((&slot.key, &mut slot.value));
@@ -172,6 +184,7 @@ impl<K, V> BoundedCache<K, V> {
     fn remove_oversized_by_hash(&mut self, hash: u64) {
         if let Some(pos) = self.oversized.iter().position(|slot| slot.hash == hash) {
             let removed = self.oversized.swap_remove(pos);
+            self.oversized_used.swap_remove(pos);
             self.oversized_bytes -= removed.bytes;
         }
     }
@@ -216,34 +229,52 @@ impl<K, V> BoundedCache<K, V> {
         self.remove_oversized_by_hash(hash);
 
         if entry_bytes > self.max_entry_bytes {
+            self.oversized_tick = self.oversized_tick.wrapping_add(1);
+            let otick = self.oversized_tick;
             while !self.oversized.is_empty()
                 && self.oversized_bytes + entry_bytes > self.oversized_max_bytes
             {
-                // Protect the single most recently used entry (so an immediate
-                // paint after measurement hits) and evict the second newest to
-                // prevent strict-LRU 100%-miss cliffs on cyclic scans.
-                let victim = if self.oversized.len() == 1 {
+                // Aging-MRU: if the oldest entry is stale (idle for more than
+                // 2 * pool_len large-pool accesses), evict it (LRU) so a new
+                // working set converges to hits. Otherwise (active cyclic scan),
+                // protect the most recently used entry and evict the second
+                // newest to avoid strict-LRU 100%-miss cliffs.
+                let n = self.oversized.len();
+                let victim = if n == 1 {
                     0
                 } else {
-                    let newest = self
-                        .oversized
+                    let oldest = self
+                        .oversized_used
                         .iter()
                         .enumerate()
-                        .max_by_key(|(i, slot)| (slot.last_used, *i))
+                        .min_by_key(|(i, used)| (**used, *i))
                         .map(|(i, _)| i)
-                        .expect("oversized has at least 2 entries");
-                    self.oversized
-                        .iter()
-                        .enumerate()
-                        .filter(|(i, _)| *i != newest)
-                        .max_by_key(|(i, slot)| (slot.last_used, *i))
-                        .map(|(i, _)| i)
-                        .expect("oversized has a second entry")
+                        .expect("oversized is non-empty");
+                    if otick.wrapping_sub(self.oversized_used[oldest]) > (2 * n) as u64 {
+                        oldest
+                    } else {
+                        let newest = self
+                            .oversized_used
+                            .iter()
+                            .enumerate()
+                            .max_by_key(|(i, used)| (**used, *i))
+                            .map(|(i, _)| i)
+                            .expect("oversized has at least 2 entries");
+                        self.oversized_used
+                            .iter()
+                            .enumerate()
+                            .filter(|(i, _)| *i != newest)
+                            .max_by_key(|(i, used)| (**used, *i))
+                            .map(|(i, _)| i)
+                            .expect("oversized has a second entry")
+                    }
                 };
                 let removed = self.oversized.swap_remove(victim);
+                self.oversized_used.swap_remove(victim);
                 self.oversized_bytes -= removed.bytes;
             }
             self.oversized_bytes += entry_bytes;
+            self.oversized_used.push(otick);
             self.oversized.push(Slot {
                 hash,
                 key,
