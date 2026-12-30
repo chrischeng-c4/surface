@@ -1,13 +1,16 @@
 //! Bounded O(1) cache with dual entry/byte limits, 2-random recency eviction,
-//! and a byte-budgeted LRU large-entry pool.
+//! and a byte-budgeted scan-resistant large-entry pool.
 //!
-//! Lookup hashes a borrowed query without allocating. The main pool picks two
-//! random slots and drops the older `last_used`, which stays O(1) and avoids
-//! full-cache LRU thrashing when a window holds more texts than the limit.
-//! Entries larger than `max_entry_bytes` live in a separate byte-budgeted LRU
-//! pool so long texts cannot push out normal UI labels. At most one entry
-//! larger than `oversized_max_bytes` may remain while active and is dropped
-//! after `max_idle_lookups` without use.
+//! Lookup hashes a borrowed query without allocating and checks the main hash
+//! table before the disjoint large pool. The main pool picks two random slots
+//! and drops the older `last_used`, which stays O(1) and avoids full-cache LRU
+//! thrashing when a window holds more texts than the limit. Entries larger than
+//! `max_entry_bytes` live in a separate byte-budgeted large pool so long texts
+//! cannot push out normal UI labels. On large-pool overflow, the single most
+//! recently used entry is protected and the next-most-recently-used entry is
+//! evicted to avoid a 100%-miss cliff on cyclic scans. At most one entry larger
+//! than `oversized_max_bytes` may remain while active and is dropped after
+//! `max_idle_lookups` without use.
 
 use std::collections::HashMap;
 use std::mem::size_of;
@@ -128,6 +131,13 @@ impl<K, V> BoundedCache<K, V> {
     where
         K: CacheKey<Q>,
     {
+        if let Some(&idx) = self.index.get(&hash) {
+            if self.slots[idx].key.matches(query) {
+                let slot = &mut self.slots[idx];
+                slot.last_used = now;
+                return Some((&slot.key, &mut slot.value));
+            }
+        }
         if !self.oversized.is_empty() {
             if let Some(pos) = self
                 .oversized
@@ -139,13 +149,7 @@ impl<K, V> BoundedCache<K, V> {
                 return Some((&slot.key, &mut slot.value));
             }
         }
-        let &idx = self.index.get(&hash)?;
-        if !self.slots[idx].key.matches(query) {
-            return None;
-        }
-        let slot = &mut self.slots[idx];
-        slot.last_used = now;
-        Some((&slot.key, &mut slot.value))
+        None
     }
 
     pub(crate) fn get_mut<Q: ?Sized>(&mut self, hash: u64, query: &Q, now: u64) -> Option<&mut V>
@@ -215,14 +219,28 @@ impl<K, V> BoundedCache<K, V> {
             while !self.oversized.is_empty()
                 && self.oversized_bytes + entry_bytes > self.oversized_max_bytes
             {
-                let oldest = self
-                    .oversized
-                    .iter()
-                    .enumerate()
-                    .min_by_key(|(_, slot)| slot.last_used)
-                    .map(|(i, _)| i)
-                    .expect("oversized is non-empty");
-                let removed = self.oversized.swap_remove(oldest);
+                // Protect the single most recently used entry (so an immediate
+                // paint after measurement hits) and evict the second newest to
+                // prevent strict-LRU 100%-miss cliffs on cyclic scans.
+                let victim = if self.oversized.len() == 1 {
+                    0
+                } else {
+                    let newest = self
+                        .oversized
+                        .iter()
+                        .enumerate()
+                        .max_by_key(|(i, slot)| (slot.last_used, *i))
+                        .map(|(i, _)| i)
+                        .expect("oversized has at least 2 entries");
+                    self.oversized
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, _)| *i != newest)
+                        .max_by_key(|(i, slot)| (slot.last_used, *i))
+                        .map(|(i, _)| i)
+                        .expect("oversized has a second entry")
+                };
+                let removed = self.oversized.swap_remove(victim);
                 self.oversized_bytes -= removed.bytes;
             }
             self.oversized_bytes += entry_bytes;
@@ -303,11 +321,12 @@ mod tests {
         assert_eq!(cache.slots.len(), 5, "normal entries must not be evicted");
         assert_eq!(cache.oversized.len(), 4);
 
-        // Touch big1 so big2 becomes the least recently used; a fifth entry drops big2.
+        // Touch big1 so it is the most recently used; inserting big5 protects
+        // big1 and evicts big4 (the next-most-recently-used entry).
         let _ = cache.get_mut(100, "big1", 14);
         cache.insert(104, StrKey("big5".into()), 104, 210, 15);
         assert_eq!(cache.oversized.len(), 4);
-        assert_eq!(cache.get_mut(101, "big2", 16), None);
+        assert_eq!(cache.get_mut(103, "big4", 16), None);
         assert_eq!(cache.get_mut(100, "big1", 17), Some(&mut 100));
         assert_eq!(cache.get_mut(104, "big5", 18), Some(&mut 104));
         assert!(!cache.has_over_budget());

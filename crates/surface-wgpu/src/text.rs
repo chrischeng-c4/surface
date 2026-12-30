@@ -8,7 +8,79 @@ use glyphon::{
     fontdb::{Stretch, Style},
 };
 use glyphon::{Attrs, Buffer, Family, FontSystem, Metrics, Shaping, Weight, Wrap};
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::hash::{Hash, Hasher};
+
+/// Fast non-cryptographic 64-bit word-wise hasher for internal cache lookups.
+/// Every cache hit still verifies full key equality via `CacheKey::matches`.
+struct FastHasher(u64);
+
+impl FastHasher {
+    const K: u64 = 0x517c_c1b7_2722_0a95;
+
+    #[inline]
+    fn new() -> Self {
+        Self(0)
+    }
+
+    #[inline]
+    fn add(&mut self, word: u64) {
+        self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(Self::K);
+    }
+}
+
+impl Hasher for FastHasher {
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    #[inline]
+    fn write(&mut self, mut bytes: &[u8]) {
+        while bytes.len() >= 8 {
+            let chunk = u64::from_ne_bytes(bytes[..8].try_into().expect("8 bytes"));
+            self.add(chunk);
+            bytes = &bytes[8..];
+        }
+        if bytes.len() >= 4 {
+            let chunk = u32::from_ne_bytes(bytes[..4].try_into().expect("4 bytes"));
+            self.add(u64::from(chunk));
+            bytes = &bytes[4..];
+        }
+        if bytes.len() >= 2 {
+            let chunk = u16::from_ne_bytes(bytes[..2].try_into().expect("2 bytes"));
+            self.add(u64::from(chunk));
+            bytes = &bytes[2..];
+        }
+        if let Some(&b) = bytes.first() {
+            self.add(u64::from(b));
+        }
+    }
+
+    #[inline]
+    fn write_u8(&mut self, i: u8) {
+        self.add(u64::from(i));
+    }
+
+    #[inline]
+    fn write_u16(&mut self, i: u16) {
+        self.add(u64::from(i));
+    }
+
+    #[inline]
+    fn write_u32(&mut self, i: u32) {
+        self.add(u64::from(i));
+    }
+
+    #[inline]
+    fn write_u64(&mut self, i: u64) {
+        self.add(i);
+    }
+
+    #[inline]
+    fn write_usize(&mut self, i: usize) {
+        self.add(i as u64);
+    }
+}
 use std::mem::size_of;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -331,7 +403,7 @@ impl<'a> PlainTextQuery<'a> {
     }
 
     pub(crate) fn hash_u64(&self) -> u64 {
-        let mut hasher = DefaultHasher::new();
+        let mut hasher = FastHasher::new();
         self.text.hash(&mut hasher);
         self.style.hash_into(&mut hasher);
         hasher.finish()
@@ -393,7 +465,7 @@ impl<'a> PlainLayoutQuery<'a> {
     }
 
     fn hash_u64(&self) -> u64 {
-        let mut hasher = DefaultHasher::new();
+        let mut hasher = FastHasher::new();
         self.text.hash(&mut hasher);
         self.style.hash_into(&mut hasher);
         self.width_bits.hash(&mut hasher);
@@ -478,7 +550,7 @@ impl<'a> SpanShapeQuery<'a> {
     }
 
     fn hash_u64(&self) -> u64 {
-        let mut hasher = DefaultHasher::new();
+        let mut hasher = FastHasher::new();
         hash_spans(self.spans, &mut hasher);
         self.style.hash_into(&mut hasher);
         hasher.finish()
@@ -545,7 +617,7 @@ impl<'a> SpanLayoutQuery<'a> {
     }
 
     fn hash_u64(&self) -> u64 {
-        let mut hasher = DefaultHasher::new();
+        let mut hasher = FastHasher::new();
         hash_spans(self.spans, &mut hasher);
         self.style.hash_into(&mut hasher);
         hash_color(self.default_color, &mut hasher);
@@ -2161,6 +2233,16 @@ impl TextMeasurer for TextSystem {
         let (shaped, size) = self.shape_plain_text(&shared, style, clamped_width);
         let unbounded = shaped.unbounded_size;
         let no_wrap_width = shaped.no_wrap_width;
+        let built = Arc::new(build_laid_out_buffer(
+            &shaped.lines,
+            &mut self.layout_scratch,
+            style.font_size,
+            line_height,
+            letter_spacing,
+            clamped_width,
+            None,
+            None,
+        ));
         let value_bytes = shaped.heap_bytes();
         self.shaped_cache.insert(
             hash,
@@ -2170,6 +2252,19 @@ impl TextMeasurer for TextSystem {
             now,
         );
         self.has_huge_entry |= self.shaped_cache.has_over_budget();
+
+        let layout_query = PlainLayoutQuery::new(text, style, width, None);
+        let layout_hash = layout_query.hash_u64();
+        let layout_bytes = buffer_heap_bytes(&built);
+        let layout_key = PlainLayoutKey {
+            text: Arc::clone(&shared),
+            style: layout_query.style.to_owned(),
+            width_bits: layout_query.width_bits,
+            alignment: layout_query.alignment,
+        };
+        self.layout_cache
+            .insert(layout_hash, layout_key, built, layout_bytes, now);
+        self.has_huge_entry |= self.layout_cache.has_over_budget();
 
         if let Some(entry) = self.size_cache.get_mut(hash, &query, now) {
             if let Some(w) = clamped_width {
@@ -2991,15 +3086,15 @@ mod bundled_weight_tests {
         let _buf = system.buffer_with_alignment(sample, &style, Some(160.), None);
         assert_eq!(system.shaped_cache_misses(), 1);
         assert_eq!(system.size_cache_hits(), 1);
-        assert_eq!(system.shaped_cache_hits(), 1);
-        assert_eq!(system.layout_cache_hits(), 1);
+        assert_eq!(system.shaped_cache_hits(), 0);
+        assert_eq!(system.layout_cache_hits(), 2);
 
         // Different width or alignment reuses Level-1 shaped lines without reshaping.
         let _narrow = system.measure_text(sample, &style, Some(80.));
         let _centered =
             system.buffer_with_alignment(sample, &style, Some(160.), Some(TextAlignment::Center));
         assert_eq!(system.shaped_cache_misses(), 1);
-        assert_eq!(system.shaped_cache_hits(), 3);
+        assert_eq!(system.shaped_cache_hits(), 2);
 
         // Adding a font invalidates size, shaped, and laid-out caches.
         system.add_font(include_bytes!("../assets/Tuffy.ttf").to_vec());
