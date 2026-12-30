@@ -182,26 +182,36 @@ growing 5,000-character chat kept hundreds of old versions in memory.
 entries and bytes (see [Shaped text cache](architecture.md#shaped-text-cache)):
 
 - Plain text and styled spans each keep a lightweight size cache (unbounded
-  size, `no_wrap_width`, and up to 8 narrow-width sizes) so repeated layouts
-  answer without retaining heavy shaped lines.
-- Measurements (`measure_text`, `measure_spans`) never allocate or store a
-  laid-out `Buffer`; widths at least `no_wrap_width` return the unbounded size
-  directly, and narrow widths run line breaking without constructing
-  `LayoutGlyph`s (computing letter-spaced unbounded and wrapped measurements
-  in one tracking pass).
-- Laid-out `Arc<Buffer>`s are cached only for painting and `text_layout`,
-  without shaping spans or scratch memory.
+  size, `no_wrap_width`, `has_rtl`, and up to 8 narrow-width sizes) so repeated
+  layouts answer without retaining heavy shaped lines.
+- Warm width probes and `measure_spans` never allocate or store a laid-out
+  `Buffer`; widths at least `no_wrap_width` return the unbounded size directly,
+  and narrow widths run line breaking without constructing `LayoutGlyph`s
+  (computing letter-spaced unbounded and wrapped measurements in one tracking
+  pass). A cold `measure_text` miss also populates the plain laid-out `Buffer`
+  for `alignment = None` (sharing the `width = None` entry for LTR text at
+  widths `>= no_wrap_width`) so an immediate first paint after layout or an
+  edit hits `layout_cache`.
+- Laid-out `Arc<Buffer>`s store no shaping spans or scratch memory.
 - Entries above the per-entry threshold (512 KiB shaped, 256 KiB laid-out) use
-  a separate byte-budgeted LRU large pool (24 MiB shaped / 16 MiB laid-out for
-  plain and spans each, fitting 8 texts of 20,000 Chinese characters) so long
-  texts neither thrash nor evict normal UI labels. One active entry larger than
-  the large-pool budget may stay while used and is dropped after 4,096 idle
-  lookups.
-- All caches use zero-allocation hit lookups, O(1) 2-random recency eviction in
-  the main pools, and clear on `add_font`, `add_shared_font`, and
-  `add_font_file`.
+  a separate byte-budgeted large pool (24 MiB shaped / 16 MiB laid-out for
+  plain and spans each, fitting 9 texts of 20,000 Chinese characters at 600 px)
+  with aging-MRU eviction: stale entries (idle for more than `2 * pool_len`
+  large-pool accesses) are evicted oldest-first (LRU) so working-set shifts
+  converge to full hits, while active cyclic scans protect the newest entry and
+  evict the second newest to avoid strict-LRU 100%-miss cliffs. One active
+  entry larger than the large-pool budget may stay while used and is dropped
+  after 4,096 idle `TextSystem` lookups.
+- All caches use zero-allocation hit lookups, fast 64-bit word-wise hashing
+  with full key comparison on hits, main-table-first lookup, O(1) 2-random
+  recency eviction in the main pools, and clear on `add_font`,
+  `add_shared_font`, and `add_font_file`.
 
-### Before/after measurements (issue 685)
+### Before/after measurements (issue 685, initial PR `1b24f77b`)
+
+*(Historical table below from the initial PR `1b24f77b` vs `origin/main`
+`f1e7fadc`, before the aging-MRU large-pool and cold-layout repair on
+`perf-686-repair`.)*
 
 Machine: Apple M1 Max, 10 CPU cores, macOS. Release build, 11 interleaved
 rounds (`before` = unmodified `origin/main` at `f1e7fadc`, `after` = this
