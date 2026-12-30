@@ -1377,3 +1377,112 @@ fn wide_ltr_layout_reuse_matches_fresh_across_boundaries() {
     assert_eq!(system.size_cache_len(), 0);
     assert_eq!(system.shaped_cache_len(), 0);
 }
+
+#[test]
+fn long_texts_8_to_12_consecutive_frames_zero_reshapes_and_zero_relayouts() {
+    let style = TextStyle {
+        line_height: Some(24.),
+        ..TextStyle::new(16.)
+    };
+    let width = Some(600.);
+
+    for count in [8usize, 9, 10, 11, 12] {
+        let texts: Vec<String> = (0..count).map(|i| cjk_text(0xC000 + i, 20_000)).collect();
+        let mut system = TextSystem::default();
+        for text in &texts {
+            let _ = system.measure_text(text, &style, width);
+            let _ = system.buffer_with_alignment(text, &style, width, None);
+        }
+        // Warmup 2 full paint frames.
+        for _ in 0..2 {
+            for text in &texts {
+                let b = system.buffer_with_alignment(text, &style, width, None);
+                std::hint::black_box(b.layout_runs().count());
+            }
+        }
+        // 6 consecutive paint frames: 0 reshapes and 100% layout_cache hits.
+        for frame in 0..6 {
+            let hits_before = system.layout_cache_hits();
+            let _ = cosmic_text::test_hooks::take_shaped_faces();
+            for text in &texts {
+                let b = system.buffer_with_alignment(text, &style, width, None);
+                std::hint::black_box(b.layout_runs().count());
+            }
+            let faces = cosmic_text::test_hooks::take_shaped_faces();
+            let hits = system.layout_cache_hits() - hits_before;
+            assert_eq!(
+                faces, 0,
+                "{count}x20000 paint frame {frame} reshaped {faces} faces"
+            );
+            assert_eq!(
+                hits, count as u64,
+                "{count}x20000 paint frame {frame} hit layout_cache {hits}/{count}"
+            );
+        }
+        // 6 consecutive measure+paint frames: 0 reshapes and 100% layout_cache hits.
+        for _ in 0..2 {
+            for text in &texts {
+                let _ = system.measure_text(text, &style, width);
+                let b = system.buffer_with_alignment(text, &style, width, None);
+                std::hint::black_box(b.layout_runs().count());
+            }
+        }
+        for frame in 0..6 {
+            let hits_before = system.layout_cache_hits();
+            let _ = cosmic_text::test_hooks::take_shaped_faces();
+            for text in &texts {
+                let _ = system.measure_text(text, &style, width);
+                let b = system.buffer_with_alignment(text, &style, width, None);
+                std::hint::black_box(b.layout_runs().count());
+            }
+            let faces = cosmic_text::test_hooks::take_shaped_faces();
+            let hits = system.layout_cache_hits() - hits_before;
+            assert_eq!(
+                faces, 0,
+                "{count}x20000 mp frame {frame} reshaped {faces} faces"
+            );
+            assert_eq!(
+                hits, count as u64,
+                "{count}x20000 mp frame {frame} hit layout_cache {hits}/{count}"
+            );
+        }
+    }
+}
+
+#[test]
+fn plain_and_spans_large_pools_do_not_evict_each_other() {
+    let style = TextStyle {
+        line_height: Some(24.),
+        ..TextStyle::new(16.)
+    };
+    let width = Some(600.);
+    let default_color = Color::rgb(20, 20, 20);
+    let plain: Vec<String> = (0..10).map(|i| cjk_text(0x2_0000 + i, 20_000)).collect();
+    let spans: Vec<Vec<TextSpan>> = (0..10)
+        .map(|i| vec![TextSpan::new(cjk_text(0x3_0000 + i, 20_000))])
+        .collect();
+    let mut system = TextSystem::default();
+
+    for t in &plain {
+        let _ = system.buffer_with_alignment(t, &style, width, None);
+    }
+    for sp in &spans {
+        let _ = system.rich_buffer(sp, &style, default_color, width);
+    }
+    for frame in 0..3 {
+        let _ = cosmic_text::test_hooks::take_shaped_faces();
+        for t in &plain {
+            let b = system.buffer_with_alignment(t, &style, width, None);
+            std::hint::black_box(b.layout_runs().count());
+        }
+        for sp in &spans {
+            let b = system.rich_buffer(sp, &style, default_color, width);
+            std::hint::black_box(b.layout_runs().count());
+        }
+        let faces = cosmic_text::test_hooks::take_shaped_faces();
+        assert_eq!(
+            faces, 0,
+            "plain+spans frame {frame} reshaped {faces} faces (pools evicted each other)"
+        );
+    }
+}
