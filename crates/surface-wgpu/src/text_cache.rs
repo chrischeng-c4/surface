@@ -95,10 +95,79 @@ impl<K, V> BoundedCache<K, V> {
         self.oversized_bytes > self.oversized_max_bytes
     }
 
+    /// True when the large pool currently holds bytes above `threshold`.
+    #[inline]
+    pub(crate) fn has_large_above(&self, threshold: usize) -> bool {
+        self.oversized_bytes > threshold
+    }
+
+    /// Bytes currently held in the large pool.
+    #[inline]
+    pub(crate) fn oversized_bytes(&self) -> usize {
+        self.oversized_bytes
+    }
+
+    /// Evict one entry from the large pool using aging-MRU: if the oldest entry
+    /// is stale (idle for more than `2 * pool_len` large-pool accesses), evict
+    /// it (LRU) so a new working set converges to hits. Otherwise (active
+    /// cyclic scan), protect the most recently used entry and evict the second
+    /// newest to avoid strict-LRU 100%-miss cliffs.
+    pub(crate) fn evict_one_oversized(&mut self) -> bool {
+        let n = self.oversized.len();
+        if n == 0 {
+            return false;
+        }
+        let otick = self.oversized_tick;
+        let victim = if n == 1 {
+            0
+        } else {
+            let oldest = self
+                .oversized_used
+                .iter()
+                .enumerate()
+                .min_by_key(|(i, used)| (**used, *i))
+                .map(|(i, _)| i)
+                .expect("oversized is non-empty");
+            if otick.wrapping_sub(self.oversized_used[oldest]) > (2 * n) as u64 {
+                oldest
+            } else {
+                let newest = self
+                    .oversized_used
+                    .iter()
+                    .enumerate()
+                    .max_by_key(|(i, used)| (**used, *i))
+                    .map(|(i, _)| i)
+                    .expect("oversized has at least 2 entries");
+                self.oversized_used
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| *i != newest)
+                    .max_by_key(|(i, used)| (**used, *i))
+                    .map(|(i, _)| i)
+                    .expect("oversized has a second entry")
+            }
+        };
+        let removed = self.oversized.swap_remove(victim);
+        self.oversized_used.swap_remove(victim);
+        self.oversized_bytes -= removed.bytes;
+        true
+    }
+
     /// Drop an over-budget huge entry when it has not been used for at least
     /// `max_idle_lookups` lookups.
     pub(crate) fn expire_over_budget(&mut self, now: u64, max_idle_lookups: u64) -> bool {
-        if self.oversized_bytes <= self.oversized_max_bytes {
+        self.expire_large_above(now, max_idle_lookups, self.oversized_max_bytes)
+    }
+
+    /// Drop large-pool entries when total large-pool bytes exceed `threshold`
+    /// and every entry in the pool has been idle for at least `max_idle_lookups`.
+    pub(crate) fn expire_large_above(
+        &mut self,
+        now: u64,
+        max_idle_lookups: u64,
+        threshold: usize,
+    ) -> bool {
+        if self.oversized_bytes <= threshold {
             return false;
         }
         let idle = self
@@ -234,44 +303,7 @@ impl<K, V> BoundedCache<K, V> {
             while !self.oversized.is_empty()
                 && self.oversized_bytes + entry_bytes > self.oversized_max_bytes
             {
-                // Aging-MRU: if the oldest entry is stale (idle for more than
-                // 2 * pool_len large-pool accesses), evict it (LRU) so a new
-                // working set converges to hits. Otherwise (active cyclic scan),
-                // protect the most recently used entry and evict the second
-                // newest to avoid strict-LRU 100%-miss cliffs.
-                let n = self.oversized.len();
-                let victim = if n == 1 {
-                    0
-                } else {
-                    let oldest = self
-                        .oversized_used
-                        .iter()
-                        .enumerate()
-                        .min_by_key(|(i, used)| (**used, *i))
-                        .map(|(i, _)| i)
-                        .expect("oversized is non-empty");
-                    if otick.wrapping_sub(self.oversized_used[oldest]) > (2 * n) as u64 {
-                        oldest
-                    } else {
-                        let newest = self
-                            .oversized_used
-                            .iter()
-                            .enumerate()
-                            .max_by_key(|(i, used)| (**used, *i))
-                            .map(|(i, _)| i)
-                            .expect("oversized has at least 2 entries");
-                        self.oversized_used
-                            .iter()
-                            .enumerate()
-                            .filter(|(i, _)| *i != newest)
-                            .max_by_key(|(i, used)| (**used, *i))
-                            .map(|(i, _)| i)
-                            .expect("oversized has a second entry")
-                    }
-                };
-                let removed = self.oversized.swap_remove(victim);
-                self.oversized_used.swap_remove(victim);
-                self.oversized_bytes -= removed.bytes;
+                self.evict_one_oversized();
             }
             self.oversized_bytes += entry_bytes;
             self.oversized_used.push(otick);
@@ -301,6 +333,22 @@ impl<K, V> BoundedCache<K, V> {
         });
         self.index.insert(hash, idx);
         &mut self.slots[idx].value
+    }
+}
+
+/// Evict entries from `secondary`'s large pool until the combined large-pool
+/// bytes of `primary` and `secondary` fit within `shared_budget`. If `primary`
+/// alone exceeds `shared_budget` (one active huge entry), `secondary` is
+/// drained to zero and `primary` relies on `expire_over_budget`.
+pub(crate) fn enforce_shared_large_budget<K1, V1, K2, V2>(
+    primary: &mut BoundedCache<K1, V1>,
+    secondary: &mut BoundedCache<K2, V2>,
+    shared_budget: usize,
+) {
+    while primary.oversized_bytes() + secondary.oversized_bytes() > shared_budget {
+        if !secondary.evict_one_oversized() {
+            break;
+        }
     }
 }
 

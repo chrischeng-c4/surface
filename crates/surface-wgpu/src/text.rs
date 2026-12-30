@@ -1,5 +1,5 @@
 use crate::cell_grid::Strike;
-use crate::text_cache::{BoundedCache, CacheKey};
+use crate::text_cache::{enforce_shared_large_budget, BoundedCache, CacheKey};
 use glyphon::{
     cosmic_text::{
         Align, AttrsList, BufferLine, CacheKeyFlags, LayoutLine, LineEnding, LineIter, ShapeBuffer,
@@ -264,16 +264,19 @@ pub(crate) const SHAPED_CACHE_CAPACITY: usize = 4_096;
 const SHAPED_CACHE_MAX_BYTES: usize = 8 << 20;
 /// Single-entry threshold above which a shaped text goes to the large pool.
 const SHAPED_ENTRY_MAX_BYTES: usize = 512 << 10;
-/// Large-pool byte budget for shaped lines (8 x 20,000 CJK chars ≈ 20 MiB).
-const SHAPED_LARGE_MAX_BYTES: usize = 24 << 20;
 /// Maximum entries kept in the Level-2 plain-text laid-out `Buffer` cache.
 const LAYOUT_CACHE_CAPACITY: usize = 2_048;
 /// Maximum heap bytes kept in the Level-2 plain-text laid-out `Buffer` cache main pool.
 const LAYOUT_CACHE_MAX_BYTES: usize = 4 << 20;
 /// Single-entry threshold above which a laid-out buffer goes to the large pool.
 const LAYOUT_ENTRY_MAX_BYTES: usize = 256 << 10;
-/// Large-pool byte budget for laid-out buffers (8 x 20,000 CJK chars ≈ 13.5 MiB).
-const LAYOUT_LARGE_MAX_BYTES: usize = 16 << 20;
+/// Shared large-pool byte budget for each `(shaped, laid-out)` pair
+/// (previously 24 MiB shaped + 16 MiB laid out = 40 MiB total).
+const SHARED_LARGE_MAX_BYTES: usize = 40 << 20;
+/// Idle-expiry thresholds so unused huge entries in the shared pool still drop
+/// after `HUGE_ENTRY_IDLE_LOOKUPS` lookups without use.
+const SHAPED_HUGE_EXPIRE_BYTES: usize = 24 << 20;
+const LAYOUT_HUGE_EXPIRE_BYTES: usize = 16 << 20;
 /// Maximum entries kept in the rich-span size cache main pool.
 const SPAN_SIZE_CACHE_CAPACITY: usize = 2_048;
 /// Maximum heap bytes kept in the rich-span size cache main pool.
@@ -999,13 +1002,13 @@ impl TextSystem {
                 SHAPED_CACHE_CAPACITY,
                 SHAPED_CACHE_MAX_BYTES,
                 SHAPED_ENTRY_MAX_BYTES,
-                SHAPED_LARGE_MAX_BYTES,
+                SHARED_LARGE_MAX_BYTES,
             ),
             layout_cache: BoundedCache::new(
                 LAYOUT_CACHE_CAPACITY,
                 LAYOUT_CACHE_MAX_BYTES,
                 LAYOUT_ENTRY_MAX_BYTES,
-                LAYOUT_LARGE_MAX_BYTES,
+                SHARED_LARGE_MAX_BYTES,
             ),
             span_size_cache: BoundedCache::new(
                 SPAN_SIZE_CACHE_CAPACITY,
@@ -1017,13 +1020,13 @@ impl TextSystem {
                 SPAN_SHAPED_CACHE_CAPACITY,
                 SPAN_SHAPED_CACHE_MAX_BYTES,
                 SHAPED_ENTRY_MAX_BYTES,
-                SHAPED_LARGE_MAX_BYTES,
+                SHARED_LARGE_MAX_BYTES,
             ),
             span_layout_cache: BoundedCache::new(
                 SPAN_LAYOUT_CACHE_CAPACITY,
                 SPAN_LAYOUT_CACHE_MAX_BYTES,
                 LAYOUT_ENTRY_MAX_BYTES,
-                LAYOUT_LARGE_MAX_BYTES,
+                SHARED_LARGE_MAX_BYTES,
             ),
             lookup_tick: 0,
             has_huge_entry: false,
@@ -1510,24 +1513,40 @@ impl TextSystem {
     fn expire_huge_entries(&mut self, now: u64) {
         self.size_cache
             .expire_over_budget(now, HUGE_ENTRY_IDLE_LOOKUPS);
-        self.shaped_cache
-            .expire_over_budget(now, HUGE_ENTRY_IDLE_LOOKUPS);
-        self.layout_cache
-            .expire_over_budget(now, HUGE_ENTRY_IDLE_LOOKUPS);
+        self.shaped_cache.expire_large_above(
+            now,
+            HUGE_ENTRY_IDLE_LOOKUPS,
+            SHAPED_HUGE_EXPIRE_BYTES,
+        );
+        self.layout_cache.expire_large_above(
+            now,
+            HUGE_ENTRY_IDLE_LOOKUPS,
+            LAYOUT_HUGE_EXPIRE_BYTES,
+        );
         self.span_size_cache
             .expire_over_budget(now, HUGE_ENTRY_IDLE_LOOKUPS);
-        self.span_shaped_cache
-            .expire_over_budget(now, HUGE_ENTRY_IDLE_LOOKUPS);
-        self.span_layout_cache
-            .expire_over_budget(now, HUGE_ENTRY_IDLE_LOOKUPS);
+        self.span_shaped_cache.expire_large_above(
+            now,
+            HUGE_ENTRY_IDLE_LOOKUPS,
+            SHAPED_HUGE_EXPIRE_BYTES,
+        );
+        self.span_layout_cache.expire_large_above(
+            now,
+            HUGE_ENTRY_IDLE_LOOKUPS,
+            LAYOUT_HUGE_EXPIRE_BYTES,
+        );
         self.wrapped_cache
             .expire_advances_over_budget(now, HUGE_ENTRY_IDLE_LOOKUPS);
         self.has_huge_entry = self.size_cache.has_over_budget()
-            || self.shaped_cache.has_over_budget()
-            || self.layout_cache.has_over_budget()
+            || self.shaped_cache.has_large_above(SHAPED_HUGE_EXPIRE_BYTES)
+            || self.layout_cache.has_large_above(LAYOUT_HUGE_EXPIRE_BYTES)
             || self.span_size_cache.has_over_budget()
-            || self.span_shaped_cache.has_over_budget()
-            || self.span_layout_cache.has_over_budget()
+            || self
+                .span_shaped_cache
+                .has_large_above(SHAPED_HUGE_EXPIRE_BYTES)
+            || self
+                .span_layout_cache
+                .has_large_above(LAYOUT_HUGE_EXPIRE_BYTES)
             || self.wrapped_cache.advances_has_over_budget();
     }
 
@@ -1659,7 +1678,7 @@ impl TextSystem {
                 alignment,
                 None,
             );
-            self.has_huge_entry |= self.shaped_cache.has_over_budget();
+            self.has_huge_entry |= self.shaped_cache.has_large_above(SHAPED_HUGE_EXPIRE_BYTES);
             (built, shared, sw)
         };
         let buffer = Arc::new(buffer);
@@ -1675,7 +1694,12 @@ impl TextSystem {
         };
         self.layout_cache
             .insert(layout_hash, layout_key, Arc::clone(&buffer), bytes, now);
-        self.has_huge_entry |= self.layout_cache.has_over_budget();
+        enforce_shared_large_budget(
+            &mut self.layout_cache,
+            &mut self.shaped_cache,
+            SHARED_LARGE_MAX_BYTES,
+        );
+        self.has_huge_entry |= self.layout_cache.has_large_above(LAYOUT_HUGE_EXPIRE_BYTES);
         buffer
     }
 
@@ -1963,7 +1987,9 @@ impl TextSystem {
                 None,
                 Some(default_ink),
             );
-            self.has_huge_entry |= self.span_shaped_cache.has_over_budget();
+            self.has_huge_entry |= self
+                .span_shaped_cache
+                .has_large_above(SHAPED_HUGE_EXPIRE_BYTES);
             (built, shared)
         };
         let buffer = Arc::new(buffer);
@@ -1975,7 +2001,14 @@ impl TextSystem {
             bytes,
             now,
         );
-        self.has_huge_entry |= self.span_layout_cache.has_over_budget();
+        enforce_shared_large_budget(
+            &mut self.span_layout_cache,
+            &mut self.span_shaped_cache,
+            SHARED_LARGE_MAX_BYTES,
+        );
+        self.has_huge_entry |= self
+            .span_layout_cache
+            .has_large_above(LAYOUT_HUGE_EXPIRE_BYTES);
         buffer
     }
 
@@ -2326,7 +2359,12 @@ impl TextMeasurer for TextSystem {
             value_bytes,
             now,
         );
-        self.has_huge_entry |= self.shaped_cache.has_over_budget();
+        enforce_shared_large_budget(
+            &mut self.shaped_cache,
+            &mut self.layout_cache,
+            SHARED_LARGE_MAX_BYTES,
+        );
+        self.has_huge_entry |= self.shaped_cache.has_large_above(SHAPED_HUGE_EXPIRE_BYTES);
 
         let layout_query = PlainLayoutQuery::new(text, style, store_width, None);
         let layout_hash =
@@ -2340,7 +2378,12 @@ impl TextMeasurer for TextSystem {
         };
         self.layout_cache
             .insert(layout_hash, layout_key, built, layout_bytes, now);
-        self.has_huge_entry |= self.layout_cache.has_over_budget();
+        enforce_shared_large_budget(
+            &mut self.layout_cache,
+            &mut self.shaped_cache,
+            SHARED_LARGE_MAX_BYTES,
+        );
+        self.has_huge_entry |= self.layout_cache.has_large_above(LAYOUT_HUGE_EXPIRE_BYTES);
 
         if let Some(entry) = self.size_cache.get_mut(hash, &query, now) {
             if let Some(w) = clamped_width {
@@ -2459,7 +2502,14 @@ impl TextMeasurer for TextSystem {
             value_bytes,
             now,
         );
-        self.has_huge_entry |= self.span_shaped_cache.has_over_budget();
+        enforce_shared_large_budget(
+            &mut self.span_shaped_cache,
+            &mut self.span_layout_cache,
+            SHARED_LARGE_MAX_BYTES,
+        );
+        self.has_huge_entry |= self
+            .span_shaped_cache
+            .has_large_above(SHAPED_HUGE_EXPIRE_BYTES);
 
         if let Some(entry) = self.span_size_cache.get_mut(hash, &query, now) {
             if let Some(w) = clamped_width {
