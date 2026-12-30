@@ -465,18 +465,28 @@ fn layout_hash_from_shaped(
 }
 
 impl<'a> PlainLayoutQuery<'a> {
+    #[inline]
+    fn from_style_ref(
+        text: &'a str,
+        style: PlainStyleRef<'a>,
+        width: Option<f32>,
+        alignment: Option<TextAlignment>,
+    ) -> Self {
+        Self {
+            text,
+            style,
+            width_bits: width.map(|w| w.max(0.01).to_bits()),
+            alignment: alignment_tag(alignment),
+        }
+    }
+
     fn new(
         text: &'a str,
         style: &'a TextStyle,
         width: Option<f32>,
         alignment: Option<TextAlignment>,
     ) -> Self {
-        Self {
-            text,
-            style: PlainStyleRef::from_style(style),
-            width_bits: width.map(|w| w.max(0.01).to_bits()),
-            alignment: alignment_tag(alignment),
-        }
+        Self::from_style_ref(text, PlainStyleRef::from_style(style), width, alignment)
     }
 }
 
@@ -1564,7 +1574,8 @@ impl TextSystem {
         let clamped_width = width.map(|w| w.max(0.01));
         let shaped_query = PlainTextQuery::new(text, style);
         let shaped_hash = shaped_query.hash_u64();
-        let raw_layout_query = PlainLayoutQuery::new(text, style, width, alignment);
+        let raw_layout_query =
+            PlainLayoutQuery::from_style_ref(text, shaped_query.style, width, alignment);
         let raw_layout_hash = layout_hash_from_shaped(
             shaped_hash,
             raw_layout_query.width_bits,
@@ -1589,7 +1600,8 @@ impl TextSystem {
                 .get_entry_mut(shaped_hash, &shaped_query, now)
                 .is_some_and(|(_, entry)| !entry.has_rtl && w >= entry.no_wrap_width)
             {
-                let unbounded_query = PlainLayoutQuery::new(text, style, None, None);
+                let unbounded_query =
+                    PlainLayoutQuery::from_style_ref(text, shaped_query.style, None, None);
                 let unbounded_hash = layout_hash_from_shaped(shaped_hash, None, None);
                 if let Some(buffer) =
                     self.layout_cache
@@ -1683,7 +1695,8 @@ impl TextSystem {
         };
         let buffer = Arc::new(buffer);
         let bytes = buffer_heap_bytes(&buffer);
-        let layout_query = PlainLayoutQuery::new(text, style, store_width, alignment);
+        let layout_query =
+            PlainLayoutQuery::from_style_ref(text, shaped_query.style, store_width, alignment);
         let layout_hash =
             layout_hash_from_shaped(shaped_hash, layout_query.width_bits, layout_query.alignment);
         let layout_key = PlainLayoutKey {

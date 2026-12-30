@@ -16,7 +16,46 @@
 //! `max_idle_lookups` without use.
 
 use std::collections::HashMap;
+use std::hash::{BuildHasher, Hasher};
 use std::mem::size_of;
+
+/// Pass-through hasher for `HashMap<u64, usize, BuildIdentityHasher>`.
+/// Callers already compute a 64-bit hash with `FastHasher` (and verify full
+/// key equality via `CacheKey::matches`), so re-hashing the `u64` through
+/// SipHash on every cache lookup is pure overhead.
+#[derive(Default)]
+struct IdentityHasher(u64);
+
+impl Hasher for IdentityHasher {
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 = self.0.rotate_left(8) ^ u64::from(b);
+        }
+    }
+
+    #[inline]
+    fn write_u64(&mut self, i: u64) {
+        self.0 = i;
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct BuildIdentityHasher;
+
+impl BuildHasher for BuildIdentityHasher {
+    type Hasher = IdentityHasher;
+
+    #[inline]
+    fn build_hasher(&self) -> IdentityHasher {
+        IdentityHasher::default()
+    }
+}
 
 /// A stored cache key that can be matched against a borrowed query `Q` without
 /// allocating.
@@ -36,7 +75,7 @@ struct Slot<K, V> {
 
 pub(crate) struct BoundedCache<K, V> {
     slots: Vec<Slot<K, V>>,
-    index: HashMap<u64, usize>,
+    index: HashMap<u64, usize, BuildIdentityHasher>,
     bytes: usize,
     oversized: Vec<Slot<K, V>>,
     oversized_used: Vec<u64>,
@@ -59,7 +98,7 @@ impl<K, V> BoundedCache<K, V> {
         assert!(max_entries > 0, "BoundedCache requires max_entries > 0");
         Self {
             slots: Vec::new(),
-            index: HashMap::new(),
+            index: HashMap::with_hasher(BuildIdentityHasher),
             bytes: 0,
             oversized: Vec::new(),
             oversized_used: Vec::new(),
