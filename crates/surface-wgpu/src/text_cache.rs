@@ -423,4 +423,59 @@ mod tests {
             cache.oversized.len()
         );
     }
+
+    #[test]
+    fn large_pool_cyclic_scan_over_budget_avoids_full_thrash() {
+        // Each entry is 210 B value + key + Slot (~260-280 B). A 2,600 B large pool
+        // holds 9 entries cleanly.
+        let mut cache: BoundedCache<StrKey, u32> = BoundedCache::new(16, 4096, 200, 2600);
+        let mut tick = 0u64;
+        for (n, max_avg_misses) in [(10usize, 2.0f64), (12usize, 5.0f64)] {
+            cache.clear();
+            let keys: Vec<String> = (0..n).map(|i| format!("seg-{i:02}")).collect();
+            // Warmup 2 full frames
+            for _ in 0..2 {
+                for (i, k) in keys.iter().enumerate() {
+                    tick += 1;
+                    if cache.get_mut(i as u64 + 1, k.as_str(), tick).is_none() {
+                        cache.insert(i as u64 + 1, StrKey(k.clone()), i as u32, 210, tick);
+                    }
+                }
+            }
+            let frames = 10usize;
+            let mut total_misses = 0usize;
+            for _ in 0..frames {
+                for (i, k) in keys.iter().enumerate() {
+                    tick += 1;
+                    if cache.get_mut(i as u64 + 1, k.as_str(), tick).is_none() {
+                        total_misses += 1;
+                        cache.insert(i as u64 + 1, StrKey(k.clone()), i as u32, 210, tick);
+                    }
+                }
+            }
+            let avg_misses = total_misses as f64 / frames as f64;
+            assert!(
+                avg_misses <= max_avg_misses,
+                "cyclic scan of {n} large entries thrashed: avg_misses={avg_misses:.2} > {max_avg_misses}"
+            );
+        }
+    }
+
+    #[test]
+    fn large_pool_protects_most_recently_used_entry_on_eviction() {
+        let mut cache: BoundedCache<StrKey, u32> = BoundedCache::new(16, 4096, 200, 1200);
+        cache.insert(100, StrKey("big1".into()), 100, 210, 10);
+        cache.insert(101, StrKey("big2".into()), 101, 210, 11);
+        cache.insert(102, StrKey("big3".into()), 102, 210, 12);
+        cache.insert(103, StrKey("big4".into()), 103, 210, 13);
+        // Touch big1 so it is the single most recently used entry; inserting big5
+        // must keep big1 and evict big4 (second newest), not big2 (oldest).
+        let _ = cache.get_mut(100, "big1", 14);
+        cache.insert(104, StrKey("big5".into()), 104, 210, 15);
+        assert_eq!(cache.oversized.len(), 4);
+        assert_eq!(cache.get_mut(100, "big1", 16), Some(&mut 100));
+        assert_eq!(cache.get_mut(104, "big5", 17), Some(&mut 104));
+        assert_eq!(cache.get_mut(101, "big2", 18), Some(&mut 101));
+        assert_eq!(cache.get_mut(103, "big4", 19), None);
+    }
 }

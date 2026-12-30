@@ -1657,7 +1657,7 @@ impl TextSystem {
     }
 
     #[cfg(all(test, feature = "bundled-fonts"))]
-    fn layout_cache_hits(&self) -> u64 {
+    pub(crate) fn layout_cache_hits(&self) -> u64 {
         self.layout_cache_hits
     }
 

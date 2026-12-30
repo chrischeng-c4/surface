@@ -1056,3 +1056,176 @@ fn shaped_and_layout_caches_enforce_byte_limits_and_count_entry_bytes() {
         paint_sys.layout_cache_len()
     );
 }
+
+#[test]
+fn long_texts_over_budget_cyclic_rotation_do_not_reshape_all() {
+    let style = TextStyle {
+        line_height: Some(24.),
+        ..TextStyle::new(16.)
+    };
+    let width = Some(600.);
+
+    // 9 x 20,000 CJK fits completely in budget (0/9 reshaped).
+    // 10 x 20,000 and 12 x 20,000 exceed the large-pool byte budget and must not
+    // collapse to N/N reshaping per frame under sequential rotation.
+    for (count, max_reshaped_per_frame) in [(9usize, 0usize), (10usize, 3usize), (12usize, 6usize)] {
+        let texts: Vec<String> = (0..count).map(|i| cjk_text(0xC000 + i, 20_000)).collect();
+        let mut system = TextSystem::default();
+        for text in &texts {
+            let _ = system.measure_text(text, &style, width);
+            let _ = system.buffer_with_alignment(text, &style, width, None);
+        }
+        // Warmup 2 full frames of painting.
+        for _ in 0..2 {
+            for text in &texts {
+                let b = system.buffer_with_alignment(text, &style, width, None);
+                std::hint::black_box(b.layout_runs().count());
+            }
+        }
+        // Check 3 full sequential paint frames.
+        for frame in 0..3 {
+            let mut reshaped = 0usize;
+            for text in &texts {
+                let _ = cosmic_text::test_hooks::take_shaped_faces();
+                let b = system.buffer_with_alignment(text, &style, width, None);
+                std::hint::black_box(b.layout_runs().count());
+                if cosmic_text::test_hooks::take_shaped_faces() > 0 {
+                    reshaped += 1;
+                }
+            }
+            assert!(
+                reshaped <= max_reshaped_per_frame,
+                "{count}x20000 paint frame {frame} reshaped {reshaped}/{count} (max {max_reshaped_per_frame})"
+            );
+        }
+        // Also check measure + paint frames.
+        for _ in 0..2 {
+            for text in &texts {
+                let _ = system.measure_text(text, &style, width);
+                let b = system.buffer_with_alignment(text, &style, width, None);
+                std::hint::black_box(b.layout_runs().count());
+            }
+        }
+        for frame in 0..3 {
+            let mut reshaped = 0usize;
+            for text in &texts {
+                let _ = cosmic_text::test_hooks::take_shaped_faces();
+                let _ = system.measure_text(text, &style, width);
+                let b = system.buffer_with_alignment(text, &style, width, None);
+                std::hint::black_box(b.layout_runs().count());
+                if cosmic_text::test_hooks::take_shaped_faces() > 0 {
+                    reshaped += 1;
+                }
+            }
+            assert!(
+                reshaped <= max_reshaped_per_frame,
+                "{count}x20000 measure+paint frame {frame} reshaped {reshaped}/{count} (max {max_reshaped_per_frame})"
+            );
+        }
+    }
+}
+
+#[test]
+fn span_long_texts_over_budget_cyclic_rotation_do_not_reshape_all() {
+    let style = TextStyle {
+        line_height: Some(24.),
+        ..TextStyle::new(16.)
+    };
+    let width = Some(600.);
+    let default_color = Color::rgb(20, 20, 20);
+    let count = 10usize;
+    let texts: Vec<Vec<TextSpan>> = (0..count)
+        .map(|i| vec![TextSpan::new(cjk_text(0xD000 + i, 20_000))])
+        .collect();
+    let mut system = TextSystem::default();
+    for spans in &texts {
+        let _ = system.measure_spans(spans, &style, width);
+        let _ = system.rich_buffer(spans, &style, default_color, width);
+    }
+    for _ in 0..2 {
+        for spans in &texts {
+            let b = system.rich_buffer(spans, &style, default_color, width);
+            std::hint::black_box(b.layout_runs().count());
+        }
+    }
+    for frame in 0..3 {
+        let mut reshaped = 0usize;
+        for spans in &texts {
+            let _ = cosmic_text::test_hooks::take_shaped_faces();
+            let b = system.rich_buffer(spans, &style, default_color, width);
+            std::hint::black_box(b.layout_runs().count());
+            if cosmic_text::test_hooks::take_shaped_faces() > 0 {
+                reshaped += 1;
+            }
+        }
+        assert!(
+            reshaped <= 3,
+            "{count}x20000 span paint frame {frame} reshaped {reshaped}/{count} (max 3)"
+        );
+    }
+}
+
+#[test]
+fn long_text_rotation_does_not_evict_normal_ui_texts() {
+    let style = TextStyle {
+        line_height: Some(24.),
+        ..TextStyle::new(16.)
+    };
+    let labels: Vec<String> = (0..20).map(|i| format!("Button Label {i}")).collect();
+    let long_texts: Vec<String> = (0..10).map(|i| cjk_text(0xE000 + i, 20_000)).collect();
+    let mut system = TextSystem::default();
+
+    for label in &labels {
+        let _ = system.measure_text(label, &style, Some(200.));
+        let _ = system.buffer_with_alignment(label, &style, Some(200.), None);
+    }
+    for _ in 0..3 {
+        for text in &long_texts {
+            let _ = system.buffer_with_alignment(text, &style, Some(600.), None);
+        }
+    }
+    let _ = cosmic_text::test_hooks::take_shaped_faces();
+    for label in &labels {
+        let _ = system.buffer_with_alignment(label, &style, Some(200.), None);
+    }
+    assert_eq!(
+        cosmic_text::test_hooks::take_shaped_faces(),
+        0,
+        "rotating over-budget long texts must not evict normal UI labels"
+    );
+}
+
+#[test]
+fn cold_measure_text_populates_layout_cache_for_immediate_paint() {
+    let mut system = TextSystem::default();
+    let style = TextStyle {
+        line_height: Some(20.),
+        ..TextStyle::new(14.)
+    };
+    let text = "Small UI label measured once before immediate paint.";
+
+    assert_eq!(system.layout_cache_len(), 0);
+    let _ = system.measure_text(text, &style, Some(240.));
+    assert_eq!(
+        system.layout_cache_len(),
+        1,
+        "cold measure_text must populate layout_cache for the measured width"
+    );
+
+    let hits_before = system.layout_cache_hits();
+    let _ = system.buffer_with_alignment(text, &style, Some(240.), None);
+    assert_eq!(
+        system.layout_cache_hits(),
+        hits_before + 1,
+        "immediate paint at the same width must hit layout_cache"
+    );
+
+    // Warm width probes must NOT build extra laid-out buffers.
+    let _ = system.measure_text(text, &style, Some(180.));
+    let _ = system.measure_text(text, &style, Some(120.));
+    assert_eq!(
+        system.layout_cache_len(),
+        1,
+        "warm width probes must not allocate extra layout_cache buffers"
+    );
+}
