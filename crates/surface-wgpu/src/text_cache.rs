@@ -497,4 +497,101 @@ mod tests {
         assert_eq!(cache.get_mut(101, "big2", 18), Some(&mut 101));
         assert_eq!(cache.get_mut(103, "big4", 19), None);
     }
+
+    #[test]
+    fn large_pool_working_set_shift_converges_to_hits() {
+        // 2,600 B large pool holds 9 entries (~270 B each including Slot + key).
+        let mut cache: BoundedCache<StrKey, u32> = BoundedCache::new(64, 8192, 200, 2600);
+        let mut tick = 0u64;
+        for active_count in [3usize, 8usize] {
+            cache.clear();
+            // Fill pool with 9 unrelated stale large entries.
+            for frame in 0..2 {
+                for i in 0..9usize {
+                    let k = format!("old-{i:02}");
+                    tick += 1;
+                    let h = 100 + i as u64;
+                    if cache.get_mut(h, k.as_str(), tick).is_none() {
+                        cache.insert(h, StrKey(k), i as u32, 210, tick);
+                    }
+                    let _ = frame;
+                }
+            }
+            // Switch to `active_count` brand-new entries that fit inside the pool,
+            // with unrelated small main-pool traffic interleaved between accesses.
+            for _ in 0..8 {
+                for j in 0..active_count {
+                    for s in 0..50usize {
+                        let sk = format!("ui-{s:02}");
+                        tick += 1;
+                        let sh = 10_000 + s as u64;
+                        if cache.get_mut(sh, sk.as_str(), tick).is_none() {
+                            cache.insert(sh, StrKey(sk), s as u32, 16, tick);
+                        }
+                    }
+                    let k = format!("new-{j:02}");
+                    tick += 1;
+                    let h = 1_000 + j as u64;
+                    if cache.get_mut(h, k.as_str(), tick).is_none() {
+                        cache.insert(h, StrKey(k), j as u32, 210, tick);
+                    }
+                }
+            }
+            // After warmup, every active entry must hit cleanly with 0 misses.
+            let mut misses = 0usize;
+            for _ in 0..3 {
+                for j in 0..active_count {
+                    let k = format!("new-{j:02}");
+                    tick += 1;
+                    let h = 1_000 + j as u64;
+                    if cache.get_mut(h, k.as_str(), tick).is_none() {
+                        misses += 1;
+                        cache.insert(h, StrKey(k), j as u32, 210, tick);
+                    }
+                }
+            }
+            assert_eq!(
+                misses, 0,
+                "working-set shift (9 stale -> {active_count} active) failed to converge: {misses} misses"
+            );
+        }
+
+        // Mixed-size shift: fill with 4 stale 600 B entries, switch to 3x500 B + 2x250 B
+        // fitting within 2,400 B.
+        let mut mixed: BoundedCache<StrKey, u32> = BoundedCache::new(16, 4096, 150, 2400);
+        tick = 0;
+        for _ in 0..2 {
+            for i in 0..4usize {
+                let k = format!("mix-old-{i}");
+                tick += 1;
+                if mixed.get_mut(100 + i as u64, k.as_str(), tick).is_none() {
+                    mixed.insert(100 + i as u64, StrKey(k), i as u32, 520, tick);
+                }
+            }
+        }
+        for _ in 0..8 {
+            for i in 0..5usize {
+                let k = format!("mix-new-{i}");
+                let val_bytes = if i < 3 { 440 } else { 190 };
+                tick += 1;
+                if mixed.get_mut(200 + i as u64, k.as_str(), tick).is_none() {
+                    mixed.insert(200 + i as u64, StrKey(k), i as u32, val_bytes, tick);
+                }
+            }
+        }
+        let mut mixed_misses = 0usize;
+        for _ in 0..2 {
+            for i in 0..5usize {
+                let k = format!("mix-new-{i}");
+                tick += 1;
+                if mixed.get_mut(200 + i as u64, k.as_str(), tick).is_none() {
+                    mixed_misses += 1;
+                }
+            }
+        }
+        assert_eq!(
+            mixed_misses, 0,
+            "mixed-size shift failed to converge: {mixed_misses} misses"
+        );
+    }
 }

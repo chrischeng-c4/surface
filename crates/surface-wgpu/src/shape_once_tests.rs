@@ -1230,3 +1230,150 @@ fn cold_measure_text_populates_layout_cache_for_immediate_paint() {
         "warm width probes must not allocate extra layout_cache buffers"
     );
 }
+
+#[test]
+fn large_pool_working_set_shift_plain_and_spans_converges() {
+    let style = TextStyle {
+        line_height: Some(24.),
+        ..TextStyle::new(16.)
+    };
+    let width = Some(600.);
+    let default_color = Color::rgb(20, 20, 20);
+
+    let stale_plain: Vec<String> = (0..9).map(|i| cjk_text(0xA000 + i, 20_000)).collect();
+    let stale_spans: Vec<Vec<TextSpan>> = (0..9)
+        .map(|i| vec![TextSpan::new(cjk_text(0xB000 + i, 20_000))])
+        .collect();
+
+    for active_count in [3usize, 8usize] {
+        let active_plain: Vec<String> = (0..active_count)
+            .map(|i| cjk_text(0xF000 + i, 20_000))
+            .collect();
+        let mut sys = TextSystem::default();
+        for _ in 0..2 {
+            for t in &stale_plain {
+                let b = sys.buffer_with_alignment(t, &style, width, None);
+                std::hint::black_box(b.layout_runs().count());
+            }
+        }
+        for _ in 0..8 {
+            for t in &active_plain {
+                let _ = sys.measure_text(t, &style, width);
+                let b = sys.buffer_with_alignment(t, &style, width, None);
+                std::hint::black_box(b.layout_runs().count());
+            }
+        }
+        let _ = cosmic_text::test_hooks::take_shaped_faces();
+        for _ in 0..2 {
+            for t in &active_plain {
+                let b = sys.buffer_with_alignment(t, &style, width, None);
+                std::hint::black_box(b.layout_runs().count());
+            }
+        }
+        let faces = cosmic_text::test_hooks::take_shaped_faces();
+        assert_eq!(
+            faces, 0,
+            "plain working-set shift (9 stale -> {active_count} active) reshaped {faces} faces"
+        );
+
+        let active_spans: Vec<Vec<TextSpan>> = (0..active_count)
+            .map(|i| vec![TextSpan::new(cjk_text(0x1_0000 + i, 20_000))])
+            .collect();
+        let mut span_sys = TextSystem::default();
+        for _ in 0..2 {
+            for sp in &stale_spans {
+                let b = span_sys.rich_buffer(sp, &style, default_color, width);
+                std::hint::black_box(b.layout_runs().count());
+            }
+        }
+        for _ in 0..8 {
+            for sp in &active_spans {
+                let b = span_sys.rich_buffer(sp, &style, default_color, width);
+                std::hint::black_box(b.layout_runs().count());
+            }
+        }
+        let _ = cosmic_text::test_hooks::take_shaped_faces();
+        for _ in 0..2 {
+            for sp in &active_spans {
+                let b = span_sys.rich_buffer(sp, &style, default_color, width);
+                std::hint::black_box(b.layout_runs().count());
+            }
+        }
+        let span_faces = cosmic_text::test_hooks::take_shaped_faces();
+        assert_eq!(
+            span_faces, 0,
+            "span working-set shift (9 stale -> {active_count} active) reshaped {span_faces} faces"
+        );
+    }
+}
+
+#[test]
+fn wide_ltr_layout_reuse_matches_fresh_across_boundaries() {
+    let mut system = TextSystem::default();
+    let samples = [
+        "Hello Surface layout reuse",
+        "Hello trailing spaces   ",
+        "中文寬度重用測試   ",
+        "Line 1\nLine 2\r\nLine 3",
+        "مرحبا بالعالم",
+        "Mixed English مرحبا 中文",
+    ];
+    let styles = [
+        TextStyle {
+            line_height: Some(20.),
+            ..TextStyle::new(14.)
+        },
+        TextStyle {
+            line_height: Some(24.),
+            letter_spacing: 1.5,
+            ..TextStyle::new(16.)
+        },
+        TextStyle {
+            line_height: Some(22.),
+            letter_spacing: -0.3,
+            ..TextStyle::new(15.)
+        },
+    ];
+    for text in samples {
+        for style in &styles {
+            let fresh_unbounded = system.shape_buffer(text, style, None, None);
+            let natural_w = fresh_unbounded
+                .layout_runs()
+                .fold(0f32, |w, r| w.max(r.line_w));
+            let ulp_down = f32::from_bits(natural_w.to_bits().saturating_sub(1));
+            let ulp_up = f32::from_bits(natural_w.to_bits().saturating_add(1));
+            let widths = [
+                None,
+                Some(natural_w),
+                Some(ulp_down),
+                Some(ulp_up),
+                Some((natural_w - 0.001).max(0.01)),
+                Some(natural_w + 0.001),
+                Some(natural_w + 200.),
+            ];
+            let _ = system.measure_text(text, style, None);
+            for w in widths {
+                for align in [
+                    None,
+                    Some(TextAlignment::Left),
+                    Some(TextAlignment::Center),
+                    Some(TextAlignment::Right),
+                ] {
+                    let cached = system.buffer_with_alignment(text, style, w, align);
+                    let fresh = system.shape_buffer(text, style, w, align);
+                    assert_eq!(
+                        snapshot_buffer(&cached),
+                        snapshot_buffer(&fresh),
+                        "mismatch for text={text:?} w={w:?} align={align:?} ls={}",
+                        style.letter_spacing
+                    );
+                }
+            }
+        }
+    }
+    // Verify add_font clears reused width=None buffers cleanly.
+    system.add_font(TUFFY.to_vec());
+    assert_eq!(system.layout_cache_len(), 0);
+    assert_eq!(system.size_cache_len(), 0);
+    assert_eq!(system.shaped_cache_len(), 0);
+}
