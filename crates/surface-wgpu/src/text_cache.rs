@@ -40,7 +40,12 @@ impl Hasher for IdentityHasher {
     }
 
     #[inline]
-    fn write_u64(&mut self, i: u64) {
+    fn write_u64(&mut self, mut i: u64) {
+        // Fast SplitMix-style avalanche so hashbrown's top-7-bit `h2` tag and
+        // low-bit bucket index are both well distributed without SipHash cost.
+        i ^= i >> 30;
+        i = i.wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        i ^= i >> 27;
         self.0 = i;
     }
 }
