@@ -194,9 +194,12 @@ entries and bytes (see [Shaped text cache](architecture.md#shaped-text-cache)):
   edit hits `layout_cache`.
 - Laid-out `Arc<Buffer>`s store no shaping spans or scratch memory.
 - Entries above the per-entry threshold (512 KiB shaped, 256 KiB laid-out) use
-  a separate byte-budgeted large pool (24 MiB shaped / 16 MiB laid-out for
-  plain and spans each, fitting 9 texts of 20,000 Chinese characters at 600 px)
-  with aging-MRU eviction: stale entries (idle for more than `2 * pool_len`
+  a separate byte-budgeted large pool: plain `(shaped, laid-out)` shares one
+  **40 MiB** budget and span `(shaped, laid-out)` shares its own **40 MiB**
+  budget (same 107 MiB worst-case total). When a pair exceeds 40 MiB, the other
+  cache in the pair evicts first so duplicate shaped lines do not crowd out
+  laid-out buffers (or vice versa on multi-width layouts). Large pools use
+  aging-MRU eviction: stale entries (idle for more than `2 * pool_len`
   large-pool accesses) are evicted oldest-first (LRU) so working-set shifts
   converge to full hits, while active cyclic scans protect the newest entry and
   evict the second newest to avoid strict-LRU 100%-miss cliffs. One active

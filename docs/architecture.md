@@ -352,21 +352,29 @@ hit testing reuse the same shaped lines that layout produced.
   evicted to avoid the 100%-miss cliff of strict LRU on cyclic scans.
 - **Limits.** The sum of all heap-byte limits below is **107 MiB** in the worst
   case (plus 256 KiB of text bytes for wrapped lines). A normal window uses
-  only the main pools and stays at a few MiB. Large-pool sizes are chosen from
-  measured CJK entries: one 20,000-character Chinese text takes about 2.5 MiB
-  shaped and 1.7 MiB laid out, so eight of them (about 20 MiB shaped, 13.5 MiB
-  laid out) fit together.
+  only the main pools and stays at a few MiB. Plain shaped lines and plain
+  laid-out buffers **share** a single **40 MiB** large-pool budget (and styled
+  span shaped lines and span laid-out buffers share their own **40 MiB**
+  large-pool budget). When a pair exceeds 40 MiB, the other cache in the pair
+  evicts first via aging-MRU so single-width painting can keep up to 40 MiB of
+  laid-out buffers (over twenty 20,000-character Chinese texts) without being
+  crowded out by duplicate shaped lines, while multi-width layouts can use the
+  full 40 MiB for shaped lines. Plain text and styled spans never evict each
+  other.
 
 | Cache | Main entries | Main bytes | Large over | Large bytes |
 | --- | ---: | ---: | ---: | ---: |
 | Plain sizes | 8,192 | 4 MiB | 256 KiB | 1 MiB |
 | Span sizes | 2,048 | 2 MiB | 256 KiB | 1 MiB |
-| Plain shaped lines | 4,096 | 8 MiB | 512 KiB | 24 MiB |
-| Plain laid-out buffers | 2,048 | 4 MiB | 256 KiB | 16 MiB |
-| Span shaped lines | 1,024 | 2 MiB | 512 KiB | 24 MiB |
-| Span laid-out buffers | 1,024 | 2 MiB | 256 KiB | 16 MiB |
+| Plain shaped lines | 4,096 | 8 MiB | 512 KiB | 40 MiB (shared*) |
+| Plain laid-out buffers | 2,048 | 4 MiB | 256 KiB | 40 MiB (shared*) |
+| Span shaped lines | 1,024 | 2 MiB | 512 KiB | 40 MiB (shared*) |
+| Span laid-out buffers | 1,024 | 2 MiB | 256 KiB | 40 MiB (shared*) |
 | Wrapped paragraph advances | 512 | 2 MiB | 256 KiB | 1 MiB |
 | Wrapped painted lines | 512 | 256 KiB* | — | — |
+
+*(Each `(shaped, laid-out)` pair shares one 40 MiB large-pool cap, so the
+combined heap limit stays 107 MiB.)*
 
 - **Exceptions to the byte limits:**
   - **One huge text:** At most one entry larger than a cache's large-pool limit
