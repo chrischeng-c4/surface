@@ -1564,8 +1564,7 @@ impl TextSystem {
 
         // On miss, check whether a plain LTR wide paint can reuse the `width = None`
         // buffer populated by a cold `measure_text`.
-        let effective_width = if alignment.is_none() && clamped_width.is_some() {
-            let w = clamped_width.expect("checked is_some");
+        let effective_width = if let Some(w) = clamped_width.filter(|_| alignment.is_none()) {
             if self
                 .size_cache
                 .get_entry_mut(shaped_hash, &shaped_query, now)

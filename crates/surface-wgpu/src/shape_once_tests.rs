@@ -1068,7 +1068,8 @@ fn long_texts_over_budget_cyclic_rotation_do_not_reshape_all() {
     // 9 x 20,000 CJK fits completely in budget (0/9 reshaped).
     // 10 x 20,000 and 12 x 20,000 exceed the large-pool byte budget and must not
     // collapse to N/N reshaping per frame under sequential rotation.
-    for (count, max_reshaped_per_frame) in [(9usize, 0usize), (10usize, 3usize), (12usize, 6usize)] {
+    for (count, max_reshaped_per_frame) in [(9usize, 0usize), (10usize, 3usize), (12usize, 6usize)]
+    {
         let texts: Vec<String> = (0..count).map(|i| cjk_text(0xC000 + i, 20_000)).collect();
         let mut system = TextSystem::default();
         for text in &texts {
