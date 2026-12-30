@@ -663,16 +663,21 @@ struct SizeEntry {
     width_sizes: [(u32, (f32, f32)); 8],
     width_sizes_len: u8,
     width_sizes_next: u8,
+    /// True when any paragraph is RTL; RTL lines align relative to `width`
+    /// even when `alignment` is `None`, so they cannot reuse a `width = None`
+    /// laid-out buffer.
+    has_rtl: bool,
 }
 
 impl SizeEntry {
-    fn new(unbounded_size: (f32, f32), no_wrap_width: f32) -> Self {
+    fn new(unbounded_size: (f32, f32), no_wrap_width: f32, has_rtl: bool) -> Self {
         Self {
             unbounded_size,
             no_wrap_width,
             width_sizes: [(0, (0., 0.)); 8],
             width_sizes_len: 0,
             width_sizes_next: 0,
+            has_rtl,
         }
     }
 
@@ -726,6 +731,8 @@ struct ShapedText {
     /// True when every paragraph can be measured at narrow widths via
     /// `ShapeLine::measure_wrapped_lines` (Phase 1 only, no `LayoutGlyph`s).
     fast_measure: bool,
+    /// True when any paragraph is RTL.
+    has_rtl: bool,
 }
 
 impl ShapedText {
@@ -735,11 +742,13 @@ impl ShapedText {
         no_wrap_width: f32,
         fast_measure: bool,
     ) -> Self {
+        let has_rtl = lines.iter().any(|l| l.shape.rtl);
         Self {
             lines,
             unbounded_size,
             no_wrap_width,
             fast_measure,
+            has_rtl,
         }
     }
 
@@ -1530,7 +1539,23 @@ impl TextSystem {
             return Arc::new(self.shape_buffer(text, style, width, alignment));
         }
         let now = self.next_lookup_tick();
-        let layout_query = PlainLayoutQuery::new(text, style, width, alignment);
+        let clamped_width = width.map(|w| w.max(0.01));
+        let shaped_query = PlainTextQuery::new(text, style);
+        let shaped_hash = shaped_query.hash_u64();
+        let can_use_unbounded_layout = if alignment.is_none() && clamped_width.is_some() {
+            let w = clamped_width.expect("checked is_some");
+            self.size_cache
+                .get_entry_mut(shaped_hash, &shaped_query, now)
+                .is_some_and(|(_, entry)| !entry.has_rtl && w >= entry.no_wrap_width)
+        } else {
+            false
+        };
+        let effective_width = if can_use_unbounded_layout {
+            None
+        } else {
+            width
+        };
+        let layout_query = PlainLayoutQuery::new(text, style, effective_width, alignment);
         let layout_hash = layout_query.hash_u64();
         if let Some(buffer) = self.layout_cache.get_mut(layout_hash, &layout_query, now) {
             #[cfg(all(test, feature = "bundled-fonts"))]
@@ -1540,13 +1565,11 @@ impl TextSystem {
             return Arc::clone(buffer);
         }
 
-        let clamped_width = width.map(|w| w.max(0.01));
+        let effective_clamped_width = effective_width.map(|w| w.max(0.01));
         let line_height = usable_line_height(style);
         let letter_spacing = f32::from_bits(normalize_letter_spacing_bits(style.letter_spacing));
 
-        let shaped_query = PlainTextQuery::new(text, style);
-        let shaped_hash = shaped_query.hash_u64();
-        let (buffer, shared_text) = if let Some((key, entry)) =
+        let (buffer, shared_text, store_width) = if let Some((key, entry)) =
             self.shaped_cache
                 .get_entry_mut(shaped_hash, &shaped_query, now)
         {
@@ -1555,6 +1578,14 @@ impl TextSystem {
                 self.shaped_cache_hits += 1;
             }
             let shared = Arc::clone(&key.text);
+            let sw = if alignment.is_none()
+                && !entry.has_rtl
+                && effective_clamped_width.is_some_and(|w| w >= entry.no_wrap_width)
+            {
+                None
+            } else {
+                effective_width
+            };
             (
                 build_laid_out_buffer(
                     &entry.lines,
@@ -1562,11 +1593,12 @@ impl TextSystem {
                     style.font_size,
                     line_height,
                     letter_spacing,
-                    clamped_width,
+                    sw.map(|w| w.max(0.01)),
                     alignment,
                     None,
                 ),
                 shared,
+                sw,
             )
         } else {
             #[cfg(all(test, feature = "bundled-fonts"))]
@@ -1579,6 +1611,14 @@ impl TextSystem {
                 .map(|(k, _)| Arc::clone(&k.text))
                 .unwrap_or_else(|| Arc::from(text));
             let (shaped, _) = self.shape_plain_text(&shared, style, None);
+            let sw = if alignment.is_none()
+                && !shaped.has_rtl
+                && effective_clamped_width.is_some_and(|w| w >= shaped.no_wrap_width)
+            {
+                None
+            } else {
+                effective_width
+            };
             let value_bytes = shaped.heap_bytes();
             let key = shaped_query.to_owned_with_text(Arc::clone(&shared));
             let entry = self
@@ -1590,15 +1630,17 @@ impl TextSystem {
                 style.font_size,
                 line_height,
                 letter_spacing,
-                clamped_width,
+                sw.map(|w| w.max(0.01)),
                 alignment,
                 None,
             );
             self.has_huge_entry |= self.shaped_cache.has_over_budget();
-            (built, shared)
+            (built, shared, sw)
         };
         let buffer = Arc::new(buffer);
         let bytes = buffer_heap_bytes(&buffer);
+        let layout_query = PlainLayoutQuery::new(text, style, store_width, alignment);
+        let layout_hash = layout_query.hash_u64();
         let layout_key = PlainLayoutKey {
             text: shared_text,
             style: layout_query.style.to_owned(),
@@ -2191,6 +2233,7 @@ impl TextMeasurer for TextSystem {
             let shared = existing_shared.unwrap_or_else(|| Arc::clone(&shaped_key.text));
             let unbounded = shaped.unbounded_size;
             let no_wrap_width = shaped.no_wrap_width;
+            let has_rtl = shaped.has_rtl;
             let size = match clamped_width {
                 None => unbounded,
                 Some(w) if w >= no_wrap_width => unbounded,
@@ -2212,7 +2255,7 @@ impl TextMeasurer for TextSystem {
                     }
                 }
             } else {
-                let mut size_entry = SizeEntry::new(unbounded, no_wrap_width);
+                let mut size_entry = SizeEntry::new(unbounded, no_wrap_width, has_rtl);
                 if let Some(w) = clamped_width {
                     if w < no_wrap_width {
                         size_entry.record_width_size(w.to_bits(), size);
@@ -2233,13 +2276,19 @@ impl TextMeasurer for TextSystem {
         let (shaped, size) = self.shape_plain_text(&shared, style, clamped_width);
         let unbounded = shaped.unbounded_size;
         let no_wrap_width = shaped.no_wrap_width;
+        let has_rtl = shaped.has_rtl;
+        let store_width = if !has_rtl && clamped_width.is_some_and(|w| w >= no_wrap_width) {
+            None
+        } else {
+            width
+        };
         let built = Arc::new(build_laid_out_buffer(
             &shaped.lines,
             &mut self.layout_scratch,
             style.font_size,
             line_height,
             letter_spacing,
-            clamped_width,
+            store_width.map(|w| w.max(0.01)),
             None,
             None,
         ));
@@ -2253,7 +2302,7 @@ impl TextMeasurer for TextSystem {
         );
         self.has_huge_entry |= self.shaped_cache.has_over_budget();
 
-        let layout_query = PlainLayoutQuery::new(text, style, width, None);
+        let layout_query = PlainLayoutQuery::new(text, style, store_width, None);
         let layout_hash = layout_query.hash_u64();
         let layout_bytes = buffer_heap_bytes(&built);
         let layout_key = PlainLayoutKey {
@@ -2273,7 +2322,7 @@ impl TextMeasurer for TextSystem {
                 }
             }
         } else {
-            let mut size_entry = SizeEntry::new(unbounded, no_wrap_width);
+            let mut size_entry = SizeEntry::new(unbounded, no_wrap_width, has_rtl);
             if let Some(w) = clamped_width {
                 if w < no_wrap_width {
                     size_entry.record_width_size(w.to_bits(), size);
@@ -2330,6 +2379,7 @@ impl TextMeasurer for TextSystem {
             let shared = existing_shared.unwrap_or_else(|| Arc::clone(&shaped_key.spans));
             let unbounded = shaped.unbounded_size;
             let no_wrap_width = shaped.no_wrap_width;
+            let has_rtl = shaped.has_rtl;
             let size = match clamped_width {
                 None => unbounded,
                 Some(w) if w >= no_wrap_width => unbounded,
@@ -2351,7 +2401,7 @@ impl TextMeasurer for TextSystem {
                     }
                 }
             } else {
-                let mut size_entry = SizeEntry::new(unbounded, no_wrap_width);
+                let mut size_entry = SizeEntry::new(unbounded, no_wrap_width, has_rtl);
                 if let Some(w) = clamped_width {
                     if w < no_wrap_width {
                         size_entry.record_width_size(w.to_bits(), size);
@@ -2373,6 +2423,7 @@ impl TextMeasurer for TextSystem {
         let (shaped, size) = self.shape_span_text(spans, style, clamped_width);
         let unbounded = shaped.unbounded_size;
         let no_wrap_width = shaped.no_wrap_width;
+        let has_rtl = shaped.has_rtl;
         let value_bytes = shaped.heap_bytes();
         self.span_shaped_cache.insert(
             hash,
@@ -2390,7 +2441,7 @@ impl TextMeasurer for TextSystem {
                 }
             }
         } else {
-            let mut size_entry = SizeEntry::new(unbounded, no_wrap_width);
+            let mut size_entry = SizeEntry::new(unbounded, no_wrap_width, has_rtl);
             if let Some(w) = clamped_width {
                 if w < no_wrap_width {
                     size_entry.record_width_size(w.to_bits(), size);
