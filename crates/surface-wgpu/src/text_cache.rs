@@ -673,4 +673,47 @@ mod tests {
             "mixed-size shift failed to converge: {mixed_misses} misses"
         );
     }
+
+    #[test]
+    fn index_handles_edge_u64_hashes_and_shared_budget_drains_secondary_first() {
+        let mut cache: BoundedCache<StrKey, u32> = BoundedCache::new(8, 4096, 1024, 2048);
+        for (idx, h) in [
+            0u64,
+            1,
+            u64::MAX,
+            0x8000_0000_0000_0000,
+            0xDEAD_BEEF_CAFE_BABE,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let k = format!("edge-{idx}");
+            cache.insert(h, StrKey(k.clone()), idx as u32, 16, idx as u64 + 1);
+            assert_eq!(
+                cache.get_mut(h, k.as_str(), idx as u64 + 10),
+                Some(&mut (idx as u32))
+            );
+            // Same hash with a different key must never return a wrong entry.
+            assert_eq!(cache.get_mut(h, "wrong-key", idx as u64 + 20), None);
+        }
+
+        let mut primary: BoundedCache<StrKey, u32> = BoundedCache::new(8, 4096, 100, 2000);
+        let mut secondary: BoundedCache<StrKey, u32> = BoundedCache::new(8, 4096, 100, 2000);
+        for i in 0..3u64 {
+            primary.insert(10 + i, StrKey(format!("p{i}")), i as u32, 300, i + 1);
+            secondary.insert(20 + i, StrKey(format!("s{i}")), i as u32, 300, i + 1);
+        }
+        let shared_cap = 1500;
+        super::enforce_shared_large_budget(&mut primary, &mut secondary, shared_cap);
+        assert!(
+            primary.oversized_bytes() + secondary.oversized_bytes() <= shared_cap,
+            "shared budget exceeded"
+        );
+        assert_eq!(
+            primary.oversized.len(),
+            3,
+            "primary entries must be preserved while secondary can evict"
+        );
+        assert!(secondary.oversized.len() < 3);
+    }
 }
