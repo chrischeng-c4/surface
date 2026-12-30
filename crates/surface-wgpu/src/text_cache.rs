@@ -19,14 +19,14 @@ use std::collections::HashMap;
 use std::hash::{BuildHasher, Hasher};
 use std::mem::size_of;
 
-/// Pass-through hasher for `HashMap<u64, usize, BuildIdentityHasher>`.
+/// Prehashed-`u64` index hasher for `HashMap<u64, usize, BuildMixedU64Hasher>`.
 /// Callers already compute a 64-bit hash with `FastHasher` (and verify full
-/// key equality via `CacheKey::matches`), so re-hashing the `u64` through
-/// SipHash on every cache lookup is pure overhead.
+/// key equality via `CacheKey::matches`), so this applies a fast 3-op bit mix
+/// instead of re-hashing the `u64` through SipHash on every lookup.
 #[derive(Default)]
-struct IdentityHasher(u64);
+struct MixedU64Hasher(u64);
 
-impl Hasher for IdentityHasher {
+impl Hasher for MixedU64Hasher {
     #[inline]
     fn finish(&self) -> u64 {
         self.0
@@ -51,14 +51,14 @@ impl Hasher for IdentityHasher {
 }
 
 #[derive(Clone, Copy, Default)]
-struct BuildIdentityHasher;
+struct BuildMixedU64Hasher;
 
-impl BuildHasher for BuildIdentityHasher {
-    type Hasher = IdentityHasher;
+impl BuildHasher for BuildMixedU64Hasher {
+    type Hasher = MixedU64Hasher;
 
     #[inline]
-    fn build_hasher(&self) -> IdentityHasher {
-        IdentityHasher::default()
+    fn build_hasher(&self) -> MixedU64Hasher {
+        MixedU64Hasher::default()
     }
 }
 
@@ -80,7 +80,7 @@ struct Slot<K, V> {
 
 pub(crate) struct BoundedCache<K, V> {
     slots: Vec<Slot<K, V>>,
-    index: HashMap<u64, usize, BuildIdentityHasher>,
+    index: HashMap<u64, usize, BuildMixedU64Hasher>,
     bytes: usize,
     oversized: Vec<Slot<K, V>>,
     oversized_used: Vec<u64>,
@@ -103,7 +103,7 @@ impl<K, V> BoundedCache<K, V> {
         assert!(max_entries > 0, "BoundedCache requires max_entries > 0");
         Self {
             slots: Vec::new(),
-            index: HashMap::with_hasher(BuildIdentityHasher),
+            index: HashMap::with_hasher(BuildMixedU64Hasher),
             bytes: 0,
             oversized: Vec::new(),
             oversized_used: Vec::new(),

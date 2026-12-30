@@ -337,9 +337,10 @@ hit testing reuse the same shaped lines that layout produced.
 - **Eviction.** Lookups hash borrowed inputs with a fast non-cryptographic
   64-bit word-wise hash (deriving `layout_hash` from `shaped_hash` so text is
   hashed once, and reusing `PlainStyleRef` inside `buffer_with_alignment`),
-  index the main `HashMap<u64, usize>` directly by that 64-bit hash without
-  re-hashing it through SipHash (still verifying full key equality via
-  `CacheKey::matches` on every hit so collisions never return a wrong entry),
+  index the main `HashMap<u64, usize>` with a fast 3-op bit mix over that
+  precomputed 64-bit hash rather than re-hashing it through SipHash (still
+  verifying full key equality via `CacheKey::matches` on every hit so
+  collisions never return a wrong entry),
   and check the main hash table before the disjoint large pool, with no
   allocation on a hit. Each main pool evicts in O(1) by 2-random recency
   sampling (pick two slots, drop the older `last_used`), avoiding full-cache
@@ -362,8 +363,9 @@ hit testing reuse the same shaped lines that layout produced.
   evicts first via aging-MRU so single-width painting can keep up to 40 MiB of
   laid-out buffers (over twenty 20,000-character Chinese texts) without being
   crowded out by duplicate shaped lines, while multi-width layouts can use the
-  full 40 MiB for shaped lines. Plain text and styled spans never evict each
-  other.
+  full 40 MiB for shaped lines. The 40 MiB cap is the retained limit at the
+  end of each paired cache operation, not a peak bound during temporary
+  construction. Plain text and styled spans never evict each other.
 
 | Cache | Main entries | Main bytes | Large over | Large bytes |
 | --- | ---: | ---: | ---: | ---: |
@@ -380,9 +382,13 @@ hit testing reuse the same shaped lines that layout produced.
 combined heap limit stays 107 MiB.)*
 
 - **Exceptions to the byte limits:**
-  - **One huge text:** At most one entry larger than a cache's large-pool limit
-    may stay while it is used (evicting other large-pool entries, never the
-    main pool). It is dropped once unused for 4,096 `TextSystem` lookups.
+  - **Large-pool idle expiry / one huge text:** At most one entry larger than a
+    cache's large-pool limit may stay while it is used (evicting other
+    large-pool entries, never the main pool). For shaped and laid-out caches,
+    idle expiry reuses the `24 MiB` (shaped) and `16 MiB` (laid-out)
+    thresholds: when a large pool exceeds its threshold and every entry in it
+    has been unused for 4,096 `TextSystem` lookups, those entries are cleared.
+    Other caches expire their over-budget entry after 4,096 idle lookups.
   - **Wrapped painted lines (`*`):** This cache counts only the text bytes
     (256 KiB) and always keeps at least two entries (for the measure and paint
     of one long text), not the heap bytes of its buffers; 600 paragraphs of
