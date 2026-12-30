@@ -5,14 +5,19 @@
 //! paragraph once without wrapping, chooses the lines from the widths of its
 //! clusters, and shapes those lines.
 
-use crate::text::{shaped_style_key, usable_line_height, ShapedStyleKey, SHAPED_CACHE_CAPACITY};
+use crate::text::{
+    alignment_tag, normalize_letter_spacing_bits, usable_line_height, PlainStyleKey, PlainStyleRef,
+    PlainTextKey, PlainTextQuery,
+};
+use crate::text_cache::BoundedCache;
 use crate::TextSystem;
-use glyphon::cosmic_text::{Align, AttrsList, BufferLine, LineEnding};
+use glyphon::cosmic_text::{Align, AttrsList, BufferLine, LineEnding, ShapeLine};
 use glyphon::{Attrs, Buffer, Metrics, Shaping, Weight, Wrap};
 use std::borrow::Cow;
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
+use std::mem::size_of;
 use std::rc::Rc;
 use std::sync::Arc;
 use surface::{TextAlignment, TextStyle, TextWrap, WrappedMeasure};
@@ -24,9 +29,92 @@ const SLACK: f32 = 0.001;
 /// How often a cut line that is still too wide loses one more cluster before
 /// only the ellipsis is left. Shapes can change at the cut.
 const REFITS: usize = 8;
+/// Maximum finished wrapped-text entries kept in `WrappedCache`.
+pub(crate) const WRAPPED_CACHE_CAPACITY: usize = 512;
 /// The bytes of text that the cache of lines holds, apart from its two newest
 /// entries: the measure and the paint of one long text.
 const WRAPPED_CACHE_BYTES: usize = 256 << 10;
+/// Maximum bytes kept for cached paragraph advances/shaped lines of wrapped text.
+const WRAPPED_ADVANCES_MAX_BYTES: usize = 2 << 20;
+const WRAPPED_ADVANCES_ENTRY_MAX_BYTES: usize = 256 << 10;
+const WRAPPED_ADVANCES_OVERSIZED_BYTES: usize = 1 << 20;
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct WrappedStyleKey {
+    style: PlainStyleKey,
+    width_bits: Option<u32>,
+    alignment: Option<u8>,
+}
+
+struct WrappedStyleRef<'a> {
+    style: PlainStyleRef<'a>,
+    width_bits: Option<u32>,
+    alignment: Option<u8>,
+}
+
+impl<'a> WrappedStyleRef<'a> {
+    fn new(style: &'a TextStyle, width: Option<f32>, alignment: Option<TextAlignment>) -> Self {
+        Self {
+            style: PlainStyleRef::from_style(style),
+            width_bits: width.map(|w| w.max(0.01).to_bits()),
+            alignment: alignment_tag(alignment),
+        }
+    }
+
+    fn hash_into(&self, hasher: &mut impl Hasher) {
+        self.style.hash_into(hasher);
+        self.width_bits.hash(hasher);
+        self.alignment.hash(hasher);
+    }
+
+    fn to_owned(&self) -> WrappedStyleKey {
+        WrappedStyleKey {
+            style: self.style.to_owned(),
+            width_bits: self.width_bits,
+            alignment: self.alignment,
+        }
+    }
+}
+
+impl WrappedStyleKey {
+    fn matches(&self, query: &WrappedStyleRef<'_>) -> bool {
+        self.width_bits == query.width_bits
+            && self.alignment == query.alignment
+            && self.style.matches(&query.style)
+    }
+}
+
+/// Cached paragraph advances and shaped lines for one wrapped text + style so
+/// re-measuring at another width does not reshape its paragraphs.
+struct ParagraphAdvance {
+    advance: Rc<[f32]>,
+    rtl: bool,
+    shape: Arc<ShapeLine>,
+}
+
+impl ParagraphAdvance {
+    fn heap_bytes(&self) -> usize {
+        self.advance.len() * size_of::<f32>()
+            + 2 * size_of::<usize>()
+            + size_of::<ShapeLine>()
+            + self.shape.heap_bytes()
+    }
+}
+
+struct WrappedAdvances {
+    paragraphs: Vec<ParagraphAdvance>,
+}
+
+impl WrappedAdvances {
+    fn heap_bytes(&self) -> usize {
+        self.paragraphs.capacity() * size_of::<ParagraphAdvance>()
+            + self
+                .paragraphs
+                .iter()
+                .map(ParagraphAdvance::heap_bytes)
+                .sum::<usize>()
+    }
+}
 
 /// The painted lines of a wrapped text.
 #[derive(Clone)]
@@ -38,10 +126,11 @@ pub(crate) struct Wrapped {
 
 struct Entry {
     text: Arc<str>,
-    style: ShapedStyleKey,
+    style: WrappedStyleKey,
     lines: Option<u16>,
     wrapped: Wrapped,
     last_used: u64,
+    pos: usize,
 }
 
 impl Entry {
@@ -53,15 +142,19 @@ impl Entry {
 }
 
 /// The lines of the texts that wrap, shared by layout and paint. It holds as
-/// many entries as the cache of shaped text and a bounded number of bytes, and
-/// drops the least recent entry first.
-#[derive(Default)]
+/// many entries as `WRAPPED_CACHE_CAPACITY` and a bounded number of bytes, and
+/// evicts in O(1) using 2-random recency sampling.
 pub(crate) struct WrappedCache {
     entries: HashMap<u64, Entry>,
+    keys: Vec<u64>,
     bytes: usize,
     tick: u64,
+    rng: u64,
+    /// Paragraph advances and shaped lines cached by `(text, style)` so
+    /// measuring the same wrapped text at several widths shapes paragraphs once.
+    advances: BoundedCache<PlainTextKey, WrappedAdvances>,
     /// The width of "..." (true) and of the ellipsis character, by style.
-    marks: HashMap<(ShapedStyleKey, bool), f32>,
+    marks: HashMap<(PlainStyleKey, bool), f32>,
     #[cfg(test)]
     misses: u64,
     /// The lines that were shaped, here and in the plain path.
@@ -69,31 +162,118 @@ pub(crate) struct WrappedCache {
     pub(crate) shapings: u64,
 }
 
+impl Default for WrappedCache {
+    fn default() -> Self {
+        Self {
+            entries: HashMap::new(),
+            keys: Vec::new(),
+            bytes: 0,
+            tick: 0,
+            rng: 0xD1B5_4A32_D192_ED03,
+            advances: BoundedCache::new(
+                WRAPPED_CACHE_CAPACITY,
+                WRAPPED_ADVANCES_MAX_BYTES,
+                WRAPPED_ADVANCES_ENTRY_MAX_BYTES,
+                WRAPPED_ADVANCES_OVERSIZED_BYTES,
+            ),
+            marks: HashMap::new(),
+            #[cfg(test)]
+            misses: 0,
+            #[cfg(test)]
+            shapings: 0,
+        }
+    }
+}
+
 impl WrappedCache {
     pub(crate) fn clear(&mut self) {
         self.entries.clear();
+        self.keys.clear();
+        self.advances.clear();
         self.marks.clear();
         self.bytes = 0;
+    }
+
+    pub(crate) fn advances_has_over_budget(&self) -> bool {
+        self.advances.has_over_budget()
+    }
+
+    pub(crate) fn expire_advances_over_budget(&mut self, now: u64, max_idle_lookups: u64) -> bool {
+        self.advances.expire_over_budget(now, max_idle_lookups)
+    }
+
+    #[cfg(all(test, feature = "bundled-fonts"))]
+    pub(crate) fn advances_len(&self) -> usize {
+        self.advances.len()
+    }
+
+    #[cfg(all(test, feature = "bundled-fonts"))]
+    pub(crate) fn held_bytes(&self) -> usize {
+        let entries_bytes: usize = self
+            .entries
+            .values()
+            .map(|e| e.text.len() + e.wrapped.buffer.heap_bytes() + size_of::<Entry>())
+            .sum();
+        entries_bytes + self.advances.held_bytes()
+    }
+
+    fn next_rand(&mut self) -> usize {
+        let mut x = self.rng;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.rng = x;
+        x as usize
     }
 
     fn remove(&mut self, hash: u64) {
         if let Some(old) = self.entries.remove(&hash) {
             self.bytes -= old.bytes();
+            let pos = old.pos;
+            self.keys.swap_remove(pos);
+            if pos < self.keys.len() {
+                let moved = self.keys[pos];
+                if let Some(entry) = self.entries.get_mut(&moved) {
+                    entry.pos = pos;
+                }
+            }
         }
     }
 
-    fn insert(&mut self, hash: u64, entry: Entry) {
+    fn evict_one(&mut self) {
+        let len = self.keys.len();
+        if len == 0 {
+            return;
+        }
+        let victim_hash = if len == 1 {
+            self.keys[0]
+        } else {
+            let idx_a = self.next_rand() % len;
+            let a = self.keys[idx_a];
+            let mut idx_b = self.next_rand() % len;
+            if self.keys[idx_b] == a {
+                idx_b = (idx_b + 1) % len;
+            }
+            let b = self.keys[idx_b];
+            if self.entries[&a].last_used <= self.entries[&b].last_used {
+                a
+            } else {
+                b
+            }
+        };
+        self.remove(victim_hash);
+    }
+
+    fn insert(&mut self, hash: u64, mut entry: Entry) {
         self.remove(hash);
         let bytes = entry.bytes();
-        while self.entries.len() >= SHAPED_CACHE_CAPACITY
+        while self.entries.len() >= WRAPPED_CACHE_CAPACITY
             || (self.entries.len() > 1 && self.bytes + bytes > WRAPPED_CACHE_BYTES)
         {
-            let oldest = self.entries.iter().min_by_key(|(_, e)| e.last_used);
-            let Some(oldest) = oldest.map(|(key, _)| *key) else {
-                break;
-            };
-            self.remove(oldest);
+            self.evict_one();
         }
+        entry.pos = self.keys.len();
+        self.keys.push(hash);
         self.bytes += bytes;
         self.entries.insert(hash, entry);
     }
@@ -110,6 +290,8 @@ struct Line<'a> {
     cut: bool,
     /// The advances of the whole paragraph. None without a width.
     advance: Rc<[f32]>,
+    /// Reusable pre-shaped paragraph line when this line keeps the exact paragraph text.
+    whole_paragraph_shape: Option<(&'a str, Arc<ShapeLine>)>,
 }
 
 /// A cut line whose width is still to be checked.
@@ -242,15 +424,21 @@ impl TextSystem {
         width: Option<f32>,
         alignment: Option<TextAlignment>,
     ) -> Wrapped {
-        let key = shaped_style_key(style, width, alignment);
+        let now = self.next_lookup_tick();
+        let style_ref = WrappedStyleRef::new(style, width, alignment);
         let lines = wrap.line_limit();
         let mut hasher = DefaultHasher::new();
-        (text, &key, lines).hash(&mut hasher);
+        text.hash(&mut hasher);
+        style_ref.hash_into(&mut hasher);
+        lines.hash(&mut hasher);
         let hash = hasher.finish();
         self.wrapped_cache.tick += 1;
         let tick = self.wrapped_cache.tick;
         if let Some(entry) = self.wrapped_cache.entries.get_mut(&hash) {
-            if entry.text.as_ref() == text && entry.style == key && entry.lines == lines {
+            if entry.text.as_ref() == text
+                && entry.style.matches(&style_ref)
+                && entry.lines == lines
+            {
                 entry.last_used = tick;
                 return entry.wrapped.clone();
             }
@@ -267,14 +455,15 @@ impl TextSystem {
                 cut: base.cut,
             }
         } else {
-            self.make_wrapped(text, style, wrap, width)
+            self.make_wrapped(text, style, wrap, width, now)
         };
         let entry = Entry {
             text: text.into(),
-            style: key,
+            style: style_ref.to_owned(),
             lines,
             wrapped: wrapped.clone(),
             last_used: tick,
+            pos: 0,
         };
         self.wrapped_cache.insert(hash, entry);
         wrapped
@@ -304,6 +493,7 @@ impl TextSystem {
         style: &TextStyle,
         wrap: TextWrap,
         width: Option<f32>,
+        now: u64,
     ) -> Wrapped {
         let metrics = Metrics::new(style.font_size, usable_line_height(style));
         if !self.has_font() {
@@ -323,9 +513,46 @@ impl TextSystem {
         let width = width.map(|w| w.max(0.01));
         let limit = wrap.line_limit().map_or(usize::MAX, usize::from);
 
+        let mut cached_advances = if width.is_some() {
+            let query = PlainTextQuery::new(text, style);
+            let hash = query.hash_u64();
+            self.wrapped_cache
+                .advances
+                .get_mut(hash, &query, now)
+                .map(|entry| {
+                    entry
+                        .paragraphs
+                        .iter()
+                        .map(|p| (Rc::clone(&p.advance), p.rtl, Arc::clone(&p.shape)))
+                        .collect::<Vec<_>>()
+                })
+        } else {
+            None
+        };
+        let mut new_advances: Option<Vec<ParagraphAdvance>> = None;
+
         let mut lines = Vec::new();
-        for (at, paragraph) in paragraphs(text) {
-            self.lines_of(paragraph, style, width, limit, &mut lines);
+        for (para_idx, (at, paragraph)) in paragraphs(text).enumerate() {
+            let precomputed = cached_advances
+                .as_ref()
+                .and_then(|list| list.get(para_idx))
+                .map(|(adv, rtl, shape)| (Rc::clone(adv), *rtl, Arc::clone(shape)));
+            let computed = self.lines_of(paragraph, style, width, limit, precomputed, &mut lines);
+            if let Some(pa) = computed {
+                let vec = new_advances.get_or_insert_with(|| {
+                    cached_advances
+                        .take()
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|(advance, rtl, shape)| ParagraphAdvance {
+                            advance,
+                            rtl,
+                            shape,
+                        })
+                        .collect()
+                });
+                vec.push(pa);
+            }
             if lines.len() >= limit {
                 // Fewer lines were there before, so the last one is from this
                 // paragraph.
@@ -335,10 +562,21 @@ impl TextSystem {
                     if visible(&text[end..]) {
                         last.len = last.rest.len();
                         last.cut = true;
+                        last.whole_paragraph_shape = None;
                     }
                 }
                 break;
             }
+        }
+        if let Some(paragraphs) = new_advances {
+            let query = PlainTextQuery::new(text, style);
+            let hash = query.hash_u64();
+            let entry = WrappedAdvances { paragraphs };
+            let bytes = entry.heap_bytes();
+            self.wrapped_cache
+                .advances
+                .insert(hash, query.to_owned(), entry, bytes, now);
+            self.has_huge_entry |= self.wrapped_cache.advances_has_over_budget();
         }
 
         let mut cut = false;
@@ -371,7 +609,14 @@ impl TextSystem {
                     }
                 }
             };
-            shown.push(body);
+            let reused_shape = if !line.cut {
+                line.whole_paragraph_shape
+                    .as_ref()
+                    .and_then(|(para, shape)| (*para == body.as_str()).then(|| Arc::clone(shape)))
+            } else {
+                None
+            };
+            shown.push((body, reused_shape));
         }
 
         let (family, weight) = self.resolve(&style.family, style.weight);
@@ -391,16 +636,37 @@ impl TextSystem {
         let mut buffer = Buffer::new(&mut self.fonts, metrics);
         buffer.set_size(&mut self.fonts, width, None);
         buffer.set_wrap(&mut self.fonts, Wrap::None);
+        let mut newly_shaped = 0u64;
         buffer.lines = shown
             .iter()
             .enumerate()
-            .map(|(index, body)| line_of(index, body))
+            .map(|(index, (body, reused))| {
+                if let Some(shape) = reused {
+                    let ending = if index + 1 < count {
+                        LineEnding::Lf
+                    } else {
+                        LineEnding::None
+                    };
+                    BufferLine::new_shaped(
+                        body.as_str(),
+                        ending,
+                        AttrsList::new(attrs),
+                        Shaping::Advanced,
+                        Arc::clone(shape),
+                    )
+                } else {
+                    newly_shaped += 1;
+                    line_of(index, body)
+                }
+            })
             .collect();
         buffer.shape_until_scroll(&mut self.fonts, false);
         #[cfg(test)]
         {
-            self.wrapped_cache.shapings += buffer.lines.len() as u64;
+            self.wrapped_cache.shapings += newly_shaped;
         }
+        #[cfg(not(test))]
+        let _ = newly_shaped;
         // Shapes can change at a cut, so a cut line can still be too wide.
         // Each one is shaped at most `REFITS` + 1 more times.
         while let Some(width) = width.filter(|_| !open.is_empty()) {
@@ -446,8 +712,9 @@ impl TextSystem {
         style: &TextStyle,
         width: Option<f32>,
         limit: usize,
+        precomputed: Option<(Rc<[f32]>, bool, Arc<ShapeLine>)>,
         lines: &mut Vec<Line<'a>>,
-    ) {
+    ) -> Option<ParagraphAdvance> {
         let Some(width) = width else {
             let first = paragraph.chars().find(|c| c.is_alphabetic());
             lines.push(Line {
@@ -456,11 +723,17 @@ impl TextSystem {
                 len: paragraph.len(),
                 rtl: first.is_some_and(right_to_left),
                 cut: false,
+                whole_paragraph_shape: None,
             });
-            return;
+            return None;
         };
-        let (advance, rtl) = self.advances(paragraph, style);
-        let advance: Rc<[f32]> = advance.into();
+        let (advance, rtl, shape, fresh) = match precomputed {
+            Some((advance, rtl, shape)) => (advance, rtl, shape, false),
+            None => {
+                let (adv, rtl, shape) = self.advances(paragraph, style);
+                (Rc::from(adv), rtl, shape, true)
+            }
+        };
         // The shaper adds the spacing to the last cluster before more text. At
         // the end of a line there is none.
         let measure = |from: usize, to: usize| {
@@ -484,12 +757,18 @@ impl TextSystem {
         let mut read = 0;
         let mut push = |from: usize, to: usize| {
             let kept = paragraph[from..to].trim_end();
+            let whole = if from == 0 && to == paragraph.len() {
+                Some((paragraph, Arc::clone(&shape)))
+            } else {
+                None
+            };
             lines.push(Line {
                 rest: &paragraph[from..],
                 len: to - from,
                 rtl,
                 cut: measure(from, from + kept.len()) > width + SLACK,
                 advance: advance.clone(),
+                whole_paragraph_shape: whole,
             });
             lines.len() > limit
         };
@@ -508,7 +787,11 @@ impl TextSystem {
             if end > start && measure(start, shown.max(start)) > width + SLACK {
                 // Blanks alone are no line.
                 if before > start && push(start, end) {
-                    return;
+                    return fresh.then_some(ParagraphAdvance {
+                        advance,
+                        rtl,
+                        shape,
+                    });
                 }
                 start = end;
             }
@@ -516,18 +799,33 @@ impl TextSystem {
         }
         // The rest, also of an empty paragraph.
         push(start, paragraph.len());
+        fresh.then_some(ParagraphAdvance {
+            advance,
+            rtl,
+            shape,
+        })
     }
 
-    /// The width of the paragraph up to each byte, and whether it reads from
-    /// right to left.
-    fn advances(&mut self, paragraph: &str, style: &TextStyle) -> (Vec<f32>, bool) {
-        // Not kept: only the finished lines go into a cache.
-        let shaped = self.shape_buffer(paragraph, style, None, None);
+    /// The width of the paragraph up to each byte, whether it reads from
+    /// right to left, and its shaped line.
+    fn advances(&mut self, paragraph: &str, style: &TextStyle) -> (Vec<f32>, bool, Arc<ShapeLine>) {
+        let shape = self.shape_paragraph_line(paragraph, style);
+        let letter_spacing = f32::from_bits(normalize_letter_spacing_bits(style.letter_spacing));
+        let mut layout = Vec::with_capacity(1);
+        shape.layout_tracked_text(
+            &mut self.layout_scratch,
+            style.font_size,
+            None,
+            Wrap::WordOrGlyph,
+            None,
+            &mut layout,
+            None,
+            paragraph,
+            letter_spacing,
+        );
         let mut advance = vec![0f32; paragraph.len() + 1];
-        let mut rtl = false;
-        for run in shaped.layout_runs() {
-            rtl = run.rtl;
-            for glyph in run.glyphs {
+        for line in &layout {
+            for glyph in &line.glyphs {
                 if let Some(slot) = advance.get_mut(glyph.start + 1) {
                     *slot += glyph.w;
                 }
@@ -538,12 +836,12 @@ impl TextSystem {
             sum += *slot;
             *slot = sum;
         }
-        (advance, rtl)
+        (advance, shape.rtl, shape)
     }
 
     /// The width of "..." or of the ellipsis character, shaped once a style.
     fn mark_width(&mut self, style: &TextStyle, dots: bool) -> f32 {
-        let key = (shaped_style_key(style, None, None), dots);
+        let key = (PlainStyleRef::from_style(style).to_owned(), dots);
         if let Some(width) = self.wrapped_cache.marks.get(&key) {
             return *width;
         }
@@ -553,7 +851,7 @@ impl TextSystem {
             .layout_runs()
             .fold(0f32, |width, run| width.max(run.line_w));
         // A style can animate, so the styles have no bound of their own.
-        if self.wrapped_cache.marks.len() >= SHAPED_CACHE_CAPACITY {
+        if self.wrapped_cache.marks.len() >= WRAPPED_CACHE_CAPACITY {
             self.wrapped_cache.marks.clear();
         }
         self.wrapped_cache.marks.insert(key, width);
@@ -637,7 +935,7 @@ impl TextSystem {
 
 #[cfg(all(test, feature = "bundled-fonts"))]
 mod tests {
-    use crate::text::SHAPED_CACHE_CAPACITY;
+    use super::WRAPPED_CACHE_CAPACITY;
     use crate::TextSystem;
     use surface::{TextAlignment, TextMeasurer, TextStyle, TextWrap, WrappedMeasure};
     use unicode_segmentation::UnicodeSegmentation;
@@ -1035,7 +1333,7 @@ mod tests {
     #[test]
     fn the_cache_of_lines_is_bounded() {
         let mut system = TextSystem::default();
-        for n in 0..SHAPED_CACHE_CAPACITY + 20 {
+        for n in 0..WRAPPED_CACHE_CAPACITY + 20 {
             surface::TextMeasurer::measure_wrapped(
                 &mut system,
                 &n.to_string(),
@@ -1044,7 +1342,7 @@ mod tests {
                 Some(100.),
             );
         }
-        assert_eq!(system.wrapped_cache.entries.len(), SHAPED_CACHE_CAPACITY);
+        assert_eq!(system.wrapped_cache.entries.len(), WRAPPED_CACHE_CAPACITY);
     }
 
     #[test]

@@ -1,8 +1,10 @@
+use alloc::sync::Arc;
 #[cfg(not(feature = "std"))]
 use alloc::{string::String, vec::Vec};
 
 use crate::{
-    Align, AttrsList, FontSystem, LayoutLine, LineEnding, ShapeBuffer, ShapeLine, Shaping, Wrap,
+    Align, Attrs, AttrsList, FontSystem, LayoutLine, LineEnding, Metrics, ShapeBuffer, ShapeLine,
+    Shaping, Wrap,
 };
 
 /// A line (or paragraph) of text that is shaped and laid out
@@ -12,7 +14,9 @@ pub struct BufferLine {
     ending: LineEnding,
     attrs_list: AttrsList,
     align: Option<Align>,
-    shape_opt: Option<ShapeLine>,
+    // Surface patch (issue 685): share immutable shaped lines across buffers
+    // laid out at different widths or alignments without cloning glyph arrays.
+    shape_opt: Option<Arc<ShapeLine>>,
     layout_opt: Option<Vec<LayoutLine>>,
     shaping: Shaping,
     metadata: Option<usize>,
@@ -36,6 +40,60 @@ impl BufferLine {
             shape_opt: None,
             layout_opt: None,
             shaping,
+            metadata: None,
+        }
+    }
+
+    /// Create a new line with a pre-shaped [`Arc<ShapeLine>`] so multiple
+    /// buffers at different widths or alignments share the shaped glyphs
+    /// without cloning them.
+    pub fn new_shaped<T: Into<String>>(
+        text: T,
+        ending: LineEnding,
+        attrs_list: AttrsList,
+        shaping: Shaping,
+        shape: Arc<ShapeLine>,
+    ) -> Self {
+        Self {
+            text: text.into(),
+            ending,
+            attrs_list,
+            align: None,
+            shape_opt: Some(shape),
+            layout_opt: None,
+            shaping,
+            metadata: None,
+        }
+    }
+
+    /// Create a post-layout line ready for [`crate::Buffer::layout_runs`],
+    /// painting, and hit testing without retaining shaping spans or attribute
+    /// spans. Do not shape or lay out this line again.
+    pub fn new_laid_out<T: Into<String>>(
+        text: T,
+        ending: LineEnding,
+        rtl: bool,
+        metrics_opt: Option<Metrics>,
+        mut layout: Vec<LayoutLine>,
+    ) -> Self {
+        let mut text = text.into();
+        text.shrink_to_fit();
+        for line in &mut layout {
+            line.glyphs.shrink_to_fit();
+        }
+        layout.shrink_to_fit();
+        Self {
+            text,
+            ending,
+            attrs_list: AttrsList::new(Attrs::new()),
+            align: None,
+            shape_opt: Some(Arc::new(ShapeLine {
+                rtl,
+                spans: Vec::new(),
+                metrics_opt,
+            })),
+            layout_opt: Some(layout),
+            shaping: Shaping::Advanced,
             metadata: None,
         }
     }
@@ -194,21 +252,21 @@ impl BufferLine {
         tab_width: u16,
     ) -> &ShapeLine {
         if self.shape_opt.is_none() {
-            self.shape_opt = Some(ShapeLine::new_in_buffer(
+            self.shape_opt = Some(Arc::new(ShapeLine::new_in_buffer(
                 scratch,
                 font_system,
                 &self.text,
                 &self.attrs_list,
                 self.shaping,
                 tab_width,
-            ));
+            )));
             self.layout_opt = None;
         }
-        self.shape_opt.as_ref().expect("shape not found")
+        self.shape_opt.as_deref().expect("shape not found")
     }
 
     /// Get line shaping cache
-    pub fn shape_opt(&self) -> &Option<ShapeLine> {
+    pub fn shape_opt(&self) -> &Option<Arc<ShapeLine>> {
         &self.shape_opt
     }
 
@@ -276,7 +334,15 @@ impl BufferLine {
         self.attrs_list = AttrsList::new(crate::Attrs::new());
         // `layout_runs` reads the direction of the shaped line.
         if let Some(shape) = &mut self.shape_opt {
-            shape.spans = Vec::new();
+            if let Some(inner) = Arc::get_mut(shape) {
+                inner.spans = Vec::new();
+            } else {
+                *shape = Arc::new(ShapeLine {
+                    rtl: shape.rtl,
+                    spans: Vec::new(),
+                    metrics_opt: shape.metrics_opt,
+                });
+            }
         }
         if let Some(layout) = &mut self.layout_opt {
             for line in layout.iter_mut() {
@@ -288,6 +354,14 @@ impl BufferLine {
 
     /// See [`crate::Buffer::heap_bytes`].
     pub(crate) fn heap_bytes(&self) -> usize {
+        // Surface patch (issue 685): `shape_opt` is heap-allocated behind an
+        // `Arc<ShapeLine>`, so include the `Arc` inner allocation and any
+        // retained shaping spans.
+        let shape = self.shape_opt.as_ref().map_or(0, |shape| {
+            2 * core::mem::size_of::<usize>()
+                + core::mem::size_of::<ShapeLine>()
+                + shape.heap_bytes()
+        });
         let layout = self.layout_opt.as_ref().map_or(0, |layout| {
             layout.capacity() * core::mem::size_of::<LayoutLine>()
                 + layout
@@ -295,7 +369,7 @@ impl BufferLine {
                     .map(|line| line.glyphs.capacity() * core::mem::size_of::<crate::LayoutGlyph>())
                     .sum::<usize>()
         });
-        self.text.capacity() + layout
+        self.text.capacity() + shape + layout
     }
 
     /// Get line metadata. This will be None if [`BufferLine::set_metadata`] has not been called

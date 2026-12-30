@@ -1,11 +1,87 @@
 use crate::cell_grid::Strike;
+use crate::text_cache::{enforce_shared_large_budget, BoundedCache, CacheKey};
 use glyphon::{
-    cosmic_text::{Align, AttrsList, BufferLine, CacheKeyFlags, LineEnding, LineIter},
+    cosmic_text::{
+        Align, AttrsList, BufferLine, CacheKeyFlags, LayoutLine, LineEnding, LineIter, ShapeBuffer,
+        ShapeLine,
+    },
     fontdb::{Stretch, Style},
 };
 use glyphon::{Attrs, Buffer, Family, FontSystem, Metrics, Shaping, Weight, Wrap};
-use std::collections::HashMap;
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::hash::{Hash, Hasher};
+
+/// Fast non-cryptographic 64-bit word-wise hasher for internal cache lookups.
+/// Every cache hit still verifies full key equality via `CacheKey::matches`.
+struct FastHasher(u64);
+
+impl FastHasher {
+    const K: u64 = 0x517c_c1b7_2722_0a95;
+
+    #[inline]
+    fn new() -> Self {
+        Self(0)
+    }
+
+    #[inline]
+    fn add(&mut self, word: u64) {
+        self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(Self::K);
+    }
+}
+
+impl Hasher for FastHasher {
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    #[inline]
+    fn write(&mut self, mut bytes: &[u8]) {
+        while bytes.len() >= 8 {
+            let chunk = u64::from_ne_bytes(bytes[..8].try_into().expect("8 bytes"));
+            self.add(chunk);
+            bytes = &bytes[8..];
+        }
+        if bytes.len() >= 4 {
+            let chunk = u32::from_ne_bytes(bytes[..4].try_into().expect("4 bytes"));
+            self.add(u64::from(chunk));
+            bytes = &bytes[4..];
+        }
+        if bytes.len() >= 2 {
+            let chunk = u16::from_ne_bytes(bytes[..2].try_into().expect("2 bytes"));
+            self.add(u64::from(chunk));
+            bytes = &bytes[2..];
+        }
+        if let Some(&b) = bytes.first() {
+            self.add(u64::from(b));
+        }
+    }
+
+    #[inline]
+    fn write_u8(&mut self, i: u8) {
+        self.add(u64::from(i));
+    }
+
+    #[inline]
+    fn write_u16(&mut self, i: u16) {
+        self.add(u64::from(i));
+    }
+
+    #[inline]
+    fn write_u32(&mut self, i: u32) {
+        self.add(u64::from(i));
+    }
+
+    #[inline]
+    fn write_u64(&mut self, i: u64) {
+        self.add(i);
+    }
+
+    #[inline]
+    fn write_usize(&mut self, i: usize) {
+        self.add(i as u64);
+    }
+}
+use std::mem::size_of;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 #[cfg(feature = "bundled-fonts")]
@@ -118,61 +194,6 @@ const CJK_BOLD: &[u8] = include_bytes!("../assets/NotoSansCJKtc-Bold.otf");
 /// * Noto has no glyph for letters such as `ź Ć ż`. The shaper draws the
 ///   letter and a mark, and places the mark over the letter.
 /// * With Noto, U+FE0F after some symbols gives an empty box (issue 677).
-pub(crate) const SHAPED_CACHE_CAPACITY: usize = 512;
-
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct ShapedStyleKey {
-    font_size_bits: u32,
-    line_height_bits: u32,
-    weight: u16,
-    letter_spacing_bits: u32,
-    family: Option<String>,
-    width_bits: Option<u32>,
-    alignment: Option<u8>,
-}
-
-fn new_font_set() -> u64 {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    NEXT.fetch_add(1, Ordering::Relaxed)
-}
-
-struct ShapedEntry {
-    text: Arc<str>,
-    style: ShapedStyleKey,
-    buffer: Arc<Buffer>,
-    last_used: u64,
-}
-
-pub(crate) fn shaped_style_key(
-    style: &TextStyle,
-    width: Option<f32>,
-    alignment: Option<TextAlignment>,
-) -> ShapedStyleKey {
-    ShapedStyleKey {
-        font_size_bits: style.font_size.to_bits(),
-        line_height_bits: usable_line_height(style).to_bits(),
-        weight: style.weight,
-        letter_spacing_bits: style.letter_spacing.to_bits(),
-        family: match &style.family {
-            FontFamily::Default => None,
-            FontFamily::Named(name) => Some(name.clone()),
-        },
-        width_bits: width.map(|w| w.max(0.01).to_bits()),
-        alignment: alignment.map(|a| match a {
-            TextAlignment::Left => 0,
-            TextAlignment::Center => 1,
-            TextAlignment::Right => 2,
-        }),
-    }
-}
-
-fn shaped_cache_hash(text: &str, style: &ShapedStyleKey) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    text.hash(&mut hasher);
-    style.hash(&mut hasher);
-    hasher.finish()
-}
-
 pub struct TextSystem {
     pub(crate) fonts: FontSystem,
     /// Sorted weights for the sans-serif alias, including the regular fallback.
@@ -191,22 +212,781 @@ pub struct TextSystem {
     /// `None` only without `bundled-fonts`, until a usable face is added.
     /// Nothing can be shaped while it is `None`.
     default_family: Option<String>,
-    /// Bounded LRU cache of shaped `Buffer`s shared across layout and render.
-    shaped_cache: HashMap<u64, ShapedEntry>,
-    shaped_cache_tick: u64,
+    /// Lightweight cache of measured plain-text sizes (no shaped lines).
+    size_cache: BoundedCache<PlainTextKey, SizeEntry>,
+    /// Level-1 cache of shaped plain-text paragraphs (no width or alignment).
+    shaped_cache: BoundedCache<PlainTextKey, ShapedText>,
+    /// Level-2 cache of laid-out plain-text `Buffer`s for paint and `text_layout`.
+    layout_cache: BoundedCache<PlainLayoutKey, Arc<Buffer>>,
+    /// Lightweight cache of measured styled-span sizes (no shaped lines).
+    span_size_cache: BoundedCache<SpanShapeKey, SizeEntry>,
+    /// Level-1 cache of shaped styled-span paragraphs (no width or default color).
+    span_shaped_cache: BoundedCache<SpanShapeKey, ShapedText>,
+    /// Level-2 cache of laid-out styled-span `Buffer`s for painting `RichText`.
+    span_layout_cache: BoundedCache<SpanLayoutKey, Arc<Buffer>>,
+    /// Monotonic counter incremented on every `TextSystem` cache lookup.
+    lookup_tick: u64,
+    /// True when any cache's large pool currently holds an over-budget huge entry.
+    pub(crate) has_huge_entry: bool,
+    /// Reusable scratch buffer for shaping and layout.
+    pub(crate) layout_scratch: ShapeBuffer,
+    /// Reusable layout line buffer for size-only measurements.
+    layout_lines: Vec<LayoutLine>,
     /// A number that no other set of fonts has. It is part of the key of a
     /// shared piece of a character grid.
     pub(crate) font_set: u64,
     /// The lines of the texts that wrap at words.
     pub(crate) wrapped_cache: crate::wrapped_text::WrappedCache,
     #[cfg(all(test, feature = "bundled-fonts"))]
+    size_cache_hits: u64,
+    #[cfg(all(test, feature = "bundled-fonts"))]
     shaped_cache_hits: u64,
     #[cfg(all(test, feature = "bundled-fonts"))]
     shaped_cache_misses: u64,
+    #[cfg(all(test, feature = "bundled-fonts"))]
+    layout_cache_hits: u64,
     /// The calls of `cell_run`.
     #[cfg(test)]
     pub(crate) cell_runs: u64,
 }
+
+/// Maximum entries kept in the plain-text size cache main pool.
+const SIZE_CACHE_CAPACITY: usize = 8_192;
+/// Maximum heap bytes kept in the plain-text size cache main pool.
+const SIZE_CACHE_MAX_BYTES: usize = 4 << 20;
+/// Single-entry threshold above which a size entry goes to the large pool.
+const SIZE_ENTRY_MAX_BYTES: usize = 256 << 10;
+/// Large-pool byte budget for plain-text and styled-span size caches.
+const SIZE_LARGE_MAX_BYTES: usize = 1 << 20;
+/// Maximum entries kept in the Level-1 plain-text shaped-lines cache.
+pub(crate) const SHAPED_CACHE_CAPACITY: usize = 4_096;
+/// Maximum heap bytes kept in the Level-1 plain-text shaped-lines cache main pool.
+const SHAPED_CACHE_MAX_BYTES: usize = 8 << 20;
+/// Single-entry threshold above which a shaped text goes to the large pool.
+const SHAPED_ENTRY_MAX_BYTES: usize = 512 << 10;
+/// Maximum entries kept in the Level-2 plain-text laid-out `Buffer` cache.
+const LAYOUT_CACHE_CAPACITY: usize = 2_048;
+/// Maximum heap bytes kept in the Level-2 plain-text laid-out `Buffer` cache main pool.
+const LAYOUT_CACHE_MAX_BYTES: usize = 4 << 20;
+/// Single-entry threshold above which a laid-out buffer goes to the large pool.
+const LAYOUT_ENTRY_MAX_BYTES: usize = 256 << 10;
+/// Shared large-pool byte budget for each `(shaped, laid-out)` pair
+/// (previously 24 MiB shaped + 16 MiB laid out = 40 MiB total).
+const SHARED_LARGE_MAX_BYTES: usize = 40 << 20;
+/// Idle-expiry thresholds so unused huge entries in the shared pool still drop
+/// after `HUGE_ENTRY_IDLE_LOOKUPS` lookups without use.
+const SHAPED_HUGE_EXPIRE_BYTES: usize = 24 << 20;
+const LAYOUT_HUGE_EXPIRE_BYTES: usize = 16 << 20;
+/// Maximum entries kept in the rich-span size cache main pool.
+const SPAN_SIZE_CACHE_CAPACITY: usize = 2_048;
+/// Maximum heap bytes kept in the rich-span size cache main pool.
+const SPAN_SIZE_CACHE_MAX_BYTES: usize = 2 << 20;
+/// Maximum entries kept in the Level-1 rich-span shaped-lines cache.
+const SPAN_SHAPED_CACHE_CAPACITY: usize = 1_024;
+/// Maximum heap bytes kept in the Level-1 rich-span shaped-lines cache main pool.
+const SPAN_SHAPED_CACHE_MAX_BYTES: usize = 2 << 20;
+/// Maximum entries kept in the Level-2 rich-span laid-out `Buffer` cache.
+const SPAN_LAYOUT_CACHE_CAPACITY: usize = 1_024;
+/// Maximum heap bytes kept in the Level-2 rich-span laid-out `Buffer` cache main pool.
+const SPAN_LAYOUT_CACHE_MAX_BYTES: usize = 2 << 20;
+/// Idle `TextSystem` lookups after which a single over-budget huge entry is dropped.
+const HUGE_ENTRY_IDLE_LOOKUPS: u64 = 4_096;
+
+/// Normalize letter spacing the same way `cosmic_text::Attrs::with_letter_spacing` does.
+#[inline]
+pub(crate) fn normalize_letter_spacing_bits(spacing: f32) -> u32 {
+    if spacing.is_finite() && spacing != 0. {
+        spacing.to_bits()
+    } else {
+        0
+    }
+}
+
+#[inline]
+pub(crate) fn alignment_tag(alignment: Option<TextAlignment>) -> Option<u8> {
+    alignment.map(|a| match a {
+        TextAlignment::Left => 0,
+        TextAlignment::Center => 1,
+        TextAlignment::Right => 2,
+    })
+}
+
+#[inline]
+fn to_cosmic_align(alignment: TextAlignment) -> Align {
+    match alignment {
+        TextAlignment::Left => Align::Left,
+        TextAlignment::Center => Align::Center,
+        TextAlignment::Right => Align::Right,
+    }
+}
+
+/// Style key without width or alignment (used for Level-1 shaped lines).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct PlainStyleKey {
+    font_size_bits: u32,
+    line_height_bits: u32,
+    weight: u16,
+    letter_spacing_bits: u32,
+    family: Option<Box<str>>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct PlainStyleRef<'a> {
+    font_size_bits: u32,
+    line_height_bits: u32,
+    weight: u16,
+    letter_spacing_bits: u32,
+    family: Option<&'a str>,
+}
+
+impl<'a> PlainStyleRef<'a> {
+    pub(crate) fn from_style(style: &'a TextStyle) -> Self {
+        Self {
+            font_size_bits: style.font_size.to_bits(),
+            line_height_bits: usable_line_height(style).to_bits(),
+            weight: style.weight,
+            letter_spacing_bits: normalize_letter_spacing_bits(style.letter_spacing),
+            family: match &style.family {
+                FontFamily::Default => None,
+                FontFamily::Named(name) => Some(name.as_str()),
+            },
+        }
+    }
+
+    pub(crate) fn to_owned(self) -> PlainStyleKey {
+        PlainStyleKey {
+            font_size_bits: self.font_size_bits,
+            line_height_bits: self.line_height_bits,
+            weight: self.weight,
+            letter_spacing_bits: self.letter_spacing_bits,
+            family: self.family.map(Box::from),
+        }
+    }
+
+    pub(crate) fn hash_into(&self, hasher: &mut impl Hasher) {
+        self.font_size_bits.hash(hasher);
+        self.line_height_bits.hash(hasher);
+        self.weight.hash(hasher);
+        self.letter_spacing_bits.hash(hasher);
+        self.family.hash(hasher);
+    }
+}
+
+impl PlainStyleKey {
+    pub(crate) fn matches(&self, query: &PlainStyleRef<'_>) -> bool {
+        self.font_size_bits == query.font_size_bits
+            && self.line_height_bits == query.line_height_bits
+            && self.weight == query.weight
+            && self.letter_spacing_bits == query.letter_spacing_bits
+            && self.family.as_deref() == query.family
+    }
+
+    pub(crate) fn key_bytes(&self) -> usize {
+        self.family.as_ref().map_or(0, |f| f.len())
+    }
+}
+
+/// Level-1 key for plain text shaped lines (no width, no alignment).
+pub(crate) struct PlainTextKey {
+    text: Arc<str>,
+    style: PlainStyleKey,
+}
+
+pub(crate) struct PlainTextQuery<'a> {
+    pub(crate) text: &'a str,
+    pub(crate) style: PlainStyleRef<'a>,
+}
+
+impl<'a> PlainTextQuery<'a> {
+    pub(crate) fn new(text: &'a str, style: &'a TextStyle) -> Self {
+        Self {
+            text,
+            style: PlainStyleRef::from_style(style),
+        }
+    }
+
+    pub(crate) fn hash_u64(&self) -> u64 {
+        let mut hasher = FastHasher::new();
+        self.text.hash(&mut hasher);
+        self.style.hash_into(&mut hasher);
+        hasher.finish()
+    }
+
+    pub(crate) fn to_owned(&self) -> PlainTextKey {
+        PlainTextKey {
+            text: Arc::from(self.text),
+            style: self.style.to_owned(),
+        }
+    }
+
+    fn to_owned_with_text(&self, text: Arc<str>) -> PlainTextKey {
+        PlainTextKey {
+            text,
+            style: self.style.to_owned(),
+        }
+    }
+}
+
+impl CacheKey<PlainTextQuery<'_>> for PlainTextKey {
+    fn matches(&self, query: &PlainTextQuery<'_>) -> bool {
+        self.text.as_ref() == query.text && self.style.matches(&query.style)
+    }
+
+    fn key_bytes(&self) -> usize {
+        2 * size_of::<usize>() + self.text.len() + self.style.key_bytes()
+    }
+}
+
+/// Level-2 key for plain text laid-out `Arc<Buffer>` (with width and alignment).
+struct PlainLayoutKey {
+    text: Arc<str>,
+    style: PlainStyleKey,
+    width_bits: Option<u32>,
+    alignment: Option<u8>,
+}
+
+struct PlainLayoutQuery<'a> {
+    text: &'a str,
+    style: PlainStyleRef<'a>,
+    width_bits: Option<u32>,
+    alignment: Option<u8>,
+}
+
+#[inline]
+fn layout_hash_from_shaped(
+    shaped_hash: u64,
+    width_bits: Option<u32>,
+    alignment: Option<u8>,
+) -> u64 {
+    let mut hasher = FastHasher(shaped_hash);
+    width_bits.hash(&mut hasher);
+    alignment.hash(&mut hasher);
+    hasher.finish()
+}
+
+impl<'a> PlainLayoutQuery<'a> {
+    #[inline]
+    fn from_style_ref(
+        text: &'a str,
+        style: PlainStyleRef<'a>,
+        width: Option<f32>,
+        alignment: Option<TextAlignment>,
+    ) -> Self {
+        Self {
+            text,
+            style,
+            width_bits: width.map(|w| w.max(0.01).to_bits()),
+            alignment: alignment_tag(alignment),
+        }
+    }
+
+    fn new(
+        text: &'a str,
+        style: &'a TextStyle,
+        width: Option<f32>,
+        alignment: Option<TextAlignment>,
+    ) -> Self {
+        Self::from_style_ref(text, PlainStyleRef::from_style(style), width, alignment)
+    }
+}
+
+impl CacheKey<PlainLayoutQuery<'_>> for PlainLayoutKey {
+    fn matches(&self, query: &PlainLayoutQuery<'_>) -> bool {
+        self.width_bits == query.width_bits
+            && self.alignment == query.alignment
+            && self.text.as_ref() == query.text
+            && self.style.matches(&query.style)
+    }
+
+    fn key_bytes(&self) -> usize {
+        2 * size_of::<usize>() + self.text.len() + self.style.key_bytes()
+    }
+}
+
+#[derive(Clone, PartialEq)]
+struct CachedSpan {
+    text: Box<str>,
+    weight: Option<u16>,
+    italic: bool,
+    monospace: bool,
+    color: Option<Color>,
+}
+
+impl CachedSpan {
+    fn from_span(span: &surface::TextSpan) -> Self {
+        Self {
+            text: Box::from(span.text.as_str()),
+            weight: span.weight,
+            italic: span.italic,
+            monospace: span.monospace,
+            color: span.color,
+        }
+    }
+
+    fn matches(&self, span: &surface::TextSpan) -> bool {
+        self.weight == span.weight
+            && self.italic == span.italic
+            && self.monospace == span.monospace
+            && self.color == span.color
+            && self.text.as_ref() == span.text.as_str()
+    }
+}
+
+fn hash_color(color: Color, hasher: &mut impl Hasher) {
+    (color.0, color.1, color.2, color.3).hash(hasher);
+}
+
+fn hash_spans(spans: &[surface::TextSpan], hasher: &mut impl Hasher) {
+    spans.len().hash(hasher);
+    for span in spans {
+        span.text.hash(hasher);
+        span.weight.hash(hasher);
+        span.italic.hash(hasher);
+        span.monospace.hash(hasher);
+        span.color.map(|c| (c.0, c.1, c.2, c.3)).hash(hasher);
+    }
+}
+
+struct SpanShapeKey {
+    spans: Arc<[CachedSpan]>,
+    style: PlainStyleKey,
+}
+
+struct SpanShapeQuery<'a> {
+    spans: &'a [surface::TextSpan],
+    style: PlainStyleRef<'a>,
+}
+
+impl<'a> SpanShapeQuery<'a> {
+    fn new(spans: &'a [surface::TextSpan], style: &'a TextStyle) -> Self {
+        Self {
+            spans,
+            style: PlainStyleRef::from_style(style),
+        }
+    }
+
+    fn hash_u64(&self) -> u64 {
+        let mut hasher = FastHasher::new();
+        hash_spans(self.spans, &mut hasher);
+        self.style.hash_into(&mut hasher);
+        hasher.finish()
+    }
+
+    fn alloc_spans(&self) -> Arc<[CachedSpan]> {
+        self.spans.iter().map(CachedSpan::from_span).collect()
+    }
+
+    fn to_owned_with_spans(&self, spans: Arc<[CachedSpan]>) -> SpanShapeKey {
+        SpanShapeKey {
+            spans,
+            style: self.style.to_owned(),
+        }
+    }
+}
+
+impl CacheKey<SpanShapeQuery<'_>> for SpanShapeKey {
+    fn matches(&self, query: &SpanShapeQuery<'_>) -> bool {
+        self.spans.len() == query.spans.len()
+            && self.style.matches(&query.style)
+            && self
+                .spans
+                .iter()
+                .zip(query.spans)
+                .all(|(a, b)| a.matches(b))
+    }
+
+    fn key_bytes(&self) -> usize {
+        2 * size_of::<usize>()
+            + self.spans.len() * size_of::<CachedSpan>()
+            + self.spans.iter().map(|s| s.text.len()).sum::<usize>()
+            + self.style.key_bytes()
+    }
+}
+
+struct SpanLayoutKey {
+    spans: Arc<[CachedSpan]>,
+    style: PlainStyleKey,
+    default_color: Color,
+    width_bits: Option<u32>,
+}
+
+struct SpanLayoutQuery<'a> {
+    spans: &'a [surface::TextSpan],
+    style: PlainStyleRef<'a>,
+    default_color: Color,
+    width_bits: Option<u32>,
+}
+
+impl<'a> SpanLayoutQuery<'a> {
+    fn new(
+        spans: &'a [surface::TextSpan],
+        style: &'a TextStyle,
+        default_color: Color,
+        width: Option<f32>,
+    ) -> Self {
+        Self {
+            spans,
+            style: PlainStyleRef::from_style(style),
+            default_color,
+            width_bits: width.map(|w| w.max(0.01).to_bits()),
+        }
+    }
+
+    fn hash_u64(&self) -> u64 {
+        let mut hasher = FastHasher::new();
+        hash_spans(self.spans, &mut hasher);
+        self.style.hash_into(&mut hasher);
+        hash_color(self.default_color, &mut hasher);
+        self.width_bits.hash(&mut hasher);
+        hasher.finish()
+    }
+
+    fn to_owned_with_spans(&self, spans: Arc<[CachedSpan]>) -> SpanLayoutKey {
+        SpanLayoutKey {
+            spans,
+            style: self.style.to_owned(),
+            default_color: self.default_color,
+            width_bits: self.width_bits,
+        }
+    }
+}
+
+impl CacheKey<SpanLayoutQuery<'_>> for SpanLayoutKey {
+    fn matches(&self, query: &SpanLayoutQuery<'_>) -> bool {
+        self.width_bits == query.width_bits
+            && self.default_color == query.default_color
+            && self.spans.len() == query.spans.len()
+            && self.style.matches(&query.style)
+            && self
+                .spans
+                .iter()
+                .zip(query.spans)
+                .all(|(a, b)| a.matches(b))
+    }
+
+    fn key_bytes(&self) -> usize {
+        2 * size_of::<usize>()
+            + self.spans.len() * size_of::<CachedSpan>()
+            + self.spans.iter().map(|s| s.text.len()).sum::<usize>()
+            + self.style.key_bytes()
+    }
+}
+
+/// Lightweight cached measured sizes kept apart from heavy shaped lines.
+struct SizeEntry {
+    unbounded_size: (f32, f32),
+    no_wrap_width: f32,
+    width_sizes: [(u32, (f32, f32)); 8],
+    width_sizes_len: u8,
+    width_sizes_next: u8,
+    /// True when any paragraph is RTL; RTL lines align relative to `width`
+    /// even when `alignment` is `None`, so they cannot reuse a `width = None`
+    /// laid-out buffer.
+    has_rtl: bool,
+}
+
+impl SizeEntry {
+    fn new(unbounded_size: (f32, f32), no_wrap_width: f32, has_rtl: bool) -> Self {
+        Self {
+            unbounded_size,
+            no_wrap_width,
+            width_sizes: [(0, (0., 0.)); 8],
+            width_sizes_len: 0,
+            width_sizes_next: 0,
+            has_rtl,
+        }
+    }
+
+    fn lookup_width_size(&self, width_bits: u32) -> Option<(f32, f32)> {
+        self.width_sizes[..usize::from(self.width_sizes_len)]
+            .iter()
+            .find(|(bits, _)| *bits == width_bits)
+            .map(|(_, size)| *size)
+    }
+
+    fn try_answer(&self, clamped_width: Option<f32>) -> Option<(f32, f32)> {
+        match clamped_width {
+            None => Some(self.unbounded_size),
+            Some(w) if w >= self.no_wrap_width => Some(self.unbounded_size),
+            Some(w) => self.lookup_width_size(w.to_bits()),
+        }
+    }
+
+    fn record_width_size(&mut self, width_bits: u32, size: (f32, f32)) {
+        let len = usize::from(self.width_sizes_len);
+        if let Some((_, existing)) = self.width_sizes[..len]
+            .iter_mut()
+            .find(|(bits, _)| *bits == width_bits)
+        {
+            *existing = size;
+            return;
+        }
+        if len < self.width_sizes.len() {
+            self.width_sizes[len] = (width_bits, size);
+            self.width_sizes_len += 1;
+        } else {
+            let slot = usize::from(self.width_sizes_next);
+            self.width_sizes[slot] = (width_bits, size);
+            self.width_sizes_next = (self.width_sizes_next + 1) % (self.width_sizes.len() as u8);
+        }
+    }
+}
+
+/// One shaped paragraph stored in Level-1 caches.
+struct ShapedLine {
+    text: Arc<str>,
+    ending: LineEnding,
+    shape: Arc<ShapeLine>,
+}
+
+/// Cached shaped paragraphs and unbounded natural size metadata.
+struct ShapedText {
+    lines: Box<[ShapedLine]>,
+    unbounded_size: (f32, f32),
+    no_wrap_width: f32,
+    /// True when every paragraph can be measured at narrow widths via
+    /// `ShapeLine::measure_wrapped_lines` (Phase 1 only, no `LayoutGlyph`s).
+    fast_measure: bool,
+    /// True when any paragraph is RTL.
+    has_rtl: bool,
+}
+
+impl ShapedText {
+    fn new(
+        lines: Box<[ShapedLine]>,
+        unbounded_size: (f32, f32),
+        no_wrap_width: f32,
+        fast_measure: bool,
+    ) -> Self {
+        let has_rtl = lines.iter().any(|l| l.shape.rtl);
+        Self {
+            lines,
+            unbounded_size,
+            no_wrap_width,
+            fast_measure,
+            has_rtl,
+        }
+    }
+
+    fn heap_bytes(&self) -> usize {
+        self.lines.len() * size_of::<ShapedLine>()
+            + self
+                .lines
+                .iter()
+                .map(|line| {
+                    // Single-line plain texts share `Arc<str>` with the key;
+                    // count text bytes here only when not shared.
+                    let text_bytes = if Arc::strong_count(&line.text) == 1 {
+                        2 * size_of::<usize>() + line.text.len()
+                    } else {
+                        0
+                    };
+                    text_bytes
+                        + 2 * size_of::<usize>()
+                        + size_of::<ShapeLine>()
+                        + line.shape.heap_bytes()
+                })
+                .sum::<usize>()
+    }
+}
+
+fn buffer_heap_bytes(buffer: &Buffer) -> usize {
+    2 * size_of::<usize>() + size_of::<Buffer>() + buffer.heap_bytes()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn measure_unbounded_and_width(
+    lines: &[ShapedLine],
+    scratch: &mut ShapeBuffer,
+    layout_lines: &mut Vec<LayoutLine>,
+    font_size: f32,
+    line_height: f32,
+    letter_spacing: f32,
+    clamped_width: Option<f32>,
+) -> ((f32, f32), f32, bool, (f32, f32)) {
+    let mut widest = 0.0_f32;
+    let mut height = 0.0_f32;
+    let mut y = 0.0_f32;
+    let mut no_wrap_width = 0.0_f32;
+    let mut fast_measure = true;
+
+    let mut wrap_widest = 0.0_f32;
+    let mut wrap_y = 0.0_f32;
+    let mut wrap_height = 0.0_f32;
+
+    for line in lines {
+        let ((line_w, max_ascent, max_descent, line_height_opt, line_no_wrap, line_fast), wrapped) =
+            line.shape.measure_unbounded_and_wrapped(
+                scratch,
+                font_size,
+                if fast_measure { clamped_width } else { None },
+                Wrap::WordOrGlyph,
+                &line.text,
+                letter_spacing,
+            );
+        no_wrap_width = no_wrap_width.max(line_no_wrap);
+        fast_measure &=
+            line_fast && line_height >= max_descent && (max_ascent + max_descent).is_finite();
+        let lh = line_height_opt.unwrap_or(line_height);
+        let line_top = y;
+        let glyph_height = max_ascent + max_descent;
+        let centering_offset = (lh - glyph_height) / 2.0;
+        let line_y = line_top + centering_offset + max_ascent;
+        y += lh;
+        if line_y >= 0.0 {
+            widest = widest.max(line_w);
+            height = height.max(line_top + lh);
+        }
+        if fast_measure {
+            if let Some((w_line, count)) = wrapped {
+                wrap_widest = wrap_widest.max(w_line);
+                for _ in 0..count {
+                    let top = wrap_y;
+                    wrap_y += line_height;
+                    wrap_height = wrap_height.max(top + line_height);
+                }
+            }
+        }
+    }
+    let unbounded_size = (widest.ceil(), height.ceil());
+    let measured = match clamped_width {
+        None => unbounded_size,
+        Some(w) if w >= no_wrap_width => unbounded_size,
+        Some(_) if fast_measure => (wrap_widest.ceil(), wrap_height.ceil()),
+        Some(w) => measure_lines_at_width(
+            lines,
+            false,
+            scratch,
+            layout_lines,
+            font_size,
+            line_height,
+            letter_spacing,
+            Some(w),
+        ),
+    };
+    (unbounded_size, no_wrap_width, fast_measure, measured)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn measure_lines_at_width(
+    lines: &[ShapedLine],
+    fast_measure: bool,
+    scratch: &mut ShapeBuffer,
+    layout_lines: &mut Vec<LayoutLine>,
+    font_size: f32,
+    line_height: f32,
+    letter_spacing: f32,
+    width: Option<f32>,
+) -> (f32, f32) {
+    if fast_measure {
+        let mut widest = 0.0_f32;
+        let mut y = 0.0_f32;
+        let mut height = 0.0_f32;
+        for line in lines {
+            let (line_w, count) = line.shape.measure_wrapped_lines(
+                scratch,
+                font_size,
+                width,
+                Wrap::WordOrGlyph,
+                &line.text,
+                letter_spacing,
+            );
+            widest = widest.max(line_w);
+            for _ in 0..count {
+                let line_top = y;
+                y += line_height;
+                height = height.max(line_top + line_height);
+            }
+        }
+        return (widest.ceil(), height.ceil());
+    }
+    let mut widest = 0.0_f32;
+    let mut height = 0.0_f32;
+    let mut y = 0.0_f32;
+    for line in lines {
+        layout_lines.clear();
+        line.shape.layout_tracked_text(
+            scratch,
+            font_size,
+            width,
+            Wrap::WordOrGlyph,
+            None,
+            layout_lines,
+            None,
+            &line.text,
+            letter_spacing,
+        );
+        for layout_line in layout_lines.iter() {
+            let lh = layout_line.line_height_opt.unwrap_or(line_height);
+            let line_top = y;
+            let glyph_height = layout_line.max_ascent + layout_line.max_descent;
+            let centering_offset = (lh - glyph_height) / 2.0;
+            let line_y = line_top + centering_offset + layout_line.max_ascent;
+            y += lh;
+            if line_y < 0.0 {
+                continue;
+            }
+            widest = widest.max(layout_line.w);
+            height = height.max(line_top + lh);
+        }
+    }
+    (widest.ceil(), height.ceil())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_laid_out_buffer(
+    lines: &[ShapedLine],
+    scratch: &mut ShapeBuffer,
+    font_size: f32,
+    line_height: f32,
+    letter_spacing: f32,
+    width: Option<f32>,
+    alignment: Option<TextAlignment>,
+    default_color: Option<glyphon::Color>,
+) -> Buffer {
+    let align = alignment.map(to_cosmic_align);
+    let mut buffer_lines = Vec::with_capacity(lines.len());
+    for line in lines {
+        let mut layout = Vec::new();
+        line.shape.layout_tracked_text(
+            scratch,
+            font_size,
+            width,
+            Wrap::WordOrGlyph,
+            align,
+            &mut layout,
+            None,
+            &line.text,
+            letter_spacing,
+        );
+        if let Some(default_ink) = default_color {
+            for layout_line in &mut layout {
+                for glyph in &mut layout_line.glyphs {
+                    glyph.color_opt.get_or_insert(default_ink);
+                }
+            }
+        }
+        buffer_lines.push(BufferLine::new_laid_out(
+            line.text.as_ref(),
+            line.ending,
+            line.shape.rtl,
+            line.shape.metrics_opt,
+            layout,
+        ));
+    }
+    Buffer::from_laid_out_lines(
+        Metrics::new(font_size, line_height),
+        width,
+        Wrap::WordOrGlyph,
+        buffer_lines,
+    )
+}
+
+fn new_font_set() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
 impl TextSystem {
     fn from_database(
         db: glyphon::fontdb::Database,
@@ -222,14 +1002,56 @@ impl TextSystem {
             default_regular: false,
             added_faces: false,
             default_family,
-            shaped_cache: HashMap::new(),
-            shaped_cache_tick: 0,
+            size_cache: BoundedCache::new(
+                SIZE_CACHE_CAPACITY,
+                SIZE_CACHE_MAX_BYTES,
+                SIZE_ENTRY_MAX_BYTES,
+                SIZE_LARGE_MAX_BYTES,
+            ),
+            shaped_cache: BoundedCache::new(
+                SHAPED_CACHE_CAPACITY,
+                SHAPED_CACHE_MAX_BYTES,
+                SHAPED_ENTRY_MAX_BYTES,
+                SHARED_LARGE_MAX_BYTES,
+            ),
+            layout_cache: BoundedCache::new(
+                LAYOUT_CACHE_CAPACITY,
+                LAYOUT_CACHE_MAX_BYTES,
+                LAYOUT_ENTRY_MAX_BYTES,
+                SHARED_LARGE_MAX_BYTES,
+            ),
+            span_size_cache: BoundedCache::new(
+                SPAN_SIZE_CACHE_CAPACITY,
+                SPAN_SIZE_CACHE_MAX_BYTES,
+                SIZE_ENTRY_MAX_BYTES,
+                SIZE_LARGE_MAX_BYTES,
+            ),
+            span_shaped_cache: BoundedCache::new(
+                SPAN_SHAPED_CACHE_CAPACITY,
+                SPAN_SHAPED_CACHE_MAX_BYTES,
+                SHAPED_ENTRY_MAX_BYTES,
+                SHARED_LARGE_MAX_BYTES,
+            ),
+            span_layout_cache: BoundedCache::new(
+                SPAN_LAYOUT_CACHE_CAPACITY,
+                SPAN_LAYOUT_CACHE_MAX_BYTES,
+                LAYOUT_ENTRY_MAX_BYTES,
+                SHARED_LARGE_MAX_BYTES,
+            ),
+            lookup_tick: 0,
+            has_huge_entry: false,
+            layout_scratch: ShapeBuffer::default(),
+            layout_lines: Vec::new(),
             font_set: new_font_set(),
             wrapped_cache: Default::default(),
+            #[cfg(all(test, feature = "bundled-fonts"))]
+            size_cache_hits: 0,
             #[cfg(all(test, feature = "bundled-fonts"))]
             shaped_cache_hits: 0,
             #[cfg(all(test, feature = "bundled-fonts"))]
             shaped_cache_misses: 0,
+            #[cfg(all(test, feature = "bundled-fonts"))]
+            layout_cache_hits: 0,
             #[cfg(test)]
             cell_runs: 0,
         }
@@ -421,9 +1243,15 @@ impl TextSystem {
         Ok(())
     }
     fn register_loaded_faces(&mut self, ids: &[glyphon::fontdb::ID]) {
+        self.size_cache.clear();
         self.shaped_cache.clear();
+        self.layout_cache.clear();
+        self.span_size_cache.clear();
+        self.span_shaped_cache.clear();
+        self.span_layout_cache.clear();
         self.font_set = new_font_set();
         self.wrapped_cache.clear();
+        self.has_huge_entry = false;
         self.added_faces |= !ids.is_empty();
         if self.default_family.is_none() {
             self.default_family = ids.iter().find_map(|id| self.usable_family(*id));
@@ -680,6 +1508,58 @@ impl TextSystem {
         self.buffer_with_alignment(text, style, width, None)
     }
 
+    /// Advance the shared lookup counter and expire any over-budget huge entry
+    /// that has not been used for `HUGE_ENTRY_IDLE_LOOKUPS` lookups.
+    #[inline]
+    pub(crate) fn next_lookup_tick(&mut self) -> u64 {
+        self.lookup_tick = self.lookup_tick.wrapping_add(1);
+        let now = self.lookup_tick;
+        if self.has_huge_entry {
+            self.expire_huge_entries(now);
+        }
+        now
+    }
+
+    fn expire_huge_entries(&mut self, now: u64) {
+        self.size_cache
+            .expire_over_budget(now, HUGE_ENTRY_IDLE_LOOKUPS);
+        self.shaped_cache.expire_large_above(
+            now,
+            HUGE_ENTRY_IDLE_LOOKUPS,
+            SHAPED_HUGE_EXPIRE_BYTES,
+        );
+        self.layout_cache.expire_large_above(
+            now,
+            HUGE_ENTRY_IDLE_LOOKUPS,
+            LAYOUT_HUGE_EXPIRE_BYTES,
+        );
+        self.span_size_cache
+            .expire_over_budget(now, HUGE_ENTRY_IDLE_LOOKUPS);
+        self.span_shaped_cache.expire_large_above(
+            now,
+            HUGE_ENTRY_IDLE_LOOKUPS,
+            SHAPED_HUGE_EXPIRE_BYTES,
+        );
+        self.span_layout_cache.expire_large_above(
+            now,
+            HUGE_ENTRY_IDLE_LOOKUPS,
+            LAYOUT_HUGE_EXPIRE_BYTES,
+        );
+        self.wrapped_cache
+            .expire_advances_over_budget(now, HUGE_ENTRY_IDLE_LOOKUPS);
+        self.has_huge_entry = self.size_cache.has_over_budget()
+            || self.shaped_cache.has_large_above(SHAPED_HUGE_EXPIRE_BYTES)
+            || self.layout_cache.has_large_above(LAYOUT_HUGE_EXPIRE_BYTES)
+            || self.span_size_cache.has_over_budget()
+            || self
+                .span_shaped_cache
+                .has_large_above(SHAPED_HUGE_EXPIRE_BYTES)
+            || self
+                .span_layout_cache
+                .has_large_above(LAYOUT_HUGE_EXPIRE_BYTES)
+            || self.wrapped_cache.advances_has_over_budget();
+    }
+
     pub(crate) fn buffer_with_alignment(
         &mut self,
         text: &str,
@@ -690,45 +1570,257 @@ impl TextSystem {
         if self.default_family.is_none() {
             return Arc::new(self.shape_buffer(text, style, width, alignment));
         }
-        let style_key = shaped_style_key(style, width, alignment);
-        let hash = shaped_cache_hash(text, &style_key);
-        self.shaped_cache_tick = self.shaped_cache_tick.wrapping_add(1);
-        let tick = self.shaped_cache_tick;
-        if let Some(entry) = self.shaped_cache.get_mut(&hash) {
-            if entry.text.as_ref() == text && entry.style == style_key {
-                entry.last_used = tick;
-                #[cfg(all(test, feature = "bundled-fonts"))]
-                {
-                    self.shaped_cache_hits += 1;
-                }
-                return entry.buffer.clone();
-            }
-        }
-        #[cfg(all(test, feature = "bundled-fonts"))]
-        {
-            self.shaped_cache_misses += 1;
-        }
-        let buffer = Arc::new(self.shape_buffer(text, style, width, alignment));
-        if self.shaped_cache.len() >= SHAPED_CACHE_CAPACITY {
-            if let Some(evict_key) = self
-                .shaped_cache
-                .iter()
-                .min_by_key(|(_, entry)| entry.last_used)
-                .map(|(k, _)| *k)
-            {
-                self.shaped_cache.remove(&evict_key);
-            }
-        }
-        self.shaped_cache.insert(
-            hash,
-            ShapedEntry {
-                text: Arc::from(text),
-                style: style_key,
-                buffer: buffer.clone(),
-                last_used: tick,
-            },
+        let now = self.next_lookup_tick();
+        let clamped_width = width.map(|w| w.max(0.01));
+        let shaped_query = PlainTextQuery::new(text, style);
+        let shaped_hash = shaped_query.hash_u64();
+        let raw_layout_query =
+            PlainLayoutQuery::from_style_ref(text, shaped_query.style, width, alignment);
+        let raw_layout_hash = layout_hash_from_shaped(
+            shaped_hash,
+            raw_layout_query.width_bits,
+            raw_layout_query.alignment,
         );
+        if let Some(buffer) = self
+            .layout_cache
+            .get_mut(raw_layout_hash, &raw_layout_query, now)
+        {
+            #[cfg(all(test, feature = "bundled-fonts"))]
+            {
+                self.layout_cache_hits += 1;
+            }
+            return Arc::clone(buffer);
+        }
+
+        // On miss, check whether a plain LTR wide paint can reuse the `width = None`
+        // buffer populated by a cold `measure_text`.
+        let effective_width = if let Some(w) = clamped_width.filter(|_| alignment.is_none()) {
+            if self
+                .size_cache
+                .get_entry_mut(shaped_hash, &shaped_query, now)
+                .is_some_and(|(_, entry)| !entry.has_rtl && w >= entry.no_wrap_width)
+            {
+                let unbounded_query =
+                    PlainLayoutQuery::from_style_ref(text, shaped_query.style, None, None);
+                let unbounded_hash = layout_hash_from_shaped(shaped_hash, None, None);
+                if let Some(buffer) =
+                    self.layout_cache
+                        .get_mut(unbounded_hash, &unbounded_query, now)
+                {
+                    #[cfg(all(test, feature = "bundled-fonts"))]
+                    {
+                        self.layout_cache_hits += 1;
+                    }
+                    return Arc::clone(buffer);
+                }
+                None
+            } else {
+                width
+            }
+        } else {
+            width
+        };
+
+        let effective_clamped_width = effective_width.map(|w| w.max(0.01));
+        let line_height = usable_line_height(style);
+        let letter_spacing = f32::from_bits(normalize_letter_spacing_bits(style.letter_spacing));
+
+        let (buffer, shared_text, store_width) = if let Some((key, entry)) = self
+            .shaped_cache
+            .get_entry_mut(shaped_hash, &shaped_query, now)
+        {
+            #[cfg(all(test, feature = "bundled-fonts"))]
+            {
+                self.shaped_cache_hits += 1;
+            }
+            let shared = Arc::clone(&key.text);
+            let sw = if alignment.is_none()
+                && !entry.has_rtl
+                && effective_clamped_width.is_some_and(|w| w >= entry.no_wrap_width)
+            {
+                None
+            } else {
+                effective_width
+            };
+            (
+                build_laid_out_buffer(
+                    &entry.lines,
+                    &mut self.layout_scratch,
+                    style.font_size,
+                    line_height,
+                    letter_spacing,
+                    sw.map(|w| w.max(0.01)),
+                    alignment,
+                    None,
+                ),
+                shared,
+                sw,
+            )
+        } else {
+            #[cfg(all(test, feature = "bundled-fonts"))]
+            {
+                self.shaped_cache_misses += 1;
+            }
+            let shared = self
+                .size_cache
+                .get_entry_mut(shaped_hash, &shaped_query, now)
+                .map(|(k, _)| Arc::clone(&k.text))
+                .unwrap_or_else(|| Arc::from(text));
+            let (shaped, _) = self.shape_plain_text(&shared, style, None);
+            let sw = if alignment.is_none()
+                && !shaped.has_rtl
+                && effective_clamped_width.is_some_and(|w| w >= shaped.no_wrap_width)
+            {
+                None
+            } else {
+                effective_width
+            };
+            let value_bytes = shaped.heap_bytes();
+            let key = shaped_query.to_owned_with_text(Arc::clone(&shared));
+            let entry = self
+                .shaped_cache
+                .insert(shaped_hash, key, shaped, value_bytes, now);
+            let built = build_laid_out_buffer(
+                &entry.lines,
+                &mut self.layout_scratch,
+                style.font_size,
+                line_height,
+                letter_spacing,
+                sw.map(|w| w.max(0.01)),
+                alignment,
+                None,
+            );
+            self.has_huge_entry |= self.shaped_cache.has_large_above(SHAPED_HUGE_EXPIRE_BYTES);
+            (built, shared, sw)
+        };
+        let buffer = Arc::new(buffer);
+        let bytes = buffer_heap_bytes(&buffer);
+        let layout_query =
+            PlainLayoutQuery::from_style_ref(text, shaped_query.style, store_width, alignment);
+        let layout_hash =
+            layout_hash_from_shaped(shaped_hash, layout_query.width_bits, layout_query.alignment);
+        let layout_key = PlainLayoutKey {
+            text: shared_text,
+            style: layout_query.style.to_owned(),
+            width_bits: layout_query.width_bits,
+            alignment: layout_query.alignment,
+        };
+        self.layout_cache
+            .insert(layout_hash, layout_key, Arc::clone(&buffer), bytes, now);
+        enforce_shared_large_budget(
+            &mut self.layout_cache,
+            &mut self.shaped_cache,
+            SHARED_LARGE_MAX_BYTES,
+        );
+        self.has_huge_entry |= self.layout_cache.has_large_above(LAYOUT_HUGE_EXPIRE_BYTES);
         buffer
+    }
+
+    fn shape_plain_text(
+        &mut self,
+        text: &Arc<str>,
+        style: &TextStyle,
+        clamped_width: Option<f32>,
+    ) -> (ShapedText, (f32, f32)) {
+        let text_str = text.as_ref();
+        let (family, weight) = self.resolve(&style.family, style.weight);
+        let attrs = Attrs::new()
+            .family(family)
+            .weight(Weight(weight))
+            .with_letter_spacing(style.letter_spacing);
+        let attrs_list = AttrsList::new(attrs);
+        let mut raw_lines: Vec<(&str, LineEnding)> = LineIter::new(text_str)
+            .map(|(range, ending)| (&text_str[range], ending))
+            .collect();
+        if raw_lines.is_empty() {
+            raw_lines.push(("", LineEnding::default()));
+        }
+        // cosmic-text keeps the terminator on the previous line and omits
+        // the final empty row. Give measure, paint and caret geometry that row.
+        if text_str.ends_with(['\n', '\r']) {
+            raw_lines.push(("", LineEnding::None));
+        }
+        let single_full = raw_lines.len() == 1 && raw_lines[0].0.len() == text_str.len();
+        let mut lines = Vec::with_capacity(raw_lines.len());
+        for (line_text, ending) in raw_lines {
+            let mut shape = ShapeLine::new_in_buffer(
+                &mut self.layout_scratch,
+                &mut self.fonts,
+                line_text,
+                &attrs_list,
+                Shaping::Advanced,
+                8,
+            );
+            shape.shrink_to_fit();
+            let owned_text = if single_full {
+                Arc::clone(text)
+            } else {
+                Arc::from(line_text)
+            };
+            lines.push(ShapedLine {
+                text: owned_text,
+                ending,
+                shape: Arc::new(shape),
+            });
+        }
+        #[cfg(test)]
+        {
+            self.wrapped_cache.shapings += 1;
+        }
+        let letter_spacing = f32::from_bits(normalize_letter_spacing_bits(style.letter_spacing));
+        let line_height = usable_line_height(style);
+        let (unbounded_size, no_wrap_width, fast_measure, measured) = measure_unbounded_and_width(
+            &lines,
+            &mut self.layout_scratch,
+            &mut self.layout_lines,
+            style.font_size,
+            line_height,
+            letter_spacing,
+            clamped_width,
+        );
+        (
+            ShapedText::new(
+                lines.into_boxed_slice(),
+                unbounded_size,
+                no_wrap_width,
+                fast_measure,
+            ),
+            measured,
+        )
+    }
+
+    /// Shape one single paragraph without caching in `shaped_cache` (used by
+    /// `wrapped_text` so wrapping does not take room from plain text).
+    pub(crate) fn shape_paragraph_line(
+        &mut self,
+        paragraph: &str,
+        style: &TextStyle,
+    ) -> Arc<ShapeLine> {
+        let (family, weight) = self.resolve(&style.family, style.weight);
+        let attrs = Attrs::new()
+            .family(family)
+            .weight(Weight(weight))
+            .with_letter_spacing(style.letter_spacing);
+        let attrs_list = AttrsList::new(attrs);
+        let mut shape = ShapeLine::new_in_buffer(
+            &mut self.layout_scratch,
+            &mut self.fonts,
+            paragraph,
+            &attrs_list,
+            Shaping::Advanced,
+            8,
+        );
+        shape.shrink_to_fit();
+        #[cfg(test)]
+        {
+            self.wrapped_cache.shapings += 1;
+        }
+        Arc::new(shape)
+    }
+
+    #[cfg(all(test, feature = "bundled-fonts"))]
+    fn size_cache_hits(&self) -> u64 {
+        self.size_cache_hits
     }
 
     #[cfg(all(test, feature = "bundled-fonts"))]
@@ -742,8 +1834,44 @@ impl TextSystem {
     }
 
     #[cfg(all(test, feature = "bundled-fonts"))]
+    pub(crate) fn layout_cache_hits(&self) -> u64 {
+        self.layout_cache_hits
+    }
+
+    #[cfg(all(test, feature = "bundled-fonts"))]
+    pub(crate) fn size_cache_len(&self) -> usize {
+        self.size_cache.len()
+    }
+
+    #[cfg(all(test, feature = "bundled-fonts"))]
     pub(crate) fn shaped_cache_len(&self) -> usize {
         self.shaped_cache.len()
+    }
+
+    #[cfg(all(test, feature = "bundled-fonts"))]
+    pub(crate) fn layout_cache_len(&self) -> usize {
+        self.layout_cache.len()
+    }
+
+    #[cfg(all(test, feature = "bundled-fonts"))]
+    pub(crate) fn span_layout_cache_len(&self) -> usize {
+        self.span_layout_cache.len()
+    }
+
+    #[cfg(all(test, feature = "bundled-fonts"))]
+    pub(crate) fn wrapped_advances_len(&self) -> usize {
+        self.wrapped_cache.advances_len()
+    }
+
+    #[cfg(all(test, feature = "bundled-fonts"))]
+    pub(crate) fn cache_held_bytes(&self) -> usize {
+        self.size_cache.held_bytes()
+            + self.shaped_cache.held_bytes()
+            + self.layout_cache.held_bytes()
+            + self.span_size_cache.held_bytes()
+            + self.span_shaped_cache.held_bytes()
+            + self.span_layout_cache.held_bytes()
+            + self.wrapped_cache.held_bytes()
     }
 
     pub(crate) fn shape_buffer(
@@ -780,11 +1908,7 @@ impl TextSystem {
             ));
         }
         if let Some(alignment) = alignment {
-            let align = match alignment {
-                TextAlignment::Left => Align::Left,
-                TextAlignment::Center => Align::Center,
-                TextAlignment::Right => Align::Right,
-            };
+            let align = to_cosmic_align(alignment);
             for line in &mut buffer.lines {
                 line.set_align(Some(align));
             }
@@ -804,27 +1928,115 @@ impl TextSystem {
         style: &TextStyle,
         default_color: Color,
         width: Option<f32>,
-    ) -> Buffer {
-        let (base_family, base_weight) = self.resolve(&style.family, style.weight);
-        let mut buffer = Buffer::new(
-            &mut self.fonts,
-            Metrics::new(style.font_size, usable_line_height(style)),
-        );
+    ) -> Arc<Buffer> {
         if self.default_family.is_none() {
-            return buffer;
+            return Arc::new(Buffer::new(
+                &mut self.fonts,
+                Metrics::new(style.font_size, usable_line_height(style)),
+            ));
         }
-        buffer.set_size(&mut self.fonts, width.map(|w| w.max(0.01)), None);
-        buffer.set_wrap(&mut self.fonts, Wrap::WordOrGlyph);
+        let now = self.next_lookup_tick();
+        let layout_query = SpanLayoutQuery::new(spans, style, default_color, width);
+        let layout_hash = layout_query.hash_u64();
+        if let Some(buffer) = self
+            .span_layout_cache
+            .get_mut(layout_hash, &layout_query, now)
+        {
+            return Arc::clone(buffer);
+        }
+
+        let clamped_width = width.map(|w| w.max(0.01));
+        let line_height = usable_line_height(style);
+        let letter_spacing = f32::from_bits(normalize_letter_spacing_bits(style.letter_spacing));
         let default_ink = glyphon::Color::rgba(
             default_color.0,
             default_color.1,
             default_color.2,
             default_color.3,
         );
+
+        let shape_query = SpanShapeQuery::new(spans, style);
+        let shape_hash = shape_query.hash_u64();
+        let (buffer, shared_spans) = if let Some((key, entry)) = self
+            .span_shaped_cache
+            .get_entry_mut(shape_hash, &shape_query, now)
+        {
+            let shared = Arc::clone(&key.spans);
+            (
+                build_laid_out_buffer(
+                    &entry.lines,
+                    &mut self.layout_scratch,
+                    style.font_size,
+                    line_height,
+                    letter_spacing,
+                    clamped_width,
+                    None,
+                    Some(default_ink),
+                ),
+                shared,
+            )
+        } else {
+            let shared = self
+                .span_size_cache
+                .get_entry_mut(shape_hash, &shape_query, now)
+                .map(|(k, _)| Arc::clone(&k.spans))
+                .unwrap_or_else(|| shape_query.alloc_spans());
+            let (shaped, _) = self.shape_span_text(spans, style, None);
+            let value_bytes = shaped.heap_bytes();
+            let entry = self.span_shaped_cache.insert(
+                shape_hash,
+                shape_query.to_owned_with_spans(Arc::clone(&shared)),
+                shaped,
+                value_bytes,
+                now,
+            );
+            let built = build_laid_out_buffer(
+                &entry.lines,
+                &mut self.layout_scratch,
+                style.font_size,
+                line_height,
+                letter_spacing,
+                clamped_width,
+                None,
+                Some(default_ink),
+            );
+            self.has_huge_entry |= self
+                .span_shaped_cache
+                .has_large_above(SHAPED_HUGE_EXPIRE_BYTES);
+            (built, shared)
+        };
+        let buffer = Arc::new(buffer);
+        let bytes = buffer_heap_bytes(&buffer);
+        self.span_layout_cache.insert(
+            layout_hash,
+            layout_query.to_owned_with_spans(shared_spans),
+            Arc::clone(&buffer),
+            bytes,
+            now,
+        );
+        enforce_shared_large_budget(
+            &mut self.span_layout_cache,
+            &mut self.span_shaped_cache,
+            SHARED_LARGE_MAX_BYTES,
+        );
+        self.has_huge_entry |= self
+            .span_layout_cache
+            .has_large_above(LAYOUT_HUGE_EXPIRE_BYTES);
+        buffer
+    }
+
+    fn shape_span_text(
+        &mut self,
+        spans: &[surface::TextSpan],
+        style: &TextStyle,
+        clamped_width: Option<f32>,
+    ) -> (ShapedText, (f32, f32)) {
+        let (base_family, base_weight) = self.resolve(&style.family, style.weight);
+        let line_height = usable_line_height(style);
+        let mut buffer = Buffer::new_empty(Metrics::new(style.font_size, line_height));
         let default_attrs = Attrs::new()
             .family(base_family)
             .weight(Weight(base_weight))
-            .color(default_ink)
             .with_letter_spacing(style.letter_spacing);
         let has_italic = self
             .fonts
@@ -843,7 +2055,6 @@ impl TextSystem {
                 } else {
                     self.resolve(&style.family, req_weight)
                 };
-                let ink = span.color.unwrap_or(default_color);
                 // An italic face of the default family is reached by name.
                 let asked = if span.monospace {
                     &mono_family
@@ -859,17 +2070,55 @@ impl TextSystem {
                 let mut attrs = Attrs::new()
                     .family(family)
                     .weight(Weight(weight))
-                    .color(glyphon::Color::rgba(ink.0, ink.1, ink.2, ink.3))
                     .with_letter_spacing(style.letter_spacing);
+                if let Some(ink) = span.color {
+                    attrs = attrs.color(glyphon::Color::rgba(ink.0, ink.1, ink.2, ink.3));
+                }
                 if span.italic && has_italic {
                     attrs = attrs.style(Style::Italic);
                 }
                 (span.text.as_str(), attrs)
             })
             .collect();
-        buffer.set_rich_text(&mut self.fonts, resolved, default_attrs, Shaping::Advanced);
-        buffer.shape_until_scroll(&mut self.fonts, false);
-        buffer
+        buffer.set_rich_text_unshaped(resolved, default_attrs, Shaping::Advanced);
+        let mut lines = Vec::with_capacity(buffer.lines.len());
+        for mut bl in buffer.lines {
+            bl.shape_in_buffer(&mut self.layout_scratch, &mut self.fonts, 8);
+            let mut shape = bl
+                .shape_opt()
+                .clone()
+                .expect("shape_in_buffer shaped every line");
+            bl.reset_shaping();
+            if let Some(inner) = Arc::get_mut(&mut shape) {
+                inner.shrink_to_fit();
+            }
+            let ending = bl.ending();
+            let text = Arc::from(bl.into_text());
+            lines.push(ShapedLine {
+                text,
+                ending,
+                shape,
+            });
+        }
+        let letter_spacing = f32::from_bits(normalize_letter_spacing_bits(style.letter_spacing));
+        let (unbounded_size, no_wrap_width, fast_measure, measured) = measure_unbounded_and_width(
+            &lines,
+            &mut self.layout_scratch,
+            &mut self.layout_lines,
+            style.font_size,
+            line_height,
+            letter_spacing,
+            clamped_width,
+        );
+        (
+            ShapedText::new(
+                lines.into_boxed_slice(),
+                unbounded_size,
+                no_wrap_width,
+                fast_measure,
+            ),
+            measured,
+        )
     }
 }
 impl TextSystem {
@@ -1028,13 +2277,145 @@ impl TextMeasurer for TextSystem {
                     .ceil(),
             );
         }
-        let buffer = self.buffer(text, style, width);
-        let (width, height) = buffer.layout_runs().fold((0f32, 0f32), |(w, h), run| {
-            (w.max(run.line_w), h.max(run.line_top + run.line_height))
-        });
-        // Reserve the last fractional pixel before Taffy rounds node bounds.
-        // Rounding down here can wrap a word during painting and clip it.
-        (width.ceil(), height.ceil())
+        let now = self.next_lookup_tick();
+        let clamped_width = width.map(|w| w.max(0.01));
+        let query = PlainTextQuery::new(text, style);
+        let hash = query.hash_u64();
+        let existing_shared =
+            if let Some((key, entry)) = self.size_cache.get_entry_mut(hash, &query, now) {
+                if let Some(size) = entry.try_answer(clamped_width) {
+                    #[cfg(all(test, feature = "bundled-fonts"))]
+                    {
+                        self.size_cache_hits += 1;
+                    }
+                    return size;
+                }
+                Some(Arc::clone(&key.text))
+            } else {
+                None
+            };
+
+        let line_height = usable_line_height(style);
+        let letter_spacing = f32::from_bits(normalize_letter_spacing_bits(style.letter_spacing));
+        if let Some((shaped_key, shaped)) = self.shaped_cache.get_entry_mut(hash, &query, now) {
+            #[cfg(all(test, feature = "bundled-fonts"))]
+            {
+                self.shaped_cache_hits += 1;
+            }
+            let shared = existing_shared.unwrap_or_else(|| Arc::clone(&shaped_key.text));
+            let unbounded = shaped.unbounded_size;
+            let no_wrap_width = shaped.no_wrap_width;
+            let has_rtl = shaped.has_rtl;
+            let size = match clamped_width {
+                None => unbounded,
+                Some(w) if w >= no_wrap_width => unbounded,
+                Some(w) => measure_lines_at_width(
+                    &shaped.lines,
+                    shaped.fast_measure,
+                    &mut self.layout_scratch,
+                    &mut self.layout_lines,
+                    style.font_size,
+                    line_height,
+                    letter_spacing,
+                    Some(w),
+                ),
+            };
+            if let Some(entry) = self.size_cache.get_mut(hash, &query, now) {
+                if let Some(w) = clamped_width {
+                    if w < entry.no_wrap_width {
+                        entry.record_width_size(w.to_bits(), size);
+                    }
+                }
+            } else {
+                let mut size_entry = SizeEntry::new(unbounded, no_wrap_width, has_rtl);
+                if let Some(w) = clamped_width {
+                    if w < no_wrap_width {
+                        size_entry.record_width_size(w.to_bits(), size);
+                    }
+                }
+                self.size_cache
+                    .insert(hash, query.to_owned_with_text(shared), size_entry, 0, now);
+                self.has_huge_entry |= self.size_cache.has_over_budget();
+            }
+            return size;
+        }
+
+        #[cfg(all(test, feature = "bundled-fonts"))]
+        {
+            self.shaped_cache_misses += 1;
+        }
+        let shared = existing_shared.unwrap_or_else(|| Arc::from(text));
+        let (shaped, size) = self.shape_plain_text(&shared, style, clamped_width);
+        let unbounded = shaped.unbounded_size;
+        let no_wrap_width = shaped.no_wrap_width;
+        let has_rtl = shaped.has_rtl;
+        let store_width = if !has_rtl && clamped_width.is_some_and(|w| w >= no_wrap_width) {
+            None
+        } else {
+            width
+        };
+        let built = Arc::new(build_laid_out_buffer(
+            &shaped.lines,
+            &mut self.layout_scratch,
+            style.font_size,
+            line_height,
+            letter_spacing,
+            store_width.map(|w| w.max(0.01)),
+            None,
+            None,
+        ));
+        let value_bytes = shaped.heap_bytes();
+        self.shaped_cache.insert(
+            hash,
+            query.to_owned_with_text(Arc::clone(&shared)),
+            shaped,
+            value_bytes,
+            now,
+        );
+        enforce_shared_large_budget(
+            &mut self.shaped_cache,
+            &mut self.layout_cache,
+            SHARED_LARGE_MAX_BYTES,
+        );
+        self.has_huge_entry |= self.shaped_cache.has_large_above(SHAPED_HUGE_EXPIRE_BYTES);
+
+        let layout_query = PlainLayoutQuery::new(text, style, store_width, None);
+        let layout_hash =
+            layout_hash_from_shaped(hash, layout_query.width_bits, layout_query.alignment);
+        let layout_bytes = buffer_heap_bytes(&built);
+        let layout_key = PlainLayoutKey {
+            text: Arc::clone(&shared),
+            style: layout_query.style.to_owned(),
+            width_bits: layout_query.width_bits,
+            alignment: layout_query.alignment,
+        };
+        self.layout_cache
+            .insert(layout_hash, layout_key, built, layout_bytes, now);
+        enforce_shared_large_budget(
+            &mut self.layout_cache,
+            &mut self.shaped_cache,
+            SHARED_LARGE_MAX_BYTES,
+        );
+        self.has_huge_entry |= self.layout_cache.has_large_above(LAYOUT_HUGE_EXPIRE_BYTES);
+
+        if let Some(entry) = self.size_cache.get_mut(hash, &query, now) {
+            if let Some(w) = clamped_width {
+                if w < entry.no_wrap_width {
+                    entry.record_width_size(w.to_bits(), size);
+                }
+            }
+        } else {
+            let mut size_entry = SizeEntry::new(unbounded, no_wrap_width, has_rtl);
+            if let Some(w) = clamped_width {
+                if w < no_wrap_width {
+                    size_entry.record_width_size(w.to_bits(), size);
+                }
+            }
+            self.size_cache
+                .insert(hash, query.to_owned_with_text(shared), size_entry, 0, now);
+            self.has_huge_entry |= self.size_cache.has_over_budget();
+        }
+        size
     }
     fn measure_wrapped(
         &mut self,
@@ -1060,11 +2441,112 @@ impl TextMeasurer for TextSystem {
                     .ceil(),
             );
         }
-        let buffer = self.rich_buffer(spans, style, Color::rgb(0, 0, 0), width);
-        let (w, h) = buffer.layout_runs().fold((0f32, 0f32), |(w, h), run| {
-            (w.max(run.line_w), h.max(run.line_top + run.line_height))
-        });
-        (w.ceil(), h.ceil())
+        let now = self.next_lookup_tick();
+        let clamped_width = width.map(|w| w.max(0.01));
+        let query = SpanShapeQuery::new(spans, style);
+        let hash = query.hash_u64();
+        let existing_shared =
+            if let Some((key, entry)) = self.span_size_cache.get_entry_mut(hash, &query, now) {
+                if let Some(size) = entry.try_answer(clamped_width) {
+                    return size;
+                }
+                Some(Arc::clone(&key.spans))
+            } else {
+                None
+            };
+
+        let line_height = usable_line_height(style);
+        let letter_spacing = f32::from_bits(normalize_letter_spacing_bits(style.letter_spacing));
+        if let Some((shaped_key, shaped)) = self.span_shaped_cache.get_entry_mut(hash, &query, now)
+        {
+            let shared = existing_shared.unwrap_or_else(|| Arc::clone(&shaped_key.spans));
+            let unbounded = shaped.unbounded_size;
+            let no_wrap_width = shaped.no_wrap_width;
+            let has_rtl = shaped.has_rtl;
+            let size = match clamped_width {
+                None => unbounded,
+                Some(w) if w >= no_wrap_width => unbounded,
+                Some(w) => measure_lines_at_width(
+                    &shaped.lines,
+                    shaped.fast_measure,
+                    &mut self.layout_scratch,
+                    &mut self.layout_lines,
+                    style.font_size,
+                    line_height,
+                    letter_spacing,
+                    Some(w),
+                ),
+            };
+            if let Some(entry) = self.span_size_cache.get_mut(hash, &query, now) {
+                if let Some(w) = clamped_width {
+                    if w < entry.no_wrap_width {
+                        entry.record_width_size(w.to_bits(), size);
+                    }
+                }
+            } else {
+                let mut size_entry = SizeEntry::new(unbounded, no_wrap_width, has_rtl);
+                if let Some(w) = clamped_width {
+                    if w < no_wrap_width {
+                        size_entry.record_width_size(w.to_bits(), size);
+                    }
+                }
+                self.span_size_cache.insert(
+                    hash,
+                    query.to_owned_with_spans(shared),
+                    size_entry,
+                    0,
+                    now,
+                );
+                self.has_huge_entry |= self.span_size_cache.has_over_budget();
+            }
+            return size;
+        }
+
+        let shared = existing_shared.unwrap_or_else(|| query.alloc_spans());
+        let (shaped, size) = self.shape_span_text(spans, style, clamped_width);
+        let unbounded = shaped.unbounded_size;
+        let no_wrap_width = shaped.no_wrap_width;
+        let has_rtl = shaped.has_rtl;
+        let value_bytes = shaped.heap_bytes();
+        self.span_shaped_cache.insert(
+            hash,
+            query.to_owned_with_spans(Arc::clone(&shared)),
+            shaped,
+            value_bytes,
+            now,
+        );
+        enforce_shared_large_budget(
+            &mut self.span_shaped_cache,
+            &mut self.span_layout_cache,
+            SHARED_LARGE_MAX_BYTES,
+        );
+        self.has_huge_entry |= self
+            .span_shaped_cache
+            .has_large_above(SHAPED_HUGE_EXPIRE_BYTES);
+
+        if let Some(entry) = self.span_size_cache.get_mut(hash, &query, now) {
+            if let Some(w) = clamped_width {
+                if w < entry.no_wrap_width {
+                    entry.record_width_size(w.to_bits(), size);
+                }
+            }
+        } else {
+            let mut size_entry = SizeEntry::new(unbounded, no_wrap_width, has_rtl);
+            if let Some(w) = clamped_width {
+                if w < no_wrap_width {
+                    size_entry.record_width_size(w.to_bits(), size);
+                }
+            }
+            self.span_size_cache.insert(
+                hash,
+                query.to_owned_with_spans(shared),
+                size_entry,
+                0,
+                now,
+            );
+            self.has_huge_entry |= self.span_size_cache.has_over_budget();
+        }
+        size
     }
     fn text_layout(&mut self, text: &str, size: f32, width: Option<f32>) -> TextLayout {
         self.text_layout_styled(text, &TextStyle::new(size), width)
@@ -1733,29 +3215,36 @@ mod bundled_weight_tests {
 
         let first = system.measure_text(sample, &style, Some(160.));
         assert_eq!(system.shaped_cache_misses(), 1);
+        assert_eq!(system.size_cache_hits(), 0);
         assert_eq!(system.shaped_cache_hits(), 0);
 
-        // Identical measure + layout + buffer_with_alignment(None) all hit the cache.
+        // Identical measure hits size_cache; layout and buffer_with_alignment(None)
+        // reuse shaped lines and the laid-out buffer without reshaping.
         let second = system.measure_text(sample, &style, Some(160.));
         assert_eq!(first, second);
         let layout = system.text_layout_styled(sample, &style, Some(160.));
         assert_eq!(first.1, layout.height.ceil());
         let _buf = system.buffer_with_alignment(sample, &style, Some(160.), None);
         assert_eq!(system.shaped_cache_misses(), 1);
-        assert_eq!(system.shaped_cache_hits(), 3);
+        assert_eq!(system.size_cache_hits(), 1);
+        assert_eq!(system.shaped_cache_hits(), 0);
+        assert_eq!(system.layout_cache_hits(), 2);
 
-        // Different width or alignment misses and shapes fresh.
+        // Different width or alignment reuses Level-1 shaped lines without reshaping.
         let _narrow = system.measure_text(sample, &style, Some(80.));
         let _centered =
             system.buffer_with_alignment(sample, &style, Some(160.), Some(TextAlignment::Center));
-        assert_eq!(system.shaped_cache_misses(), 3);
+        assert_eq!(system.shaped_cache_misses(), 1);
+        assert_eq!(system.shaped_cache_hits(), 2);
 
-        // Adding a font invalidates the cache.
+        // Adding a font invalidates size, shaped, and laid-out caches.
         system.add_font(include_bytes!("../assets/Tuffy.ttf").to_vec());
+        assert_eq!(system.size_cache_len(), 0);
         assert_eq!(system.shaped_cache_len(), 0);
+        assert_eq!(system.layout_cache_len(), 0);
         let after_font = system.measure_text(sample, &style, Some(160.));
         assert_eq!(first, after_font);
-        assert_eq!(system.shaped_cache_misses(), 4);
+        assert_eq!(system.shaped_cache_misses(), 2);
     }
 
     #[cfg(feature = "bundled-fonts")]

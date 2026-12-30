@@ -23,6 +23,20 @@ revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
 
 ## Changes after v0.27.0
 
+### Text shaped once across widths and alignments (issue 685)
+
+`TextSystem` in `surface-wgpu` now shapes plain text and styled spans once per
+`(text, style)` and reuses those shaped lines across widths, alignments, and
+painting.
+
+- No application code changes, no public API changes, and no visual or layout
+  changes.
+- Text caches are bounded in memory (a normal window stays at a few MiB; worst
+  case is about 107 MiB, with one active huge text allowed and dropped once
+  unused). See [Shaped text cache](architecture.md#shaped-text-cache).
+- Adding a font with `add_font`, `add_shared_font`, or `add_font_file` clears
+  all text caches.
+
 ### Per-layout text measurement memoization (issue 683)
 
 During a single `LayoutEngine::compute`, each text, wrapped-text, and span node

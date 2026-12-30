@@ -274,6 +274,35 @@ impl Buffer {
         buffer
     }
 
+    /// Create a new [`Buffer`] from already laid-out lines (such as from
+    /// [`BufferLine::new_laid_out`]), ready for [`Self::layout_runs`],
+    /// painting, and hit testing without allocating a shaping scratch buffer.
+    ///
+    /// # Panics
+    ///
+    /// Will panic if `metrics.line_height` is zero.
+    pub fn from_laid_out_lines(
+        metrics: Metrics,
+        width_opt: Option<f32>,
+        wrap: Wrap,
+        mut lines: Vec<BufferLine>,
+    ) -> Self {
+        assert_ne!(metrics.line_height, 0.0, "line height cannot be 0");
+        lines.shrink_to_fit();
+        Self {
+            lines,
+            metrics,
+            width_opt: width_opt.map(|width| width.max(0.0)),
+            height_opt: None,
+            scroll: Scroll::default(),
+            redraw: false,
+            wrap,
+            scratch: ShapeBuffer::default(),
+            monospace_width: None,
+            tab_width: 8,
+        }
+    }
+
     /// Drop everything that [`Self::layout_runs`] does not read: the shaping
     /// scratch, the attributes, the shaped words and the spare capacity. The
     /// buffer can then be drawn and hit tested. Do not shape it or lay it out
@@ -744,6 +773,21 @@ impl Buffer {
     ) where
         I: IntoIterator<Item = (&'s str, Attrs<'r>)>,
     {
+        self.set_rich_text_unshaped(spans, default_attrs, shaping);
+        self.shape_until_scroll(font_system, false);
+    }
+
+    /// Populate buffer lines from styled spans without shaping or laying out.
+    /// Callers can shape each [`BufferLine`] directly with their own
+    /// [`ShapeBuffer`] scratch without running an unused layout pass.
+    pub fn set_rich_text_unshaped<'r, 's, I>(
+        &mut self,
+        spans: I,
+        default_attrs: Attrs,
+        shaping: Shaping,
+    ) where
+        I: IntoIterator<Item = (&'s str, Attrs<'r>)>,
+    {
         self.lines.clear();
 
         let mut attrs_list = AttrsList::new(default_attrs);
@@ -826,8 +870,6 @@ impl Buffer {
         }
 
         self.scroll = Scroll::default();
-
-        self.shape_until_scroll(font_system, false);
     }
 
     /// True if a redraw is needed

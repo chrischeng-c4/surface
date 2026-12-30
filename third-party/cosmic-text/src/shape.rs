@@ -187,7 +187,13 @@ fn shape_fallback(
     let glyph_positions = glyph_buffer.glyph_positions();
 
     let mut missing = Vec::new();
-    glyphs.reserve(glyph_infos.len());
+    // Surface patch (issue 685): allocate exact capacity on the first run of a
+    // word (single-character CJK words would otherwise over-allocate 4 slots).
+    if glyphs.is_empty() {
+        glyphs.reserve_exact(glyph_infos.len());
+    } else {
+        glyphs.reserve(glyph_infos.len());
+    }
     let glyph_start = glyphs.len();
     for (info, pos) in glyph_infos.iter().zip(glyph_positions.iter()) {
         let x_advance = pos.x_advance as f32 / font_scale;
@@ -1438,7 +1444,9 @@ impl ShapeLine {
             // Each span is a set of characters with equal levels.
             let mut start = line_range.start;
             let mut run_level = levels[0];
-            spans.reserve(line_range.end - start + 1);
+            // Surface patch (issue 685): most lines have a single bidi span;
+            // reserving `byte_len + 1` allocated hundreds of KiB per long line.
+            spans.reserve(1);
 
             for (i, &new_level) in (line_range.start..).zip(levels.iter()).skip(1) {
                 if new_level != run_level {
@@ -1660,7 +1668,230 @@ impl ShapeLine {
         );
     }
 
-    pub(crate) fn layout_tracked_text(
+    /// Release spare vector capacity held by `spans` and significantly
+    /// over-allocated `words` vectors.
+    pub fn shrink_to_fit(&mut self) {
+        self.spans.shrink_to_fit();
+        for span in &mut self.spans {
+            if span.words.capacity() > span.words.len() + 64 {
+                span.words.shrink_to_fit();
+            }
+        }
+    }
+
+    /// Approximate heap bytes held by this shaped line, counted from vector
+    /// capacities.
+    pub fn heap_bytes(&self) -> usize {
+        self.spans.capacity() * mem::size_of::<ShapeSpan>()
+            + self
+                .spans
+                .iter()
+                .map(|span| {
+                    span.words.capacity() * mem::size_of::<ShapeWord>()
+                        + span
+                            .words
+                            .iter()
+                            .map(|word| word.glyphs.capacity() * mem::size_of::<ShapeGlyph>())
+                            .sum::<usize>()
+                })
+                .sum::<usize>()
+    }
+
+    /// Measure this shaped line with no width limit (`width = None`), returning
+    /// `(line_w, max_ascent, max_descent, line_height_opt, no_wrap_width, can_fast_measure)`
+    /// where `can_fast_measure` is true when no glyph overrides `metrics_opt`
+    /// and every glyph has `ascent >= 0.0` (so `measure_wrapped_lines` can skip
+    /// building `LayoutGlyph`s whenever `line_height >= max_descent`).
+    pub fn measure_unbounded(
+        &self,
+        font_size: f32,
+        match_mono_width: Option<f32>,
+        text: &str,
+        spacing: f32,
+    ) -> (f32, f32, f32, Option<f32>, f32, bool) {
+        if let Some(tracking) = Tracking::new(self, text, font_size, match_mono_width, spacing) {
+            return tracking.measure_unbounded(self, font_size, match_mono_width);
+        }
+        self.measure_unbounded_untracked(font_size, match_mono_width)
+    }
+
+    fn measure_unbounded_untracked(
+        &self,
+        font_size: f32,
+        match_mono_width: Option<f32>,
+    ) -> (f32, f32, f32, Option<f32>, f32, bool) {
+        let mut has_any_range = false;
+        let mut vl_w = 0.0_f32;
+        let mut no_wrap_width = 0.0_f32;
+        let mut max_ascent = 0.0_f32;
+        let mut max_descent = 0.0_f32;
+        let mut min_ascent = 0.0_f32;
+        let mut line_height_opt: Option<f32> = None;
+
+        for span in &self.spans {
+            if span.words.is_empty() {
+                continue;
+            }
+            has_any_range = true;
+            let mut word_range_width = 0.0_f32;
+            let mut visit_word = |word: &ShapeWord| {
+                let word_width = word.width(font_size);
+                let before = vl_w + word_range_width;
+                let after = vl_w + (word_range_width + word_width);
+                if before > no_wrap_width {
+                    no_wrap_width = before;
+                }
+                if after > no_wrap_width {
+                    no_wrap_width = after;
+                }
+                word_range_width += word_width;
+                for glyph in &word.glyphs {
+                    let glyph_font_size = glyph.layout_font_size(font_size, match_mono_width);
+                    let ascent = glyph_font_size * glyph.ascent;
+                    max_ascent = max_ascent.max(ascent);
+                    min_ascent = min_ascent.min(ascent);
+                    max_descent = max_descent.max(glyph_font_size * glyph.descent);
+                    if let Some(metrics) = glyph.metrics_opt {
+                        line_height_opt = Some(
+                            line_height_opt
+                                .map_or(metrics.line_height, |lh| lh.max(metrics.line_height)),
+                        );
+                    }
+                }
+            };
+            if self.rtl != span.level.is_rtl() {
+                for word in span.words.iter().rev() {
+                    visit_word(word);
+                }
+            } else {
+                for word in &span.words {
+                    visit_word(word);
+                }
+            }
+            vl_w += word_range_width;
+        }
+
+        let can_fast_measure =
+            self.metrics_opt.is_none() && line_height_opt.is_none() && min_ascent >= 0.0;
+        if !has_any_range {
+            return (
+                0.0,
+                0.0,
+                0.0,
+                self.metrics_opt.map(|m| m.line_height),
+                0.0,
+                self.metrics_opt.is_none(),
+            );
+        }
+        let no_wrap = if vl_w.is_finite() && no_wrap_width.is_finite() {
+            no_wrap_width.max(vl_w)
+        } else {
+            f32::INFINITY
+        };
+        (
+            vl_w,
+            max_ascent,
+            max_descent,
+            line_height_opt,
+            no_wrap,
+            can_fast_measure,
+        )
+    }
+
+    fn measure_wrapped_with_tracking(
+        &self,
+        scratch: &mut ShapeBuffer,
+        font_size: f32,
+        width_opt: Option<f32>,
+        wrap: Wrap,
+        tracking: Option<&Tracking>,
+    ) -> (f32, usize) {
+        let mut visual_lines = {
+            let mut vl = mem::take(&mut scratch.visual_lines);
+            vl.clear();
+            vl
+        };
+        self.fit_visual_lines(font_size, width_opt, wrap, tracking, &mut visual_lines);
+        let mut widest = 0.0_f32;
+        let mut count = 0usize;
+        for vl in &visual_lines {
+            if vl.ranges.is_empty() {
+                continue;
+            }
+            widest = widest.max(vl.w);
+            count += 1;
+        }
+        scratch.visual_lines = visual_lines;
+        if count == 0 {
+            (0.0, 1)
+        } else {
+            (widest, count)
+        }
+    }
+
+    /// Measure both unbounded metrics and (when `width_opt` is `Some(w)` and
+    /// `can_fast_measure` holds) wrapped visual-line count/width in one pass,
+    /// building letter-spacing [`Tracking`] data at most once.
+    #[allow(clippy::too_many_arguments)]
+    pub fn measure_unbounded_and_wrapped(
+        &self,
+        scratch: &mut ShapeBuffer,
+        font_size: f32,
+        width_opt: Option<f32>,
+        wrap: Wrap,
+        text: &str,
+        spacing: f32,
+    ) -> (
+        (f32, f32, f32, Option<f32>, f32, bool),
+        Option<(f32, usize)>,
+    ) {
+        let tracking = Tracking::new(self, text, font_size, None, spacing);
+        let unbounded = match &tracking {
+            Some(t) => t.measure_unbounded(self, font_size, None),
+            None => self.measure_unbounded_untracked(font_size, None),
+        };
+        let wrapped = match width_opt {
+            Some(w) if unbounded.5 => {
+                if wrap != Wrap::Glyph && w >= unbounded.4 {
+                    Some((unbounded.0, 1))
+                } else {
+                    Some(self.measure_wrapped_with_tracking(
+                        scratch,
+                        font_size,
+                        Some(w),
+                        wrap,
+                        tracking.as_ref(),
+                    ))
+                }
+            }
+            _ => None,
+        };
+        (unbounded, wrapped)
+    }
+
+    /// Measure the widest visual line and visual line count at `width_opt`
+    /// without running bidi reorder or allocating `LayoutGlyph`s (uses
+    /// `match_mono_width = None`).
+    ///
+    /// Valid when `measure_unbounded` reported `can_fast_measure == true`,
+    /// `line_height >= max_descent`, and `max_ascent + max_descent` is finite
+    /// (so no visual line has `line_y < 0.0` or a custom `line_height_opt`).
+    pub fn measure_wrapped_lines(
+        &self,
+        scratch: &mut ShapeBuffer,
+        font_size: f32,
+        width_opt: Option<f32>,
+        wrap: Wrap,
+        text: &str,
+        spacing: f32,
+    ) -> (f32, usize) {
+        let tracking = Tracking::new(self, text, font_size, None, spacing);
+        self.measure_wrapped_with_tracking(scratch, font_size, width_opt, wrap, tracking.as_ref())
+    }
+
+    /// Lay out this shaped line into `layout_lines` using a caller-owned
+    /// `ShapeBuffer` scratch and paragraph letter spacing.
+    pub fn layout_tracked_text(
         &self,
         scratch: &mut ShapeBuffer,
         font_size: f32,
@@ -1685,26 +1916,14 @@ impl ShapeLine {
         );
     }
 
-    fn layout_to_buffer_with_tracking(
+    fn fit_visual_lines(
         &self,
-        scratch: &mut ShapeBuffer,
         font_size: f32,
         width_opt: Option<f32>,
         wrap: Wrap,
-        align: Option<Align>,
-        layout_lines: &mut Vec<LayoutLine>,
-        match_mono_width: Option<f32>,
         tracking: Option<&Tracking>,
+        visual_lines: &mut Vec<VisualLine>,
     ) {
-        // For each visual line a list of  (span index,  and range of words in that span)
-        // Note that a BiDi visual line could have multiple spans or parts of them
-        // let mut vl_range_of_spans = Vec::with_capacity(1);
-        let mut visual_lines: Vec<VisualLine> = {
-            let mut visual_lines = mem::take(&mut scratch.visual_lines);
-            visual_lines.clear();
-            visual_lines
-        };
-
         fn add_to_visual_line(
             vl: &mut VisualLine,
             span_index: usize,
@@ -1722,19 +1941,10 @@ impl ShapeLine {
             vl.spaces += number_of_blanks;
         }
 
-        // This would keep the maximum number of spans that would fit on a visual line
-        // If one span is too large, this variable will hold the range of words inside that span
-        // that fits on a line.
-        // let mut current_visual_line: Vec<VlRange> = Vec::with_capacity(1);
         let mut current_visual_line = VisualLine::default();
 
         if let Some(tracking) = tracking {
-            tracking.fit(
-                self,
-                width_opt.unwrap_or(f32::INFINITY),
-                wrap,
-                &mut visual_lines,
-            );
+            tracking.fit(self, width_opt.unwrap_or(f32::INFINITY), wrap, visual_lines);
         } else if wrap == Wrap::None {
             for (span_index, span) in self.spans.iter().enumerate() {
                 let mut word_range_width = 0.;
@@ -2019,6 +2229,29 @@ impl ShapeLine {
         if !current_visual_line.ranges.is_empty() {
             visual_lines.push(current_visual_line);
         }
+    }
+
+    fn layout_to_buffer_with_tracking(
+        &self,
+        scratch: &mut ShapeBuffer,
+        font_size: f32,
+        width_opt: Option<f32>,
+        wrap: Wrap,
+        align: Option<Align>,
+        layout_lines: &mut Vec<LayoutLine>,
+        match_mono_width: Option<f32>,
+        tracking: Option<&Tracking>,
+    ) {
+        // For each visual line a list of  (span index,  and range of words in that span)
+        // Note that a BiDi visual line could have multiple spans or parts of them
+        // let mut vl_range_of_spans = Vec::with_capacity(1);
+        let mut visual_lines: Vec<VisualLine> = {
+            let mut visual_lines = mem::take(&mut scratch.visual_lines);
+            visual_lines.clear();
+            visual_lines
+        };
+
+        self.fit_visual_lines(font_size, width_opt, wrap, tracking, &mut visual_lines);
 
         // Create the LayoutLines using the ranges inside visual lines
         let align = align.unwrap_or({
@@ -2043,12 +2276,31 @@ impl ShapeLine {
         let start_x = if self.rtl { line_width } else { 0.0 };
 
         let number_of_visual_lines = visual_lines.len();
+        layout_lines.reserve_exact(number_of_visual_lines.max(1));
         for (index, visual_line) in visual_lines.iter().enumerate() {
             if visual_line.ranges.is_empty() {
                 continue;
             }
             let new_order = self.reorder(&visual_line.ranges);
-            let mut glyphs = Vec::with_capacity(1);
+            // Surface patch (issue 685): pre-count glyphs for this visual line
+            // so `glyphs` is allocated once at exact capacity (no growth
+            // reallocations and no `shrink_to_fit` reallocation afterwards).
+            let mut glyph_cap = 0usize;
+            for &(span_index, (starting_word, starting_glyph), (ending_word, ending_glyph)) in
+                visual_line.ranges.iter()
+            {
+                let span = &self.spans[span_index];
+                for i in starting_word..ending_word + usize::from(ending_glyph != 0) {
+                    let word_len = span.words[i].glyphs.len();
+                    glyph_cap += match (i == starting_word, i == ending_word) {
+                        (false, false) => word_len,
+                        (true, false) => word_len.saturating_sub(starting_glyph),
+                        (false, true) => ending_glyph,
+                        (true, true) => ending_glyph.saturating_sub(starting_glyph),
+                    };
+                }
+            }
+            let mut glyphs = Vec::with_capacity(glyph_cap);
             let mut x = start_x;
             let mut y = 0.;
             let mut max_ascent: f32 = 0.;
