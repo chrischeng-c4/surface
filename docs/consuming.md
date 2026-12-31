@@ -21,7 +21,15 @@ revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
   Host web frameworks (such as `faberline/weave`) that embed a Surface canvas
   must pin the same exact `wasm-bindgen` version.
 
-## Changes after v0.27.0
+## Upgrading to v0.28.0
+
+No application needs a change of its code. The public Rust API is the same.
+From an older version, read [v0.27.0](#upgrading-to-v0270) too (added fonts
+and widths).
+
+- With the HTML components, take the style sheet and the script from this tag,
+  together. The first line of the style sheet names `v0.28.0`; nothing else in
+  them changed.
 
 ### Text shaped once across widths and alignments (issue 685)
 
@@ -856,7 +864,7 @@ no Surface crate. The page needs two files:
 
 | Source | Version | Use it for |
 | --- | --- | --- |
-| By tag, for example [`surface-material.css`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.27.0/crates/surface-material-html/assets/css/surface-material.css) and [`surface-elements.js`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.27.0/crates/surface-material-html/assets/js/surface-elements.js) of `v0.27.0` | Fixed | Your application |
+| By tag, for example [`surface-material.css`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.28.0/crates/surface-material-html/assets/css/surface-material.css) and [`surface-elements.js`](https://raw.githubusercontent.com/chrischeng-c4/surface/v0.28.0/crates/surface-material-html/assets/js/surface-elements.js) of `v0.28.0` | Fixed | Your application |
 | The files of the docs site: [`surface-material.css`](https://chrischeng-c4.github.io/surface/assets/surface-material.css) and [`surface-elements.js`](https://chrischeng-c4.github.io/surface/assets/surface-elements.js) | They follow `main` and change without notice | A trial, together with markup from the site |
 
 From `v0.18.0` on, each file also has a small copy in the same folder of the
