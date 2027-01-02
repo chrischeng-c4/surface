@@ -16,7 +16,10 @@ use std::{
     sync::Arc,
 };
 
-use glyphon::{Buffer, TextArea, TextBounds};
+use glyphon::{
+    cosmic_text::{BufferLine, LayoutLine, LineEnding, Wrap},
+    Buffer, Metrics, TextArea, TextBounds,
+};
 use surface::{
     CellCursorShape, CellFlags, CellGrid, CellGridPaint, CellMetrics, Color, FontFamily,
     TextMeasurer, TextStyle,
@@ -713,6 +716,111 @@ fn key(inks: &[Ink], style: &TextStyle, cell_width: f32, ligatures: bool, font_s
     hasher.finish()
 }
 
+/// Build a laid-out `Buffer` directly for a run of printable ASCII
+/// (`0x20..=0x7E`) cells when every face it uses is a cached uniform-advance
+/// face with no shaping table that can affect printable ASCII.
+fn ascii_run(
+    text: &mut TextSystem,
+    style: &TextStyle,
+    cell_width: f32,
+    inks: &[Ink],
+    colored: bool,
+) -> Option<Buffer> {
+    if inks.is_empty() {
+        return None;
+    }
+    let style_idx = |bold: bool, italic: bool| (usize::from(bold) << 1) | usize::from(italic);
+    let mut used = [false; 4];
+    let mut cur_bold = inks[0].bold;
+    let mut cur_italic = inks[0].italic;
+    for ink in inks {
+        if !ink.character.is_ascii()
+            || !(0x20..=0x7E).contains(&(ink.character as u32))
+            || ink.extra.is_some()
+            || ink.wide
+        {
+            return None;
+        }
+        if ink.has_glyph() {
+            cur_bold = ink.bold;
+            cur_italic = ink.italic;
+        }
+        used[style_idx(cur_bold, cur_italic)] = true;
+    }
+    // Check alignment and gather owned copies of only the style faces used.
+    let mut faces = [None, None, None, None];
+    for (idx, is_used) in used.into_iter().enumerate() {
+        if is_used {
+            let bold = (idx & 2) != 0;
+            let italic = (idx & 1) != 0;
+            let (face, flags) = text.ascii_face(style, bold, italic)?;
+            faces[idx] = Some((face.clone(), flags));
+        }
+    }
+    let font_size = style.font_size;
+    let mut string = String::with_capacity(inks.len());
+    let mut glyphs = Vec::with_capacity(inks.len());
+    let mut x = 0.0_f32;
+    let mut max_ascent = 0.0_f32;
+    let mut max_descent = 0.0_f32;
+    let mut cur_color = inks[0].color;
+    let mut cur_bold = inks[0].bold;
+    let mut cur_italic = inks[0].italic;
+    for (column, ink) in inks.iter().enumerate() {
+        if ink.has_glyph() {
+            cur_color = ink.color;
+            cur_bold = ink.bold;
+            cur_italic = ink.italic;
+        }
+        if (x - column as f32 * cell_width).abs() > COLUMN_TOLERANCE {
+            return None;
+        }
+        let Some((face, flags)) = &faces[style_idx(cur_bold, cur_italic)] else {
+            return None;
+        };
+        let start = string.len();
+        string.push(ink.character);
+        let x_advance = font_size * face.x_advance;
+        let mut glyph = face.template.clone();
+        glyph.start = start;
+        glyph.end = start + 1;
+        glyph.font_size = font_size;
+        glyph.glyph_id = face.glyph_ids[(ink.character as usize) - 0x20];
+        glyph.x = x;
+        glyph.w = x_advance;
+        glyph.color_opt = colored.then_some(glyphon::Color::rgba(
+            cur_color.0,
+            cur_color.1,
+            cur_color.2,
+            cur_color.3,
+        ));
+        glyph.cache_key_flags = *flags;
+        glyphs.push(glyph);
+        x += x_advance;
+        max_ascent = max_ascent.max(font_size * face.ascent);
+        max_descent = max_descent.max(font_size * face.descent);
+    }
+    let line = BufferLine::new_laid_out(
+        string,
+        LineEnding::default(),
+        false,
+        None,
+        vec![LayoutLine {
+            w: x,
+            max_ascent,
+            max_descent,
+            line_height_opt: None,
+            glyphs,
+        }],
+    );
+    Some(Buffer::from_laid_out_lines(
+        Metrics::new(font_size, crate::text::usable_line_height(style)),
+        None,
+        Wrap::None,
+        vec![line],
+    ))
+}
+
 /// Shape `inks` as one run. The flag says whether every glyph starts at
 /// its column.
 fn run(
@@ -724,6 +832,9 @@ fn run(
     // Without color, the buffer takes the color it is drawn with.
     colored: bool,
 ) -> (Buffer, bool) {
+    if let Some(buffer) = ascii_run(text, style, cell_width, inks, colored) {
+        return (buffer, true);
+    }
     let mut string = String::new();
     // The byte offset and the column of each character.
     let mut columns = Vec::with_capacity(inks.len());

@@ -770,8 +770,8 @@ unchanged row is not shaped again.
   shared Han pieces (11.4 of 15.6 ms). When a run contains only printable
   ASCII (`0x20`–`0x7E`) without combining text or wide cells, and each face
   it uses maps all 95 bytes to non-zero glyphs of one advance with no
-  shaping table that can change printable ASCII (no `GSUB`, `GPOS`, `kern`,
-  `kerx` or `mort`, and any active `morx` subtable is a ligature state table
+  shaping table that can change printable ASCII (no `GSUB`, `GPOS`, `kern`
+  or `kerx`, and any active `morx` subtable is a ligature state table
   with no reachable action on printable ASCII classes), the renderer lays the
   glyphs out directly into `Buffer::from_laid_out_lines` and
   `BufferLine::new_laid_out` without calling `cell_run` or `rustybuzz`.
