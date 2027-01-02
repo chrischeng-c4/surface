@@ -1574,7 +1574,8 @@ impl FontRole {
 fn round1_remaining_components_follow_plain_font() {
     let themed = Theme::light().with_type_families(&TEST_FONTS);
     let plain_theme = Theme::light();
-    let cases: &[(&str, &[(&str, FontRole)], fn(&Theme) -> View<()>)] = &[
+    type RoleCase<'a> = (&'a str, &'a [(&'a str, FontRole)], fn(&Theme) -> View<()>);
+    let cases: &[RoleCase<'_>] = &[
         ("vertical_slider", &[("50", FontRole::Plain)], |t| {
             t.vertical_standard_slider(
                 StandardSliderOptions {
