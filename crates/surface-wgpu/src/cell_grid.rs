@@ -3017,4 +3017,259 @@ mod tests {
             "a newer row went before an older one"
         );
     }
+
+    // Direct printable-ASCII monospace fast path (issue 696).
+
+    /// `advance_text(600)` with `morx`/`feat` disabled too, so every platform
+    /// has a pure `cmap` + uniform `hmtx` monospace font without shaping tables.
+    #[cfg(feature = "bundled-fonts")]
+    fn clean_mono_text() -> (TextSystem, FontFamily) {
+        let mut bytes = mono_font();
+        let count = u16::from_be_bytes([bytes[4], bytes[5]]) as usize;
+        for i in 0..count {
+            let at = 12 + 16 * i;
+            if [b"GPOS", b"GSUB", b"kern", b"kerx", b"morx", b"mort"]
+                .iter()
+                .any(|tag| &bytes[at..at + 4] == *tag)
+            {
+                bytes[at..at + 4].copy_from_slice(b"zzzz");
+            }
+        }
+        let mut text = TextSystem::default();
+        text.add_font(bytes);
+        text.add_font(include_bytes!("../assets/NotoSansCJKtc-Regular.otf").to_vec());
+        (text, FontFamily::Named("Tuffm".into()))
+    }
+
+    /// Reference implementation of `run` that always goes through `cell_run`.
+    #[cfg(feature = "bundled-fonts")]
+    fn shaped_run(
+        text: &mut TextSystem,
+        style: &TextStyle,
+        cell_width: f32,
+        ligatures: bool,
+        inks: &[Ink],
+        colored: bool,
+    ) -> (Buffer, bool) {
+        let mut string = String::new();
+        let mut columns = Vec::with_capacity(inks.len());
+        let mut spans: Vec<(Range<usize>, Color, bool, bool)> = Vec::new();
+        for (column, ink) in inks.iter().enumerate() {
+            if column > 0 && inks[column - 1].wide {
+                continue;
+            }
+            let start = string.len();
+            columns.push((start, column));
+            string.push(ink.character);
+            if let Some(extra) = &ink.extra {
+                string.push_str(extra);
+            }
+            match spans.last_mut() {
+                Some((range, color, bold, italic))
+                    if !ink.has_glyph()
+                        || (*color == ink.color && *bold == ink.bold && *italic == ink.italic) =>
+                {
+                    range.end = string.len();
+                }
+                _ => spans.push((start..string.len(), ink.color, ink.bold, ink.italic)),
+            }
+        }
+        let spans: Vec<(&str, Option<Color>, bool, bool)> = spans
+            .iter()
+            .map(|(range, color, bold, italic)| {
+                let color = colored.then_some(*color);
+                (&string[range.clone()], color, *bold, *italic)
+            })
+            .collect();
+        let buffer = text.cell_run(style, ligatures, &spans);
+        let mut lines = 0;
+        let mut aligned = true;
+        for line in buffer.layout_runs() {
+            lines += 1;
+            for glyph in line.glyphs {
+                let Ok(index) = columns.binary_search_by_key(&glyph.start, |(start, _)| *start)
+                else {
+                    continue;
+                };
+                let expected = columns[index].1 as f32 * cell_width;
+                aligned &= (glyph.x - expected).abs() <= COLUMN_TOLERANCE;
+            }
+        }
+        (buffer, aligned && lines <= 1)
+    }
+
+    #[cfg(feature = "bundled-fonts")]
+    fn styled_ascii_row() -> Vec<Cell> {
+        let mut cells = Vec::new();
+        let palette = [
+            Color::rgb(220, 220, 220),
+            Color::rgb(120, 200, 255),
+            Color::rgb(255, 160, 80),
+            Color::rgb(160, 240, 140),
+        ];
+        // Leading blank, all printable ASCII (0x20..=0x7E) in mixed colors/styles,
+        // and trailing blank.
+        cells.push(Cell::new(' ', palette[0], Color::TRANSPARENT));
+        for (i, byte) in (0x20u8..=0x7Eu8).enumerate() {
+            let color = palette[(i / 5) % palette.len()];
+            let mut flags = CellFlags::NONE;
+            if (i / 10) % 2 == 1 {
+                flags |= CellFlags::BOLD;
+            }
+            if (i / 7) % 3 == 1 {
+                flags |= CellFlags::ITALIC;
+            }
+            cells.push(Cell::new(char::from(byte), color, Color::TRANSPARENT).flags(flags));
+        }
+        cells.push(Cell::new(' ', palette[0], Color::TRANSPARENT));
+        cells
+    }
+
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn printable_ascii_in_a_clean_monospace_face_skips_cell_run() {
+        let (mut text, family) = clean_mono_text();
+        for ligatures in [false, true] {
+            let grid = one_row(styled_ascii_row(), family.clone()).ligatures(ligatures);
+            let mut rows = Rows::default();
+            let runs = runs_of(&mut rows, &mut text, &grid);
+            assert_eq!(runs, 0, "ligatures={ligatures}");
+            // Verify bytes do not exceed the shaped buffer.
+            let (style, cell) = metrics(&mut text, &grid);
+            let inks = inks(&grid, 0);
+            let first = inks.iter().position(Ink::has_glyph).unwrap();
+            let last = inks.iter().rposition(Ink::has_glyph).unwrap();
+            let row = &inks[first..=last];
+            let (direct, direct_aligned) = run(&mut text, &style, cell.width, ligatures, row, true);
+            let (mut old, old_aligned) =
+                shaped_run(&mut text, &style, cell.width, ligatures, row, true);
+            old.discard_shaping();
+            assert_eq!(direct_aligned, old_aligned, "ligatures={ligatures}");
+            assert!(
+                buffer_bytes(&direct) <= buffer_bytes(&old),
+                "direct {} > old {}",
+                buffer_bytes(&direct),
+                buffer_bytes(&old)
+            );
+        }
+        // In a mixed ASCII + Chinese row, only the Han pieces call `cell_run`.
+        let grid = one_row(wide_row("cargo 中文 build 漢字"), family);
+        let mut rows = Rows::default();
+        let runs = runs_of(&mut rows, &mut text, &grid);
+        assert!(
+            runs <= 5,
+            "expected at most probe + 4 Han pieces, got {runs}"
+        );
+        #[cfg(target_os = "macos")]
+        if let Ok(bytes) = std::fs::read("/System/Library/Fonts/Menlo.ttc") {
+            let mut menlo = TextSystem::default();
+            menlo.add_font(bytes);
+            menlo.add_font(include_bytes!("../assets/NotoSansCJKtc-Regular.otf").to_vec());
+            let family = FontFamily::Named("Menlo".into());
+            for ligatures in [false, true] {
+                let grid = one_row(styled_ascii_row(), family.clone()).ligatures(ligatures);
+                let mut rows = Rows::default();
+                let runs = runs_of(&mut rows, &mut menlo, &grid);
+                assert_eq!(runs, 0, "menlo ligatures={ligatures}");
+            }
+        }
+    }
+
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn direct_ascii_matches_shaper_across_scripts_styles_and_faces() {
+        let (mut clean_text, clean_family) = clean_mono_text();
+        let (mut mono_text, mono_family) = terminal_text();
+        let mut prop_text = TextSystem::default();
+        let prop_family = FontFamily::Default;
+
+        let mut cases: Vec<(String, &mut TextSystem, FontFamily)> = vec![
+            ("clean-mono".into(), &mut clean_text, clean_family),
+            ("tuffy-mono".into(), &mut mono_text, mono_family),
+            ("proportional".into(), &mut prop_text, prop_family),
+        ];
+        #[cfg(target_os = "macos")]
+        let mut menlo_text = TextSystem::default();
+        #[cfg(target_os = "macos")]
+        if let Ok(bytes) = std::fs::read("/System/Library/Fonts/Menlo.ttc") {
+            menlo_text.add_font(bytes);
+            menlo_text.add_font(include_bytes!("../assets/NotoSansCJKtc-Regular.otf").to_vec());
+            cases.push((
+                "menlo".into(),
+                &mut menlo_text,
+                FontFamily::Named("Menlo".into()),
+            ));
+        }
+
+        let lines: Vec<(&str, Vec<Cell>)> = vec![
+            ("all-ascii-styled", styled_ascii_row()),
+            (
+                "ascii-ligatures",
+                wide_row("fi fl ffi === -> != <= >= foo bar"),
+            ),
+            (
+                "ascii-single-color",
+                wide_row("cargo build --release 0123456789"),
+            ),
+            ("chinese", wide_row("中文 cargo 終端機 let 漢字")),
+            ("hebrew", wide_row("שלום ab שלום אבג")),
+            ("combining", {
+                let mut row = wide_row("e a x");
+                row[0] = row[0].clone().with_extra("\u{301}");
+                row[2] = row[2].clone().with_extra("\u{300}");
+                row
+            }),
+            ("emoji", wide_row("👍 👨‍💻 🇹🇼 x")),
+            ("bold-italic", {
+                let mut row = wide_row("plain bold italic both");
+                for cell in &mut row[6..10] {
+                    cell.flags |= CellFlags::BOLD;
+                }
+                for cell in &mut row[11..17] {
+                    cell.flags |= CellFlags::ITALIC;
+                }
+                for cell in &mut row[18..22] {
+                    cell.flags |= CellFlags::BOLD | CellFlags::ITALIC;
+                }
+                row
+            }),
+        ];
+
+        for (face_name, text, family) in cases {
+            for ligatures in [false, true] {
+                for (line_name, cells) in &lines {
+                    let grid = one_row(cells.clone(), family.clone()).ligatures(ligatures);
+                    let (style, cell) = metrics(text, &grid);
+                    let inks = inks(&grid, 0);
+                    let Some(first) = inks.iter().position(Ink::has_glyph) else {
+                        continue;
+                    };
+                    let last = inks.iter().rposition(Ink::has_glyph).unwrap();
+                    let row = &inks[first..=last];
+                    for colored in [true, false] {
+                        let (got, got_aligned) =
+                            run(text, &style, cell.width, ligatures, row, colored);
+                        let (exp, exp_aligned) =
+                            shaped_run(text, &style, cell.width, ligatures, row, colored);
+                        assert_eq!(
+                            got_aligned, exp_aligned,
+                            "{face_name} {line_name} lig={ligatures} colored={colored}"
+                        );
+                        let got_pic = picture(&[Segment::own(first as u32, got.clone())]);
+                        let exp_pic = picture(&[Segment::own(first as u32, exp.clone())]);
+                        assert_eq!(
+                            got_pic, exp_pic,
+                            "{face_name} {line_name} lig={ligatures} colored={colored}"
+                        );
+                        let got_w: Vec<f32> = got.layout_runs().map(|r| r.line_w).collect();
+                        let exp_w: Vec<f32> = exp.layout_runs().map(|r| r.line_w).collect();
+                        assert_eq!(
+                            got_w, exp_w,
+                            "{face_name} {line_name} lig={ligatures} colored={colored}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 }
