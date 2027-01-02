@@ -592,7 +592,8 @@ fn tab_content<M>(
     ink: Color,
     badge: Option<BadgeContent<'_>>,
 ) -> View<M> {
-    let typography = theme.with_plain_font(label_typography(usable_label_scale(options.text_scale)));
+    let typography =
+        theme.with_plain_font(label_typography(usable_label_scale(options.text_scale)));
     let mut label = Node::new(Role::Text, "")
         .id(member(item.id, "label"))
         .text(item.label)

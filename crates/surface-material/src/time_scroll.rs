@@ -309,7 +309,9 @@ impl<M: Clone + 'static> ScrollPicker<'_, '_, M> {
             text(
                 self.input.id("unfit"),
                 self.labels.unfit,
-                self.input.theme.type_style(typography::TypeRole::LabelMedium),
+                self.input
+                    .theme
+                    .type_style(typography::TypeRole::LabelMedium),
                 self.input.theme.colors.on_surface_variant,
             )
         });

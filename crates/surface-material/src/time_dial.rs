@@ -384,7 +384,9 @@ impl<M: Clone + 'static> Dial<'_, '_, M> {
                 text(
                     self.input.id("unfit"),
                     self.labels.unfit,
-                    self.input.theme.type_style(typography::TypeRole::LabelMedium),
+                    self.input
+                        .theme
+                        .type_style(typography::TypeRole::LabelMedium),
                     self.input.theme.colors.on_surface_variant,
                 )
             });
@@ -609,7 +611,10 @@ impl<M: Clone + 'static> Dial<'_, '_, M> {
             .theme
             .emphasized_type_style(typography::TypeRole::DisplayLarge);
         if baseline.is_some() {
-            separator_type = self.input.theme.type_style(typography::TypeRole::DisplayLarge);
+            separator_type = self
+                .input
+                .theme
+                .type_style(typography::TypeRole::DisplayLarge);
             separator_type.font_size *= self.scale;
             separator_type.line_height =
                 separator_type.line_height.map(|height| height * self.scale);
@@ -796,9 +801,13 @@ impl<M: Clone + 'static> Dial<'_, '_, M> {
             )
         } else {
             let number_style = if self.scale > 1.5 {
-                self.input.theme.type_style(typography::TypeRole::HeadlineLarge)
+                self.input
+                    .theme
+                    .type_style(typography::TypeRole::HeadlineLarge)
             } else {
-                self.input.theme.type_style(typography::TypeRole::DisplayMedium)
+                self.input
+                    .theme
+                    .type_style(typography::TypeRole::DisplayMedium)
             };
             text(id, &digits, number_style, ink)
         };

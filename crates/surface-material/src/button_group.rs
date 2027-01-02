@@ -750,8 +750,9 @@ fn measure_labels<M>(
                         .id(format!("{}-measure", item.id))
                         .text(item.label)
                         .styled(
-                            Style::column()
-                                .with_text_style(theme.with_font_for_role(options.size.tokens().font)),
+                            Style::column().with_text_style(
+                                theme.with_font_for_role(options.size.tokens().font),
+                            ),
                         ),
                 )
             }),
@@ -858,11 +859,9 @@ fn overflow_menu<M: Clone>(
                 let label = Node::new(Role::Text, "")
                     .id(format!("{}-label", item.id))
                     .text(item.label)
-                    .styled(
-                        Style::column()
-                            .foreground(ink)
-                            .with_text_style(theme.type_style(crate::typography::TypeRole::LabelLarge)),
-                    );
+                    .styled(Style::column().foreground(ink).with_text_style(
+                        theme.type_style(crate::typography::TypeRole::LabelLarge),
+                    ));
                 View::new(row)
                     .children([View::new(label).without_interaction(None)])
                     .on_press(item.on_press.clone())

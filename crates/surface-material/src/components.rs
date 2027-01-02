@@ -2601,7 +2601,10 @@ impl Theme {
         )
         .on_input(on_input)
         .cursor(CursorStyle::Text);
-        let mut children = vec![label(self, leading, self.colors.on_surface_variant, 24.), input];
+        let mut children = vec![
+            label(self, leading, self.colors.on_surface_variant, 24.),
+            input,
+        ];
         if !query.is_empty() {
             children.push(
                 View::new(

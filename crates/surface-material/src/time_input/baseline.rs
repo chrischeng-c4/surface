@@ -304,7 +304,9 @@ impl<M: Clone + 'static> TimeInput<'_, '_, M> {
                     .text_scaling(TextScaling::Fixed)
                     .styled(
                         Style::column()
-                            .with_text_style(self.theme.type_style(typography::TypeRole::DisplayLarge))
+                            .with_text_style(
+                                self.theme.type_style(typography::TypeRole::DisplayLarge),
+                            )
                             .foreground(self.theme.colors.on_surface),
                     ),
             )])

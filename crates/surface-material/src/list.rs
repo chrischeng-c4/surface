@@ -879,9 +879,15 @@ impl Theme {
             ),
         };
         let content = match media {
-            Some(layout) => {
-                layout.content(self, options, &item, mark, ink, supporting_ink, active_icon_ink)
-            }
+            Some(layout) => layout.content(
+                self,
+                options,
+                &item,
+                mark,
+                ink,
+                supporting_ink,
+                active_icon_ink,
+            ),
             None => row_content(
                 self,
                 options,

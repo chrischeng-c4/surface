@@ -919,9 +919,9 @@ fn measure_labels<M>(
                         .id(format!("{}-{suffix}", item.id))
                         .text(item.label)
                         .styled(
-                            Style::column()
-                                .width(width)
-                                .with_text_style(theme.type_style(typography::TypeRole::TitleMedium)),
+                            Style::column().width(width).with_text_style(
+                                theme.type_style(typography::TypeRole::TitleMedium),
+                            ),
                         ),
                 )
             })

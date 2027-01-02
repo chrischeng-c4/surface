@@ -1,24 +1,42 @@
 //! Every text painted by `surface-material` follows `Theme::with_type_families` (issue #674).
 
 use std::sync::LazyLock;
-use surface::{
-    Color, ExtendedPaintOp, FontFamily, Node, PaintOp, Role, Style, TextMeasurer,
+use surface::{Color, ExtendedPaintOp, FontFamily, Node, PaintOp, Rect, Role, Style, TextMeasurer};
+use surface_app::{
+    Application, DisplayContrast, Event, Runtime, SystemColorPair, SystemContrastColors, View,
 };
-use surface_app::{Application, Runtime, View};
 use surface_material::{
-    shape::LayoutDirection,
-    typography::TypeFamilies,
-    BannerAction, BannerOptions, BasicDialogConfirmOptions, BasicDialogContent, BasicDialogOptions,
-    CardAction, CardContent, CardInteraction, CardKind, CarouselItem, CarouselKind, CarouselLayout,
-    CarouselOptions, CarouselOrientation, CarouselState, CheckValue, ChipKind, ChoiceState,
-    ColorScheme, CommandMenuEntry, CommandMenuItem, DataTableColumn, DataTableOptions,
-    DataTableRow, Density, ExpressiveFabAppearance, ExpressiveFabContent, ExpressiveFabElevation,
-    ExpressiveFabOptions, ExpressiveFabSize, ExtendedFabAppearance, ExtendedFabContent,
-    ExtendedFabMotion, ExtendedFabOptions, ExtendedFabSize, FabColor, FabSize, ListItem, ListLines,
-    ListMode, ListOptions, ListStyle, MaterialCardOptions, MenuAtOptions, OutlinedTextFieldOptions,
-    SegmentPosition, SplitButtonAppearance, SplitButtonContent, SplitButtonLeading,
-    SplitButtonMotion, SplitButtonOptions, SplitButtonSize, TargetMode, Theme, TooltipOptions,
-    VectorIcon,
+    shape::LayoutDirection, typography::TypeFamilies, AppBarContent, AppBarKind, AppBarOptions,
+    AppBarSearchEntryOptions, AppBarTitleAlignment, BannerAction, BannerOptions,
+    BaselineSegmentedButtonOptions, BaselineSegmentedItem, BaselineSegmentedSelection,
+    BasicDialogConfirmOptions, BasicDialogContent, BasicDialogOptions, ButtonGroupAppearance,
+    ButtonGroupItem, ButtonGroupKind, ButtonGroupMotion, ButtonGroupOptions, ButtonGroupSelection,
+    ButtonGroupShape, ButtonGroupSize, ButtonGroupWidth, CardAction, CardContent, CardInteraction,
+    CardKind, CarouselItem, CarouselKind, CarouselLayout, CarouselOptions, CarouselOrientation,
+    CarouselState, CheckValue, ChipContent, ChipKind, ChipOptions, ChipStyle, ChoiceState,
+    CivilDate, ClockFormat, ColorScheme, CommandMenuEntry, CommandMenuItem, DataTableColumn,
+    DataTableOptions, DataTableRow, DateBounds, DateInputFormat, DateInputOrder,
+    DateInputSeparator, DatePickerConstraints, DatePickerLabels, DatePickerLayout,
+    DatePickerLocale, DatePickerMode, DatePickerOptions, DatePickerSession, DateRangeConstraints,
+    DateRangeMode, DateRangePickerLabels, DateRangePickerOptions, DateRangePickerSession, Density,
+    DialMode, DialState, DockedDatePickerLabels, DockedDatePickerOptions, DockedDatePickerState,
+    ExpressiveFabAppearance, ExpressiveFabContent, ExpressiveFabElevation, ExpressiveFabOptions,
+    ExpressiveFabSize, ExtendedFabAppearance, ExtendedFabContent, ExtendedFabMotion,
+    ExtendedFabOptions, ExtendedFabSize, FabColor, FabMenuAppearance, FabMenuContent, FabMenuItem,
+    FabMenuMotion, FabMenuOptions, FabMenuPresentation, FabSize, FlexibleNavigationBarOptions,
+    FullScreenDialogOptions, ListItem, ListLines, ListMode, ListOptions, ListStyle,
+    MaterialCardOptions, MenuAnchor, MenuAtOptions, NavigationRailItem, OutlinedTextFieldOptions,
+    ScrollFieldOptions, ScrollFieldRange, ScrollFieldSize, ScrollFieldState, SearchOpenerOptions,
+    SearchOverlayContent, SearchOverlayOptions, SearchStyle, SegmentPosition, SelectMeasurement,
+    SelectOption, SelectOptions, SideSheetContent, SideSheetEdge, SideSheetOptions,
+    SideSheetPresentation, SideSheetStyle, SplitButtonAppearance, SplitButtonContent,
+    SplitButtonLeading, SplitButtonMotion, SplitButtonOptions, SplitButtonSize,
+    StandardNavigationDrawerOptions, StandardSliderMode, StandardSliderOptions, StandardSliderSize,
+    TabActivation, TabBarKind, TabBarLayout, TabBarMotion, TabBarOptions, TabItem, TargetMode,
+    Theme, TimeDialLabels, TimeDialOptions, TimeInputLabels, TimeInputLocale, TimeInputOptions,
+    TimeInputPresentation, TimeInputSession, TimeScrollLabels, TimeScrollMode, TimeScrollOptions,
+    TimeScrollState, ToolbarContent, ToolbarKind, ToolbarOptions, ToolbarPalette,
+    ToolbarVisibility, TooltipOptions, VectorIcon, Weekday, WideNavigationRailMode,
 };
 
 static TEST_FONTS: LazyLock<TypeFamilies> = LazyLock::new(|| {
@@ -37,6 +55,32 @@ fn brand() -> FontFamily {
 
 fn plain() -> FontFamily {
     TEST_FONTS.plain.clone()
+}
+
+fn system_colors() -> SystemContrastColors {
+    SystemContrastColors::new(
+        SystemColorPair {
+            background: Color(1, 2, 3, 255),
+            foreground: Color(240, 241, 242, 255),
+        },
+        SystemColorPair {
+            background: Color(10, 11, 12, 255),
+            foreground: Color(220, 221, 222, 255),
+        },
+        SystemColorPair {
+            background: Color(40, 41, 42, 255),
+            foreground: Color(250, 251, 252, 255),
+        },
+    )
+    .with_disabled_text(Color(70, 71, 72, 255))
+    .with_field(SystemColorPair {
+        background: Color(80, 81, 82, 255),
+        foreground: Color(200, 201, 202, 255),
+    })
+}
+
+fn forced_contrast() -> DisplayContrast {
+    DisplayContrast::Forced(system_colors())
 }
 
 struct Metrics;
@@ -75,9 +119,7 @@ fn push_paint_op(out: &mut Vec<(String, FontFamily)>, op: &PaintOp) {
     }
 }
 
-fn painted_text(theme: Theme, build: fn(&Theme) -> View<()>) -> Vec<(String, FontFamily)> {
-    let mut runtime = Runtime::new(App { theme, build }).unwrap();
-    let frame = runtime.render_extended(640., 900., &mut Metrics).unwrap();
+fn collect_ops(frame: &surface::ExtendedDisplayList) -> Vec<(String, FontFamily)> {
     let mut out = Vec::new();
     for op in frame.ops() {
         match op {
@@ -100,6 +142,31 @@ fn painted_text(theme: Theme, build: fn(&Theme) -> View<()>) -> Vec<(String, Fon
     out
 }
 
+fn painted_text(theme: Theme, build: fn(&Theme) -> View<()>) -> Vec<(String, FontFamily)> {
+    let mut runtime = Runtime::new(App { theme, build }).unwrap();
+    let frame = runtime.render_extended(640., 900., &mut Metrics).unwrap();
+    collect_ops(&frame)
+}
+
+fn painted_text_focused(
+    theme: Theme,
+    focus_id: &str,
+    build: fn(&Theme) -> View<()>,
+) -> Vec<(String, FontFamily)> {
+    let mut runtime = Runtime::new(App { theme, build }).unwrap();
+    let _ = runtime.render_extended(640., 900., &mut Metrics).unwrap();
+    let node_id = runtime.dom().by_id(focus_id).expect("focus node exists");
+    let rect = runtime.computed().unwrap().nodes[node_id.index()].bounds;
+    runtime
+        .dispatch(Event::PointerDown {
+            x: rect.x + rect.width / 2.,
+            y: rect.y + rect.height / 2.,
+        })
+        .unwrap();
+    let frame = runtime.render_extended(640., 900., &mut Metrics).unwrap();
+    collect_ops(&frame)
+}
+
 const PLAIN: ChoiceState = ChoiceState {
     selected: false,
     disabled: false,
@@ -109,7 +176,68 @@ fn icon() -> VectorIcon {
     VectorIcon::new([[2., 2.], [22., 2.], [12., 22.]]).unwrap()
 }
 
-fn themed_components() -> Vec<(&'static str, fn(&Theme) -> View<()>)> {
+fn date_locale() -> DatePickerLocale<'static> {
+    DatePickerLocale {
+        direction: LayoutDirection::LeftToRight,
+        first_weekday: Weekday::Sunday,
+        input_format: DateInputFormat {
+            order: DateInputOrder::YearMonthDay,
+            separator: DateInputSeparator::Slash,
+        },
+        format_hint: "YYYY/MM/DD",
+        weekday_short: ["S", "M", "T", "W", "T", "F", "S"],
+        weekday_full: [
+            "Sunday",
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday",
+            "Saturday",
+        ],
+        month_title: &|month| format!("{}-{:02}", month.year(), month.month()),
+        date_headline: &|value| value.to_string(),
+        date_name: &|value| value.to_string(),
+        error_text: &|error| format!("{error:?}"),
+    }
+}
+
+fn date_labels() -> DatePickerLabels<'static> {
+    DatePickerLabels {
+        title: "Select date",
+        input_name: "Date",
+        previous_month: "Previous",
+        next_month: "Next",
+        choose_year: "Year",
+        edit_mode: "Edit",
+        calendar_mode: "Calendar",
+        confirm: "OK",
+        cancel: "Cancel",
+        save: "Save",
+        close: "Close",
+    }
+}
+
+fn time_labels() -> TimeInputLabels<'static> {
+    TimeInputLabels {
+        hour: "Hour",
+        minute: "Minute",
+        period: "Period",
+        hour_hint: "HH",
+        minute_hint: "MM",
+        confirm: "OK",
+        cancel: "Cancel",
+        error_text: &|_, _, _| "Invalid".into(),
+    }
+}
+
+fn time_locale() -> TimeInputLocale<'static> {
+    TimeInputLocale::new("AM", "PM", ":")
+}
+
+type ComponentCase = (&'static str, fn(&Theme) -> View<()>);
+
+fn themed_components() -> Vec<ComponentCase> {
     vec![
         ("heading", |t| t.heading("c", "Heading")),
         ("text", |t| t.text("c", "Body text")),
@@ -118,8 +246,75 @@ fn themed_components() -> Vec<(&'static str, fn(&Theme) -> View<()>)> {
         ("button", |t| {
             t.button_with("c", "Go", surface_material::ButtonKind::Filled, false, ())
         }),
+        ("button_group", |t| {
+            t.button_group(
+                ButtonGroupOptions {
+                    id: "c",
+                    name: "Align",
+                    kind: ButtonGroupKind::Standard,
+                    size: ButtonGroupSize::Medium,
+                    shape: ButtonGroupShape::Round,
+                    direction: LayoutDirection::LeftToRight,
+                    selection: ButtonGroupSelection::Commands,
+                    available_width: 400.,
+                    appearance: ButtonGroupAppearance::Tonal,
+                },
+                [ButtonGroupItem {
+                    id: "a",
+                    label: "Left",
+                    icon: None,
+                    icon_only: false,
+                    appearance: None,
+                    width: ButtonGroupWidth::Intrinsic,
+                    toggle: false,
+                    disabled: false,
+                    on_press: (),
+                }],
+                &ButtonGroupMotion::default(),
+                None,
+            )
+        }),
+        ("baseline_segmented_button", |t| {
+            t.baseline_segmented_button(
+                BaselineSegmentedButtonOptions {
+                    id: "c",
+                    name: "View",
+                    available_width: 400.,
+                    direction: LayoutDirection::LeftToRight,
+                    text_scale: 1.,
+                    selection: BaselineSegmentedSelection::Single("a"),
+                },
+                [
+                    BaselineSegmentedItem {
+                        id: "a",
+                        label: Some("Day"),
+                        name: None,
+                        icon: None,
+                        disabled: false,
+                        on_activate: (),
+                    },
+                    BaselineSegmentedItem {
+                        id: "b",
+                        label: Some("Week"),
+                        name: None,
+                        icon: None,
+                        disabled: false,
+                        on_activate: (),
+                    },
+                ],
+            )
+            .unwrap()
+        }),
         ("fab", |t| {
-            t.fab("c", "Add", "+", FabSize::Regular, FabColor::Primary, false, ())
+            t.fab(
+                "c",
+                "Add",
+                "+",
+                FabSize::Regular,
+                FabColor::Primary,
+                false,
+                (),
+            )
         }),
         ("expressive_fab", |t| {
             t.expressive_fab(
@@ -162,6 +357,37 @@ fn themed_components() -> Vec<(&'static str, fn(&Theme) -> View<()>)> {
                 &ExtendedFabMotion::default(),
             )
         }),
+        ("fab_menu", |t| {
+            t.fab_menu(
+                FabMenuOptions {
+                    id: "c",
+                    open_label: "Open",
+                    close_label: "Close",
+                    menu_label: "Actions",
+                    presentation: FabMenuPresentation::NativeFloating,
+                    appearance: FabMenuAppearance::Primary,
+                    size: ExpressiveFabSize::Regular,
+                    direction: LayoutDirection::LeftToRight,
+                    viewport: Rect::new(0., 0., 640., 480.),
+                    open: true,
+                    disabled: false,
+                    restore_focus_to: None,
+                },
+                FabMenuContent {
+                    icon: icon(),
+                    items: vec![FabMenuItem {
+                        id: "m1",
+                        label: "Compose",
+                        icon: Some(icon()),
+                        disabled: false,
+                        on_press: (),
+                    }],
+                    on_toggle: (),
+                    on_dismiss: (),
+                },
+                &FabMenuMotion::default(),
+            )
+        }),
         ("split_button", |t| {
             t.split_button(
                 SplitButtonOptions {
@@ -190,10 +416,67 @@ fn themed_components() -> Vec<(&'static str, fn(&Theme) -> View<()>)> {
         }),
         ("radio", |t| t.radio("c", "Radio", PLAIN, ())),
         ("switch", |t| t.switch("c", "Switch", PLAIN, ())),
+        ("standard_slider", |t| {
+            t.standard_slider(
+                StandardSliderOptions {
+                    id: "c",
+                    name: "Volume",
+                    min: 0.,
+                    max: 100.,
+                    value: 50.,
+                    mode: StandardSliderMode::Continuous { keyboard_step: 1. },
+                    size: StandardSliderSize::Small,
+                    direction: LayoutDirection::LeftToRight,
+                    disabled: false,
+                    engaged: true,
+                    value_label: Some("50"),
+                },
+                |_| (),
+            )
+            .unwrap()
+        }),
         ("segment", |t| {
             t.segment("c", "Day", SegmentPosition::Only, PLAIN, ())
         }),
         ("tab", |t| t.tab("c", "Tab", PLAIN, ())),
+        ("tab_bar", |t| {
+            t.tab_bar(
+                TabBarOptions {
+                    id: "c",
+                    name: "Tabs",
+                    kind: TabBarKind::Primary,
+                    layout: TabBarLayout::Fixed,
+                    direction: LayoutDirection::LeftToRight,
+                    available_width: 400.,
+                    text_scale: 1.,
+                    selected: Some("t1"),
+                    activation: TabActivation::Automatic,
+                },
+                [
+                    TabItem {
+                        id: "t1",
+                        label: "One",
+                        name: None,
+                        icon: None,
+                        disabled: false,
+                        panel_id: "p1",
+                        on_select: (),
+                    },
+                    TabItem {
+                        id: "t2",
+                        label: "Two",
+                        name: None,
+                        icon: None,
+                        disabled: false,
+                        panel_id: "p2",
+                        on_select: (),
+                    },
+                ],
+                &TabBarMotion::default(),
+                |_| (),
+            )
+            .unwrap()
+        }),
         ("chip", |t| {
             t.chip("c", "Chip", ChipKind::Assist, PLAIN, (), None)
         }),
@@ -213,8 +496,8 @@ fn themed_components() -> Vec<(&'static str, fn(&Theme) -> View<()>)> {
                 id: "c",
                 text: "More info",
                 title: None,
-                anchor: surface::Rect::new(100., 100., 40., 40.),
-                viewport: surface::Rect::new(0., 0., 640., 480.),
+                anchor: Rect::new(100., 100., 40., 40.),
+                viewport: Rect::new(0., 0., 640., 480.),
                 preferred: surface_material::TooltipSide::Below,
                 direction: LayoutDirection::LeftToRight,
                 caret: false,
@@ -228,8 +511,8 @@ fn themed_components() -> Vec<(&'static str, fn(&Theme) -> View<()>)> {
                     id: "c",
                     text: "Detailed help",
                     title: Some("Title"),
-                    anchor: surface::Rect::new(100., 100., 40., 40.),
-                    viewport: surface::Rect::new(0., 0., 640., 480.),
+                    anchor: Rect::new(100., 100., 40., 40.),
+                    viewport: Rect::new(0., 0., 640., 480.),
                     preferred: surface_material::TooltipSide::Below,
                     direction: LayoutDirection::LeftToRight,
                     caret: false,
@@ -288,14 +571,138 @@ fn themed_components() -> Vec<(&'static str, fn(&Theme) -> View<()>)> {
                 CardAction::Press(()),
             )
         }),
+        ("app_bar_medium_flexible", |t| {
+            t.app_bar(
+                AppBarOptions {
+                    id: "c",
+                    title: "Inbox",
+                    subtitle: Some("3 unread"),
+                    kind: AppBarKind::MediumFlexible,
+                    direction: LayoutDirection::LeftToRight,
+                    collapse: 0.,
+                    scrolled: false,
+                },
+                AppBarContent {
+                    leading: None,
+                    actions: vec![],
+                    search: None,
+                },
+            )
+        }),
+        ("app_bar_search_entry", |t| {
+            t.app_bar_search_entry_with_options(
+                AppBarSearchEntryOptions {
+                    id: "c",
+                    label: "Search mail",
+                    visible_label: "Search",
+                    direction: LayoutDirection::LeftToRight,
+                    alignment: AppBarTitleAlignment::Start,
+                    scrolled: false,
+                },
+                DisplayContrast::Normal,
+                (),
+            )
+        }),
+        ("toolbar", |t| {
+            t.toolbar(
+                ToolbarOptions {
+                    id: "c",
+                    name: "Tools",
+                    kind: ToolbarKind::Docked,
+                    palette: ToolbarPalette::Standard,
+                    direction: LayoutDirection::LeftToRight,
+                    visibility: ToolbarVisibility::Expanded,
+                    restore_focus_to: "c",
+                },
+                ToolbarContent {
+                    leading: vec![],
+                    core: vec![],
+                    trailing: vec![],
+                    fab: None,
+                },
+            )
+        }),
         ("navigation_bar_item", |t| {
             t.navigation_bar_item("c", "Home", "H", PLAIN, ())
+        }),
+        ("flexible_navigation_bar", |t| {
+            let ic = icon();
+            t.flexible_navigation_bar(
+                FlexibleNavigationBarOptions {
+                    id: "c",
+                    name: "Nav",
+                    available_width: 400.,
+                    direction: LayoutDirection::LeftToRight,
+                },
+                [
+                    NavigationRailItem {
+                        id: "n1",
+                        label: "Home",
+                        accessible_name: "",
+                        icon: &ic,
+                        state: ChoiceState {
+                            selected: true,
+                            disabled: false,
+                        },
+                        message: (),
+                    },
+                    NavigationRailItem {
+                        id: "n2",
+                        label: "Mail",
+                        accessible_name: "",
+                        icon: &ic,
+                        state: PLAIN,
+                        message: (),
+                    },
+                    NavigationRailItem {
+                        id: "n3",
+                        label: "More",
+                        accessible_name: "",
+                        icon: &ic,
+                        state: PLAIN,
+                        message: (),
+                    },
+                ],
+            )
+            .unwrap()
         }),
         ("navigation_rail_item", |t| {
             t.navigation_rail_item("c", "Home", "H", PLAIN, ())
         }),
+        ("wide_navigation_rail_expanded", |t| {
+            let ic = icon();
+            t.wide_navigation_rail(
+                "c",
+                "Nav",
+                WideNavigationRailMode::Expanded,
+                None,
+                [t.wide_navigation_rail_item_with_icon(
+                    WideNavigationRailMode::Expanded,
+                    LayoutDirection::LeftToRight,
+                    NavigationRailItem {
+                        id: "w1",
+                        label: "Inbox",
+                        accessible_name: "",
+                        icon: &ic,
+                        state: PLAIN,
+                        message: (),
+                    },
+                )],
+            )
+        }),
         ("navigation_drawer_item", |t| {
             t.navigation_drawer_item("c", "Home", "H", PLAIN, ())
+        }),
+        ("standard_navigation_drawer", |t| {
+            t.standard_navigation_drawer_sheet(
+                StandardNavigationDrawerOptions {
+                    id: "c",
+                    navigation_name: "Nav",
+                    headline: Some("Mail"),
+                    direction: LayoutDirection::LeftToRight,
+                },
+                [t.navigation_drawer_item("d1", "Inbox", "I", PLAIN, ())],
+            )
         }),
         ("navigation_drawer_section_heading", |t| {
             t.navigation_drawer_section_heading("Mail", LayoutDirection::LeftToRight)
@@ -317,6 +724,73 @@ fn themed_components() -> Vec<(&'static str, fn(&Theme) -> View<()>)> {
                 })],
                 (),
             )
+        }),
+        ("select_open", |t| {
+            let meas = SelectMeasurement::new().with_anchor(MenuAnchor {
+                trigger: Rect::new(20., 20., 240., 56.),
+                viewport: Rect::new(0., 0., 640., 480.),
+            });
+            t.select(
+                SelectOptions::new("c", "Fruit")
+                    .with_placeholder("Pick")
+                    .with_supporting_text("Helper")
+                    .with_selected(Some("a"))
+                    .with_open(true),
+                [
+                    SelectOption::new("a", "Apple"),
+                    SelectOption::new("b", "Pear"),
+                ],
+                (),
+                |_| (),
+                (),
+                &meas,
+            )
+        }),
+        ("search_overlay_opener", |t| {
+            t.search_overlay_opener(
+                SearchOpenerOptions {
+                    id: "c",
+                    label: "Search",
+                    query: "",
+                    allocation_width: 320.,
+                    style: SearchStyle::Contained,
+                    direction: LayoutDirection::LeftToRight,
+                    expanded: false,
+                },
+                (),
+                DisplayContrast::Normal,
+            )
+        }),
+        ("search_overlay_open", |t| {
+            t.search_overlay(
+                SearchOverlayOptions {
+                    id: "c",
+                    open: true,
+                    title: "Search",
+                    input_label: "Query",
+                    placeholder: Some("Find items"),
+                    results_label: "Results",
+                    back_label: "Back",
+                    clear_label: "Clear",
+                    query: "abc",
+                    style: SearchStyle::Contained,
+                    direction: LayoutDirection::LeftToRight,
+                    viewport: Rect::new(0., 0., 640., 480.),
+                    anchor: Some(Rect::new(20., 20., 320., 56.)),
+                    preferred_docked_height: None,
+                    restore_focus_to: None,
+                    results_status: None,
+                },
+                SearchOverlayContent {
+                    results: View::new(Node::new(Role::Group, "")),
+                    first_result: None,
+                    on_submit: (),
+                    on_clear: (),
+                    on_close: (),
+                },
+                |_| (),
+            )
+            .unwrap()
         }),
         ("list_standard", |t| {
             t.list(
@@ -390,6 +864,273 @@ fn themed_components() -> Vec<(&'static str, fn(&Theme) -> View<()>)> {
                 BasicDialogConfirmOptions::default(),
             )
             .unwrap()
+        }),
+        ("full_screen_dialog", |t| {
+            t.full_screen_dialog(
+                FullScreenDialogOptions {
+                    id: "c",
+                    title: "New event",
+                    body_label: "Details",
+                    close_label: "Close",
+                    action_label: "Save",
+                    action_disabled: false,
+                    initial_focus: None,
+                    restore_focus_to: None,
+                    viewport: Rect::new(0., 0., 400., 700.),
+                    direction: LayoutDirection::LeftToRight,
+                },
+                View::new(Node::new(Role::Group, "")),
+                (),
+                (),
+            )
+            .unwrap()
+        }),
+        ("side_sheet", |t| {
+            t.side_sheet(
+                SideSheetOptions {
+                    id: "c",
+                    title: "Filters",
+                    close_label: "Close",
+                    restore_focus_to: "a",
+                    presentation: SideSheetPresentation::StandardOverlay,
+                    style: SideSheetStyle::Docked,
+                    edge: SideSheetEdge::End,
+                    direction: LayoutDirection::LeftToRight,
+                },
+                true,
+                SideSheetContent {
+                    body: View::new(Node::new(Role::Group, "")),
+                    panel: View::new(Node::new(Role::Group, "")),
+                    on_dismiss: (),
+                },
+            )
+        }),
+        ("date_picker_calendar", |t| {
+            let locale = date_locale();
+            let labels = date_labels();
+            let today = CivilDate::new(2024, 2, 15).unwrap();
+            let constraints = DatePickerConstraints {
+                bounds: DateBounds::new(
+                    CivilDate::new(2020, 1, 1).unwrap(),
+                    CivilDate::new(2030, 12, 31).unwrap(),
+                )
+                .unwrap(),
+                allowed_date: None,
+            };
+            let session = DatePickerSession::new(
+                Some(today),
+                today,
+                constraints,
+                &locale,
+                DatePickerMode::Calendar,
+            );
+            t.date_picker(
+                DatePickerOptions {
+                    id: "c",
+                    today,
+                    constraints,
+                    locale: &locale,
+                    labels: &labels,
+                    layout: DatePickerLayout::Dialog,
+                    viewport: Rect::new(0., 0., 640., 800.),
+                    restore_focus_to: None,
+                },
+                &session,
+                |_| (),
+            )
+        }),
+        ("date_range_picker_calendar", |t| {
+            let locale = date_locale();
+            let today = CivilDate::new(2024, 2, 15).unwrap();
+            let bounds = DateBounds::new(
+                CivilDate::new(2020, 1, 1).unwrap(),
+                CivilDate::new(2030, 12, 31).unwrap(),
+            )
+            .unwrap();
+            let constraints = DateRangeConstraints {
+                dates: DatePickerConstraints {
+                    bounds,
+                    allowed_date: None,
+                },
+                allowed_span: None,
+            };
+            let labels = DateRangePickerLabels {
+                title: "Select range",
+                start: "Start",
+                end: "End",
+                edit_mode: "Edit",
+                calendar_mode: "Calendar",
+                save: "Save",
+                close: "Close",
+                previous_month: "Previous",
+                next_month: "Next",
+                calendar: "Calendar",
+                summary: &|_, _| "Feb 15".into(),
+                day_name: &|d, _| d.to_string(),
+                pair_error: &|_| "Invalid range".into(),
+            };
+            let session = DateRangePickerSession::new(
+                None,
+                today,
+                constraints,
+                &locale,
+                DateRangeMode::Calendar,
+            );
+            t.date_range_picker(
+                DateRangePickerOptions {
+                    id: "c",
+                    today,
+                    constraints,
+                    locale: &locale,
+                    labels: &labels,
+                    viewport: Rect::new(0., 0., 640., 800.),
+                    restore_focus_to: None,
+                },
+                &session,
+                |_| (),
+            )
+        }),
+        ("docked_date_picker", |t| {
+            let locale = date_locale();
+            let today = CivilDate::new(2024, 2, 15).unwrap();
+            let constraints = DatePickerConstraints {
+                bounds: DateBounds::new(
+                    CivilDate::new(2020, 1, 1).unwrap(),
+                    CivilDate::new(2030, 12, 31).unwrap(),
+                )
+                .unwrap(),
+                allowed_date: None,
+            };
+            let labels = DockedDatePickerLabels {
+                input_name: "Date",
+                calendar: "Calendar",
+                previous_month: "Previous",
+                next_month: "Next",
+                choose_month: "Month",
+                choose_year: "Year",
+                month_name: &|m| format!("{}", m.month()),
+            };
+            let state = DockedDatePickerState::new(Some(today), today, constraints, &locale);
+            t.docked_date_picker(
+                DockedDatePickerOptions {
+                    id: "c",
+                    today,
+                    constraints,
+                    locale: &locale,
+                    labels: &labels,
+                    anchor: Some(Rect::new(20., 20., 260., 56.)),
+                    viewport: Rect::new(0., 0., 640., 800.),
+                    restore_focus_to: None,
+                },
+                &state,
+                |_| (),
+            )
+        }),
+        ("time_input", |t| {
+            let labels = time_labels();
+            let locale = time_locale();
+            let state = TimeInputSession::new(None, ClockFormat::TwelveHour, locale);
+            t.time_input(
+                TimeInputOptions {
+                    id: "c",
+                    title: "Enter time",
+                    labels: &labels,
+                    locale,
+                    direction: LayoutDirection::LeftToRight,
+                    presentation: TimeInputPresentation::Modal,
+                    viewport: Rect::new(0., 0., 640., 800.),
+                    disabled: false,
+                    restore_focus_to: None,
+                },
+                &state,
+                |_| (),
+            )
+        }),
+        ("time_dial", |t| {
+            let labels = time_labels();
+            let dial_labels = TimeDialLabels {
+                use_input: "Input",
+                use_dial: "Dial",
+                unfit: "Too small",
+                value_name: &|_, v, _| v.to_owned(),
+            };
+            let locale = time_locale();
+            let input = TimeInputSession::new(None, ClockFormat::TwelveHour, locale);
+            let state = DialState::new(input, DialMode::Dial, true);
+            t.time_dial(
+                TimeDialOptions {
+                    input: TimeInputOptions {
+                        id: "c",
+                        title: "Pick time",
+                        labels: &labels,
+                        locale,
+                        direction: LayoutDirection::LeftToRight,
+                        presentation: TimeInputPresentation::Modal,
+                        viewport: Rect::new(0., 0., 640., 800.),
+                        disabled: false,
+                        restore_focus_to: None,
+                    },
+                    labels: &dial_labels,
+                    text_scale: 1.,
+                },
+                &state,
+                |_| (),
+            )
+        }),
+        ("time_scroll", |t| {
+            let labels = time_labels();
+            let scroll_labels = TimeScrollLabels {
+                use_input: "Input",
+                use_scroll: "Scroll",
+                unfit: "Too small",
+                unset: "Unset",
+            };
+            let locale = time_locale();
+            let input = TimeInputSession::new(None, ClockFormat::TwelveHour, locale);
+            let state = TimeScrollState::new(input, TimeScrollMode::Scroll, true);
+            t.time_scroll(
+                TimeScrollOptions {
+                    input: TimeInputOptions {
+                        id: "c",
+                        title: "Scroll time",
+                        labels: &labels,
+                        locale,
+                        direction: LayoutDirection::LeftToRight,
+                        presentation: TimeInputPresentation::Modal,
+                        viewport: Rect::new(0., 0., 640., 800.),
+                        disabled: false,
+                        restore_focus_to: None,
+                    },
+                    labels: &scroll_labels,
+                    text_scale: 1.,
+                },
+                &state,
+                |_| (),
+            )
+        }),
+        ("scroll_field", |t| {
+            let range = ScrollFieldRange::new(1, 12, 1).unwrap();
+            let state = ScrollFieldState::new(range, 6).unwrap();
+            t.scroll_field(
+                ScrollFieldOptions {
+                    id: "c",
+                    label: "Month",
+                    size: ScrollFieldSize::Medium,
+                    height: 200.,
+                    available_width: 300.,
+                    available_height: 300.,
+                    text_scale: 1.,
+                    direction: LayoutDirection::LeftToRight,
+                    disabled: false,
+                    hint: Some("Scroll"),
+                    use_input: "Input",
+                    use_scroll: "Scroll",
+                    error_text: &|_| "Invalid".into(),
+                    value_text: &|v| v.to_string(),
+                },
+                &state,
+                |_| (),
+            )
         }),
         ("outlined_text_field_empty", |t| {
             let mut opts = OutlinedTextFieldOptions::new("c", "Label", "");
@@ -477,12 +1218,154 @@ fn all_components_follow_theme_type_families_and_keep_default_without_call() {
 }
 
 #[test]
+fn forced_colors_components_preserve_type_families() {
+    let themed = Theme::light().with_type_families(&TEST_FONTS);
+
+    // Run each forced-contrast component through the runtime.
+    let chip_ops = painted_text(themed, |t| {
+        t.chip_with_options_and_display_contrast(
+            ChipOptions {
+                id: "c",
+                label: "Filter",
+                accessible_name: None,
+                direction: LayoutDirection::LeftToRight,
+                text_scale: 1.,
+                max_width: 300.,
+                disabled: false,
+            },
+            ChipContent::Filter {
+                style: ChipStyle::Flat,
+                leading: None,
+                selected: false,
+                show_checkmark: false,
+                message: (),
+                trailing: None,
+            },
+            forced_contrast(),
+        )
+        .unwrap()
+    });
+    assert!(
+        chip_ops
+            .iter()
+            .all(|(t, f)| t.is_empty() || *f != FontFamily::Default),
+        "forced chip lost type_families: {chip_ops:?}"
+    );
+    let date_ops = painted_text(themed, |t| {
+        let locale = date_locale();
+        let labels = date_labels();
+        let today = CivilDate::new(2024, 2, 15).unwrap();
+        let constraints = DatePickerConstraints {
+            bounds: DateBounds::new(
+                CivilDate::new(2020, 1, 1).unwrap(),
+                CivilDate::new(2030, 12, 31).unwrap(),
+            )
+            .unwrap(),
+            allowed_date: None,
+        };
+        let session = DatePickerSession::new(
+            Some(today),
+            today,
+            constraints,
+            &locale,
+            DatePickerMode::Calendar,
+        );
+        t.date_picker_with_system_colors(
+            DatePickerOptions {
+                id: "c",
+                today,
+                constraints,
+                locale: &locale,
+                labels: &labels,
+                layout: DatePickerLayout::Dialog,
+                viewport: Rect::new(0., 0., 640., 800.),
+                restore_focus_to: None,
+            },
+            &session,
+            |_| (),
+            system_colors(),
+        )
+    });
+    assert!(
+        date_ops
+            .iter()
+            .all(|(t, f)| t.is_empty() || *f != FontFamily::Default),
+        "forced date picker lost type_families: {date_ops:?}"
+    );
+    let time_ops = painted_text(themed, |t| {
+        let labels = time_labels();
+        let locale = time_locale();
+        let state = TimeInputSession::new(None, ClockFormat::TwelveHour, locale);
+        t.time_input_with_system_colors(
+            TimeInputOptions {
+                id: "c",
+                title: "Enter time",
+                labels: &labels,
+                locale,
+                direction: LayoutDirection::LeftToRight,
+                presentation: TimeInputPresentation::Modal,
+                viewport: Rect::new(0., 0., 640., 800.),
+                disabled: false,
+                restore_focus_to: None,
+            },
+            &state,
+            |_| (),
+            system_colors(),
+        )
+    });
+    assert!(
+        time_ops
+            .iter()
+            .all(|(t, f)| t.is_empty() || *f != FontFamily::Default),
+        "forced time input lost type_families: {time_ops:?}"
+    );
+    let search_ops = painted_text(themed, |t| {
+        t.search_overlay_with_display_contrast(
+            SearchOverlayOptions {
+                id: "c",
+                open: true,
+                title: "Search",
+                input_label: "Query",
+                placeholder: Some("Find"),
+                results_label: "Results",
+                back_label: "Back",
+                clear_label: "Clear",
+                query: "hi",
+                style: SearchStyle::Contained,
+                direction: LayoutDirection::LeftToRight,
+                viewport: Rect::new(0., 0., 640., 480.),
+                anchor: Some(Rect::new(20., 20., 320., 56.)),
+                preferred_docked_height: None,
+                restore_focus_to: None,
+                results_status: None,
+            },
+            SearchOverlayContent {
+                results: View::new(Node::new(Role::Group, "")),
+                first_result: None,
+                on_submit: (),
+                on_clear: (),
+                on_close: (),
+            },
+            |_| (),
+            forced_contrast(),
+        )
+        .unwrap()
+    });
+    assert!(
+        search_ops
+            .iter()
+            .all(|(t, f)| t.is_empty() || *f != FontFamily::Default),
+        "forced search overlay lost type_families: {search_ops:?}"
+    );
+}
+
+#[test]
 fn special_overrides_win_and_placeholder_uses_plain() {
     let themed = Theme::light().with_type_families(&TEST_FONTS);
     let plain_theme = Theme::light();
 
     // Text field with value font override: value uses Special, placeholder/label/helper use Plain.
-    let empty_ops = painted_text(themed, |t| {
+    let empty_ops = painted_text_focused(themed, "c", |t| {
         let mut opts = OutlinedTextFieldOptions::new("c", "Label", "");
         opts.placeholder = Some("Hint");
         opts.supporting_text = Some("Helper");
@@ -490,15 +1373,19 @@ fn special_overrides_win_and_placeholder_uses_plain() {
             .unwrap()
     });
     assert!(
-        empty_ops.iter().any(|(text, f)| text == "Hint" && *f == plain()),
+        empty_ops
+            .iter()
+            .any(|(text, f)| text == "Hint" && *f == plain()),
         "empty placeholder should use Plain: {empty_ops:?}"
     );
     assert!(
-        empty_ops.iter().any(|(text, f)| text == "Label" && *f == plain()),
+        empty_ops
+            .iter()
+            .any(|(text, f)| text == "Label" && *f == plain()),
         "label should use Plain: {empty_ops:?}"
     );
 
-    let empty_default_ops = painted_text(plain_theme, |t| {
+    let empty_default_ops = painted_text_focused(plain_theme, "c", |t| {
         let mut opts = OutlinedTextFieldOptions::new("c", "Label", "");
         opts.placeholder = Some("Hint");
         t.outlined_text_field_with_submit_and_font(opts, &OVERRIDE_FONT, |_| (), || None)
@@ -558,7 +1445,9 @@ fn special_overrides_win_and_placeholder_uses_plain() {
         .unwrap()
     });
     assert!(
-        dialog_ops.iter().any(|(text, f)| text == "Title" && *f == brand()),
+        dialog_ops
+            .iter()
+            .any(|(text, f)| text == "Title" && *f == brand()),
         "dialog heading should use Brand: {dialog_ops:?}"
     );
     assert!(
@@ -568,7 +1457,9 @@ fn special_overrides_win_and_placeholder_uses_plain() {
         "supporting override should win: {dialog_ops:?}"
     );
     assert!(
-        dialog_ops.iter().any(|(text, f)| text == "OK" && *f == plain()),
+        dialog_ops
+            .iter()
+            .any(|(text, f)| text == "OK" && *f == plain()),
         "dialog action should use Plain: {dialog_ops:?}"
     );
 
