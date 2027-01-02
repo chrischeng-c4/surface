@@ -6,7 +6,8 @@ use surface::{
     TextMeasurer, TextStyle,
 };
 use surface_app::{
-    Application, DisplayContrast, Event, Runtime, SystemColorPair, SystemContrastColors, View,
+    AnimationFrame, Application, DisplayContrast, Event, FrameInput, FramePress,
+    InputAnimationUpdate, Runtime, SystemColorPair, SystemContrastColors, View,
 };
 use surface_material::{
     shape::LayoutDirection, typography::TypeFamilies, AppBarContent, AppBarKind, AppBarOptions,
@@ -23,26 +24,26 @@ use surface_material::{
     DateInputOrder, DateInputSeparator, DatePickerConstraints, DatePickerLabels, DatePickerLayout,
     DatePickerLocale, DatePickerMode, DatePickerOptions, DatePickerSession, DateRangeConstraints,
     DateRangeMode, DateRangePickerLabels, DateRangePickerOptions, DateRangePickerSession, Density,
-    DialMode, DialState, DockedDatePickerLabels, DockedDatePickerOptions, DockedDatePickerState,
-    ExpressiveFabAppearance, ExpressiveFabContent, ExpressiveFabElevation, ExpressiveFabOptions,
-    ExpressiveFabSize, ExtendedFabAppearance, ExtendedFabContent, ExtendedFabMotion,
-    ExtendedFabOptions, ExtendedFabSize, FabColor, FabMenuAppearance, FabMenuContent, FabMenuItem,
-    FabMenuMotion, FabMenuOptions, FabMenuPresentation, FabSize, FlexibleNavigationBarOptions,
-    FullScreenDialogOptions, ListItem, ListLines, ListMode, ListOptions, ListStyle, ListTrailing,
-    MaterialCardOptions, MenuAnchor, MenuAtOptions, NavigationRailItem, OutlinedTextFieldOptions,
-    RangeSliderOptions, RangeSliderThumb, RichListItem, ScrollFieldOptions, ScrollFieldRange,
-    ScrollFieldSize, ScrollFieldState, SearchOpenerOptions, SearchOverlayContent,
-    SearchOverlayOptions, SearchStyle, SegmentPosition, SelectMeasurement, SelectOption,
-    SelectOptions, SideSheetContent, SideSheetEdge, SideSheetOptions, SideSheetPresentation,
-    SideSheetStyle, SplitButtonAppearance, SplitButtonContent, SplitButtonLeading,
-    SplitButtonMotion, SplitButtonOptions, SplitButtonSize, StandardNavigationDrawerOptions,
-    StandardSliderMode, StandardSliderOptions, StandardSliderSize, TabActivation, TabBarKind,
-    TabBarLayout, TabBarMotion, TabBarOptions, TabItem, TargetMode, Theme, TimeDialLabels,
-    TimeDialOptions, TimeInputLabels, TimeInputLocale, TimeInputOptions, TimeInputPresentation,
-    TimeInputSession, TimeScrollLabels, TimeScrollMode, TimeScrollOptions, TimeScrollState,
-    ToolbarButtonOptions, ToolbarContent, ToolbarKind, ToolbarOptions, ToolbarPalette,
-    ToolbarVisibility, TooltipOptions, VectorIcon, VerticalStandardSliderPlacement, Weekday,
-    WideNavigationRailMode,
+    DialMode, DialState, DockedDatePickerEvent, DockedDatePickerLabels, DockedDatePickerOptions,
+    DockedDatePickerState, ExpressiveFabAppearance, ExpressiveFabContent, ExpressiveFabElevation,
+    ExpressiveFabOptions, ExpressiveFabSize, ExtendedFabAppearance, ExtendedFabContent,
+    ExtendedFabMotion, ExtendedFabOptions, ExtendedFabSize, FabColor, FabMenuAppearance,
+    FabMenuContent, FabMenuItem, FabMenuMotion, FabMenuMotionTarget, FabMenuOptions,
+    FabMenuPresentation, FabSize, FlexibleNavigationBarOptions, FullScreenDialogOptions, ListItem,
+    ListLines, ListMode, ListOptions, ListStyle, ListTrailing, MaterialCardOptions, MenuAnchor,
+    MenuAtOptions, NavigationRailItem, OutlinedTextFieldOptions, RangeSliderOptions,
+    RangeSliderThumb, RichListItem, ScrollFieldOptions, ScrollFieldRange, ScrollFieldSize,
+    ScrollFieldState, SearchOpenerOptions, SearchOverlayContent, SearchOverlayOptions, SearchStyle,
+    SegmentPosition, SelectMeasurement, SelectOption, SelectOptions, SideSheetContent,
+    SideSheetEdge, SideSheetOptions, SideSheetPresentation, SideSheetStyle, SplitButtonAppearance,
+    SplitButtonContent, SplitButtonLeading, SplitButtonMotion, SplitButtonOptions, SplitButtonSize,
+    StandardNavigationDrawerOptions, StandardSliderMode, StandardSliderOptions, StandardSliderSize,
+    TabActivation, TabBarKind, TabBarLayout, TabBarMotion, TabBarOptions, TabItem, TargetMode,
+    Theme, TimeDialLabels, TimeDialOptions, TimeInputLabels, TimeInputLocale, TimeInputOptions,
+    TimeInputPresentation, TimeInputSession, TimeScrollLabels, TimeScrollMode, TimeScrollOptions,
+    TimeScrollState, ToolbarButtonOptions, ToolbarContent, ToolbarKind, ToolbarOptions,
+    ToolbarPalette, ToolbarVisibility, TooltipOptions, VectorIcon, VerticalStandardSliderPlacement,
+    Weekday, WideNavigationRailMode,
 };
 
 static TEST_FONTS: LazyLock<TypeFamilies> = LazyLock::new(|| {
@@ -243,6 +244,54 @@ fn time_locale() -> TimeInputLocale<'static> {
 
 type ComponentCase = (&'static str, fn(&Theme) -> View<()>);
 
+fn pure_graphic_components() -> Vec<ComponentCase> {
+    vec![
+        ("expressive_fab", |t| {
+            t.expressive_fab(
+                ExpressiveFabOptions {
+                    id: "c",
+                    name: "Add",
+                    size: ExpressiveFabSize::Regular,
+                    appearance: ExpressiveFabAppearance::Primary,
+                    elevation: ExpressiveFabElevation::Standard,
+                    visible: true,
+                    disabled: false,
+                    restore_focus_to: None,
+                },
+                ExpressiveFabContent {
+                    icon: icon(),
+                    on_press: (),
+                },
+                &surface_material::ExpressiveFabMotion::default(),
+            )
+        }),
+        ("carousel", |t| {
+            let options = CarouselOptions {
+                id: "carousel",
+                name: "Projects",
+                kind: CarouselKind::MultiBrowse,
+                orientation: CarouselOrientation::Horizontal,
+                direction: LayoutDirection::LeftToRight,
+                viewport: (320., 184.),
+                preferred_item_extent: 176.,
+                reduced_motion: false,
+            };
+            let layout = CarouselLayout::new(options, &[1.; 3]);
+            let items = (0..3)
+                .map(|index| CarouselItem {
+                    id: format!("item-{index}"),
+                    label: format!("Item {index}"),
+                    aspect_ratio: 1.,
+                    content: View::new(Node::new(Role::Group, "")),
+                    on_activate: (),
+                    disabled: false,
+                })
+                .collect();
+            t.carousel(options, &layout, &CarouselState::default(), items, |_| ())
+        }),
+    ]
+}
+
 fn themed_components() -> Vec<ComponentCase> {
     vec![
         ("heading", |t| t.heading("c", "Heading")),
@@ -320,25 +369,6 @@ fn themed_components() -> Vec<ComponentCase> {
                 FabColor::Primary,
                 false,
                 (),
-            )
-        }),
-        ("expressive_fab", |t| {
-            t.expressive_fab(
-                ExpressiveFabOptions {
-                    id: "c",
-                    name: "Add",
-                    size: ExpressiveFabSize::Regular,
-                    appearance: ExpressiveFabAppearance::Primary,
-                    elevation: ExpressiveFabElevation::Standard,
-                    visible: true,
-                    disabled: false,
-                    restore_focus_to: None,
-                },
-                ExpressiveFabContent {
-                    icon: icon(),
-                    on_press: (),
-                },
-                &surface_material::ExpressiveFabMotion::default(),
             )
         }),
         ("extended_fab", |t| {
@@ -623,7 +653,17 @@ fn themed_components() -> Vec<ComponentCase> {
                 },
                 ToolbarContent {
                     leading: vec![],
-                    core: vec![],
+                    core: vec![t.toolbar_button(
+                        ToolbarButtonOptions {
+                            id: "b1",
+                            label: "Add",
+                            icon: "+",
+                            palette: ToolbarPalette::Standard,
+                            selected: None,
+                            disabled: false,
+                        },
+                        (),
+                    )],
                     trailing: vec![],
                     fab: None,
                 },
@@ -1017,7 +1057,13 @@ fn themed_components() -> Vec<ComponentCase> {
                 choose_year: "Year",
                 month_name: &|m| format!("{}", m.month()),
             };
-            let state = DockedDatePickerState::new(Some(today), today, constraints, &locale);
+            let mut state = DockedDatePickerState::new(Some(today), today, constraints, &locale);
+            let _ = state.apply(
+                DockedDatePickerEvent::ToggleCalendar,
+                today,
+                constraints,
+                &locale,
+            );
             t.docked_date_picker(
                 DockedDatePickerOptions {
                     id: "c",
@@ -1149,30 +1195,6 @@ fn themed_components() -> Vec<ComponentCase> {
             let mut opts = OutlinedTextFieldOptions::new("c", "Label", "Typed");
             opts.supporting_text = Some("Helper");
             t.outlined_text_field(opts, |_| ()).unwrap()
-        }),
-        ("carousel", |t| {
-            let options = CarouselOptions {
-                id: "carousel",
-                name: "Projects",
-                kind: CarouselKind::MultiBrowse,
-                orientation: CarouselOrientation::Horizontal,
-                direction: LayoutDirection::LeftToRight,
-                viewport: (320., 184.),
-                preferred_item_extent: 176.,
-                reduced_motion: false,
-            };
-            let layout = CarouselLayout::new(options, &[1.; 3]);
-            let items = (0..3)
-                .map(|index| CarouselItem {
-                    id: format!("item-{index}"),
-                    label: format!("Item {index}"),
-                    aspect_ratio: 1.,
-                    content: View::new(Node::new(Role::Group, "")),
-                    on_activate: (),
-                    disabled: false,
-                })
-                .collect();
-            t.carousel(options, &layout, &CarouselState::default(), items, |_| ())
         }),
     ]
 }
@@ -2058,7 +2080,13 @@ fn round1_representative_texts_match_brand_and_plain_roles() {
         ("heading", &[("Heading", FontRole::Brand)]),
         ("text", &[("Body text", FontRole::Plain)]),
         ("status", &[("Status text", FontRole::Plain)]),
+        ("text_field", &[("Value", FontRole::Plain)]),
         ("button", &[("Go", FontRole::Plain)]),
+        ("button_group", &[("Left", FontRole::Plain)]),
+        (
+            "baseline_segmented_button",
+            &[("Day", FontRole::Plain), ("Week", FontRole::Plain)],
+        ),
         ("fab", &[("+", FontRole::Plain)]),
         ("extended_fab", &[("Add", FontRole::Plain)]),
         ("split_button", &[("Export", FontRole::Plain)]),
@@ -2083,6 +2111,7 @@ fn round1_representative_texts_match_brand_and_plain_roles() {
             &[
                 ("Notice", FontRole::Plain),
                 ("Update ready", FontRole::Plain),
+                ("Update", FontRole::Plain),
             ],
         ),
         ("plain_tooltip", &[("More info", FontRole::Plain)]),
@@ -2101,14 +2130,17 @@ fn round1_representative_texts_match_brand_and_plain_roles() {
             "material_card",
             &[
                 ("Card title", FontRole::Brand),
+                ("Subtitle", FontRole::Plain),
                 ("Supporting", FontRole::Plain),
             ],
         ),
+        ("material_action_card", &[("Open", FontRole::Brand)]),
         (
             "app_bar_medium_flexible",
             &[("Inbox", FontRole::Brand), ("3 unread", FontRole::Plain)],
         ),
         ("app_bar_search_entry", &[("Search", FontRole::Plain)]),
+        ("toolbar", &[("+", FontRole::Plain)]),
         ("navigation_bar_item", &[("Home", FontRole::Plain)]),
         ("flexible_navigation_bar", &[("Home", FontRole::Plain)]),
         ("navigation_rail_item", &[("Home", FontRole::Plain)]),
@@ -2116,20 +2148,38 @@ fn round1_representative_texts_match_brand_and_plain_roles() {
             "wide_navigation_rail_expanded",
             &[("Inbox", FontRole::Plain)],
         ),
+        ("navigation_drawer_item", &[("Home", FontRole::Plain)]),
         (
             "standard_navigation_drawer",
             &[("Mail", FontRole::Plain), ("Inbox", FontRole::Plain)],
         ),
+        (
+            "navigation_drawer_section_heading",
+            &[("Mail", FontRole::Plain)],
+        ),
+        ("menu_item", &[("Copy", FontRole::Plain)]),
+        (
+            "menu_item_with",
+            &[("Copy", FontRole::Plain), ("Ctrl+C", FontRole::Plain)],
+        ),
         ("command_menu", &[("Rename", FontRole::Plain)]),
         (
             "select_open",
-            &[("Fruit", FontRole::Plain), ("Apple", FontRole::Plain)],
+            &[
+                ("Fruit", FontRole::Plain),
+                ("Apple", FontRole::Plain),
+                ("Pear", FontRole::Plain),
+            ],
         ),
         ("search_overlay_opener", &[("Search", FontRole::Plain)]),
         ("search_overlay_open", &[("abc", FontRole::Plain)]),
         (
             "list_standard",
-            &[("Row", FontRole::Plain), ("Support", FontRole::Plain)],
+            &[
+                ("Row", FontRole::Plain),
+                ("Support", FontRole::Plain),
+                ("Over", FontRole::Plain),
+            ],
         ),
         (
             "basic_dialog",
@@ -2137,6 +2187,16 @@ fn round1_representative_texts_match_brand_and_plain_roles() {
                 ("Delete?", FontRole::Brand),
                 ("This cannot be undone.", FontRole::Plain),
                 ("Delete", FontRole::Plain),
+                ("Cancel", FontRole::Plain),
+            ],
+        ),
+        (
+            "basic_dialog_with_confirm",
+            &[
+                ("Save?", FontRole::Brand),
+                ("Changes will be written.", FontRole::Plain),
+                ("Save", FontRole::Plain),
+                ("Cancel", FontRole::Plain),
             ],
         ),
         (
@@ -2145,12 +2205,78 @@ fn round1_representative_texts_match_brand_and_plain_roles() {
         ),
         ("side_sheet", &[("Filters", FontRole::Brand)]),
         (
+            "date_picker_calendar",
+            &[
+                ("Select date", FontRole::Plain),
+                ("2024-02-15", FontRole::Brand),
+                ("15", FontRole::Plain),
+                ("OK", FontRole::Plain),
+                ("Cancel", FontRole::Plain),
+            ],
+        ),
+        (
+            "date_range_picker_calendar",
+            &[("Feb 15", FontRole::Brand), ("Save", FontRole::Plain)],
+        ),
+        (
+            "docked_date_picker",
+            &[("2024", FontRole::Plain), ("15", FontRole::Plain)],
+        ),
+        (
+            "time_input",
+            &[
+                (":", FontRole::Brand),
+                ("HH", FontRole::Plain),
+                ("MM", FontRole::Plain),
+                ("AM", FontRole::Plain),
+                ("OK", FontRole::Plain),
+                ("Cancel", FontRole::Plain),
+            ],
+        ),
+        (
+            "time_dial",
+            &[
+                (":", FontRole::Brand),
+                ("AM", FontRole::Plain),
+                ("OK", FontRole::Plain),
+                ("Cancel", FontRole::Plain),
+            ],
+        ),
+        (
+            "time_scroll",
+            &[
+                (":", FontRole::Brand),
+                ("AM", FontRole::Plain),
+                ("OK", FontRole::Plain),
+                ("Cancel", FontRole::Plain),
+            ],
+        ),
+        (
+            "scroll_field",
+            &[("Month", FontRole::Plain), ("6", FontRole::Brand)],
+        ),
+        (
+            "outlined_text_field_empty",
+            &[("Label", FontRole::Plain), ("Helper", FontRole::Plain)],
+        ),
+        (
             "outlined_text_field_value",
-            &[("Label", FontRole::Plain), ("Typed", FontRole::Plain)],
+            &[
+                ("Label", FontRole::Plain),
+                ("Typed", FontRole::Plain),
+                ("Helper", FontRole::Plain),
+            ],
         ),
     ];
     let components = themed_components();
     let mut failures = Vec::new();
+    // Every entry in `themed_components()` (except `fab_menu`, which has a
+    // dedicated retained-motion test below) must have role assertions.
+    for (name, _) in &components {
+        if *name != "fab_menu" && !checks.iter().any(|(checked, _)| checked == name) {
+            failures.push(format!("{name}: missing from role checks"));
+        }
+    }
     for (name, expected) in checks {
         let (_, build) = components
             .iter()
@@ -2171,5 +2297,205 @@ fn round1_representative_texts_match_brand_and_plain_roles() {
             }
         }
     }
+    for (name, build) in pure_graphic_components() {
+        let ops = painted_text(themed, build);
+        let non_empty: Vec<_> = ops.iter().filter(|(t, _)| !t.is_empty()).collect();
+        if !non_empty.is_empty() {
+            failures.push(format!(
+                "{name}: listed as pure graphic but painted text {non_empty:?}"
+            ));
+        }
+    }
     assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// Review round 2 (issue #674, item 1): open `fab_menu` with retained motion
+/// and room above the anchor so the visible `m1-label` paints with Plain.
+#[test]
+fn round2_fab_menu_open_paints_visible_label_with_plain_font() {
+    struct FabMenuApp {
+        theme: Theme,
+        motion: FabMenuMotion,
+    }
+    impl Application for FabMenuApp {
+        type Message = ();
+        fn update(&mut self, _: ()) {}
+        fn observes_frame_input(&self) -> bool {
+            true
+        }
+        fn animation_frame_with_press_detail(
+            &mut self,
+            frame: AnimationFrame<'_>,
+            input: FrameInput<'_>,
+            _: Option<&str>,
+            press: Option<FramePress<'_>>,
+            hovered: Option<&str>,
+        ) -> InputAnimationUpdate {
+            InputAnimationUpdate {
+                animation: self.motion.advance(
+                    &frame,
+                    &input,
+                    press,
+                    hovered,
+                    FabMenuMotionTarget {
+                        id: "c",
+                        open: true,
+                        item_ids: &["m1"],
+                    },
+                ),
+                suppress_touch_activation: false,
+            }
+        }
+        fn view(&self) -> View<()> {
+            let menu = self.theme.fab_menu(
+                FabMenuOptions {
+                    id: "c",
+                    open_label: "Open",
+                    close_label: "Close",
+                    menu_label: "Actions",
+                    presentation: FabMenuPresentation::NativeFloating,
+                    appearance: FabMenuAppearance::Primary,
+                    size: ExpressiveFabSize::Regular,
+                    direction: LayoutDirection::LeftToRight,
+                    viewport: Rect::new(0., 0., 640., 480.),
+                    open: true,
+                    disabled: false,
+                    restore_focus_to: None,
+                },
+                FabMenuContent {
+                    icon: icon(),
+                    items: vec![FabMenuItem {
+                        id: "m1",
+                        label: "Compose",
+                        icon: Some(icon()),
+                        disabled: false,
+                        on_press: (),
+                    }],
+                    on_toggle: (),
+                    on_dismiss: (),
+                },
+                &self.motion,
+            );
+            let placed = View::new(
+                Node::new(Role::Group, "").styled(
+                    Style::column()
+                        .width(surface::Length::Px(56.))
+                        .height(surface::Length::Px(56.))
+                        .fixed(surface::Insets {
+                            left: surface::Length::Px(520.),
+                            top: surface::Length::Px(380.),
+                            ..surface::Insets::default()
+                        }),
+                ),
+            )
+            .children([menu]);
+            View::new(Node::new(Role::Window, "Test")).children([placed])
+        }
+    }
+
+    let run = |theme: Theme| {
+        let mut rt = Runtime::new(FabMenuApp {
+            theme,
+            motion: FabMenuMotion::default(),
+        })
+        .unwrap();
+        rt.set_reduced_motion(true);
+        let mut frame = rt.render_extended(640., 480., &mut Metrics).unwrap();
+        for t in [0., 16., 32., 48.] {
+            rt.set_time(t);
+            frame = rt.render_extended(640., 480., &mut Metrics).unwrap();
+        }
+        assert!(
+            rt.dom().by_id("m1-label").is_some(),
+            "visible fab menu item label m1-label must be mounted"
+        );
+        collect_ops(&frame)
+    };
+
+    let themed_ops = run(Theme::light().with_type_families(&TEST_FONTS));
+    let compose_ops: Vec<_> = themed_ops.iter().filter(|(t, _)| t == "Compose").collect();
+    assert!(
+        !compose_ops.is_empty(),
+        "visible Compose label must paint: {themed_ops:?}"
+    );
+    assert!(
+        compose_ops.iter().all(|(_, f)| *f == plain()),
+        "all Compose labels must use Plain: {compose_ops:?}"
+    );
+
+    let default_ops = run(Theme::light());
+    assert!(
+        default_ops.iter().all(|(_, f)| *f == FontFamily::Default),
+        "without with_type_families, fab menu must stay Default: {default_ops:?}"
+    );
+}
+
+/// Review round 2 (issue #674, item 1): docked date picker opened via
+/// `ToggleCalendar` mounts the calendar popup and paints its text with Plain.
+#[test]
+fn round2_docked_date_picker_open_calendar_mounts_and_uses_plain() {
+    let build = |t: &Theme| {
+        let locale = date_locale();
+        let today = CivilDate::new(2024, 2, 15).unwrap();
+        let constraints = DatePickerConstraints {
+            bounds: DateBounds::new(
+                CivilDate::new(2020, 1, 1).unwrap(),
+                CivilDate::new(2030, 12, 31).unwrap(),
+            )
+            .unwrap(),
+            allowed_date: None,
+        };
+        let labels = DockedDatePickerLabels {
+            input_name: "Date",
+            calendar: "Calendar",
+            previous_month: "Previous",
+            next_month: "Next",
+            choose_month: "Month",
+            choose_year: "Year",
+            month_name: &|m| format!("{}", m.month()),
+        };
+        let mut state = DockedDatePickerState::new(Some(today), today, constraints, &locale);
+        let _ = state.apply(
+            DockedDatePickerEvent::ToggleCalendar,
+            today,
+            constraints,
+            &locale,
+        );
+        t.docked_date_picker(
+            DockedDatePickerOptions {
+                id: "c",
+                today,
+                constraints,
+                locale: &locale,
+                labels: &labels,
+                anchor: Some(Rect::new(20., 20., 260., 56.)),
+                viewport: Rect::new(0., 0., 640., 800.),
+                restore_focus_to: None,
+            },
+            &state,
+            |_| (),
+        )
+    };
+
+    let mut rt = Runtime::new(App {
+        theme: Theme::light().with_type_families(&TEST_FONTS),
+        build,
+    })
+    .unwrap();
+    let frame = rt.render_extended(640., 800., &mut Metrics).unwrap();
+    assert!(
+        rt.dom().by_id("c-year").is_some(),
+        "docked date picker calendar popup year selector c-year must be mounted"
+    );
+    let ops = collect_ops(&frame);
+    let years: Vec<_> = ops.iter().filter(|(t, _)| t == "2024").collect();
+    assert!(
+        !years.is_empty() && years.iter().all(|(_, f)| *f == plain()),
+        "year 2024 must paint with Plain: {years:?}"
+    );
+    assert!(
+        ops.iter()
+            .all(|(t, f)| t.is_empty() || *f != FontFamily::Default),
+        "docked date picker calendar must not use Default: {ops:?}"
+    );
 }
