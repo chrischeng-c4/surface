@@ -21,6 +21,7 @@ use surface::{Color, FillContour, Node, PaintTransform, Rect, Role, TextAlignmen
 pub(crate) type ContourPainter = Box<dyn Fn() -> FillContour>;
 pub(crate) type PaintTransformPainter = Box<dyn Fn() -> Option<PaintTransform>>;
 pub(crate) type SubtreeTransformPainter = Box<dyn Fn(Rect) -> Option<PaintTransform>>;
+pub(crate) type VirtualScrollbarHandler<M> = Rc<dyn Fn(f32) -> M>;
 
 #[derive(Clone, Copy)]
 pub(crate) enum SingleLineVerticalPlacement {
@@ -143,6 +144,7 @@ struct Rare<M> {
     drag_bindings: captured_drag::Bindings<M>,
     keyboard_scroll: KeyboardScroll,
     press_lease: Option<AccessibilityPress<M>>,
+    virtual_scrollbar: Option<VirtualScrollbarHandler<M>>,
     caret_at_end_on_value_change: bool,
     translate_command_keys: bool,
 }
@@ -167,6 +169,7 @@ impl<M> Default for Rare<M> {
             drag_bindings: captured_drag::Bindings::default(),
             keyboard_scroll: KeyboardScroll::default(),
             press_lease: None,
+            virtual_scrollbar: None,
             caret_at_end_on_value_change: false,
             translate_command_keys: false,
         }
@@ -236,6 +239,11 @@ impl<M> View<M> {
         if let Some(rare) = self.rare.as_mut() {
             rare.press_lease = None;
         }
+    }
+
+    pub(crate) fn on_virtual_scrollbar(mut self, handler: impl Fn(f32) -> M + 'static) -> Self {
+        self.rare_mut().virtual_scrollbar = Some(Rc::new(handler));
+        self
     }
 
     /// The root node of this view, for builders that wrap views made

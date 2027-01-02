@@ -68,6 +68,27 @@ let theme = Theme::light().with_type_families(&FONTS);
   `font_family_for_placeholder()` are added alongside the existing
   `placeholder_uses_default_font()` and `uses_default_font_for_placeholder()`.
 
+### VirtualList scrollbar color and full-list range (issue 673)
+
+- Added `VirtualList::foreground(Color)` to set the scrollbar color on the
+  list's clipping node. Without calling it, the bar keeps its existing default
+  color. No existing API changes. On a dark theme or with forced colors, the
+  caller must pass `foreground(...)`, or the scrollbar cannot be seen.
+- The scrollbar of `VirtualList` measures the whole list (`VirtualListOptions::total_height()`)
+  and follows `state.scroll_offset + style.scroll_y`. Thumb drag and track
+  clicks send the existing `VirtualListEvent::Scrolled` event without any new
+  event variant or new public method on `surface::Node`.
+- `Runtime::scroll_metrics`, `Runtime::scroll_to`, and `LayoutReport::node`
+  continue to measure the mounted rows. `VirtualListState::scroll_offset()`
+  is the application offset; it can be `0` while the displayed position is
+  shifted within the mounted rows.
+- `stick_to_bottom` on a `VirtualList` follows the bottom of the mounted rows,
+  except that dragging or clicking the scrollbar away from the end of the whole
+  list pauses following until the position changes again, reaches the end, or
+  receives `Latest` / a position request.
+- Offsets remain `f32` (exact for 10,000 rows of 40 px; steps exceed 1 px above
+  roughly 16.7 million px).
+
 ## Upgrading to v0.28.0
 
 No application needs a change of its code. The public Rust API is the same.

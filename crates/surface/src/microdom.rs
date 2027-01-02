@@ -284,6 +284,9 @@ pub struct Node {
     #[serde(skip)]
     persistent_scrollbar: bool,
     #[serde(skip)]
+    // Boxed to keep `Node` within its size budget.
+    virtual_scrollbar: Option<Box<(f32, f32)>>,
+    #[serde(skip)]
     absolute_overlay_fit: Option<Box<AbsoluteOverlayFit>>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     shrink_to_fit_width: bool,
@@ -319,7 +322,8 @@ pub struct Node {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     focus_outline_from_parent: bool,
     #[serde(skip)]
-    focus_outline_ancestor: Option<String>,
+    // Boxed slice (`Box<str>`) to keep `Node` within its size budget.
+    focus_outline_ancestor: Option<Box<str>>,
     #[serde(skip)]
     interaction_paint_flags: u8,
     #[serde(skip)]
@@ -448,6 +452,7 @@ impl Node {
             measured_group: None,
             fixed_placement: None,
             persistent_scrollbar: false,
+            virtual_scrollbar: None,
             absolute_overlay_fit: None,
             shrink_to_fit_width: false,
             shrink_to_fit_height: false,
@@ -1139,7 +1144,7 @@ impl Node {
     /// The node can sit inside a measured visual face. This paint binding is
     /// runtime-only and stays out of snapshots.
     pub fn focus_outline_from_ancestor(mut self, ancestor_id: impl Into<String>) -> Self {
-        self.focus_outline_ancestor = Some(ancestor_id.into());
+        self.focus_outline_ancestor = Some(ancestor_id.into().into_boxed_str());
         self
     }
 
@@ -1334,6 +1339,25 @@ impl Node {
     }
     pub fn has_persistent_scrollbar(&self) -> bool {
         self.persistent_scrollbar
+    }
+    /// Declare a virtualized list's `(offset, content_height)` for its
+    /// scrollbar geometry only. Runtime-only and not serialized.
+    ///
+    /// Hidden because `VirtualList` in `surface-app` is its only caller; it
+    /// stays `pub` only across the crate boundary.
+    #[doc(hidden)]
+    pub fn virtual_scrollbar(mut self, offset: f32, content_height: f32) -> Self {
+        if offset.is_finite() && content_height.is_finite() {
+            self.virtual_scrollbar = Some(Box::new((offset.max(0.), content_height.max(0.))));
+        } else {
+            self.virtual_scrollbar = None;
+        }
+        self
+    }
+    /// Return the declared virtual scrollbar `(offset, content_height)`, if set.
+    #[doc(hidden)]
+    pub fn virtual_scrollbar_range(&self) -> Option<(f32, f32)> {
+        self.virtual_scrollbar.as_deref().copied()
     }
     /// Move an absolute decoration clear of the top and a physical edge.
     ///

@@ -148,11 +148,12 @@ pub(crate) type Pending = Rc<RefCell<ScrollRequests>>;
 pub(crate) struct ScrollRequests {
     positions: Vec<(String, Request)>,
     steps: Vec<ScrollStep>,
+    bar_stick: Vec<(String, bool)>,
 }
 
 impl ScrollRequests {
     pub(crate) fn is_empty(&self) -> bool {
-        self.positions.is_empty() && self.steps.is_empty()
+        self.positions.is_empty() && self.steps.is_empty() && self.bar_stick.is_empty()
     }
 
     /// Whether a `scroll_to` request waits. It sets an absolute offset at
@@ -191,6 +192,9 @@ pub(crate) struct KeyboardScrollRebuild {
 pub(crate) struct State {
     /// The largest vertical offset at the last render, for stick containers.
     last_max: BTreeMap<String, f32>,
+    /// Application offset remembered when a virtual list bar dragged/clicked
+    /// away from the end while `stick_to_bottom` is enabled.
+    bar_unstick: BTreeMap<String, f32>,
     pub(crate) metrics: BTreeMap<String, ScrollMetrics>,
     wheel_burst: Option<WheelBurst>,
     /// The last wheel input moved content or reached a handler.
@@ -1141,6 +1145,14 @@ impl<A: Application> Runtime<A> {
     pub fn scroll_metrics(&self, id: &str) -> Option<ScrollMetrics> {
         self.scroll_state.metrics.get(id).copied()
     }
+    pub(crate) fn queue_bar_stick(&self, id: &str, at_end: bool) {
+        self.queue
+            .scroll
+            .borrow_mut()
+            .bar_stick
+            .push((id.to_owned(), at_end));
+    }
+
     /// Run once per frame after layout and the focus reveal. Applies pending
     /// requests, follows the bottom of `stick_to_bottom` containers and
     /// clamps tracked containers. Returns `true` if an offset changed and
@@ -1152,6 +1164,7 @@ impl<A: Application> Runtime<A> {
         let ScrollRequests {
             positions: requests,
             steps,
+            bar_stick,
         } = std::mem::take(&mut *self.queue.scroll.borrow_mut());
         let mut metrics = BTreeMap::new();
         let mut last_max = BTreeMap::new();
@@ -1241,7 +1254,44 @@ impl<A: Application> Runtime<A> {
             let mut stuck = false;
             if tracked {
                 if stick {
-                    stuck = if requested {
+                    let declared_offset = self
+                        .dom
+                        .get(node)?
+                        .virtual_scrollbar_range()
+                        .map(|(offset, _)| offset);
+                    let last_bar_stick = bar_stick
+                        .iter()
+                        .rev()
+                        .find(|(id, _)| *id == key)
+                        .map(|(_, at_end)| *at_end);
+                    let bar_stick_state = if requested {
+                        self.scroll_state.bar_unstick.remove(&key);
+                        None
+                    } else if let Some(at_end) = last_bar_stick {
+                        if at_end {
+                            self.scroll_state.bar_unstick.remove(&key);
+                            Some(true)
+                        } else if let Some(app_offset) = declared_offset {
+                            self.scroll_state
+                                .bar_unstick
+                                .insert(key.clone(), app_offset);
+                            Some(false)
+                        } else {
+                            None
+                        }
+                    } else if let Some(&saved) = self.scroll_state.bar_unstick.get(&key) {
+                        if declared_offset == Some(saved) && offset.1 == 0. {
+                            Some(false)
+                        } else {
+                            self.scroll_state.bar_unstick.remove(&key);
+                            None
+                        }
+                    } else {
+                        None
+                    };
+                    stuck = if let Some(at_end) = bar_stick_state {
+                        at_end
+                    } else if requested {
                         offset.1 >= max.1 - BOTTOM_TOLERANCE
                     } else {
                         self.scroll_state
