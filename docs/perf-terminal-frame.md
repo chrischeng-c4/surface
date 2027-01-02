@@ -766,3 +766,59 @@ uptime_after: 21:56  up 2 days,  4:32, 2 users, load averages: 11.68 13.18 13.65
   30-frame pass; the main 300-frame timings do not enable `detail_glyph_timing`.
 - `glyph_bytes` counts staging-buffer bytes including 256-byte row alignment
   and 512-byte glyph start alignment, not raw bitmap sizes.
+
+## After issue 696 (direct printable ASCII)
+
+Measured on 2027-01-02 in two opposite-order turns (`2af2aa14` before vs
+`5cdfe5c8` after) with the same `Menlo` 13 px + bundled `Noto Sans CJK TC`
+setup, `scale=2`, off screen, release build, 300 frames per situation.
+Every run verified `n=300/300` GPU timestamp samples. The benchmark uses
+random hex words; the direct printable-ASCII path does not depend on
+repeated words, so it gets the same speedup on random and real output.
+
+Load averages (another session was running tests/builds concurrently on the
+10-core M1 Max; allocation counts are unaffected by load):
+
+- Turn 1 (before -> after): before `26.61 33.55 29.85`, mid `42.64 36.36 31.10`, after `34.12 34.92 30.78`.
+  A brief spike hit right as Turn 1 `after` started (`200x60 half-cjk`
+  `scroll_row` p95 `9.462 ms` and `tab_seen` p95 `6.295 ms`); Turn 2 ran
+  `after` first and did not show that spike.
+- Turn 2 (after -> before): after `44.67 37.42 31.88`, mid `38.31 36.86 31.94`, before `25.37 33.61 31.01`.
+
+### Turn 2 (`after` first, then `before`, medians in ms unless noted)
+
+| situation | before `rows_prepare` | after `rows_prepare` | before CPU (med / p95) | after CPU (med / p95) | CPU change | before allocs | after allocs |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 200x60 half-cjk scroll_row | 0.493 | 0.380 | 1.390 / 1.658 | 1.289 / 1.551 | -7.3% | 534 | 270 |
+| 200x60 half-cjk tab_seen | 0.339 | 0.318 | 1.036 / 1.206 | 1.046 / 1.268 | +1.0% | 144 | 144 |
+| 200x60 half-cjk tab_new | 3.615 | 0.807 | 4.608 / 5.244 | 1.762 / 2.314 | -61.8% | 9,084 | 1,164 |
+| 200x60 half-cjk cursor_only | 0.399 | 0.327 | 1.053 / 1.175 | 1.031 / 1.154 | -2.1% | 288 | 156 |
+| 200x60 half-cjk one_cell | 0.340 | 0.324 | 0.997 / 1.110 | 1.089 / 2.173 | +9.2% | 144 | 144 |
+| 200x60 ascii scroll_row | 0.563 | 0.335 | 1.241 / 1.342 | 1.036 / 1.142 | -16.5% | 608 | 160 |
+| 200x60 ascii tab_seen | 0.340 | 0.322 | 0.994 / 1.055 | 1.013 / 1.116 | +1.9% | 144 | 144 |
+| 200x60 ascii tab_new | 6.153 | 0.467 | 6.940 / 7.564 | 1.245 / 1.572 | -82.1% | 14,006 | 624 |
+| 200x60 ascii cursor_only | 0.466 | 0.330 | 1.155 / 2.253 | 1.065 / 4.682 | -7.8% | 379 | 152 |
+| 200x60 ascii one_cell | 0.343 | 0.321 | 1.050 / 2.806 | 1.006 / 1.133 | -4.2% | 144 | 144 |
+| 287x158 half-cjk scroll_row | 1.562 | 1.279 | 4.786 / 6.066 | 4.143 / 4.638 | -13.4% | 634 | 274 |
+| 287x158 half-cjk tab_seen | 1.313 | 1.227 | 4.158 / 5.044 | 4.012 / 4.750 | -3.5% | 250 | 250 |
+| 287x158 half-cjk tab_new | 14.907 | 3.007 | 18.446 / 20.431 | 6.349 / 7.325 | -65.6% | 31,376 | 2,936 |
+| 287x158 half-cjk cursor_only | 1.425 | 1.242 | 4.020 / 6.661 | 3.767 / 4.139 | -6.3% | 442 | 262 |
+| 287x158 half-cjk one_cell | 1.306 | 1.233 | 3.878 / 4.268 | 3.866 / 4.936 | -0.3% | 250 | 250 |
+| 287x158 ascii scroll_row | 1.640 | 1.282 | 3.964 / 4.187 | 3.807 / 12.643 | -4.0% | 884 | 266 |
+| 287x158 ascii tab_seen | 1.317 | 1.217 | 3.688 / 4.206 | 3.586 / 6.976 | -2.8% | 250 | 250 |
+| 287x158 ascii tab_new | 23.302 | 1.693 | 25.757 / 32.392 | 4.144 / 4.429 | -83.9% | 50,180 | 1,514 |
+| 287x158 ascii cursor_only | 1.469 | 1.221 | 3.761 / 4.322 | 3.580 / 3.759 | -4.8% | 570 | 258 |
+| 287x158 ascii one_cell | 1.305 | 1.228 | 3.641 / 6.463 | 3.618 / 3.756 | -0.6% | 250 | 250 |
+
+### Turn 1 (`before` first, then `after`, key situations)
+
+| situation | before `rows_prepare` | after `rows_prepare` | before CPU (med / p95) | after CPU (med / p95) | CPU change | before allocs | after allocs |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 287x158 ascii tab_new | 23.420 | 1.750 | 25.865 / 37.228 | 4.300 / 4.786 | -83.4% | 50,180 | 1,514 |
+| 287x158 half-cjk tab_new | 15.040 | 2.755 | 18.580 / 22.950 | 5.739 / 7.076 | -69.1% | 31,376 | 2,936 |
+| 200x60 ascii tab_new | 6.348 | 0.454 | 7.129 / 8.048 | 1.145 / 1.280 | -83.9% | 14,006 | 624 |
+| 200x60 half-cjk tab_new | 4.069 | 0.797 | 5.309 / 6.140 | 1.722 / 2.409 | -67.6% | 9,084 | 1,164 |
+| 287x158 ascii scroll_row | 1.701 | 1.205 | 4.152 / 5.335 | 3.524 / 3.827 | -15.1% | 884 | 266 |
+| 287x158 half-cjk scroll_row | 1.545 | 1.246 | 4.465 / 5.180 | 3.930 / 4.646 | -12.0% | 634 | 274 |
+| 200x60 ascii scroll_row | 0.626 | 0.332 | 1.387 / 1.731 | 0.995 / 1.104 | -28.3% | 608 | 160 |
+| 200x60 half-cjk scroll_row | 0.527 | 0.498 | 1.566 / 1.952 | 2.211 / 9.462 | +41.2% | 534 | 270 |
