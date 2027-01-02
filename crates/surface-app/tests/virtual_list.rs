@@ -3,8 +3,9 @@ use surface::{
     Style, TextMeasurer,
 };
 use surface_app::{
-    Application, Event, Key, KeyPress, Modifiers, Runtime, ScrollbarVisibility, View, VirtualList,
-    VirtualListEvent, VirtualListOptions, VirtualListState,
+    Application, Event, Key, KeyPress, Modifiers, Runtime, ScrollTarget, ScrollbarVisibility,
+    VerticalScroll, VerticalScrollResponse, View, VirtualList, VirtualListEvent,
+    VirtualListOptions, VirtualListState,
 };
 
 struct Metrics;
@@ -616,4 +617,268 @@ fn shrinking_list_during_drag_fitting_list_and_visibility_modes() {
     rt.dispatch(Event::PointerDown { x: hx, y: hy }).unwrap();
     let _ = rt.render(600., 600., &mut Metrics).unwrap();
     assert_eq!(rt.app().state.scroll_offset(), 0.);
+}
+
+#[derive(Clone, Debug)]
+enum ProbeMsg {
+    Scroll(VerticalScroll),
+    SetDisabled(bool),
+    SetContentHeight(f32),
+}
+
+struct RangeProbeApp {
+    disabled: bool,
+    offset: f32,
+    content_height: f32,
+    calls: Vec<VerticalScroll>,
+}
+
+impl RangeProbeApp {
+    fn new(content_height: f32) -> Self {
+        Self {
+            disabled: false,
+            offset: 0.,
+            content_height,
+            calls: Vec::new(),
+        }
+    }
+}
+
+impl Application for RangeProbeApp {
+    type Message = ProbeMsg;
+
+    fn update(&mut self, message: Self::Message) {
+        match message {
+            ProbeMsg::Scroll(scroll) => {
+                self.calls.push(scroll);
+                let max_offset = (self.content_height - 400.).max(0.);
+                self.offset = (self.offset + scroll.delta).clamp(0., max_offset);
+            }
+            ProbeMsg::SetDisabled(disabled) => {
+                self.disabled = disabled;
+            }
+            ProbeMsg::SetContentHeight(height) => {
+                self.content_height = height;
+                let max_offset = (height - 400.).max(0.);
+                self.offset = self.offset.clamp(0., max_offset);
+            }
+        }
+    }
+
+    fn view(&self) -> View<Self::Message> {
+        let scroller = View::new(
+            Node::new(Role::List, "Probe")
+                .id("media-list")
+                .vertical_scroll_range(self.offset, self.content_height)
+                .styled(
+                    Style::column()
+                        .width(Length::Percent(1.))
+                        .height(Length::Px(400.))
+                        .clip(true),
+                ),
+        )
+        .on_vertical_scroll(|scroll| {
+            Some(VerticalScrollResponse {
+                consumed: scroll.delta,
+                message: ProbeMsg::Scroll(scroll),
+            })
+        });
+
+        let mut container = Node::new(Role::Window, "Container").styled(
+            Style::column()
+                .width(Length::Px(600.))
+                .height(Length::Px(600.)),
+        );
+        if self.disabled {
+            container = container.disabled(true);
+        }
+        View::new(container).children([scroller])
+    }
+}
+
+#[test]
+fn disabled_virtual_list_ignores_scrollbar_and_zero_delta_moves() {
+    // 1. Disabled parent prevents track click and thumb drag from dispatching.
+    let mut rt = Runtime::new(RangeProbeApp::new(4_000.)).unwrap();
+    rt.set_scrollbar_visibility(ScrollbarVisibility::Always);
+    rt.apply(ProbeMsg::SetDisabled(true)).unwrap();
+    let _ = rt.render(600., 600., &mut Metrics).unwrap();
+
+    let bar = bar_of(&rt, "media-list").expect("scrollbar layout exists");
+    let tx = bar.track.x + bar.track.width * 0.5;
+    let below_y = bar.track.y + bar.track.height - 2.;
+    rt.dispatch(Event::PointerDown { x: tx, y: below_y })
+        .unwrap();
+    let _ = rt.render(600., 600., &mut Metrics).unwrap();
+    assert!(
+        rt.app().calls.is_empty(),
+        "disabled list must ignore track click, got {:?}",
+        rt.app().calls
+    );
+
+    let start_y = bar.thumb.y + bar.thumb.height * 0.5;
+    rt.dispatch(Event::PointerDown { x: tx, y: start_y })
+        .unwrap();
+    rt.dispatch(Event::PointerMove {
+        x: tx,
+        y: start_y + 100.,
+    })
+    .unwrap();
+    let _ = rt.render(600., 600., &mut Metrics).unwrap();
+    assert!(
+        rt.app().calls.is_empty(),
+        "disabled list must ignore thumb drag, got {:?}",
+        rt.app().calls
+    );
+
+    // 2. Zero-delta moves do not invoke on_vertical_scroll.
+    rt.apply(ProbeMsg::SetDisabled(false)).unwrap();
+    let _ = rt.render(600., 600., &mut Metrics).unwrap();
+    let bar = bar_of(&rt, "media-list").expect("scrollbar");
+    let start_y = bar.thumb.y + bar.thumb.height * 0.5;
+    rt.dispatch(Event::PointerDown { x: tx, y: start_y })
+        .unwrap();
+    rt.dispatch(Event::PointerMove { x: tx, y: start_y })
+        .unwrap();
+    rt.dispatch(Event::PointerMove {
+        x: tx,
+        y: start_y - 40.,
+    })
+    .unwrap();
+    let _ = rt.render(600., 600., &mut Metrics).unwrap();
+    assert!(
+        rt.app().calls.is_empty(),
+        "zero-delta drag moves must not call on_vertical_scroll, got {:?}",
+        rt.app().calls
+    );
+
+    // 3. Disabling the parent mid-drag stops subsequent drag moves from firing.
+    rt.dispatch(Event::PointerMove {
+        x: tx,
+        y: start_y + 50.,
+    })
+    .unwrap();
+    let _ = rt.render(600., 600., &mut Metrics).unwrap();
+    let count_before_disable = rt.app().calls.len();
+    assert_eq!(count_before_disable, 1);
+
+    rt.apply(ProbeMsg::SetDisabled(true)).unwrap();
+    let _ = rt.render(600., 600., &mut Metrics).unwrap();
+    rt.dispatch(Event::PointerMove {
+        x: tx,
+        y: start_y + 150.,
+    })
+    .unwrap();
+    let _ = rt.render(600., 600., &mut Metrics).unwrap();
+    assert_eq!(
+        rt.app().calls.len(),
+        count_before_disable,
+        "mid-drag disable must stop dispatching scroll callbacks"
+    );
+}
+
+#[test]
+fn scroll_metrics_and_programmatic_scroll_share_vertical_range() {
+    let mut rt = Runtime::new(StyledListApp::new(100, 40., 400., None)).unwrap();
+    rt.set_scrollbar_visibility(ScrollbarVisibility::Always);
+    let _ = rt.render(600., 600., &mut Metrics).unwrap();
+
+    // At start, metrics must reflect the full 4,000 px list, not just the 13 mounted rows (520 px).
+    let m0 = rt.scroll_metrics("media-list").expect("scroll metrics");
+    assert_eq!(m0.content.1, 4_000.);
+    assert_eq!(m0.offset.1, 0.);
+    assert!(!m0.at_bottom);
+
+    // Drag thumb to the middle and verify metrics track the app-owned offset and full height.
+    let bar = bar_of(&rt, "media-list").expect("scrollbar");
+    let x = bar.thumb.x + bar.thumb.width * 0.5;
+    let start_y = bar.thumb.y + bar.thumb.height * 0.5;
+    let travel = bar.track.height - bar.thumb.height;
+    rt.dispatch(Event::PointerDown { x, y: start_y }).unwrap();
+    rt.dispatch(Event::PointerMove {
+        x,
+        y: start_y + travel * 0.5,
+    })
+    .unwrap();
+    rt.dispatch(Event::PointerUp {
+        x,
+        y: start_y + travel * 0.5,
+    })
+    .unwrap();
+    let _ = rt.render(600., 600., &mut Metrics).unwrap();
+    let m_mid = rt.scroll_metrics("media-list").expect("scroll metrics");
+    assert_eq!(m_mid.content.1, 4_000.);
+    assert!(
+        (m_mid.offset.1 - rt.app().state.scroll_offset()).abs() < 0.5,
+        "metrics offset {} must match state offset {}",
+        m_mid.offset.1,
+        rt.app().state.scroll_offset()
+    );
+    assert!(!m_mid.at_bottom);
+
+    // Programmatic scroll_to cannot move an app-owned vertical range behind its back.
+    rt.apply(Msg::ScrollTo(0)).unwrap();
+    let _ = rt.render(600., 600., &mut Metrics).unwrap();
+    assert!(
+        !rt.scroll_to("media-list", ScrollTarget::Bottom),
+        "scroll_to must return false for an app-owned vertical_scroll_range"
+    );
+    let _ = rt.render(600., 600., &mut Metrics).unwrap();
+    let id = rt.dom().by_id("media-list").unwrap();
+    assert_eq!(rt.dom().get(id).unwrap().style().scroll_y, 0.);
+    assert_eq!(rt.app().state.scroll_offset(), 0.);
+    let row0 = styled_row_rect(&rt, "row-0").expect("row-0 mounted");
+    assert_eq!(row0.y, 0., "mounted rows must not shift independently");
+}
+
+#[test]
+fn shrinking_list_clamps_callback_max_offset_and_stops_when_fitting() {
+    let mut rt = Runtime::new(RangeProbeApp::new(40_000.)).unwrap();
+    rt.set_scrollbar_visibility(ScrollbarVisibility::Always);
+    let _ = rt.render(600., 600., &mut Metrics).unwrap();
+
+    let bar = bar_of(&rt, "media-list").expect("scrollbar");
+    let x = bar.thumb.x + bar.thumb.width * 0.5;
+    let start_y = bar.thumb.y + bar.thumb.height * 0.5;
+    rt.dispatch(Event::PointerDown { x, y: start_y }).unwrap();
+
+    // Shrink from 1000 rows (40,000 px) to 20 rows (800 px, current max_offset = 400 px).
+    rt.apply(ProbeMsg::SetContentHeight(800.)).unwrap();
+    let _ = rt.render(600., 600., &mut Metrics).unwrap();
+
+    rt.dispatch(Event::PointerMove {
+        x,
+        y: start_y + 100.,
+    })
+    .unwrap();
+    let _ = rt.render(600., 600., &mut Metrics).unwrap();
+    let last = *rt.app().calls.last().expect("callback should fire once");
+    assert_eq!(
+        last.max_offset, 400.,
+        "VerticalScroll.max_offset must reflect current layout (400), got {}",
+        last.max_offset
+    );
+    assert!(
+        last.offset + last.delta <= 400. + 0.01,
+        "target offset {} must be clamped to current max_offset 400",
+        last.offset + last.delta
+    );
+
+    // Shrink to 5 rows (200 px, fits inside 400 px viewport -> no scrollbar).
+    let count_before_fit = rt.app().calls.len();
+    rt.apply(ProbeMsg::SetContentHeight(200.)).unwrap();
+    let _ = rt.render(600., 600., &mut Metrics).unwrap();
+    assert!(bar_of(&rt, "media-list").is_none());
+
+    rt.dispatch(Event::PointerMove {
+        x,
+        y: start_y + 200.,
+    })
+    .unwrap();
+    let _ = rt.render(600., 600., &mut Metrics).unwrap();
+    assert_eq!(
+        rt.app().calls.len(),
+        count_before_fit,
+        "callback must not fire once the list shrinks to fit"
+    );
 }
