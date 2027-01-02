@@ -198,6 +198,7 @@ export const adaptiveNavigationChecks = async ({ check, js, css, includeRecipe =
         return {
           innerWidth,
           innerHeight,
+          clientWidth: doc.clientWidth,
           scrollWidth: doc.scrollWidth,
           scrollHeight: doc.scrollHeight,
           mainWidth: Math.round(main.width),
@@ -211,14 +212,14 @@ export const adaptiveNavigationChecks = async ({ check, js, css, includeRecipe =
 
       check(
         `${prefix} ${width}px: document fits viewport`,
-        metrics.scrollWidth <= width && metrics.innerWidth === width,
-        `scrollWidth=${metrics.scrollWidth} innerWidth=${metrics.innerWidth} want=${width}`
+        metrics.scrollWidth <= metrics.clientWidth && metrics.innerWidth === width,
+        `scrollWidth=${metrics.scrollWidth} clientWidth=${metrics.clientWidth} innerWidth=${metrics.innerWidth} want=${width}`
       );
-      const wantMain = compact ? width : width - metrics.railWidth;
+      const wantMain = compact ? metrics.clientWidth : metrics.clientWidth - metrics.railWidth;
       check(
         `${prefix} ${width}px: main width matches layout`,
         Math.abs(metrics.mainWidth - wantMain) <= 1,
-        `main=${metrics.mainWidth} want=${wantMain} rail=${metrics.railWidth}`
+        `main=${metrics.mainWidth} want=${wantMain} rail=${metrics.railWidth} clientWidth=${metrics.clientWidth}`
       );
       check(
         `${prefix} ${width}px: only ${compact ? "bar" : "rail"} is visible`,
@@ -354,6 +355,7 @@ export const adaptiveNavigationChecks = async ({ check, js, css, includeRecipe =
       const main = document.getElementById("console-main").getBoundingClientRect();
       return {
         innerWidth,
+        clientWidth: document.documentElement.clientWidth,
         scrollWidth: document.documentElement.scrollWidth,
         railLeft: Math.round(rail.left),
         railRight: Math.round(rail.right),
@@ -362,8 +364,8 @@ export const adaptiveNavigationChecks = async ({ check, js, css, includeRecipe =
     })()`);
     check(
       `${prefix} RTL 1280px: rail is on the right edge and document fits`,
-      rtlWide.scrollWidth <= rtlWide.innerWidth &&
-        Math.abs(rtlWide.railRight - rtlWide.innerWidth) <= 1 &&
+      rtlWide.scrollWidth <= rtlWide.clientWidth &&
+        Math.abs(rtlWide.railRight - rtlWide.clientWidth) <= 1 &&
         rtlWide.mainRight <= rtlWide.railLeft + 1,
       JSON.stringify(rtlWide)
     );
