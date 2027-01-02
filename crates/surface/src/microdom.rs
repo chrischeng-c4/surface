@@ -302,7 +302,8 @@ pub struct Node {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     placeholder_uses_default_font: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    placeholder_font_family: Option<crate::FontFamily>,
+    // Boxed to keep `Node` within its size budget.
+    placeholder_font_family: Option<Box<crate::FontFamily>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     focus_color: Option<Color>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -342,7 +343,8 @@ pub struct Node {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     input_hints: Option<Box<crate::TextInputHints>>,
     #[serde(skip)]
-    presented_text_input_placeholder: Option<PresentedPlaceholder>,
+    // Boxed to keep `Node` within its size budget.
+    presented_text_input_placeholder: Option<Box<PresentedPlaceholder>>,
     #[serde(skip)]
     pub(crate) presented_text_paint_bounds: Option<Box<Rect>>,
     #[serde(skip)]
@@ -1666,14 +1668,14 @@ impl Node {
     /// Override the font family used for a text input placeholder hint even
     /// when the text input itself uses another [`FontFamily`].
     pub fn placeholder_font_family(mut self, family: crate::FontFamily) -> Self {
-        self.placeholder_font_family = Some(family);
+        self.placeholder_font_family = Some(Box::new(family));
         self
     }
 
     /// Return the font family override used for a text input placeholder hint,
     /// if one was set with [`Self::placeholder_font_family`].
     pub fn font_family_for_placeholder(&self) -> Option<&crate::FontFamily> {
-        self.placeholder_font_family.as_ref()
+        self.placeholder_font_family.as_deref()
     }
 
     /// Describe this node with a visible, nonfocusable text node in its scope.
@@ -2243,11 +2245,11 @@ impl MicroDom {
             .get_mut(id.index())
             .ok_or(DomError::InvalidNode(id.index()))?;
         if node.role() == Role::TextInput && !content.0.is_empty() {
-            node.presented_text_input_placeholder = Some(PresentedPlaceholder {
+            node.presented_text_input_placeholder = Some(Box::new(PresentedPlaceholder {
                 content,
                 ink,
                 use_horizontal_offset,
-            });
+            }));
         }
         Ok(())
     }
