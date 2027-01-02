@@ -27,6 +27,7 @@ const recipePath = new URL(
 
 const BASE_CSS = "body { margin: 0; }\n";
 const WATCH_JS = `
+window.__watchReady = true;
 window.problems = [];
 document.addEventListener("securitypolicyviolation", (e) => {
   window.problems.push("csp:" + e.violatedDirective + ":" + (e.blockedURI || ""));
@@ -44,9 +45,18 @@ const pageHtml = (body, { dir = "ltr", script = true, recipe = true } = {}) =>
   `${script ? `<script type="module" src="/elements.js"></script>` : ""}` +
   `</head><body>${body}</body></html>`;
 
+const singleSlotHtml = (navHtml, id) =>
+  `<div id="${id}" class="sm-scaffold"><div class="sm-scaffold__body">` +
+  `<div class="sm-scaffold__nav">${navHtml}</div>` +
+  `<main id="${id}-main" class="sm-scaffold__main" tabindex="-1"><p>Content</p></main>` +
+  `</div></div>`;
+
 export const adaptiveNavigationChecks = async ({ check, js, css, includeRecipe = true }) => {
   const fixture = readFileSync(fixturePath, "utf8");
   const recipeCss = readFileSync(recipePath, "utf8");
+  const railMatch = fixture.match(/<nav id="primary-rail"[\s\S]*?<\/nav>/);
+  const barMatch = fixture.match(/<nav id="primary-bar"[\s\S]*?<\/nav>/);
+  if (!railMatch || !barMatch) throw new Error("could not extract rail/bar from adaptive_nav_444.html");
 
   const pages = new Map([
     ["/surface.css", ["text/css", css]],
@@ -57,6 +67,8 @@ export const adaptiveNavigationChecks = async ({ check, js, css, includeRecipe =
     ["/overview.html", ["text/html", pageHtml(fixture, { recipe: includeRecipe })]],
     ["/overview-nojs.html", ["text/html", pageHtml(fixture, { script: false, recipe: includeRecipe })]],
     ["/rtl.html", ["text/html", pageHtml(fixture, { dir: "rtl", recipe: includeRecipe })]],
+    ["/single-rail.html", ["text/html", pageHtml(singleSlotHtml(railMatch[0], "single-rail"), { recipe: includeRecipe })]],
+    ["/single-bar.html", ["text/html", pageHtml(singleSlotHtml(barMatch[0], "single-bar"), { recipe: includeRecipe })]],
     ["/nodes.html", ["text/html", `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Nodes</title></head><body><h1>Nodes</h1></body></html>`]],
     ["/events.html", ["text/html", `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Events</title></head><body><h1>Events</h1></body></html>`]],
     ["/settings.html", ["text/html", `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Settings</title></head><body><h1>Settings</h1></body></html>`]],
@@ -79,8 +91,16 @@ export const adaptiveNavigationChecks = async ({ check, js, css, includeRecipe =
   const problems = [];
 
   const collectProblems = async (label) => {
-    const found = await evaluate(`window.problems || []`).catch(() => []);
-    for (const p of found) problems.push(`${label}: ${p}`);
+    try {
+      const state = await evaluate(`({ ready: window.__watchReady === true, problems: window.problems || [] })`);
+      if (!state || !state.ready) {
+        problems.push(`${label}: watch listener not active`);
+        return;
+      }
+      for (const p of state.problems) problems.push(`${label}: ${p}`);
+    } catch (error) {
+      problems.push(`${label}: could not read watch state (${error.message || error})`);
+    }
   };
 
   const setViewport = async (width, height = HEIGHT, { waitFrame = true } = {}) => {
@@ -192,8 +212,6 @@ export const adaptiveNavigationChecks = async ({ check, js, css, includeRecipe =
       const metrics = await evalPlain(`(() => {
         const main = document.getElementById("console-main").getBoundingClientRect();
         const rail = document.getElementById("primary-rail").getBoundingClientRect();
-        const bar = document.getElementById("primary-bar").getBoundingClientRect();
-        const tableWrap = document.querySelector(".sm-table");
         const doc = document.documentElement;
         return {
           innerWidth,
@@ -205,8 +223,6 @@ export const adaptiveNavigationChecks = async ({ check, js, css, includeRecipe =
           railWidth: Math.round(rail.width),
           railRects: document.getElementById("primary-rail").getClientRects().length,
           barRects: document.getElementById("primary-bar").getClientRects().length,
-          tableScrollWidth: tableWrap.scrollWidth,
-          tableClientWidth: tableWrap.clientWidth,
         };
       })()`);
 
@@ -228,10 +244,40 @@ export const adaptiveNavigationChecks = async ({ check, js, css, includeRecipe =
           : metrics.railRects > 0 && metrics.barRects === 0,
         `railRects=${metrics.railRects} barRects=${metrics.barRects}`
       );
+      const tableCheck = await evalPlain(`(() => {
+        const el = document.querySelector(".sm-table");
+        el.scrollLeft = 0;
+        window.scrollTo(0, 0);
+        return {
+          rects: el.getClientRects().length,
+          scrollWidth: el.scrollWidth,
+          clientWidth: el.clientWidth,
+        };
+      })()`);
+      let tableScrollLeft = 0;
+      let pageScrollX = 0;
+      const canScroll = tableCheck.rects > 0 && tableCheck.clientWidth > 0 && tableCheck.scrollWidth > tableCheck.clientWidth;
+      if (canScroll) {
+        await evalPlain(`document.querySelector(".sm-table").focus(); true`);
+        for (let i = 0; i < 4; i += 1) await press("ArrowRight");
+        const moved = await until("table scrollLeft to advance", async () => {
+          const r = await evalPlain(`({ left: Math.round(document.querySelector(".sm-table").scrollLeft), pageX: Math.round(window.scrollX) })`);
+          return r.left > 0 ? r : null;
+        }, 1000).catch(() => null);
+        if (moved) {
+          tableScrollLeft = moved.left;
+          pageScrollX = moved.pageX;
+        } else {
+          const r = await evalPlain(`({ left: Math.round(document.querySelector(".sm-table").scrollLeft), pageX: Math.round(window.scrollX) })`);
+          tableScrollLeft = r.left;
+          pageScrollX = r.pageX;
+        }
+        await evalPlain(`document.querySelector(".sm-table").scrollLeft = 0; window.scrollTo(0, 0); true`);
+      }
       check(
         `${prefix} ${width}px: wide table scrolls inside its container`,
-        metrics.tableScrollWidth > metrics.tableClientWidth,
-        `table=${metrics.tableScrollWidth}/${metrics.tableClientWidth}`
+        canScroll && tableScrollLeft > 0 && pageScrollX === 0,
+        `rects=${tableCheck.rects} table=${tableCheck.scrollWidth}/${tableCheck.clientWidth} scrollLeft=${tableScrollLeft} pageX=${pageScrollX}`
       );
       check(
         `${prefix} ${width}px: page scrolls vertically`,
@@ -263,6 +309,9 @@ export const adaptiveNavigationChecks = async ({ check, js, css, includeRecipe =
 
       if (width === 390 || width === 1280) {
         await evalPlain(`window.scrollTo(0, 0); document.activeElement.blur(); true`);
+        const wantPrefix = compact ? "bar" : "rail";
+        const wantVisible = ["overview", "nodes", "events", "settings"].map((s) => `${wantPrefix}-${s}`);
+        const reachedVisible = [];
         const hiddenHits = [];
         for (let i = 0; i < 12; i += 1) {
           await press("Tab");
@@ -270,11 +319,14 @@ export const adaptiveNavigationChecks = async ({ check, js, css, includeRecipe =
           if (compact && info.inRail) hiddenHits.push(info.id);
           if (!compact && info.inBar) hiddenHits.push(info.id);
           if (info.hidden) hiddenHits.push(`${info.id}(hidden)`);
+          if ((compact && info.inBar) || (!compact && info.inRail)) {
+            if (!reachedVisible.includes(info.id)) reachedVisible.push(info.id);
+          }
         }
         check(
-          `${prefix} ${width}px: Tab skips hidden navigation`,
-          hiddenHits.length === 0,
-          `hits=${hiddenHits.join(",")}`
+          `${prefix} ${width}px: Tab reaches visible nav links and skips hidden navigation`,
+          hiddenHits.length === 0 && JSON.stringify(reachedVisible) === JSON.stringify(wantVisible),
+          `reached=${reachedVisible.join(",")} want=${wantVisible.join(",")} hidden=${hiddenHits.join(",")}`
         );
       }
 
@@ -295,24 +347,26 @@ export const adaptiveNavigationChecks = async ({ check, js, css, includeRecipe =
     // 3. Resize across breakpoint with focus on a destination.
     await openPage("/overview.html", 1280);
     await evalPlain(`document.getElementById("rail-nodes").focus(); true`);
+    const beforeWideToCompact = await focusInfo();
     await setViewport(390);
     const wideToCompactFocus = await focusInfo();
-    resizeFocusLog.push({ from: 1280, to: 390, focus: wideToCompactFocus });
+    resizeFocusLog.push({ from: 1280, to: 390, before: beforeWideToCompact.id, focus: wideToCompactFocus });
     check(
-      `${prefix}: resize 1280->390 does not leave focus on a hidden link`,
-      !wideToCompactFocus.hidden,
-      JSON.stringify(wideToCompactFocus)
+      `${prefix}: resize 1280->390 starts on rail-nodes and does not leave focus on a hidden link`,
+      beforeWideToCompact.id === "rail-nodes" && !wideToCompactFocus.hidden,
+      `before=${beforeWideToCompact.id} after=${JSON.stringify(wideToCompactFocus)}`
     );
 
     await openPage("/overview.html", 390);
     await evalPlain(`document.getElementById("bar-nodes").focus(); true`);
+    const beforeCompactToWide = await focusInfo();
     await setViewport(1280);
     const compactToWideFocus = await focusInfo();
-    resizeFocusLog.push({ from: 390, to: 1280, focus: compactToWideFocus });
+    resizeFocusLog.push({ from: 390, to: 1280, before: beforeCompactToWide.id, focus: compactToWideFocus });
     check(
-      `${prefix}: resize 390->1280 does not leave focus on a hidden link`,
-      !compactToWideFocus.hidden,
-      JSON.stringify(compactToWideFocus)
+      `${prefix}: resize 390->1280 starts on bar-nodes and does not leave focus on a hidden link`,
+      beforeCompactToWide.id === "bar-nodes" && !compactToWideFocus.hidden,
+      `before=${beforeCompactToWide.id} after=${JSON.stringify(compactToWideFocus)}`
     );
 
     // 4. Activate a destination after resizing across the breakpoint.
@@ -383,7 +437,32 @@ export const adaptiveNavigationChecks = async ({ check, js, css, includeRecipe =
     );
     await collectProblems("rtl");
 
-    // 7. Scripts disabled: rail link at 1280px and bar link at 390px both navigate.
+    // 7. Single-slot scaffolds without data-adaptive-nav="true" stay visible at all widths.
+    await openPage("/single-rail.html", 390);
+    const singleRail = await evalPlain(`({
+      rects: document.getElementById("primary-rail").getClientRects().length,
+      display: getComputedStyle(document.getElementById("primary-rail")).display,
+    })`);
+    check(
+      `${prefix} single-slot rail 390px: remains visible without opt-in`,
+      singleRail.rects > 0 && singleRail.display !== "none",
+      JSON.stringify(singleRail)
+    );
+    await collectProblems("single-rail");
+
+    await openPage("/single-bar.html", 1280);
+    const singleBar = await evalPlain(`({
+      rects: document.getElementById("primary-bar").getClientRects().length,
+      display: getComputedStyle(document.getElementById("primary-bar")).display,
+    })`);
+    check(
+      `${prefix} single-slot bar 1280px: remains visible without opt-in`,
+      singleBar.rects > 0 && singleBar.display !== "none",
+      JSON.stringify(singleBar)
+    );
+    await collectProblems("single-bar");
+
+    // 8. Scripts disabled: rail link at 1280px and bar link at 390px both navigate.
     await openPage("/overview-nojs.html", 1280, { script: false });
     await clickAndExpectPath(`${prefix} no-JS 1280px: rail link navigates`, "#rail-nodes", "/nodes.html", { script: false });
 

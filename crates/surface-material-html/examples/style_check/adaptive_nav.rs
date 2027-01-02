@@ -137,6 +137,7 @@ pub fn page_nodes() -> Vec<Node<Plain>> {
 
     let scaffold = app_scaffold::<Plain>(
         AppScaffoldOptions::new("console", vec![data_table()])
+            .data("data-adaptive-nav", "true")
             .top_bar(vec![header])
             .navigation(vec![rail, bar]),
     )

@@ -161,46 +161,54 @@ at every width. Existing single-slot consumers keep this behavior.
 To show a `nav_rail` on wide screens and a `nav_bar` on compact screens
 ([issue 444](https://github.com/chrischeng-c4/surface/issues/444)):
 
-1. Pass both `nav_rail` and `nav_bar` into `AppScaffoldOptions::navigation`.
-2. Put a modal `nav_drawer` outside the `navigation` slot (for example as a
+1. Add `.data("data-adaptive-nav", "true")` to `AppScaffoldOptions` so the
+   recipe applies only to this scaffold and leaves single-slot scaffolds
+   untouched.
+2. Pass both `nav_rail` and `nav_bar` into `AppScaffoldOptions::navigation`.
+3. Put a modal `nav_drawer` outside the `navigation` slot (for example as a
    sibling after `app_scaffold`), and put its `[data-sm-drawer-toggle]` button
    in `top_app_bar`'s `leading` slot so it stays visible at all widths.
-3. Load the host CSS recipe below from an external stylesheet (no inline
+4. Load the host CSS recipe below from an external stylesheet (no inline
    `style` attributes and no switching script). Because the library rules live
    in `@layer surface-material`, plain host rules override them without
    `!important`.
 
 ```css
 /* Host recipe: navigation rail on wide screens, bottom bar on compact screens.
+ * Add `.data("data-adaptive-nav", "true")` to `AppScaffoldOptions`.
  * Change 600px to match your breakpoint. */
 
-.sm-scaffold__nav > .sm-nav-bar {
+.sm-scaffold[data-adaptive-nav="true"] > .sm-scaffold__body > .sm-scaffold__nav > .sm-nav-bar {
   display: none;
 }
 
 @media (max-width: 600px) {
-  .sm-scaffold__body {
+  .sm-scaffold[data-adaptive-nav="true"] > .sm-scaffold__body {
     flex-direction: column;
   }
 
-  .sm-scaffold__nav {
+  .sm-scaffold[data-adaptive-nav="true"] > .sm-scaffold__body > .sm-scaffold__nav {
     order: 1;
     position: sticky;
     inset-block-end: 0;
     z-index: 10;
   }
 
-  .sm-scaffold__nav > .sm-nav-rail {
+  .sm-scaffold[data-adaptive-nav="true"] > .sm-scaffold__body > .sm-scaffold__nav > .sm-nav-rail {
     display: none;
   }
 
-  .sm-scaffold__nav > .sm-nav-bar {
+  .sm-scaffold[data-adaptive-nav="true"] > .sm-scaffold__body > .sm-scaffold__nav > .sm-nav-bar {
     display: flex;
   }
 }
 ```
 
 What the host supplies:
+
+- **Opt-in attribute:** `.data("data-adaptive-nav", "true")` on the dual-nav
+  `app_scaffold`, so single-slot rail-only or bar-only scaffolds on the same
+  page or site are not hidden.
 
 - **Breakpoint:** the example uses `600px` to match `app_scaffold`. Replace
   `600px` with your own breakpoint.

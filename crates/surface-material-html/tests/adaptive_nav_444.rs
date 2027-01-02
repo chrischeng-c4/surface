@@ -127,6 +127,7 @@ fn build_fixture() -> String {
 
     let scaffold = app_scaffold::<Plain>(
         AppScaffoldOptions::new("console", vec![data_table()])
+            .data("data-adaptive-nav", "true")
             .top_bar(vec![header])
             .navigation(vec![rail, bar]),
     )
@@ -147,6 +148,10 @@ fn adaptive_nav_fixture_matches_builders_and_has_no_inline_styles() {
     assert!(
         !rendered.contains("style=\""),
         "fixture must not emit inline style attributes"
+    );
+    assert!(
+        rendered.contains("data-adaptive-nav=\"true\""),
+        "fixture must opt into the adaptive nav recipe"
     );
     assert!(rendered.contains("href=\"#console-main\""));
     assert!(rendered.contains("id=\"primary-rail\""));
