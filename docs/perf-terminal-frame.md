@@ -151,12 +151,12 @@ raw bitmap bytes.)*
   - `ascii` is slower than `half-cjk` here because `half-cjk` reuses single-character Han pieces from the shared `Pieces` cache, whereas every random six-digit ASCII word is unshared. Color does not split shaping (`Attrs::compatible` in `third-party/cosmic-text/src/attrs.rs` does not compare color); isolating what dominates ASCII `rows_prepare` is left to the follow-up profile.
   - Even on 100% cache-hit frames (`tab_seen`, `one_cell`, 287×158), `rows_prepare` still takes **1.30–1.31 ms** (earlier run: `1.19–1.23 ms`) building `Vec<Ink>` and hashing every cell of every row every frame.
 - **Situations 3 (`cursor_only`) and 4 (`one_cell`).**
-  - Both spend ~3.6–4.1 ms render CPU at 287×158 (~1.1–1.2 ms at 200×60), dominated by the same two fixed per-frame costs: `glyphs_lookup_and_vertices` (1.59–1.95 ms) and `rows_prepare` (1.30–1.49 ms), plus `quads` (~0.41 ms).
+  - Both spend `3.642–4.104 ms` render CPU at 287×158 (`1.056–1.185 ms` at 200×60), dominated by the same two fixed per-frame costs: `glyphs_lookup_and_vertices` (`1.590–1.947 ms` at 287×158, `0.415–0.457 ms` at 200×60) and `rows_prepare` (`1.302–1.485 ms` at 287×158, `0.341–0.471 ms` at 200×60), plus `quads` (`0.408–0.419 ms` at 287×158, `0.116–0.120 ms` at 200×60).
 - **What is small.**
-  - `layout` (0.002–0.006 ms), `display_list_compile` (0.001–0.004 ms), `begin` (0.000–0.002 ms), `grid_setup` (0.006–0.030 ms), `glyphs_vertex_upload` + `quad_vertex_upload` (~0.01–0.05 ms), `staging_copy` (~0.01–0.07 ms), `encode` (~0.06–0.15 ms), `submit` (~0.02–0.04 ms), and `atlas_trim` (0.000 ms).
-  - `rows_trim` is 0.000 ms except during `tab_new` eviction (`0.030–0.380 ms`).
-  - `gpu_pass` (timestamp query, all `n=300/300`) is `0.55 ms` at 200×60 (3132×2340 px) and `1.87–2.09 ms` at 287×158 (4494×6162 px).
-  - `gpu_wait` (separate `poll(Wait)`) is `1.52 ms` at 200×60 and `3.04 ms` at 287×158.
+  - `layout` (`0.004–0.012 ms`), `display_list_compile` (`0.002–0.005 ms`), `begin` (`0.001–0.004 ms`), `grid_setup` (`0.006–0.043 ms`), `glyphs_vertex_upload` + `quad_vertex_upload` (`0.010–0.046 ms`), `staging_copy` (`0.014–0.062 ms`), `encode` (`0.088–0.150 ms`), `submit` (`0.030–0.046 ms`), and `atlas_trim` (`0.000 ms`).
+  - `rows_trim` is `0.000 ms` except during `tab_new` eviction (`0.030–0.380 ms`).
+  - `gpu_pass` (timestamp query, all `n=300/300`) is `0.547–0.557 ms` at 200×60 (3132×2340 px) and `1.866–2.085 ms` at 287×158 (4494×6162 px).
+  - `gpu_wait` (separate `poll(Wait)`) is `1.528–1.538 ms` at 200×60 and `3.046–4.607 ms` at 287×158 (`287×158 half-cjk scroll_row`: `4.607 ms`, `tab_seen`: `4.495 ms`, `tab_new`: `3.308 ms`; the remaining 7 `287×158` situations are `3.046–3.056 ms`).
 
 ### Detailed per-situation tables
 

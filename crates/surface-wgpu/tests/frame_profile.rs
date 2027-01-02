@@ -109,9 +109,49 @@ mod enabled {
             });
             let view = texture.create_view(&Default::default());
 
+            // Warm up one-time `TextRenderer::new` pipeline creation using an unrelated character
+            // so the next frame still shapes both rows and uploads new glyphs.
+            let warm_cells: Vec<Cell> = std::iter::once(Cell::new(
+                '.',
+                Color::rgb(240, 240, 240),
+                Color::rgb(20, 24, 30),
+            ))
+            .chain(std::iter::repeat_n(Cell::EMPTY, (cols * rows) as usize - 1))
+            .collect();
+            let warm_grid = CellGrid::new(cols, rows, warm_cells)
+                .unwrap()
+                .font_size(13.)
+                .ligatures(false);
+            let warm_dom = MicroDom::new(
+                Node::new(Role::Group, "term")
+                    .id("term")
+                    .cell_grid(warm_grid)
+                    .styled(
+                        Style::column()
+                            .width(Length::Px(400.))
+                            .height(Length::Px(80.)),
+                    ),
+            );
+            let warm_computed = LayoutEngine::default()
+                .compute(&warm_dom, 400., 80., &mut renderer.text)
+                .unwrap();
+            let warm_list = ExtendedDisplayList::compile_with_interaction(
+                &warm_dom,
+                &warm_computed,
+                None,
+                &Default::default(),
+                Default::default(),
+            );
+            renderer
+                .render_extended(&warm_list, &view, 800, 160, 2.)
+                .expect("warmup render");
+            let _ = renderer.take_frame_profile();
+            assert!(renderer.take_frame_profile().is_none());
+
+            // Cold content frame: shapes both rows, misses the glyph atlas, and uploads glyphs.
             renderer
                 .render_extended(&list, &view, 800, 160, 2.)
-                .expect("first render");
+                .expect("cold content render");
             let first = renderer.take_frame_profile().expect("first frame profile");
             assert!(renderer.take_frame_profile().is_none());
             assert!(first.total_cpu_ns > 0);
@@ -125,10 +165,24 @@ mod enabled {
             assert!(first.buffer_bytes > 0);
             assert!(first.glyph_writes > 0);
             assert!(first.glyph_bytes > 0);
-            // Frame 1 pays one-time `TextRenderer::new` pipeline creation outside phase timers,
-            // so assert both lower and upper 10% bounds on the warmed second frame below.
             assert!(first.sum_cpu_ns() > 0);
-            assert!(first.sum_cpu_ns().saturating_mul(10) <= first.total_cpu_ns.saturating_mul(11));
+            assert!(
+                first.sum_cpu_ns().saturating_mul(10) >= first.total_cpu_ns.saturating_mul(9),
+                "cold sum {} < 90% of total {}",
+                first.sum_cpu_ns(),
+                first.total_cpu_ns
+            );
+            assert!(
+                first.sum_cpu_ns().saturating_mul(10) <= first.total_cpu_ns.saturating_mul(11),
+                "cold sum {} > 110% of total {}",
+                first.sum_cpu_ns(),
+                first.total_cpu_ns
+            );
+            assert_eq!(
+                renderer.supports_gpu_timestamps(),
+                adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY),
+                "renderer must match adapter TIMESTAMP_QUERY support"
+            );
             if renderer.supports_gpu_timestamps() {
                 renderer.device.poll(wgpu::Maintain::Wait);
                 assert!(renderer.read_last_gpu_time_ns().is_some());
@@ -174,9 +228,15 @@ mod enabled {
                 .expect("native GPU adapter is required");
             let format = wgpu::TextureFormat::Rgba8Unorm;
             let mut renderer = Renderer::new(&adapter, format).await.expect("renderer");
-            if !renderer.supports_gpu_timestamps() {
-                return;
-            }
+            assert!(
+                adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY),
+                "did not run: adapter {} does not support TIMESTAMP_QUERY",
+                adapter.get_info().name
+            );
+            assert!(
+                renderer.supports_gpu_timestamps(),
+                "renderer must enable TIMESTAMP_QUERY when the adapter supports it"
+            );
             let texture = renderer.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("frame_profile multipass test"),
                 size: wgpu::Extent3d {
