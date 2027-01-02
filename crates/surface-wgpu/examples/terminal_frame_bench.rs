@@ -352,7 +352,9 @@ struct TargetSurface<'a> {
 }
 
 struct BenchEnv<'a> {
-    adapter: &'a wgpu::Adapter,
+    instance: &'a wgpu::Instance,
+    adapter_info: &'a wgpu::AdapterInfo,
+    expected_timestamps: bool,
     format: wgpu::TextureFormat,
     font_bytes: &'a [u8],
     family: &'a FontFamily,
@@ -424,9 +426,25 @@ fn run_situation(
     rows: usize,
     script: Script,
     situation: Situation,
-) {
-    let mut renderer =
-        pollster::block_on(Renderer::new(env.adapter, env.format)).expect("renderer");
+) -> bool {
+    let adapter = pollster::block_on(Renderer::request(env.instance, None))
+        .expect("native GPU adapter is required");
+    let info = adapter.get_info();
+    assert_eq!(info.name, env.adapter_info.name, "adapter changed");
+    assert_eq!(
+        info.device_type, env.adapter_info.device_type,
+        "adapter device_type changed"
+    );
+    assert_eq!(
+        info.backend, env.adapter_info.backend,
+        "adapter backend changed"
+    );
+    assert_eq!(
+        adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY),
+        env.expected_timestamps,
+        "adapter TIMESTAMP_QUERY changed"
+    );
+    let mut renderer = pollster::block_on(Renderer::new(&adapter, env.format)).expect("renderer");
     renderer.text.add_font(env.font_bytes.to_vec());
     let style = TextStyle {
         family: env.family.clone(),
@@ -509,9 +527,12 @@ fn run_situation(
     };
 
     // Warm up renderer pipelines, glyph atlas (for seen situations), and row cache.
+    // For `tab_seen`, end warmup on screen A (frame 2) so measured frame 1 starts on B (3).
+    let mut last_tab: Option<usize> = None;
     match situation {
         Situation::TabSeen => {
-            for w in 0..4 {
+            for w in 0..3 {
+                last_tab = Some(w % 2);
                 let _ = render_one(&mut renderer, &mut layout, &target, make_grid(w));
             }
         }
@@ -532,6 +553,15 @@ fn run_situation(
 
     let mut samples = Samples::with_capacity(FRAMES);
     for frame in 1..=FRAMES {
+        if matches!(situation, Situation::TabSeen) {
+            let tab = frame % 2;
+            assert_ne!(
+                last_tab,
+                Some(tab),
+                "tab_seen must switch to the other cached screen on every measured frame"
+            );
+            last_tab = Some(tab);
+        }
         let s = render_one(&mut renderer, &mut layout, &target, make_grid(frame));
         samples.push(&s);
     }
@@ -578,11 +608,17 @@ fn run_situation(
     let (sub_med, sub_p95) = stats_ms(&mut samples.submit_ns);
     let (atr_med, atr_p95) = stats_ms(&mut samples.atlas_trim_ns);
     let (wat_med, wat_p95) = stats_ms(&mut samples.gpu_wait_ns);
-    let gpu_str = if samples.gpu_ts_ns.is_empty() {
+    let ts_supported = renderer.supports_gpu_timestamps();
+    let ts_count = samples.gpu_ts_ns.len();
+    let mut complete = true;
+    let gpu_str = if !ts_supported {
         "did not run".to_owned()
+    } else if ts_count != FRAMES {
+        complete = false;
+        format!("incomplete ({ts_count}/{FRAMES} samples)")
     } else {
         let (gm, gp) = stats_ms(&mut samples.gpu_ts_ns);
-        format!("{gm:.3} / {gp:.3} ms")
+        format!("{gm:.3} / {gp:.3} ms (n={ts_count}/{FRAMES})")
     };
 
     let (ar_med, ar_p95) = stats_u64(&mut samples.allocs_render);
@@ -650,6 +686,7 @@ fn run_situation(
     println!(
         "counts (med): quads={qc_med}, rows vis={rv_med} hit={rh_med} shaped={rs_med} evicted={re_med}, glyphs seen={gs_med} hit={gh_med} missed={gm_med} drawn={gd_med}"
     );
+    complete
 }
 
 fn main() {
@@ -694,16 +731,23 @@ fn main() {
 
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let env = BenchEnv {
-        adapter: &adapter,
+        instance: &instance,
+        adapter_info: &info,
+        expected_timestamps: has_ts,
         format,
         font_bytes: &font_bytes,
         family: &family,
     };
+    let mut all_complete = true;
     for (columns, rows) in [(200usize, 60usize), (287usize, 158usize)] {
         for script in [Script::HalfChinese, Script::Ascii] {
             for situation in Situation::ALL {
-                run_situation(&env, columns, rows, script, situation);
+                all_complete &= run_situation(&env, columns, rows, script, situation);
             }
         }
+    }
+    if !all_complete {
+        eprintln!("incomplete GPU timestamp samples detected");
+        std::process::exit(1);
     }
 }

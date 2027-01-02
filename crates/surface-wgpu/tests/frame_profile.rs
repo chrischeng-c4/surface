@@ -125,8 +125,9 @@ mod enabled {
             assert!(first.buffer_bytes > 0);
             assert!(first.glyph_writes > 0);
             assert!(first.glyph_bytes > 0);
+            // Frame 1 pays one-time `TextRenderer::new` pipeline creation outside phase timers,
+            // so assert both lower and upper 10% bounds on the warmed second frame below.
             assert!(first.sum_cpu_ns() > 0);
-            assert!(first.sum_cpu_ns().saturating_mul(10) >= first.total_cpu_ns.saturating_mul(9));
             assert!(first.sum_cpu_ns().saturating_mul(10) <= first.total_cpu_ns.saturating_mul(11));
             if renderer.supports_gpu_timestamps() {
                 renderer.device.poll(wgpu::Maintain::Wait);
@@ -144,6 +145,19 @@ mod enabled {
             assert_eq!(second.glyphs_missed, 0);
             assert_eq!(second.glyph_writes, 0);
             assert!(second.glyphs_hit > 0);
+            assert!(second.sum_cpu_ns() > 0);
+            assert!(
+                second.sum_cpu_ns().saturating_mul(10) >= second.total_cpu_ns.saturating_mul(9),
+                "warm sum {} < 90% of total {}",
+                second.sum_cpu_ns(),
+                second.total_cpu_ns
+            );
+            assert!(
+                second.sum_cpu_ns().saturating_mul(10) <= second.total_cpu_ns.saturating_mul(11),
+                "warm sum {} > 110% of total {}",
+                second.sum_cpu_ns(),
+                second.total_cpu_ns
+            );
         });
     }
 

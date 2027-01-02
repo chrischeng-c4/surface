@@ -18,7 +18,7 @@ pub use custom_glyph::{
 // Preserve the public error types from registry Glyphon 0.8.0.
 pub use glyphon_upstream::{PrepareError, RenderError};
 pub use text_atlas::{ColorMode, TextAtlas};
-#[cfg(feature = "frame-profile")]
+#[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
 pub use text_render::GlyphProfile;
 pub use text_render::TextRenderer;
 pub use upload::Upload;

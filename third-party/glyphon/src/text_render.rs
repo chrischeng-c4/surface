@@ -13,7 +13,7 @@ use wgpu::{
 
 /// Timing and counter data collected by [`TextRenderer`] when the opt-in
 /// `frame-profile` feature is enabled (issue 663).
-#[cfg(feature = "frame-profile")]
+#[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
 #[derive(Clone, Debug, Default)]
 pub struct GlyphProfile {
     pub total_ns: u64,
@@ -39,9 +39,9 @@ pub struct TextRenderer {
     pipeline: Arc<RenderPipeline>,
     glyph_vertices: Vec<GlyphToRender>,
     buffers_created: u64,
-    #[cfg(feature = "frame-profile")]
+    #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
     glyph_profile: GlyphProfile,
-    #[cfg(feature = "frame-profile")]
+    #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
     detail_glyph_timing: bool,
 }
 
@@ -69,9 +69,9 @@ impl TextRenderer {
             pipeline,
             glyph_vertices: Vec::new(),
             buffers_created: 1,
-            #[cfg(feature = "frame-profile")]
+            #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
             glyph_profile: GlyphProfile::default(),
-            #[cfg(feature = "frame-profile")]
+            #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
             detail_glyph_timing: false,
         }
     }
@@ -209,13 +209,13 @@ impl TextRenderer {
     }
 
     /// Take and reset the accumulated glyph profile counters and timings.
-    #[cfg(feature = "frame-profile")]
+    #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
     pub fn take_glyph_profile(&mut self) -> GlyphProfile {
         std::mem::take(&mut self.glyph_profile)
     }
 
     /// Enable per-glyph `Instant::now()` splits for atlas lookup vs vertex building.
-    #[cfg(feature = "frame-profile")]
+    #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
     pub fn set_detail_glyph_timing(&mut self, enabled: bool) {
         self.detail_glyph_timing = enabled;
     }
@@ -234,9 +234,9 @@ impl TextRenderer {
         ) -> Option<RasterizedCustomGlyph>,
         upload: &mut impl Upload,
     ) -> Result<(), PrepareError> {
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         let total_start = std::time::Instant::now();
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         let detail_timing = self.detail_glyph_timing;
         self.glyph_vertices.clear();
 
@@ -323,9 +323,9 @@ impl TextRenderer {
                     },
                     &mut metadata_to_depth,
                     &mut rasterize_custom_glyph,
-                    #[cfg(feature = "frame-profile")]
+                    #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
                     &mut self.glyph_profile,
-                    #[cfg(feature = "frame-profile")]
+                    #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
                     detail_timing,
                 )? {
                     self.glyph_vertices.push(glyph_to_render);
@@ -399,9 +399,9 @@ impl TextRenderer {
                         },
                         &mut metadata_to_depth,
                         &mut rasterize_custom_glyph,
-                        #[cfg(feature = "frame-profile")]
+                        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
                         &mut self.glyph_profile,
-                        #[cfg(feature = "frame-profile")]
+                        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
                         detail_timing,
                     )? {
                         self.glyph_vertices.push(glyph_to_render);
@@ -412,14 +412,14 @@ impl TextRenderer {
 
         let will_render = !self.glyph_vertices.is_empty();
         if !will_render {
-            #[cfg(feature = "frame-profile")]
+            #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
             {
                 self.glyph_profile.total_ns += total_start.elapsed().as_nanos() as u64;
             }
             return Ok(());
         }
 
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         let upload_start = std::time::Instant::now();
         let vertices = self.glyph_vertices.as_slice();
         let vertices_raw = unsafe {
@@ -442,7 +442,7 @@ impl TextRenderer {
             self.buffers_created += 1;
         }
         upload.write_buffer(&self.vertex_buffer, vertices_raw);
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         {
             self.glyph_profile.glyphs_drawn += self.glyph_vertices.len() as u64;
             self.glyph_profile.vertex_upload_ns += upload_start.elapsed().as_nanos() as u64;
@@ -528,21 +528,21 @@ fn prepare_glyph<R>(
     ) -> Option<GetGlyphImageResult>,
     mut metadata_to_depth: impl FnMut(usize) -> f32,
     mut rasterize_custom_glyph: R,
-    #[cfg(feature = "frame-profile")] profile: &mut GlyphProfile,
-    #[cfg(feature = "frame-profile")] detail_timing: bool,
+    #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))] profile: &mut GlyphProfile,
+    #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))] detail_timing: bool,
 ) -> Result<Option<GlyphToRender>, PrepareError>
 where
     R: FnMut(RasterizeCustomGlyphRequest) -> Option<RasterizedCustomGlyph>,
 {
-    #[cfg(feature = "frame-profile")]
+    #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
     {
         profile.glyphs_seen += 1;
     }
-    #[cfg(feature = "frame-profile")]
+    #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
     let lookup_start = detail_timing.then(std::time::Instant::now);
     let details = if let Some(details) = atlas.mask_atlas.glyph_cache.get(&cache_key) {
         atlas.mask_atlas.glyphs_in_use.insert(cache_key);
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         {
             profile.glyphs_hit += 1;
             if let Some(start) = lookup_start {
@@ -552,7 +552,7 @@ where
         details
     } else if let Some(details) = atlas.color_atlas.glyph_cache.get(&cache_key) {
         atlas.color_atlas.glyphs_in_use.insert(cache_key);
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         {
             profile.glyphs_hit += 1;
             if let Some(start) = lookup_start {
@@ -561,33 +561,33 @@ where
         }
         details
     } else {
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         {
             profile.glyphs_missed += 1;
             if let Some(start) = lookup_start {
                 profile.atlas_lookup_ns += start.elapsed().as_nanos() as u64;
             }
         }
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         let rast_start = std::time::Instant::now();
         let Some(image) = (get_glyph_image)(cache, font_system, &mut rasterize_custom_glyph) else {
-            #[cfg(feature = "frame-profile")]
+            #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
             {
                 profile.rasterize_ns += rast_start.elapsed().as_nanos() as u64;
             }
             return Ok(None);
         };
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         {
             profile.rasterize_ns += rast_start.elapsed().as_nanos() as u64;
         }
 
         let should_rasterize = image.width > 0 && image.height > 0;
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         let upload_start = std::time::Instant::now();
 
         let (gpu_cache, atlas_id, inner) = if should_rasterize {
-            #[cfg(feature = "frame-profile")]
+            #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
             {
                 profile.glyphs_rasterized += 1;
             }
@@ -601,7 +601,7 @@ where
                         if !atlas.grow(device, image.content_type, upload) {
                             return Err(PrepareError::AtlasFull);
                         }
-                        #[cfg(feature = "frame-profile")]
+                        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
                         {
                             profile.atlas_grows += 1;
                         }
@@ -643,14 +643,14 @@ where
             top: image.top,
             left: image.left,
         });
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         {
             profile.atlas_upload_ns += upload_start.elapsed().as_nanos() as u64;
         }
         details
     };
 
-    #[cfg(feature = "frame-profile")]
+    #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
     let build_start = detail_timing.then(std::time::Instant::now);
     let mut x = x + details.left as i32;
     let mut y = (line_y * scale_factor).round() as i32 + y - details.top as i32;
@@ -719,7 +719,7 @@ where
         ],
         depth,
     };
-    #[cfg(feature = "frame-profile")]
+    #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
     if let Some(start) = build_start {
         profile.build_vertices_ns += start.elapsed().as_nanos() as u64;
     }

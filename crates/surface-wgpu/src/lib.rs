@@ -8,7 +8,7 @@ pub use cell_grid::cached_grid_rows;
 
 /// Per-frame CPU timings, upload counts/bytes, and row/glyph counters collected
 /// when the opt-in `frame-profile` feature is enabled (issue 663).
-#[cfg(feature = "frame-profile")]
+#[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
 #[doc(hidden)]
 #[derive(Clone, Debug, Default)]
 pub struct FrameProfile {
@@ -50,7 +50,7 @@ pub struct FrameProfile {
     pub glyphs_build_vertices_ns: u64,
 }
 
-#[cfg(feature = "frame-profile")]
+#[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
 impl FrameProfile {
     /// Sum of the disjoint CPU phases inside `Renderer::render_ops`.
     pub fn sum_cpu_ns(&self) -> u64 {
@@ -86,7 +86,7 @@ impl FrameProfile {
     }
 }
 
-#[cfg(feature = "frame-profile")]
+#[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
 struct GpuTimer {
     query_set: wgpu::QuerySet,
     resolve: wgpu::Buffer,
@@ -95,7 +95,7 @@ struct GpuTimer {
     has_result: bool,
 }
 
-#[cfg(feature = "frame-profile")]
+#[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
 impl GpuTimer {
     fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
         let query_set = device.create_query_set(&wgpu::QuerySetDescriptor {
@@ -529,11 +529,11 @@ pub struct Renderer {
     format: wgpu::TextureFormat,
     uploads: buffers::Uploads,
     vertices: buffers::Target,
-    #[cfg(feature = "frame-profile")]
+    #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
     last_frame_profile: Option<FrameProfile>,
-    #[cfg(feature = "frame-profile")]
+    #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
     detail_glyph_timing: bool,
-    #[cfg(feature = "frame-profile")]
+    #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
     gpu_timer: Option<GpuTimer>,
 }
 impl Renderer {
@@ -564,11 +564,11 @@ impl Renderer {
         format: wgpu::TextureFormat,
         raster_cache_limits: RasterCacheLimits,
     ) -> Result<Self, RenderError> {
-        #[cfg(not(feature = "frame-profile"))]
+        #[cfg(any(not(feature = "frame-profile"), target_arch = "wasm32"))]
         let required_features = wgpu::Features::empty();
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         let has_timestamps = adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY);
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         let required_features = if has_timestamps {
             wgpu::Features::TIMESTAMP_QUERY
         } else {
@@ -626,7 +626,7 @@ impl Renderer {
         });
         let cache = Cache::new(&device);
         let viewport = Viewport::new(&device, &cache);
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         let gpu_timer = has_timestamps.then(|| GpuTimer::new(&device, &queue));
         let atlas = TextAtlas::with_color_mode(
             &device,
@@ -657,24 +657,24 @@ impl Renderer {
             format,
             uploads: Default::default(),
             vertices: Default::default(),
-            #[cfg(feature = "frame-profile")]
+            #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
             last_frame_profile: None,
-            #[cfg(feature = "frame-profile")]
+            #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
             detail_glyph_timing: false,
-            #[cfg(feature = "frame-profile")]
+            #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
             gpu_timer,
         })
     }
 
     /// Take and clear the profile recorded by the most recent frame.
-    #[cfg(feature = "frame-profile")]
+    #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
     #[doc(hidden)]
     pub fn take_frame_profile(&mut self) -> Option<FrameProfile> {
         self.last_frame_profile.take()
     }
 
     /// Toggle per-glyph `Instant::now()` splits for atlas lookup vs vertex building.
-    #[cfg(feature = "frame-profile")]
+    #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
     #[doc(hidden)]
     pub fn set_detail_glyph_timing(&mut self, enabled: bool) {
         self.detail_glyph_timing = enabled;
@@ -684,7 +684,7 @@ impl Renderer {
     }
 
     /// Whether GPU timestamp queries are available on this renderer's device.
-    #[cfg(feature = "frame-profile")]
+    #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
     #[doc(hidden)]
     pub fn supports_gpu_timestamps(&self) -> bool {
         self.gpu_timer.is_some()
@@ -692,7 +692,7 @@ impl Renderer {
 
     /// Wait for the GPU and read back the render-pass timestamp duration of the
     /// last profiled frame. Keep this separate from CPU frame timings.
-    #[cfg(feature = "frame-profile")]
+    #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
     #[doc(hidden)]
     pub fn read_last_gpu_time_ns(&mut self) -> Option<u64> {
         self.gpu_timer
@@ -968,16 +968,16 @@ impl Renderer {
         if width == 0 || height == 0 || !scale.is_finite() || scale <= 0. {
             return Err(RenderError::Dimensions.into());
         }
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         let total_start = std::time::Instant::now();
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         let mut frame_profile = FrameProfile::default();
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         let begin_start = std::time::Instant::now();
         self.viewport
             .update(&self.queue, Resolution { width, height });
         self.uploads.begin(&self.device);
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         {
             let _ = self.uploads.take_profile();
             frame_profile.begin_ns += begin_start.elapsed().as_nanos() as u64;
@@ -994,7 +994,7 @@ impl Renderer {
         let mut next_text_renderer = 0;
         let mut schedule = opacity::Schedule::new();
         self.grid_rows.begin_frame();
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         {
             let rp = self.grid_rows.take_profile();
             frame_profile.rows_trim_ns += rp.trim_ns;
@@ -1022,7 +1022,7 @@ impl Renderer {
                             [(scissor, *run.color)],
                             &mut next_text_renderer,
                             &mut draws,
-                            #[cfg(feature = "frame-profile")]
+                            #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
                             &mut frame_profile,
                         )?;
                     }
@@ -1060,7 +1060,7 @@ impl Renderer {
                         }),
                         &mut next_text_renderer,
                         &mut draws,
-                        #[cfg(feature = "frame-profile")]
+                        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
                         &mut frame_profile,
                     )?;
                     continue;
@@ -1095,7 +1095,7 @@ impl Renderer {
                         &mut vertices,
                         &mut next_text_renderer,
                         &mut draws,
-                        #[cfg(feature = "frame-profile")]
+                        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
                         &mut frame_profile,
                     )?;
                     continue;
@@ -1115,14 +1115,17 @@ impl Renderer {
                     let index = next_text_renderer;
                     next_text_renderer += 1;
                     while self.text_renderers.len() <= index {
-                        #[cfg_attr(not(feature = "frame-profile"), allow(unused_mut))]
+                        #[cfg_attr(
+                            any(not(feature = "frame-profile"), target_arch = "wasm32"),
+                            allow(unused_mut)
+                        )]
                         let mut tr = TextRenderer::new(
                             &mut self.atlas,
                             &self.device,
                             Default::default(),
                             None,
                         );
-                        #[cfg(feature = "frame-profile")]
+                        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
                         tr.set_detail_glyph_timing(self.detail_glyph_timing);
                         self.text_renderers.push(tr);
                     }
@@ -1146,7 +1149,7 @@ impl Renderer {
                             &mut self.uploads,
                         )
                         .map_err(RenderError::from)?;
-                    #[cfg(feature = "frame-profile")]
+                    #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
                     frame_profile
                         .record_glyph_profile(self.text_renderers[index].take_glyph_profile());
                     draws.push(Draw::Text { index, scissor });
@@ -1225,7 +1228,7 @@ impl Renderer {
                         [(scissor, *run.color)],
                         &mut next_text_renderer,
                         &mut draws,
-                        #[cfg(feature = "frame-profile")]
+                        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
                         &mut frame_profile,
                     )?;
                 }
@@ -1236,13 +1239,13 @@ impl Renderer {
             }
         }
         self.grid_rows.end_frame();
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         {
             let rp = self.grid_rows.take_profile();
             frame_profile.rows_trim_ns += rp.trim_ns;
             frame_profile.grid_rows_evicted += rp.rows_evicted;
         }
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         let upload_start = std::time::Instant::now();
         let path_buffers = (!paths.is_empty()).then(|| {
             let pipeline = self
@@ -1268,11 +1271,11 @@ impl Renderer {
             );
             buffer
         });
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         {
             frame_profile.quad_vertex_upload_ns += upload_start.elapsed().as_nanos() as u64;
         }
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         let enc_create_start = std::time::Instant::now();
         let mut encoder = self
             .device
@@ -1301,12 +1304,12 @@ impl Renderer {
                     ),
             )
         };
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         {
             frame_profile.encode_ns += enc_create_start.elapsed().as_nanos() as u64;
         }
         self.uploads.record(&self.device, &mut encoder);
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         {
             let up = self.uploads.take_profile();
             frame_profile.staging_copy_ns += up.staging_copy_ns;
@@ -1319,10 +1322,14 @@ impl Renderer {
             frame_profile.staging_buffers_created += up.staging_created;
             frame_profile.target_buffers_created += up.target_created;
         }
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         let pass_enc_start = std::time::Instant::now();
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         let record_timestamp = schedule.passes.len() == 1 && self.gpu_timer.is_some();
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
+        if let Some(timer) = &mut self.gpu_timer {
+            timer.has_result = false;
+        }
         for stage in schedule.passes {
             let view = if stage.depth == 0 {
                 target
@@ -1343,9 +1350,9 @@ impl Renderer {
             };
             let range = stage.draws;
             let composite = stage.composite;
-            #[cfg(not(feature = "frame-profile"))]
+            #[cfg(any(not(feature = "frame-profile"), target_arch = "wasm32"))]
             let timestamp_writes = None;
-            #[cfg(feature = "frame-profile")]
+            #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
             let timestamp_writes = if record_timestamp {
                 self.gpu_timer
                     .as_ref()
@@ -1434,7 +1441,7 @@ impl Renderer {
                 }
             }
         }
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         if record_timestamp {
             if let Some(timer) = &mut self.gpu_timer {
                 encoder.resolve_query_set(&timer.query_set, 0..2, &timer.resolve, 0);
@@ -1442,27 +1449,27 @@ impl Renderer {
                 timer.has_result = true;
             }
         }
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         let cmd_buf = encoder.finish();
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         {
             frame_profile.encode_ns += pass_enc_start.elapsed().as_nanos() as u64;
         }
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         let submit_start = std::time::Instant::now();
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         self.queue.submit(Some(cmd_buf));
-        #[cfg(not(feature = "frame-profile"))]
+        #[cfg(any(not(feature = "frame-profile"), target_arch = "wasm32"))]
         self.queue.submit(Some(encoder.finish()));
         self.uploads.recall();
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         {
             frame_profile.submit_ns += submit_start.elapsed().as_nanos() as u64;
         }
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         let trim_start = std::time::Instant::now();
         self.atlas.trim();
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         {
             frame_profile.atlas_trim_ns += trim_start.elapsed().as_nanos() as u64;
             frame_profile.total_cpu_ns = total_start.elapsed().as_nanos() as u64;
@@ -1484,12 +1491,13 @@ impl Renderer {
         vertices: &mut Vec<Vertex>,
         next_renderer: &mut usize,
         draws: &mut Vec<Draw>,
-        #[cfg(feature = "frame-profile")] frame_profile: &mut FrameProfile,
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
+        frame_profile: &mut FrameProfile,
     ) -> Result<(), RenderError> {
         let Some(scissor) = space.scissor(paint.clip()) else {
             return Ok(());
         };
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         let setup_start = std::time::Instant::now();
         let grid = paint.grid();
         let (style, cell) = cell_grid::metrics(&mut self.text, grid);
@@ -1507,21 +1515,21 @@ impl Renderer {
                 rise: 0.,
             }
         };
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         {
             frame_profile.grid_setup_ns += setup_start.elapsed().as_nanos() as u64;
         }
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         let quads_start = std::time::Instant::now();
         let (under, over) = cell_grid::quads(paint, cell, space.scale, rows.clone(), strike);
         let srgb = self.srgb;
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         let mut quad_count = 0u64;
         let mut push = |quads: &[cell_grid::Quad], draws: &mut Vec<Draw>| {
             if quads.is_empty() {
                 return;
             }
-            #[cfg(feature = "frame-profile")]
+            #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
             {
                 quad_count += quads.len() as u64;
             }
@@ -1536,7 +1544,7 @@ impl Renderer {
             });
         };
         push(&under, draws);
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         {
             frame_profile.quads_ns += quads_start.elapsed().as_nanos() as u64;
         }
@@ -1548,7 +1556,7 @@ impl Renderer {
                 Some((row, key))
             })
             .collect();
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         {
             let rp = self.grid_rows.take_profile();
             frame_profile.rows_prepare_ns += rp.prepare_ns;
@@ -1560,10 +1568,13 @@ impl Renderer {
             let index = *next_renderer;
             *next_renderer += 1;
             while self.text_renderers.len() <= index {
-                #[cfg_attr(not(feature = "frame-profile"), allow(unused_mut))]
+                #[cfg_attr(
+                    any(not(feature = "frame-profile"), target_arch = "wasm32"),
+                    allow(unused_mut)
+                )]
                 let mut tr =
                     TextRenderer::new(&mut self.atlas, &self.device, Default::default(), None);
-                #[cfg(feature = "frame-profile")]
+                #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
                 tr.set_detail_glyph_timing(self.detail_glyph_timing);
                 self.text_renderers.push(tr);
             }
@@ -1586,14 +1597,14 @@ impl Renderer {
                 &mut self.cache,
                 &mut self.uploads,
             )?;
-            #[cfg(feature = "frame-profile")]
+            #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
             frame_profile.record_glyph_profile(self.text_renderers[index].take_glyph_profile());
             draws.push(Draw::Text { index, scissor });
         }
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         let over_start = std::time::Instant::now();
         push(&over, draws);
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         {
             frame_profile.quads_ns += over_start.elapsed().as_nanos() as u64;
             frame_profile.quad_count += quad_count;
@@ -1601,7 +1612,10 @@ impl Renderer {
         Ok(())
     }
 
-    #[cfg_attr(feature = "frame-profile", allow(clippy::too_many_arguments))]
+    #[cfg_attr(
+        all(feature = "frame-profile", not(target_arch = "wasm32")),
+        allow(clippy::too_many_arguments)
+    )]
     fn prepare_text_run(
         &mut self,
         space: RasterSpace,
@@ -1610,7 +1624,8 @@ impl Renderer {
         regions: impl IntoIterator<Item = ([u32; 4], Color)>,
         next_renderer: &mut usize,
         draws: &mut Vec<Draw>,
-        #[cfg(feature = "frame-profile")] frame_profile: &mut FrameProfile,
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
+        frame_profile: &mut FrameProfile,
     ) -> Result<(), RenderError> {
         // Shape the complete run before splitting ink. Glyphon keeps its
         // prepared vertices, so every region can borrow the same buffer.
@@ -1624,10 +1639,13 @@ impl Renderer {
             let index = *next_renderer;
             *next_renderer += 1;
             while self.text_renderers.len() <= index {
-                #[cfg_attr(not(feature = "frame-profile"), allow(unused_mut))]
+                #[cfg_attr(
+                    any(not(feature = "frame-profile"), target_arch = "wasm32"),
+                    allow(unused_mut)
+                )]
                 let mut tr =
                     TextRenderer::new(&mut self.atlas, &self.device, Default::default(), None);
-                #[cfg(feature = "frame-profile")]
+                #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
                 tr.set_detail_glyph_timing(self.detail_glyph_timing);
                 self.text_renderers.push(tr);
             }
@@ -1648,7 +1666,7 @@ impl Renderer {
                 &mut self.cache,
                 &mut self.uploads,
             )?;
-            #[cfg(feature = "frame-profile")]
+            #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
             frame_profile.record_glyph_profile(self.text_renderers[index].take_glyph_profile());
             draws.push(Draw::Text { index, scissor });
         }

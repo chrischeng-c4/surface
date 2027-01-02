@@ -25,11 +25,12 @@ writes with the queue. A vertex buffer that grows is now created empty and then
 written. An atlas that grows is copied to the larger texture on the GPU. The
 upstream code rasterizes and uploads each glyph again.
 
-Behind the opt-in `frame-profile` feature (off by default, issue 663), the
-local Glyphon adds `GlyphProfile`, `TextRenderer::take_glyph_profile`, and
-`TextRenderer::set_detail_glyph_timing` to measure atlas lookup, CPU glyph
-rasterization, atlas allocation/upload, and vertex building/upload without
-changing behavior or adding cost when the feature is off.
+Behind the opt-in `frame-profile` feature (off by default, native targets
+only, issue 663), the local Glyphon adds `GlyphProfile`,
+`TextRenderer::take_glyph_profile`, and `TextRenderer::set_detail_glyph_timing`
+to measure atlas lookup, CPU glyph rasterization, atlas allocation/upload, and
+vertex building/upload without changing behavior or adding cost when the
+feature is off or on `wasm32`.
 
 The local cosmic-text
 patch adds paragraph-wide tracking in logical pixels. It measures spacing

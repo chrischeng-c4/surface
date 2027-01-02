@@ -39,7 +39,7 @@ impl Target {
         let grown = self.0.as_ref().is_none_or(|buffer| buffer.size() < len);
         if grown {
             uploads.created += 1;
-            #[cfg(feature = "frame-profile")]
+            #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
             {
                 uploads.profile.target_created += 1;
             }
@@ -100,12 +100,13 @@ enum AtlasCopy {
 }
 
 /// Per-frame GPU upload counters and timings (behind `frame-profile`).
-#[cfg(feature = "frame-profile")]
+#[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
 #[derive(Clone, Debug, Default)]
 pub(super) struct UploadProfile {
     pub(super) buffer_writes: u64,
     pub(super) buffer_bytes: u64,
     pub(super) glyph_writes: u64,
+    /// Staged glyph bytes including 256-byte row alignment and 512-byte start alignment.
     pub(super) glyph_bytes: u64,
     pub(super) atlas_grows: u64,
     pub(super) staging_created: u64,
@@ -129,12 +130,12 @@ pub(super) struct Uploads {
     returned: Arc<Mutex<Vec<wgpu::Buffer>>>,
     /// Target and staging buffers created so far.
     pub(super) created: u64,
-    #[cfg(feature = "frame-profile")]
+    #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
     pub(super) profile: UploadProfile,
 }
 
 impl Uploads {
-    #[cfg(feature = "frame-profile")]
+    #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
     pub(super) fn take_profile(&mut self) -> UploadProfile {
         std::mem::take(&mut self.profile)
     }
@@ -164,7 +165,7 @@ impl Uploads {
         if size == 0 {
             return;
         }
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         {
             self.profile.buffer_writes += 1;
             self.profile.buffer_bytes += size;
@@ -188,7 +189,7 @@ impl Uploads {
             .len()
             .next_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT as usize);
         let len = (start + self.bytes.len()) as u64;
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         let copy_start = std::time::Instant::now();
         // The smallest free buffer that holds the frame.
         let fit = (0..self.free.len())
@@ -200,7 +201,7 @@ impl Uploads {
                 // Free buffers that are now too small are released.
                 self.free.clear();
                 self.created += 1;
-                #[cfg(feature = "frame-profile")]
+                #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
                 {
                     self.profile.staging_created += 1;
                 }
@@ -218,11 +219,11 @@ impl Uploads {
             mapped[start..].copy_from_slice(&self.bytes);
         }
         staging.unmap();
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         {
             self.profile.staging_copy_ns += copy_start.elapsed().as_nanos() as u64;
         }
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         let encode_start = std::time::Instant::now();
         for copy in &self.atlas_copies {
             copy.record(&staging, encoder);
@@ -231,7 +232,7 @@ impl Uploads {
             let offset = start as u64 + copy.offset;
             encoder.copy_buffer_to_buffer(&staging, offset, &copy.target, 0, copy.size);
         }
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         {
             self.profile.record_encode_ns += encode_start.elapsed().as_nanos() as u64;
         }
@@ -284,10 +285,10 @@ impl glyphon::Upload for Uploads {
             .expect("an atlas has a color format");
         let row = (size[0] * pixel) as usize;
         let data = &data[..row * size[1] as usize];
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         let before_len = self.glyph_bytes.len();
         let (offset, bytes_per_row) = append_glyph(&mut self.glyph_bytes, data, row);
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         {
             self.profile.glyph_writes += 1;
             self.profile.glyph_bytes += (self.glyph_bytes.len() - before_len) as u64;
@@ -302,7 +303,7 @@ impl glyphon::Upload for Uploads {
     }
 
     fn copy_texture(&mut self, from: &wgpu::Texture, to: &wgpu::Texture, size: u32) {
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         {
             self.profile.atlas_grows += 1;
         }

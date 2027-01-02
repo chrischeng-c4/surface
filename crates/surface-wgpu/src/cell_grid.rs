@@ -317,7 +317,7 @@ struct Row {
 }
 
 /// Per-frame character-grid row cache counters and timings (behind `frame-profile`).
-#[cfg(feature = "frame-profile")]
+#[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
 #[derive(Clone, Debug, Default)]
 pub(super) struct RowsProfile {
     pub(super) trim_ns: u64,
@@ -350,7 +350,7 @@ pub(crate) struct Rows {
     /// The rows and pieces that `trim` has looked at.
     #[cfg(test)]
     looked: u64,
-    #[cfg(feature = "frame-profile")]
+    #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
     profile: RowsProfile,
 }
 
@@ -369,14 +369,14 @@ impl Default for Rows {
             listed: LISTED,
             #[cfg(test)]
             looked: 0,
-            #[cfg(feature = "frame-profile")]
+            #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
             profile: RowsProfile::default(),
         }
     }
 }
 
 impl Rows {
-    #[cfg(feature = "frame-profile")]
+    #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
     pub(super) fn take_profile(&mut self) -> RowsProfile {
         std::mem::take(&mut self.profile)
     }
@@ -396,7 +396,7 @@ impl Rows {
     /// current frame stays, and so does a piece that a row holds. A piece
     /// whose last row goes is next, before any row that was drawn later.
     fn trim(&mut self) {
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         let start = std::time::Instant::now();
         let frame = self.frame;
         let mut excess = self.held_bytes().saturating_sub(self.limit);
@@ -433,7 +433,7 @@ impl Rows {
             };
             excess = excess.saturating_sub(freed);
         }
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         {
             self.profile.trim_ns += start.elapsed().as_nanos() as u64;
         }
@@ -445,7 +445,7 @@ impl Rows {
         let Some(row) = self.rows.remove(&key) else {
             return 0;
         };
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         {
             self.profile.rows_evicted += 1;
         }
@@ -555,15 +555,15 @@ impl Rows {
         grid: &CellGrid,
         row: u32,
     ) -> Option<u64> {
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         let start = std::time::Instant::now();
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         {
             self.profile.rows_visible += 1;
         }
         let inks = inks(grid, row);
         let Some(last) = inks.iter().rposition(Ink::has_glyph) else {
-            #[cfg(feature = "frame-profile")]
+            #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
             {
                 self.profile.prepare_ns += start.elapsed().as_nanos() as u64;
             }
@@ -577,11 +577,11 @@ impl Rows {
         let key = key(inks, style, cell_width, ligatures, text.font_set);
         let frame = self.frame;
         self.pieces.frame = frame;
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         let mut shaped_now = false;
         let entry = self.rows.entry(key).or_insert_with(|| {
             self.shaped += 1;
-            #[cfg(feature = "frame-profile")]
+            #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
             {
                 shaped_now = true;
             }
@@ -619,7 +619,7 @@ impl Rows {
         });
         entry.used = frame;
         self.table = self.table.max(self.rows.capacity());
-        #[cfg(feature = "frame-profile")]
+        #[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
         {
             if shaped_now {
                 self.profile.rows_shaped += 1;
