@@ -63,7 +63,11 @@ mod enabled {
                     "Row two 0123456789  "
                 };
                 for ch in text.chars() {
-                    cells.push(Cell::new(ch, Color::rgb(240, 240, 240), Color::rgb(20, 24, 30)));
+                    cells.push(Cell::new(
+                        ch,
+                        Color::rgb(240, 240, 240),
+                        Color::rgb(20, 24, 30),
+                    ));
                 }
             }
             let grid = CellGrid::new(cols, rows, cells)
@@ -73,7 +77,11 @@ mod enabled {
             let node = Node::new(Role::Group, "term")
                 .id("term")
                 .cell_grid(grid)
-                .styled(Style::column().width(Length::Px(400.)).height(Length::Px(80.)));
+                .styled(
+                    Style::column()
+                        .width(Length::Px(400.))
+                        .height(Length::Px(80.)),
+                );
             let dom = MicroDom::new(node);
             let computed = LayoutEngine::default()
                 .compute(&dom, 400., 80., &mut renderer.text)
@@ -104,9 +112,7 @@ mod enabled {
             renderer
                 .render_extended(&list, &view, 800, 160, 2.)
                 .expect("first render");
-            let first = renderer
-                .take_frame_profile()
-                .expect("first frame profile");
+            let first = renderer.take_frame_profile().expect("first frame profile");
             assert!(renderer.take_frame_profile().is_none());
             assert!(first.total_cpu_ns > 0);
             assert_eq!(first.grid_rows_visible, 2);
@@ -129,9 +135,7 @@ mod enabled {
             renderer
                 .render_extended(&list, &view, 800, 160, 2.)
                 .expect("second render");
-            let second = renderer
-                .take_frame_profile()
-                .expect("second frame profile");
+            let second = renderer.take_frame_profile().expect("second frame profile");
             assert_eq!(second.grid_rows_visible, 2);
             assert_eq!(second.grid_rows_shaped, 0);
             assert_eq!(second.grid_rows_hit, 2);

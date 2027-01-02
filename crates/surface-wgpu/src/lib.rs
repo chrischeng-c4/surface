@@ -5,6 +5,148 @@ mod buffers;
 mod cell_grid;
 #[doc(hidden)]
 pub use cell_grid::cached_grid_rows;
+
+/// Per-frame CPU timings, upload counts/bytes, and row/glyph counters collected
+/// when the opt-in `frame-profile` feature is enabled (issue 663).
+#[cfg(feature = "frame-profile")]
+#[doc(hidden)]
+#[derive(Clone, Debug, Default)]
+pub struct FrameProfile {
+    pub total_cpu_ns: u64,
+    pub begin_ns: u64,
+    pub grid_setup_ns: u64,
+    pub quads_ns: u64,
+    pub rows_trim_ns: u64,
+    pub rows_prepare_ns: u64,
+    pub glyphs_lookup_and_vertices_ns: u64,
+    pub glyphs_rasterize_ns: u64,
+    pub glyphs_atlas_upload_ns: u64,
+    pub glyphs_vertex_upload_ns: u64,
+    pub quad_vertex_upload_ns: u64,
+    pub staging_copy_ns: u64,
+    pub encode_ns: u64,
+    pub submit_ns: u64,
+    pub atlas_trim_ns: u64,
+    pub grid_rows_visible: u64,
+    pub grid_rows_hit: u64,
+    pub grid_rows_shaped: u64,
+    pub grid_rows_evicted: u64,
+    pub quad_count: u64,
+    pub glyphs_seen: u64,
+    pub glyphs_hit: u64,
+    pub glyphs_missed: u64,
+    pub glyphs_rasterized: u64,
+    pub glyphs_drawn: u64,
+    pub atlas_grows: u64,
+    pub buffer_writes: u64,
+    pub buffer_bytes: u64,
+    pub glyph_writes: u64,
+    pub glyph_bytes: u64,
+    pub staging_buffers_created: u64,
+    pub target_buffers_created: u64,
+    /// Overlapping split of `glyphs_lookup_and_vertices_ns` populated only when
+    /// `Renderer::set_detail_glyph_timing(true)` is active.
+    pub glyphs_atlas_lookup_ns: u64,
+    pub glyphs_build_vertices_ns: u64,
+}
+
+#[cfg(feature = "frame-profile")]
+impl FrameProfile {
+    /// Sum of the disjoint CPU phases inside `Renderer::render_ops`.
+    pub fn sum_cpu_ns(&self) -> u64 {
+        self.begin_ns
+            + self.grid_setup_ns
+            + self.quads_ns
+            + self.rows_trim_ns
+            + self.rows_prepare_ns
+            + self.glyphs_lookup_and_vertices_ns
+            + self.glyphs_rasterize_ns
+            + self.glyphs_atlas_upload_ns
+            + self.glyphs_vertex_upload_ns
+            + self.quad_vertex_upload_ns
+            + self.staging_copy_ns
+            + self.encode_ns
+            + self.submit_ns
+            + self.atlas_trim_ns
+    }
+
+    fn record_glyph_profile(&mut self, gp: glyphon::GlyphProfile) {
+        let split = gp.rasterize_ns + gp.atlas_upload_ns + gp.vertex_upload_ns;
+        self.glyphs_lookup_and_vertices_ns += gp.total_ns.saturating_sub(split);
+        self.glyphs_rasterize_ns += gp.rasterize_ns;
+        self.glyphs_atlas_upload_ns += gp.atlas_upload_ns;
+        self.glyphs_vertex_upload_ns += gp.vertex_upload_ns;
+        self.glyphs_atlas_lookup_ns += gp.atlas_lookup_ns;
+        self.glyphs_build_vertices_ns += gp.build_vertices_ns;
+        self.glyphs_seen += gp.glyphs_seen;
+        self.glyphs_hit += gp.glyphs_hit;
+        self.glyphs_missed += gp.glyphs_missed;
+        self.glyphs_rasterized += gp.glyphs_rasterized;
+        self.glyphs_drawn += gp.glyphs_drawn;
+    }
+}
+
+#[cfg(feature = "frame-profile")]
+struct GpuTimer {
+    query_set: wgpu::QuerySet,
+    resolve: wgpu::Buffer,
+    readback: wgpu::Buffer,
+    period_ns: f32,
+    has_result: bool,
+}
+
+#[cfg(feature = "frame-profile")]
+impl GpuTimer {
+    fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+        let query_set = device.create_query_set(&wgpu::QuerySetDescriptor {
+            label: Some("Surface frame timestamps"),
+            ty: wgpu::QueryType::Timestamp,
+            count: 2,
+        });
+        let resolve = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Surface frame timestamp resolve"),
+            size: 16,
+            usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
+        let readback = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Surface frame timestamp readback"),
+            size: 16,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        Self {
+            query_set,
+            resolve,
+            readback,
+            period_ns: queue.get_timestamp_period(),
+            has_result: false,
+        }
+    }
+
+    fn read_ns(&mut self, device: &wgpu::Device) -> Option<u64> {
+        if !self.has_result {
+            return None;
+        }
+        self.has_result = false;
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.readback
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, move |res| {
+                let _ = tx.send(res);
+            });
+        device.poll(wgpu::Maintain::Wait);
+        if rx.recv().ok()?.is_err() {
+            return None;
+        }
+        let data = self.readback.slice(..).get_mapped_range();
+        let start = u64::from_le_bytes(data[0..8].try_into().ok()?);
+        let end = u64::from_le_bytes(data[8..16].try_into().ok()?);
+        drop(data);
+        self.readback.unmap();
+        Some(((end.saturating_sub(start)) as f64 * f64::from(self.period_ns)).round() as u64)
+    }
+}
 mod cell_shapes;
 #[cfg(all(test, feature = "bundled-fonts"))]
 mod default_face_tests;
@@ -387,6 +529,12 @@ pub struct Renderer {
     format: wgpu::TextureFormat,
     uploads: buffers::Uploads,
     vertices: buffers::Target,
+    #[cfg(feature = "frame-profile")]
+    last_frame_profile: Option<FrameProfile>,
+    #[cfg(feature = "frame-profile")]
+    detail_glyph_timing: bool,
+    #[cfg(feature = "frame-profile")]
+    gpu_timer: Option<GpuTimer>,
 }
 impl Renderer {
     pub async fn request(
@@ -416,11 +564,21 @@ impl Renderer {
         format: wgpu::TextureFormat,
         raster_cache_limits: RasterCacheLimits,
     ) -> Result<Self, RenderError> {
+        #[cfg(not(feature = "frame-profile"))]
+        let required_features = wgpu::Features::empty();
+        #[cfg(feature = "frame-profile")]
+        let has_timestamps = adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY);
+        #[cfg(feature = "frame-profile")]
+        let required_features = if has_timestamps {
+            wgpu::Features::TIMESTAMP_QUERY
+        } else {
+            wgpu::Features::empty()
+        };
         let (device, queue) = adapter
             .request_device(
                 &wgpu::DeviceDescriptor {
                     label: Some("Surface"),
-                    required_features: wgpu::Features::empty(),
+                    required_features,
                     required_limits: wgpu::Limits::downlevel_defaults()
                         .using_resolution(adapter.limits()),
                     memory_hints: wgpu::MemoryHints::MemoryUsage,
@@ -468,6 +626,8 @@ impl Renderer {
         });
         let cache = Cache::new(&device);
         let viewport = Viewport::new(&device, &cache);
+        #[cfg(feature = "frame-profile")]
+        let gpu_timer = has_timestamps.then(|| GpuTimer::new(&device, &queue));
         let atlas = TextAtlas::with_color_mode(
             &device,
             &queue,
@@ -497,7 +657,47 @@ impl Renderer {
             format,
             uploads: Default::default(),
             vertices: Default::default(),
+            #[cfg(feature = "frame-profile")]
+            last_frame_profile: None,
+            #[cfg(feature = "frame-profile")]
+            detail_glyph_timing: false,
+            #[cfg(feature = "frame-profile")]
+            gpu_timer,
         })
+    }
+
+    /// Take and clear the profile recorded by the most recent frame.
+    #[cfg(feature = "frame-profile")]
+    #[doc(hidden)]
+    pub fn take_frame_profile(&mut self) -> Option<FrameProfile> {
+        self.last_frame_profile.take()
+    }
+
+    /// Toggle per-glyph `Instant::now()` splits for atlas lookup vs vertex building.
+    #[cfg(feature = "frame-profile")]
+    #[doc(hidden)]
+    pub fn set_detail_glyph_timing(&mut self, enabled: bool) {
+        self.detail_glyph_timing = enabled;
+        for renderer in &mut self.text_renderers {
+            renderer.set_detail_glyph_timing(enabled);
+        }
+    }
+
+    /// Whether GPU timestamp queries are available on this renderer's device.
+    #[cfg(feature = "frame-profile")]
+    #[doc(hidden)]
+    pub fn supports_gpu_timestamps(&self) -> bool {
+        self.gpu_timer.is_some()
+    }
+
+    /// Wait for the GPU and read back the render-pass timestamp duration of the
+    /// last profiled frame. Keep this separate from CPU frame timings.
+    #[cfg(feature = "frame-profile")]
+    #[doc(hidden)]
+    pub fn read_last_gpu_time_ns(&mut self) -> Option<u64> {
+        self.gpu_timer
+            .as_mut()
+            .and_then(|timer| timer.read_ns(&self.device))
     }
     /// The number of GPU buffers that frames made since this renderer was
     /// created: target, staging and text vertex buffers. A frame of the same
@@ -768,9 +968,20 @@ impl Renderer {
         if width == 0 || height == 0 || !scale.is_finite() || scale <= 0. {
             return Err(RenderError::Dimensions.into());
         }
+        #[cfg(feature = "frame-profile")]
+        let total_start = std::time::Instant::now();
+        #[cfg(feature = "frame-profile")]
+        let mut frame_profile = FrameProfile::default();
+        #[cfg(feature = "frame-profile")]
+        let begin_start = std::time::Instant::now();
         self.viewport
             .update(&self.queue, Resolution { width, height });
         self.uploads.begin(&self.device);
+        #[cfg(feature = "frame-profile")]
+        {
+            let _ = self.uploads.take_profile();
+            frame_profile.begin_ns += begin_start.elapsed().as_nanos() as u64;
+        }
         let mut vertices = Vec::new();
         let mut draws = Vec::new();
         let space = RasterSpace {
@@ -783,6 +994,12 @@ impl Renderer {
         let mut next_text_renderer = 0;
         let mut schedule = opacity::Schedule::new();
         self.grid_rows.begin_frame();
+        #[cfg(feature = "frame-profile")]
+        {
+            let rp = self.grid_rows.take_profile();
+            frame_profile.rows_trim_ns += rp.trim_ns;
+            frame_profile.grid_rows_evicted += rp.rows_evicted;
+        }
         for op in ops {
             let (op, alignment) = match op? {
                 RenderOp::BeginGroup(effect) => {
@@ -805,6 +1022,8 @@ impl Renderer {
                             [(scissor, *run.color)],
                             &mut next_text_renderer,
                             &mut draws,
+                            #[cfg(feature = "frame-profile")]
+                            &mut frame_profile,
                         )?;
                     }
                     continue;
@@ -841,6 +1060,8 @@ impl Renderer {
                         }),
                         &mut next_text_renderer,
                         &mut draws,
+                        #[cfg(feature = "frame-profile")]
+                        &mut frame_profile,
                     )?;
                     continue;
                 }
@@ -874,6 +1095,8 @@ impl Renderer {
                         &mut vertices,
                         &mut next_text_renderer,
                         &mut draws,
+                        #[cfg(feature = "frame-profile")]
+                        &mut frame_profile,
                     )?;
                     continue;
                 }
@@ -892,12 +1115,16 @@ impl Renderer {
                     let index = next_text_renderer;
                     next_text_renderer += 1;
                     while self.text_renderers.len() <= index {
-                        self.text_renderers.push(TextRenderer::new(
+                        #[cfg_attr(not(feature = "frame-profile"), allow(unused_mut))]
+                        let mut tr = TextRenderer::new(
                             &mut self.atlas,
                             &self.device,
                             Default::default(),
                             None,
-                        ));
+                        );
+                        #[cfg(feature = "frame-profile")]
+                        tr.set_detail_glyph_timing(self.detail_glyph_timing);
+                        self.text_renderers.push(tr);
                     }
                     let c = paint.default_color;
                     self.text_renderers[index]
@@ -919,6 +1146,9 @@ impl Renderer {
                             &mut self.uploads,
                         )
                         .map_err(RenderError::from)?;
+                    #[cfg(feature = "frame-profile")]
+                    frame_profile
+                        .record_glyph_profile(self.text_renderers[index].take_glyph_profile());
                     draws.push(Draw::Text { index, scissor });
                     continue;
                 }
@@ -995,6 +1225,8 @@ impl Renderer {
                         [(scissor, *run.color)],
                         &mut next_text_renderer,
                         &mut draws,
+                        #[cfg(feature = "frame-profile")]
+                        &mut frame_profile,
                     )?;
                 }
                 PaintOp::Image { .. } => {
@@ -1004,6 +1236,14 @@ impl Renderer {
             }
         }
         self.grid_rows.end_frame();
+        #[cfg(feature = "frame-profile")]
+        {
+            let rp = self.grid_rows.take_profile();
+            frame_profile.rows_trim_ns += rp.trim_ns;
+            frame_profile.grid_rows_evicted += rp.rows_evicted;
+        }
+        #[cfg(feature = "frame-profile")]
+        let upload_start = std::time::Instant::now();
         let path_buffers = (!paths.is_empty()).then(|| {
             let pipeline = self
                 .path_pipeline
@@ -1028,6 +1268,12 @@ impl Renderer {
             );
             buffer
         });
+        #[cfg(feature = "frame-profile")]
+        {
+            frame_profile.quad_vertex_upload_ns += upload_start.elapsed().as_nanos() as u64;
+        }
+        #[cfg(feature = "frame-profile")]
+        let enc_create_start = std::time::Instant::now();
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -1055,7 +1301,28 @@ impl Renderer {
                     ),
             )
         };
+        #[cfg(feature = "frame-profile")]
+        {
+            frame_profile.encode_ns += enc_create_start.elapsed().as_nanos() as u64;
+        }
         self.uploads.record(&self.device, &mut encoder);
+        #[cfg(feature = "frame-profile")]
+        {
+            let up = self.uploads.take_profile();
+            frame_profile.staging_copy_ns += up.staging_copy_ns;
+            frame_profile.encode_ns += up.record_encode_ns;
+            frame_profile.buffer_writes += up.buffer_writes;
+            frame_profile.buffer_bytes += up.buffer_bytes;
+            frame_profile.glyph_writes += up.glyph_writes;
+            frame_profile.glyph_bytes += up.glyph_bytes;
+            frame_profile.atlas_grows += up.atlas_grows;
+            frame_profile.staging_buffers_created += up.staging_created;
+            frame_profile.target_buffers_created += up.target_created;
+        }
+        #[cfg(feature = "frame-profile")]
+        let pass_enc_start = std::time::Instant::now();
+        #[cfg(feature = "frame-profile")]
+        let record_timestamp = schedule.passes.len() == 1 && self.gpu_timer.is_some();
         for stage in schedule.passes {
             let view = if stage.depth == 0 {
                 target
@@ -1076,6 +1343,20 @@ impl Renderer {
             };
             let range = stage.draws;
             let composite = stage.composite;
+            #[cfg(not(feature = "frame-profile"))]
+            let timestamp_writes = None;
+            #[cfg(feature = "frame-profile")]
+            let timestamp_writes = if record_timestamp {
+                self.gpu_timer
+                    .as_ref()
+                    .map(|timer| wgpu::RenderPassTimestampWrites {
+                        query_set: &timer.query_set,
+                        beginning_of_pass_write_index: Some(0),
+                        end_of_pass_write_index: Some(1),
+                    })
+            } else {
+                None
+            };
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Surface paint"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -1087,7 +1368,7 @@ impl Renderer {
                     },
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes: None,
+                timestamp_writes,
                 occlusion_query_set: None,
             });
             if let Some(index) = composite {
@@ -1153,9 +1434,40 @@ impl Renderer {
                 }
             }
         }
+        #[cfg(feature = "frame-profile")]
+        if record_timestamp {
+            if let Some(timer) = &mut self.gpu_timer {
+                encoder.resolve_query_set(&timer.query_set, 0..2, &timer.resolve, 0);
+                encoder.copy_buffer_to_buffer(&timer.resolve, 0, &timer.readback, 0, 16);
+                timer.has_result = true;
+            }
+        }
+        #[cfg(feature = "frame-profile")]
+        let cmd_buf = encoder.finish();
+        #[cfg(feature = "frame-profile")]
+        {
+            frame_profile.encode_ns += pass_enc_start.elapsed().as_nanos() as u64;
+        }
+        #[cfg(feature = "frame-profile")]
+        let submit_start = std::time::Instant::now();
+        #[cfg(feature = "frame-profile")]
+        self.queue.submit(Some(cmd_buf));
+        #[cfg(not(feature = "frame-profile"))]
         self.queue.submit(Some(encoder.finish()));
         self.uploads.recall();
+        #[cfg(feature = "frame-profile")]
+        {
+            frame_profile.submit_ns += submit_start.elapsed().as_nanos() as u64;
+        }
+        #[cfg(feature = "frame-profile")]
+        let trim_start = std::time::Instant::now();
         self.atlas.trim();
+        #[cfg(feature = "frame-profile")]
+        {
+            frame_profile.atlas_trim_ns += trim_start.elapsed().as_nanos() as u64;
+            frame_profile.total_cpu_ns = total_start.elapsed().as_nanos() as u64;
+            self.last_frame_profile = Some(frame_profile);
+        }
         Ok(())
     }
 
@@ -1172,10 +1484,13 @@ impl Renderer {
         vertices: &mut Vec<Vertex>,
         next_renderer: &mut usize,
         draws: &mut Vec<Draw>,
+        #[cfg(feature = "frame-profile")] frame_profile: &mut FrameProfile,
     ) -> Result<(), RenderError> {
         let Some(scissor) = space.scissor(paint.clip()) else {
             return Ok(());
         };
+        #[cfg(feature = "frame-profile")]
+        let setup_start = std::time::Instant::now();
         let grid = paint.grid();
         let (style, cell) = cell_grid::metrics(&mut self.text, grid);
         let rows = cell_grid::visible_rows(paint, cell);
@@ -1192,11 +1507,23 @@ impl Renderer {
                 rise: 0.,
             }
         };
+        #[cfg(feature = "frame-profile")]
+        {
+            frame_profile.grid_setup_ns += setup_start.elapsed().as_nanos() as u64;
+        }
+        #[cfg(feature = "frame-profile")]
+        let quads_start = std::time::Instant::now();
         let (under, over) = cell_grid::quads(paint, cell, space.scale, rows.clone(), strike);
         let srgb = self.srgb;
+        #[cfg(feature = "frame-profile")]
+        let mut quad_count = 0u64;
         let mut push = |quads: &[cell_grid::Quad], draws: &mut Vec<Draw>| {
             if quads.is_empty() {
                 return;
+            }
+            #[cfg(feature = "frame-profile")]
+            {
+                quad_count += quads.len() as u64;
             }
             let start = vertices.len() as u32;
             for quad in quads {
@@ -1209,6 +1536,10 @@ impl Renderer {
             });
         };
         push(&under, draws);
+        #[cfg(feature = "frame-profile")]
+        {
+            frame_profile.quads_ns += quads_start.elapsed().as_nanos() as u64;
+        }
         let keys: Vec<(u32, u64)> = rows
             .filter_map(|row| {
                 let key = self
@@ -1217,16 +1548,24 @@ impl Renderer {
                 Some((row, key))
             })
             .collect();
+        #[cfg(feature = "frame-profile")]
+        {
+            let rp = self.grid_rows.take_profile();
+            frame_profile.rows_prepare_ns += rp.prepare_ns;
+            frame_profile.grid_rows_visible += rp.rows_visible;
+            frame_profile.grid_rows_hit += rp.rows_hit;
+            frame_profile.grid_rows_shaped += rp.rows_shaped;
+        }
         if !keys.is_empty() {
             let index = *next_renderer;
             *next_renderer += 1;
             while self.text_renderers.len() <= index {
-                self.text_renderers.push(TextRenderer::new(
-                    &mut self.atlas,
-                    &self.device,
-                    Default::default(),
-                    None,
-                ));
+                #[cfg_attr(not(feature = "frame-profile"), allow(unused_mut))]
+                let mut tr =
+                    TextRenderer::new(&mut self.atlas, &self.device, Default::default(), None);
+                #[cfg(feature = "frame-profile")]
+                tr.set_detail_glyph_timing(self.detail_glyph_timing);
+                self.text_renderers.push(tr);
             }
             let rect = paint.rect();
             let cached = &self.grid_rows;
@@ -1247,12 +1586,22 @@ impl Renderer {
                 &mut self.cache,
                 &mut self.uploads,
             )?;
+            #[cfg(feature = "frame-profile")]
+            frame_profile.record_glyph_profile(self.text_renderers[index].take_glyph_profile());
             draws.push(Draw::Text { index, scissor });
         }
+        #[cfg(feature = "frame-profile")]
+        let over_start = std::time::Instant::now();
         push(&over, draws);
+        #[cfg(feature = "frame-profile")]
+        {
+            frame_profile.quads_ns += over_start.elapsed().as_nanos() as u64;
+            frame_profile.quad_count += quad_count;
+        }
         Ok(())
     }
 
+    #[cfg_attr(feature = "frame-profile", allow(clippy::too_many_arguments))]
     fn prepare_text_run(
         &mut self,
         space: RasterSpace,
@@ -1261,6 +1610,7 @@ impl Renderer {
         regions: impl IntoIterator<Item = ([u32; 4], Color)>,
         next_renderer: &mut usize,
         draws: &mut Vec<Draw>,
+        #[cfg(feature = "frame-profile")] frame_profile: &mut FrameProfile,
     ) -> Result<(), RenderError> {
         // Shape the complete run before splitting ink. Glyphon keeps its
         // prepared vertices, so every region can borrow the same buffer.
@@ -1274,12 +1624,12 @@ impl Renderer {
             let index = *next_renderer;
             *next_renderer += 1;
             while self.text_renderers.len() <= index {
-                self.text_renderers.push(TextRenderer::new(
-                    &mut self.atlas,
-                    &self.device,
-                    Default::default(),
-                    None,
-                ));
+                #[cfg_attr(not(feature = "frame-profile"), allow(unused_mut))]
+                let mut tr =
+                    TextRenderer::new(&mut self.atlas, &self.device, Default::default(), None);
+                #[cfg(feature = "frame-profile")]
+                tr.set_detail_glyph_timing(self.detail_glyph_timing);
+                self.text_renderers.push(tr);
             }
             self.text_renderers[index].prepare_with_upload(
                 &self.device,
@@ -1298,6 +1648,8 @@ impl Renderer {
                 &mut self.cache,
                 &mut self.uploads,
             )?;
+            #[cfg(feature = "frame-profile")]
+            frame_profile.record_glyph_profile(self.text_renderers[index].take_glyph_profile());
             draws.push(Draw::Text { index, scissor });
         }
         Ok(())

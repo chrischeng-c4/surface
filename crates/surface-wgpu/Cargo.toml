@@ -10,7 +10,11 @@ default = ["bundled-fonts"]
 # Embed Tuffy and Noto Sans CJK TC. Off: `TextSystem` starts with no font.
 bundled-fonts = []
 # Opt-in per-frame CPU timing, upload counters, and GPU timestamp queries (issue 663).
-frame-profile = []
+frame-profile = ["glyphon/frame-profile"]
+
+[[example]]
+name = "terminal_frame_bench"
+required-features = ["frame-profile"]
 
 [dependencies]
 surface.workspace = true

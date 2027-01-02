@@ -18,6 +18,8 @@ pub use custom_glyph::{
 // Preserve the public error types from registry Glyphon 0.8.0.
 pub use glyphon_upstream::{PrepareError, RenderError};
 pub use text_atlas::{ColorMode, TextAtlas};
+#[cfg(feature = "frame-profile")]
+pub use text_render::GlyphProfile;
 pub use text_render::TextRenderer;
 pub use upload::Upload;
 pub use viewport::Viewport;
