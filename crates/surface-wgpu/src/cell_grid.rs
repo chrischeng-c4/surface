@@ -3294,6 +3294,7 @@ mod tests {
         let mut prop_text = TextSystem::default();
         let prop_family = FontFamily::Default;
 
+        #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
         let mut cases: Vec<(String, &mut TextSystem, FontFamily)> = vec![
             ("clean-mono".into(), &mut clean_text, clean_family),
             ("tuffy-mono".into(), &mut mono_text, mono_family),
