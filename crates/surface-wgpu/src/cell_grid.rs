@@ -723,6 +723,7 @@ fn ascii_run(
     text: &mut TextSystem,
     style: &TextStyle,
     cell_width: f32,
+    ligatures: bool,
     inks: &[Ink],
     colored: bool,
 ) -> Option<Buffer> {
@@ -753,7 +754,7 @@ fn ascii_run(
         if is_used {
             let bold = (idx & 2) != 0;
             let italic = (idx & 1) != 0;
-            let (face, flags) = text.ascii_face(style, bold, italic)?;
+            let (face, flags) = text.ascii_face(style, bold, italic, ligatures)?;
             faces[idx] = Some((face.clone(), flags));
         }
     }
@@ -832,7 +833,7 @@ fn run(
     // Without color, the buffer takes the color it is drawn with.
     colored: bool,
 ) -> (Buffer, bool) {
-    if let Some(buffer) = ascii_run(text, style, cell_width, inks, colored) {
+    if let Some(buffer) = ascii_run(text, style, cell_width, ligatures, inks, colored) {
         return (buffer, true);
     }
     let mut string = String::new();

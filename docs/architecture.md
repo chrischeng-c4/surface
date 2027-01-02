@@ -769,19 +769,23 @@ unchanged row is not shaped again.
   19.4 of 21.6 ms with one color) and 73 % for half-Chinese rows with warm
   shared Han pieces (11.4 of 15.6 ms). When a run contains only printable
   ASCII (`0x20`–`0x7E`) without combining text or wide cells, and each face
-  it uses maps all 95 bytes to non-zero glyphs of one advance with no
-  shaping table that can change printable ASCII (no `GSUB`, `GPOS`, `kern`
-  or `kerx`, and any active `morx` subtable is a ligature state table
-  with no reachable action on printable ASCII classes), the renderer lays the
-  glyphs out directly into `Buffer::from_laid_out_lines` and
-  `BufferLine::new_laid_out` without calling `cell_run` or `rustybuzz`.
-  Every glyph, position, line metric and color matches the shaper. Any other
-  run or face (non-ASCII, combining marks, `GSUB`/`GPOS`/`kern` tables,
-  reachable `morx` actions, missing glyphs, or glyphs off their column)
-  takes the `cell_run` path unchanged.
-  The check for each face is cached in `TextSystem` by font id and cleared
-  when fonts change. A direct buffer holds no shaping state, so it needs no
-  `Buffer::discard_shaping`.
+  it uses has no `GSUB`, `GPOS`, `GDEF`, `kern` or `kerx` table, maps all 95
+  bytes through `cosmic-text` to non-zero glyphs of one advance with zero
+  offsets, and any `morx` subtable active for that `ligatures` setting
+  (including subtables enabled by `feat` disable selectors for `liga`,
+  `clig`, `dlig`, `hlig` or `calt` when `ligatures` is false) is a ligature
+  state table with no reachable action on printable ASCII classes, the
+  renderer lays the glyphs out directly into `Buffer::from_laid_out_lines`
+  and `BufferLine::new_laid_out` without calling `cell_run` or `rustybuzz`.
+  Every glyph, position, vertical metric and color matches the shaper; at
+  fractional font sizes `line_w` can differ by rounding from summing per
+  character rather than per word. Any other run or face (non-ASCII,
+  combining marks, `GSUB`/`GPOS`/`GDEF`/`kern` tables, reachable `morx`
+  actions, missing glyphs, or glyphs off their column) takes the `cell_run`
+  path unchanged.
+  The check for each face is cached in `TextSystem` by `(font id, ligatures)`
+  and cleared when fonts change. A direct buffer holds no shaping state, so
+  it needs no `Buffer::discard_shaping`.
 - **Splitting at once.** With Chinese from a fallback face the whole run is
   nearly always thrown away, and shaping it cost about 43 % of a new screen
   with half of the words Chinese. So the renderer first shapes one Han
