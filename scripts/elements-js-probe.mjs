@@ -15,6 +15,7 @@ import { valueWriteChecks } from "./lib/value-write.mjs";
 import { replacedContainerChecks } from "./lib/replaced-container.mjs";
 import { tableGridChecks } from "./lib/table-grid.mjs";
 import { fabCloseChecks } from "./lib/fab-close.mjs";
+import { adaptiveNavigationChecks } from "./lib/adaptive-navigation.mjs";
 
 const root = new URL("../crates/surface-material-html/assets/", import.meta.url);
 const [
@@ -752,6 +753,9 @@ await scriptActionChecks({ check, js, css, send, evaluate });
 
 // Issue 509, item 12: the close button of the FAB menu.
 await fabCloseChecks({ check, family, loadPlain, loadScripted, upgrade, send, evaluate, press, clickOn });
+
+// Issue 444: adaptive rail and bottom bar recipe in app_scaffold.
+await adaptiveNavigationChecks({ check, js, css });
 
 console.log(results.join("\n"));
 await close();

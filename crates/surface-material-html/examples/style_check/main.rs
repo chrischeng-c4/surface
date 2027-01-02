@@ -5,6 +5,7 @@
 //! `node scripts/material-style-probe.mjs <dir>` runs them in headless Chrome.
 //! See `docs/verification.md`, "HTML computed style check".
 
+mod adaptive_nav;
 mod case;
 mod date_picker;
 mod dialog;
@@ -60,6 +61,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         state_rules::family(),
         date_picker::family(),
         values_581::family(),
+        adaptive_nav::family(),
         // Uses the pages above.
         shared::family(),
     ];

@@ -1,0 +1,28 @@
+/* Host recipe: navigation rail on wide screens, bottom bar on compact screens.
+ * Add `.data("data-adaptive-nav", "true")` to `AppScaffoldOptions`.
+ * Change 600px to match your breakpoint. */
+
+.sm-scaffold[data-adaptive-nav="true"] > .sm-scaffold__body > .sm-scaffold__nav > .sm-nav-bar {
+  display: none;
+}
+
+@media (max-width: 600px) {
+  .sm-scaffold[data-adaptive-nav="true"] > .sm-scaffold__body {
+    flex-direction: column;
+  }
+
+  .sm-scaffold[data-adaptive-nav="true"] > .sm-scaffold__body > .sm-scaffold__nav {
+    order: 1;
+    position: sticky;
+    inset-block-end: 0;
+    z-index: 10;
+  }
+
+  .sm-scaffold[data-adaptive-nav="true"] > .sm-scaffold__body > .sm-scaffold__nav > .sm-nav-rail {
+    display: none;
+  }
+
+  .sm-scaffold[data-adaptive-nav="true"] > .sm-scaffold__body > .sm-scaffold__nav > .sm-nav-bar {
+    display: flex;
+  }
+}
