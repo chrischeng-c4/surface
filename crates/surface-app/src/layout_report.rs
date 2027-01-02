@@ -63,27 +63,11 @@ impl<'a> LayoutReport<'a> {
         let computed = self.computed.nodes.get(node_id.index())?;
         let style = node.style();
         let scrollable = style.clip || style.scroll_x != 0. || style.scroll_y != 0.;
-        let declared_v = node.vertical_scroll_range_value();
         let content_size = scrollable
-            .then(|| {
-                let raw = surface::scroll_extent(self.dom, self.computed, node_id)?;
-                Some(match declared_v {
-                    Some((_, content_height)) => {
-                        (raw.0, content_height.max(computed.bounds.height))
-                    }
-                    None => raw,
-                })
-            })
+            .then(|| surface::scroll_extent(self.dom, self.computed, node_id))
             .flatten();
         let scroll_offset = if scrollable {
-            let y = match declared_v {
-                Some((offset, content_height)) => {
-                    let max_y = (content_height - computed.bounds.height).max(0.);
-                    offset.clamp(0., max_y)
-                }
-                None => style.scroll_y,
-            };
-            (style.scroll_x, y)
+            (style.scroll_x, style.scroll_y)
         } else {
             (0., 0.)
         };

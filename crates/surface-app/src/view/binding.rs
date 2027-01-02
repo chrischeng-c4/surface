@@ -355,12 +355,9 @@ impl<M> View<M> {
         slider_pair::bind_limits(&dom, &mut bindings)?;
         for (key, (x, y)) in scroll {
             if let Some(id) = dom.by_id(key) {
-                let owns_vertical = dom.get(id)?.vertical_scroll_range_value().is_some();
                 let mut style = dom.get(id)?.style().clone();
                 style.scroll_x = *x;
-                if !owns_vertical {
-                    style.scroll_y = *y;
-                }
+                style.scroll_y = *y;
                 dom.set_style(id, style)?;
             }
         }

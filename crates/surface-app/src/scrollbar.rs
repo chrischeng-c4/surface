@@ -126,10 +126,7 @@ impl<A: Application> Runtime<A> {
 
     pub(crate) fn reconcile_scrollbars(&mut self) {
         if let Some(drag) = &self.scrollbars.drag {
-            let active = self.dom.by_id(&drag.id).is_some_and(|id| {
-                self.in_scope(id) && self.dom.get(id).is_ok_and(|node| !node.is_disabled())
-            });
-            if !active {
+            if self.dom.by_id(&drag.id).is_none() {
                 self.scrollbars.drag = None;
             }
         }
@@ -168,7 +165,7 @@ impl<A: Application> Runtime<A> {
             let Ok(node) = self.dom.get(id) else {
                 break;
             };
-            if self.in_scope(id) && !node.is_disabled() && node.style().clip {
+            if self.in_scope(id) && node.style().clip {
                 if let Some(stable_id) = node.stable_id() {
                     if let Some(layout) =
                         scrollbar_layout(&self.dom, computed, id, self.scrollbars.metrics)
@@ -235,12 +232,6 @@ impl<A: Application> Runtime<A> {
             Axis::Horizontal => x > hit.bar.thumb.x,
         };
         let next = page_offset(hit.bar, toward_end, self.scrollbars.metrics);
-        if hit.axis == Axis::Vertical && self.dispatch_vertical_scroll_to(hit.id, next)? {
-            self.note_scrollbar_activity(&hit.stable_id);
-            self.computed = None;
-            self.ime_area = None;
-            return Ok(true);
-        }
         let style = self.dom.get(hit.id)?.style();
         let next_pair = match hit.axis {
             Axis::Vertical => (style.scroll_x, next),
@@ -284,10 +275,6 @@ impl<A: Application> Runtime<A> {
             self.scrollbars.drag = None;
             return Ok(Some(false));
         };
-        if !self.in_scope(id) || self.dom.get(id).is_ok_and(|node| node.is_disabled()) {
-            self.scrollbars.drag = None;
-            return Ok(Some(false));
-        }
         let pointer = match drag.axis {
             Axis::Vertical => y,
             Axis::Horizontal => x,
@@ -300,23 +287,6 @@ impl<A: Application> Runtime<A> {
             drag.thumb_len,
             drag.max_offset,
         );
-        if drag.axis == Axis::Vertical && self.dom.get(id)?.vertical_scroll_range_value().is_some()
-        {
-            let Some(range) = self
-                .vertical_range_in_force(id, self.computed.as_ref())
-                .filter(|range| range.max_offset > 0.5)
-            else {
-                // The list shrank to fit (or has no layout); end the drag without dispatching.
-                self.scrollbars.drag = None;
-                return Ok(Some(false));
-            };
-            let target = next.clamp(0., range.max_offset);
-            self.dispatch_vertical_scroll_to(id, target)?;
-            self.note_scrollbar_activity(&drag.id);
-            self.computed = None;
-            self.ime_area = None;
-            return Ok(Some(true));
-        }
         let current = self.scroll.get(&drag.id).copied().unwrap_or_else(|| {
             let s = self.dom.get(id).expect("valid drag scroller").style();
             (s.scroll_x, s.scroll_y)
@@ -330,45 +300,6 @@ impl<A: Application> Runtime<A> {
         self.computed = None;
         self.ime_area = None;
         Ok(Some(true))
-    }
-
-    fn dispatch_vertical_scroll_to(
-        &mut self,
-        id: NodeId,
-        target_offset: f32,
-    ) -> Result<bool, AppError> {
-        let node = self.dom.get(id)?;
-        if node.vertical_scroll_range_value().is_none() {
-            return Ok(false);
-        }
-        let Some(range) = self.vertical_range_in_force(id, self.computed.as_ref()) else {
-            return Ok(true);
-        };
-        if !self.in_scope(id) || node.is_disabled() || range.max_offset <= 0.5 {
-            return Ok(true);
-        }
-        let target = target_offset.clamp(0., range.max_offset);
-        let delta = target - range.offset;
-        if !delta.is_finite() || delta == 0. || !range.max_offset.is_finite() {
-            return Ok(true);
-        }
-        let message = self
-            .bindings
-            .get(&id)
-            .and_then(|binding| binding.vertical_scroll.as_ref())
-            .and_then(|scroll| {
-                scroll(
-                    crate::VerticalScroll {
-                        delta,
-                        offset: range.offset,
-                        max_offset: range.max_offset,
-                    },
-                    self.focused(),
-                )
-            })
-            .map(|response| response.message);
-        self.message(message)?;
-        Ok(true)
     }
 
     pub(crate) fn end_scrollbar_drag(&mut self) -> bool {

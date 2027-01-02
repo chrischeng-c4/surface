@@ -324,7 +324,6 @@ impl<M: 'static, F: Fn(VirtualListEvent) -> M + 'static> VirtualList<M, F> {
             Node::new(Role::List, &self.label)
                 .id(self.id)
                 .tab_index(0)
-                .vertical_scroll_range(state.scroll_offset, self.options.total_height())
                 .styled(list_style),
         )
         .on_vertical_scroll(move |scroll| {
