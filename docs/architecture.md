@@ -307,7 +307,9 @@ whose character map has none of those characters is skipped without shaping:
 `TextSystem` in `surface-wgpu` separates measured sizes, shaped lines, and
 laid-out buffers so a text is shaped once per style and laid out again only for
 a new width or alignment (issue 685). Painting, caret geometry, selection, and
-hit testing reuse the same shaped lines that layout produced.
+hit testing reuse the same shaped lines that layout produced. `TextSystem` can
+be moved to and shared with another thread, and what a cache keeps must allow
+that.
 
 - **Sizes.** Plain text and styled spans each have a small size cache keyed by
   text (or spans) and style, with no width or alignment. Each entry stores the

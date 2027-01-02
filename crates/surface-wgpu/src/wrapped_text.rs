@@ -18,7 +18,6 @@ use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::mem::size_of;
-use std::rc::Rc;
 use std::sync::Arc;
 use surface::{TextAlignment, TextStyle, TextWrap, WrappedMeasure};
 use unicode_linebreak::linebreaks;
@@ -87,7 +86,7 @@ impl WrappedStyleKey {
 /// Cached paragraph advances and shaped lines for one wrapped text + style so
 /// re-measuring at another width does not reshape its paragraphs.
 struct ParagraphAdvance {
-    advance: Rc<[f32]>,
+    advance: Arc<[f32]>,
     rtl: bool,
     shape: Arc<ShapeLine>,
 }
@@ -289,7 +288,7 @@ struct Line<'a> {
     rtl: bool,
     cut: bool,
     /// The advances of the whole paragraph. None without a width.
-    advance: Rc<[f32]>,
+    advance: Arc<[f32]>,
     /// Reusable pre-shaped paragraph line when this line keeps the exact paragraph text.
     whole_paragraph_shape: Option<(&'a str, Arc<ShapeLine>)>,
 }
@@ -523,7 +522,7 @@ impl TextSystem {
                     entry
                         .paragraphs
                         .iter()
-                        .map(|p| (Rc::clone(&p.advance), p.rtl, Arc::clone(&p.shape)))
+                        .map(|p| (Arc::clone(&p.advance), p.rtl, Arc::clone(&p.shape)))
                         .collect::<Vec<_>>()
                 })
         } else {
@@ -536,7 +535,7 @@ impl TextSystem {
             let precomputed = cached_advances
                 .as_ref()
                 .and_then(|list| list.get(para_idx))
-                .map(|(adv, rtl, shape)| (Rc::clone(adv), *rtl, Arc::clone(shape)));
+                .map(|(adv, rtl, shape)| (Arc::clone(adv), *rtl, Arc::clone(shape)));
             let computed = self.lines_of(paragraph, style, width, limit, precomputed, &mut lines);
             if let Some(pa) = computed {
                 let vec = new_advances.get_or_insert_with(|| {
@@ -712,13 +711,13 @@ impl TextSystem {
         style: &TextStyle,
         width: Option<f32>,
         limit: usize,
-        precomputed: Option<(Rc<[f32]>, bool, Arc<ShapeLine>)>,
+        precomputed: Option<(Arc<[f32]>, bool, Arc<ShapeLine>)>,
         lines: &mut Vec<Line<'a>>,
     ) -> Option<ParagraphAdvance> {
         let Some(width) = width else {
             let first = paragraph.chars().find(|c| c.is_alphabetic());
             lines.push(Line {
-                advance: Rc::from([]),
+                advance: Arc::from([]),
                 rest: paragraph,
                 len: paragraph.len(),
                 rtl: first.is_some_and(right_to_left),
@@ -731,7 +730,7 @@ impl TextSystem {
             Some((advance, rtl, shape)) => (advance, rtl, shape, false),
             None => {
                 let (adv, rtl, shape) = self.advances(paragraph, style);
-                (Rc::from(adv), rtl, shape, true)
+                (Arc::from(adv), rtl, shape, true)
             }
         };
         // The shaper adds the spacing to the last cluster before more text. At
