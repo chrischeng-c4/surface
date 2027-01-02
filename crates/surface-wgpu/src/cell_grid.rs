@@ -3134,22 +3134,431 @@ mod tests {
     /// `advance_text(600)` with `morx`/`feat` disabled too, so every platform
     /// has a pure `cmap` + uniform `hmtx` monospace font without shaping tables.
     #[cfg(feature = "bundled-fonts")]
-    fn clean_mono_text() -> (TextSystem, FontFamily) {
+    fn clean_mono_bytes() -> Vec<u8> {
         let mut bytes = mono_font();
         let count = u16::from_be_bytes([bytes[4], bytes[5]]) as usize;
         for i in 0..count {
             let at = 12 + 16 * i;
-            if [b"GPOS", b"GSUB", b"kern", b"kerx", b"morx", b"mort"]
-                .iter()
-                .any(|tag| &bytes[at..at + 4] == *tag)
+            if [
+                b"GPOS", b"GSUB", b"kern", b"kerx", b"morx", b"mort", b"feat",
+            ]
+            .iter()
+            .any(|tag| &bytes[at..at + 4] == *tag)
             {
                 bytes[at..at + 4].copy_from_slice(b"zzzz");
             }
         }
+        bytes
+    }
+
+    #[cfg(feature = "bundled-fonts")]
+    fn clean_mono_text() -> (TextSystem, FontFamily) {
         let mut text = TextSystem::default();
-        text.add_font(bytes);
+        text.add_font(clean_mono_bytes());
         text.add_font(include_bytes!("../assets/NotoSansCJKtc-Regular.otf").to_vec());
         (text, FontFamily::Named("Tuffm".into()))
+    }
+
+    /// Replace or append SFNT tables in a TTF byte slice.
+    #[cfg(feature = "bundled-fonts")]
+    fn font_with_tables(base: &[u8], overrides: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
+        let count = u16::from_be_bytes([base[4], base[5]]) as usize;
+        let mut tables: Vec<([u8; 4], Vec<u8>)> = Vec::new();
+        for i in 0..count {
+            let at = 12 + 16 * i;
+            let tag: [u8; 4] = base[at..at + 4].try_into().unwrap();
+            if overrides.iter().any(|(ot, _)| *ot == &tag) {
+                continue;
+            }
+            let off = u32::from_be_bytes(base[at + 8..at + 12].try_into().unwrap()) as usize;
+            let len = u32::from_be_bytes(base[at + 12..at + 16].try_into().unwrap()) as usize;
+            tables.push((tag, base[off..off + len].to_vec()));
+        }
+        for (tag, data) in overrides {
+            tables.push((**tag, data.clone()));
+        }
+        tables.sort_by_key(|(tag, _)| *tag);
+        let n = tables.len() as u16;
+        let mut entry_selector = 0u16;
+        let mut max_pow2 = 1u16;
+        while max_pow2 * 2 <= n {
+            max_pow2 *= 2;
+            entry_selector += 1;
+        }
+        let search_range = max_pow2 * 16;
+        let range_shift = n * 16 - search_range;
+        let mut out = Vec::new();
+        out.extend_from_slice(&base[0..4]);
+        out.extend_from_slice(&n.to_be_bytes());
+        out.extend_from_slice(&search_range.to_be_bytes());
+        out.extend_from_slice(&entry_selector.to_be_bytes());
+        out.extend_from_slice(&range_shift.to_be_bytes());
+        let dir_start = out.len();
+        out.resize(dir_start + tables.len() * 16, 0);
+        for (i, (tag, data)) in tables.iter().enumerate() {
+            while !out.len().is_multiple_of(4) {
+                out.push(0);
+            }
+            let off = out.len() as u32;
+            out.extend_from_slice(data);
+            let mut sum = 0u32;
+            let mut idx = 0;
+            while idx < data.len() {
+                let mut chunk = [0u8; 4];
+                let end = (idx + 4).min(data.len());
+                chunk[..end - idx].copy_from_slice(&data[idx..end]);
+                sum = sum.wrapping_add(u32::from_be_bytes(chunk));
+                idx += 4;
+            }
+            let rec = dir_start + i * 16;
+            out[rec..rec + 4].copy_from_slice(tag);
+            out[rec + 4..rec + 8].copy_from_slice(&sum.to_be_bytes());
+            out[rec + 8..rec + 12].copy_from_slice(&off.to_be_bytes());
+            out[rec + 12..rec + 16].copy_from_slice(&(data.len() as u32).to_be_bytes());
+        }
+        out
+    }
+
+    /// Reference glyph ID of an ASCII character in `clean_mono_bytes()`.
+    #[cfg(feature = "bundled-fonts")]
+    fn clean_mono_gid(ch: char) -> u16 {
+        let (mut text, family) = clean_mono_text();
+        let style = TextStyle {
+            family,
+            ..TextStyle::new(20.0)
+        };
+        let buf = text.cell_run(&style, false, &[(&ch.to_string(), None, false, false)]);
+        buf.layout_runs().next().unwrap().glyphs[0].glyph_id
+    }
+
+    /// Build a `cmap` with Unicode BMP Format 4 (subtable 0) and Windows
+    /// Unicode Full Format 12 (subtable 1) that match on every printable ASCII
+    /// byte except `'A'`, which maps to `gid('B')` in Format 12.
+    #[cfg(feature = "bundled-fonts")]
+    fn cmap_with_mismatching_subtables() -> Vec<u8> {
+        let gids: Vec<u16> = (0x20u8..=0x7Eu8)
+            .map(|b| clean_mono_gid(char::from(b)))
+            .collect();
+        let gid_b = gids[(b'B' - 0x20) as usize];
+        // Format 4 subtable for 0x20..=0x7E using explicit glyphIdArray.
+        let mut fmt4 = Vec::new();
+        let seg_count: u16 = 2;
+        let len_fmt4 = 16 + seg_count as usize * 8 + gids.len() * 2;
+        fmt4.extend_from_slice(&4u16.to_be_bytes()); // format
+        fmt4.extend_from_slice(&(len_fmt4 as u16).to_be_bytes());
+        fmt4.extend_from_slice(&0u16.to_be_bytes()); // language
+        fmt4.extend_from_slice(&(seg_count * 2).to_be_bytes());
+        fmt4.extend_from_slice(&4u16.to_be_bytes()); // searchRange
+        fmt4.extend_from_slice(&1u16.to_be_bytes()); // entrySelector
+        fmt4.extend_from_slice(&0u16.to_be_bytes()); // rangeShift
+        fmt4.extend_from_slice(&0x007Eu16.to_be_bytes()); // endCode[0]
+        fmt4.extend_from_slice(&0xFFFFu16.to_be_bytes()); // endCode[1]
+        fmt4.extend_from_slice(&0u16.to_be_bytes()); // reservedPad
+        fmt4.extend_from_slice(&0x0020u16.to_be_bytes()); // startCode[0]
+        fmt4.extend_from_slice(&0xFFFFu16.to_be_bytes()); // startCode[1]
+        fmt4.extend_from_slice(&0i16.to_be_bytes()); // idDelta[0]
+        fmt4.extend_from_slice(&1i16.to_be_bytes()); // idDelta[1]
+        fmt4.extend_from_slice(&4u16.to_be_bytes()); // idRangeOffset[0] -> jumps past [1]
+        fmt4.extend_from_slice(&0u16.to_be_bytes()); // idRangeOffset[1]
+        for &g in &gids {
+            fmt4.extend_from_slice(&g.to_be_bytes());
+        }
+        // Format 12 subtable: one group per printable ASCII byte, except 'A' -> gid('B').
+        let mut fmt12 = Vec::new();
+        let num_groups = gids.len() as u32;
+        let len_fmt12 = 16 + num_groups * 12;
+        fmt12.extend_from_slice(&12u16.to_be_bytes()); // format
+        fmt12.extend_from_slice(&0u16.to_be_bytes()); // reserved
+        fmt12.extend_from_slice(&len_fmt12.to_be_bytes());
+        fmt12.extend_from_slice(&0u32.to_be_bytes()); // language
+        fmt12.extend_from_slice(&num_groups.to_be_bytes());
+        for (i, &g) in gids.iter().enumerate() {
+            let cp = 0x20u32 + i as u32;
+            let mapped = if cp == u32::from(b'A') { gid_b } else { g };
+            fmt12.extend_from_slice(&cp.to_be_bytes());
+            fmt12.extend_from_slice(&cp.to_be_bytes());
+            fmt12.extend_from_slice(&u32::from(mapped).to_be_bytes());
+        }
+        // Combine header + 2 encoding records.
+        let fmt4_off = 4 + 2 * 8;
+        let fmt12_off = fmt4_off + fmt4.len();
+        let mut cmap = Vec::new();
+        cmap.extend_from_slice(&0u16.to_be_bytes()); // version
+        cmap.extend_from_slice(&2u16.to_be_bytes()); // numTables
+                                                     // Subtable 0: Unicode BMP (found first by ttf-parser::Face::glyph_index).
+        cmap.extend_from_slice(&0u16.to_be_bytes());
+        cmap.extend_from_slice(&3u16.to_be_bytes());
+        cmap.extend_from_slice(&(fmt4_off as u32).to_be_bytes());
+        // Subtable 1: Windows Unicode Full (preferred by rustybuzz).
+        cmap.extend_from_slice(&3u16.to_be_bytes());
+        cmap.extend_from_slice(&10u16.to_be_bytes());
+        cmap.extend_from_slice(&(fmt12_off as u32).to_be_bytes());
+        cmap.extend_from_slice(&fmt4);
+        cmap.extend_from_slice(&fmt12);
+        cmap
+    }
+
+    /// Build a minimal GDEF v1.0 table that classifies `gid` as Mark (class 3).
+    #[cfg(feature = "bundled-fonts")]
+    fn gdef_marking_glyph(gid: u16) -> Vec<u8> {
+        let mut gdef = Vec::new();
+        gdef.extend_from_slice(&0x0001_0000u32.to_be_bytes()); // major=1, minor=0
+        gdef.extend_from_slice(&12u16.to_be_bytes()); // glyphClassDefOffset
+        gdef.extend_from_slice(&0u16.to_be_bytes()); // attachListOffset
+        gdef.extend_from_slice(&0u16.to_be_bytes()); // ligCaretListOffset
+        gdef.extend_from_slice(&0u16.to_be_bytes()); // markAttachClassDefOffset
+                                                     // ClassDefFormat1: 1 glyph = class 3 (Mark).
+        gdef.extend_from_slice(&1u16.to_be_bytes()); // classFormat
+        gdef.extend_from_slice(&gid.to_be_bytes()); // startGlyphID
+        gdef.extend_from_slice(&1u16.to_be_bytes()); // glyphCount
+        gdef.extend_from_slice(&3u16.to_be_bytes()); // classValueArray[0] = Mark
+        gdef
+    }
+
+    /// Build `(feat, morx)` where a Ligature subtable is OFF by default
+    /// (`default_flags = 0x1`, `subFeatureFlags = 0x2`) and is turned ON by the
+    /// `enable_flags` of the `liga` OFF selector (`type = 1, setting = 3`),
+    /// replacing `"ab"` with `'X'`.
+    #[cfg(feature = "bundled-fonts")]
+    fn feat_and_morx_enabled_by_liga_off() -> (Vec<u8>, Vec<u8>) {
+        let gid_a = clean_mono_gid('a');
+        let gid_b = clean_mono_gid('b');
+        let gid_x = clean_mono_gid('X');
+        assert_ne!(gid_a, gid_b);
+        // `feat` v1.0 with feature type=1 (LIGATURES) and 2 settings.
+        let mut feat = Vec::new();
+        feat.extend_from_slice(&0x0001_0000u32.to_be_bytes()); // version
+        feat.extend_from_slice(&1u16.to_be_bytes()); // featureNameCount
+        feat.extend_from_slice(&0u16.to_be_bytes()); // reserved1
+        feat.extend_from_slice(&0u32.to_be_bytes()); // reserved2
+                                                     // FeatureName 0
+        feat.extend_from_slice(&1u16.to_be_bytes()); // feature = LIGATURES
+        feat.extend_from_slice(&2u16.to_be_bytes()); // nSettings
+        feat.extend_from_slice(&24u32.to_be_bytes()); // settingTableOffset
+        feat.extend_from_slice(&0u16.to_be_bytes()); // featureFlags
+        feat.extend_from_slice(&0u16.to_be_bytes()); // nameIndex
+                                                     // SettingName 0 & 1
+        feat.extend_from_slice(&2u16.to_be_bytes()); // COMMON_LIGATURES_ON
+        feat.extend_from_slice(&0u16.to_be_bytes());
+        feat.extend_from_slice(&3u16.to_be_bytes()); // COMMON_LIGATURES_OFF
+        feat.extend_from_slice(&0u16.to_be_bytes());
+
+        // `morx` v2 Ligature subtable:
+        // Sorted glyph->class pairs (format 6 lookup).
+        let mut pairs = [(gid_a, 4u16), (gid_b, 5u16)];
+        pairs.sort_by_key(|(g, _)| *g);
+        let mut class_table = Vec::new();
+        class_table.extend_from_slice(&6u16.to_be_bytes()); // format 6
+        class_table.extend_from_slice(&4u16.to_be_bytes()); // unitSize
+        class_table.extend_from_slice(&3u16.to_be_bytes()); // nUnits (2 + sentinel)
+        class_table.extend_from_slice(&8u16.to_be_bytes()); // searchRange
+        class_table.extend_from_slice(&1u16.to_be_bytes()); // entrySelector
+        class_table.extend_from_slice(&4u16.to_be_bytes()); // rangeShift
+        for (g, cls) in pairs {
+            class_table.extend_from_slice(&g.to_be_bytes());
+            class_table.extend_from_slice(&cls.to_be_bytes());
+        }
+        class_table.extend_from_slice(&0xFFFFu16.to_be_bytes());
+        class_table.extend_from_slice(&1u16.to_be_bytes());
+
+        // State array: 3 states × 6 classes × u16.
+        let n_classes: u32 = 6;
+        let mut state_array = Vec::new();
+        for st in 0..3u16 {
+            for cls in 0..n_classes as u16 {
+                let entry: u16 = match (st, cls) {
+                    (2, 5) => 2, // seen 'a', got 'b' -> perform ligature
+                    (_, 4) => 1, // got 'a' -> set component, go to state 2
+                    _ => 0,
+                };
+                state_array.extend_from_slice(&entry.to_be_bytes());
+            }
+        }
+        // Entry table: (newState: u16, flags: u16, ligActionIdx: u16).
+        let mut entry_table = Vec::new();
+        for (new_state, flags, extra) in [
+            (0u16, 0x0000u16, 0u16), // 0: no-op
+            (2u16, 0x8000u16, 0u16), // 1: SET_COMPONENT
+            (0u16, 0xA000u16, 0u16), // 2: SET_COMPONENT | PERFORM_ACTION
+        ] {
+            entry_table.extend_from_slice(&new_state.to_be_bytes());
+            entry_table.extend_from_slice(&flags.to_be_bytes());
+            entry_table.extend_from_slice(&extra.to_be_bytes());
+        }
+        // Pad to 4 bytes before ligAction.
+        while !(28 + class_table.len() + state_array.len() + entry_table.len()).is_multiple_of(4) {
+            entry_table.push(0);
+        }
+        let mut lig_actions = Vec::new();
+        let off_b = (-(i32::from(gid_b)) as u32) & 0x3FFF_FFFF;
+        let off_a = (-(i32::from(gid_a)) as u32) & 0x3FFF_FFFF;
+        lig_actions.extend_from_slice(&off_b.to_be_bytes());
+        lig_actions.extend_from_slice(&(0xC000_0000u32 | off_a).to_be_bytes());
+        let components = 0u16.to_be_bytes();
+        let ligatures = gid_x.to_be_bytes();
+
+        // STXHeader + Ligature offsets = 7 * 4 = 28 bytes (relative to subtable body start).
+        let ct_off = 28u32;
+        let sa_off = ct_off + class_table.len() as u32;
+        let et_off = sa_off + state_array.len() as u32;
+        let la_off = et_off + entry_table.len() as u32;
+        let comp_off = la_off + lig_actions.len() as u32;
+        let lig_off = comp_off + components.len() as u32;
+        let mut sub_body = Vec::new();
+        for v in [n_classes, ct_off, sa_off, et_off, la_off, comp_off, lig_off] {
+            sub_body.extend_from_slice(&v.to_be_bytes());
+        }
+        sub_body.extend_from_slice(&class_table);
+        sub_body.extend_from_slice(&state_array);
+        sub_body.extend_from_slice(&entry_table);
+        sub_body.extend_from_slice(&lig_actions);
+        sub_body.extend_from_slice(&components);
+        sub_body.extend_from_slice(&ligatures);
+        while !sub_body.len().is_multiple_of(4) {
+            sub_body.push(0);
+        }
+        let sub_len = (12 + sub_body.len()) as u32;
+        let mut subtable = Vec::new();
+        subtable.extend_from_slice(&sub_len.to_be_bytes());
+        subtable.extend_from_slice(&0x0000_0002u32.to_be_bytes()); // Ligature, horizontal
+        subtable.extend_from_slice(&0x0000_0002u32.to_be_bytes()); // subFeatureFlags (OFF by default)
+        subtable.extend_from_slice(&sub_body);
+
+        let chain_len = (16 + 12 + subtable.len()) as u32;
+        let mut morx = Vec::new();
+        morx.extend_from_slice(&2u16.to_be_bytes()); // version
+        morx.extend_from_slice(&0u16.to_be_bytes()); // unused
+        morx.extend_from_slice(&1u32.to_be_bytes()); // nChains
+                                                     // Chain header
+        morx.extend_from_slice(&0x0000_0001u32.to_be_bytes()); // defaultFlags
+        morx.extend_from_slice(&chain_len.to_be_bytes());
+        morx.extend_from_slice(&1u32.to_be_bytes()); // nFeatureEntries
+        morx.extend_from_slice(&1u32.to_be_bytes()); // nSubtables
+                                                     // Feature entry: type=1, setting=3 (liga OFF) enables 0x2.
+        morx.extend_from_slice(&1u16.to_be_bytes()); // LIGATURES
+        morx.extend_from_slice(&3u16.to_be_bytes()); // COMMON_LIGATURES_OFF
+        morx.extend_from_slice(&0x0000_0002u32.to_be_bytes()); // enableFlags
+        morx.extend_from_slice(&0xFFFF_FFFFu32.to_be_bytes()); // disableFlags
+        morx.extend_from_slice(&subtable);
+        (feat, morx)
+    }
+
+    /// Reference implementation of `shape`/`split` that always uses `shaped_run`
+    /// (`cell_run`), never `ascii_run`.
+    #[cfg(feature = "bundled-fonts")]
+    #[allow(clippy::too_many_arguments)]
+    fn shaped_shape(
+        text: &mut TextSystem,
+        pieces: &mut Pieces,
+        style: &TextStyle,
+        cell_width: f32,
+        ligatures: bool,
+        inks: &[Ink],
+        column: u32,
+        out: &mut Vec<Segment>,
+    ) {
+        let Some(first) = inks.iter().position(Ink::has_glyph) else {
+            return;
+        };
+        let last = inks.iter().rposition(Ink::has_glyph).unwrap_or(first);
+        let inks = &inks[first..=last];
+        let column = column + first as u32;
+        if let Some(at) = probe_at(inks) {
+            let end = (at + 2).min(inks.len());
+            let (probe_buf, _) =
+                shaped_run(text, style, cell_width, ligatures, &inks[at..end], false);
+            if misses_two_cells(&probe_buf, cell_width) {
+                shaped_split(
+                    text, pieces, style, cell_width, ligatures, inks, column, out,
+                );
+                return;
+            }
+        }
+        let (buffer, aligned) = shaped_run(text, style, cell_width, ligatures, inks, true);
+        if aligned || inks.len() == 1 {
+            out.push(Segment::own(column, buffer));
+            return;
+        }
+        shaped_split(
+            text, pieces, style, cell_width, ligatures, inks, column, out,
+        );
+    }
+
+    #[cfg(feature = "bundled-fonts")]
+    #[allow(clippy::too_many_arguments)]
+    fn shaped_split(
+        text: &mut TextSystem,
+        pieces: &mut Pieces,
+        style: &TextStyle,
+        cell_width: f32,
+        ligatures: bool,
+        inks: &[Ink],
+        column: u32,
+        out: &mut Vec<Segment>,
+    ) {
+        let ascii = |ink: &Ink| ink.character.is_ascii() && ink.extra.is_none();
+        if inks.iter().all(ascii) {
+            for (offset, ink) in inks.iter().enumerate().filter(|(_, ink)| ink.has_glyph()) {
+                let (buffer, _) = shaped_run(
+                    text,
+                    style,
+                    cell_width,
+                    ligatures,
+                    std::slice::from_ref(ink),
+                    true,
+                );
+                out.push(Segment::own(column + offset as u32, buffer));
+            }
+            return;
+        }
+        let mut start = 0;
+        while start < inks.len() {
+            if ascii(&inks[start]) {
+                let end = inks[start..]
+                    .iter()
+                    .position(|ink| !ascii(ink))
+                    .map_or(inks.len(), |offset| start + offset);
+                shaped_shape(
+                    text,
+                    pieces,
+                    style,
+                    cell_width,
+                    ligatures,
+                    &inks[start..end],
+                    column + start as u32,
+                    out,
+                );
+                start = end;
+            } else {
+                let mut end = (start + if inks[start].wide { 2 } else { 1 }).min(inks.len());
+                let mut last_idx = start;
+                if matches!(inks[start].character, '\u{1F1E6}'..='\u{1F1FF}')
+                    && end < inks.len()
+                    && matches!(inks[end].character, '\u{1F1E6}'..='\u{1F1FF}')
+                {
+                    last_idx = end;
+                    end = (end + if inks[end].wide { 2 } else { 1 }).min(inks.len());
+                }
+                while end < inks.len() {
+                    let ends_with_zwj = inks[last_idx]
+                        .extra
+                        .as_deref()
+                        .is_some_and(|extra| extra.ends_with('\u{200D}'));
+                    let next_is_skin_tone =
+                        matches!(inks[end].character, '\u{1F3FB}'..='\u{1F3FF}');
+                    if (ends_with_zwj || next_is_skin_tone) && inks[end].has_glyph() {
+                        last_idx = end;
+                        end = (end + if inks[end].wide { 2 } else { 1 }).min(inks.len());
+                    } else {
+                        break;
+                    }
+                }
+                let (buffer, _) =
+                    shaped_run(text, style, cell_width, ligatures, &inks[start..end], true);
+                out.push(Segment::own(column + start as u32, buffer));
+                start = end;
+            }
+        }
     }
 
     /// Reference implementation of `run` that always goes through `cell_run`.
@@ -3383,5 +3792,213 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn two_cmap_subtables_mismatch_matches_shaper() {
+        let font = font_with_tables(
+            &clean_mono_bytes(),
+            &[(b"cmap", cmap_with_mismatching_subtables())],
+        );
+        let mut text = TextSystem::default();
+        text.add_font(font);
+        let family = FontFamily::Named("Tuffm".into());
+        let grid = one_row(wide_row(" 0 A B"), family);
+        let (style, cell) = metrics(&mut text, &grid);
+        let inks = inks(&grid, 0);
+        let (got, got_aligned) = run(&mut text, &style, cell.width, false, &inks, true);
+        let (exp, exp_aligned) = shaped_run(&mut text, &style, cell.width, false, &inks, true);
+        let a_gid = exp.layout_runs().next().unwrap().glyphs[3].glyph_id;
+        let b_gid = exp.layout_runs().next().unwrap().glyphs[5].glyph_id;
+        assert_eq!(a_gid, b_gid, "Format 12 subtable should map 'A' to 'B'");
+        assert_eq!(got_aligned, exp_aligned);
+        assert_eq!(
+            picture(&[Segment::own(0, got)]),
+            picture(&[Segment::own(0, exp)])
+        );
+    }
+
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn gdef_mark_ascii_matches_shaper() {
+        let gid_a = clean_mono_gid('a');
+        let font = font_with_tables(&clean_mono_bytes(), &[(b"GDEF", gdef_marking_glyph(gid_a))]);
+        let mut text = TextSystem::default();
+        text.add_font(font);
+        let family = FontFamily::Named("Tuffm".into());
+        let grid = one_row(wide_row("x a z"), family);
+        let (style, cell) = metrics(&mut text, &grid);
+        let inks = inks(&grid, 0);
+        let (got, got_aligned) = run(&mut text, &style, cell.width, false, &inks, true);
+        let (exp, exp_aligned) = shaped_run(&mut text, &style, cell.width, false, &inks, true);
+        assert_eq!(
+            exp.layout_runs().next().unwrap().glyphs[2].w,
+            0.0,
+            "GDEF Mark should zero 'a' advance"
+        );
+        assert_eq!(got_aligned, exp_aligned);
+        assert_eq!(
+            picture(&[Segment::own(0, got)]),
+            picture(&[Segment::own(0, exp)])
+        );
+    }
+
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn morx_enabled_by_liga_off_matches_shaper_on_same_text_system() {
+        let (feat, morx) = feat_and_morx_enabled_by_liga_off();
+        let font = font_with_tables(&clean_mono_bytes(), &[(b"feat", feat), (b"morx", morx)]);
+        let mut text = TextSystem::default();
+        text.add_font(font);
+        let family = FontFamily::Named("Tuffm".into());
+        let gid_x = clean_mono_gid('X');
+        for ligatures in [true, false] {
+            let grid = one_row(wide_row("ab c"), family.clone()).ligatures(ligatures);
+            let (style, cell) = metrics(&mut text, &grid);
+            let inks = inks(&grid, 0);
+            let (got, got_aligned) = run(&mut text, &style, cell.width, ligatures, &inks, true);
+            let (exp, exp_aligned) =
+                shaped_run(&mut text, &style, cell.width, ligatures, &inks, true);
+            let first_gid = exp.layout_runs().next().unwrap().glyphs[0].glyph_id;
+            if ligatures {
+                assert_ne!(first_gid, gid_x, "default flags leave subtable OFF");
+            } else {
+                assert_eq!(
+                    first_gid, gid_x,
+                    "liga OFF enable_flags turns subtable ON and replaces 'ab' with 'X'"
+                );
+            }
+            assert_eq!(got_aligned, exp_aligned, "ligatures={ligatures}");
+            assert_eq!(
+                picture(&[Segment::own(0, got)]),
+                picture(&[Segment::own(0, exp)]),
+                "ligatures={ligatures}"
+            );
+        }
+    }
+
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn direct_ascii_matches_shaper_after_full_shape_and_split() {
+        let (mut clean_text, clean_family) = clean_mono_text();
+        let (mut mono_text, mono_family) = terminal_text();
+        let mut prop_text = TextSystem::default();
+        let prop_family = FontFamily::Default;
+
+        #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+        let mut cases: Vec<(String, &mut TextSystem, FontFamily)> = vec![
+            ("clean-mono".into(), &mut clean_text, clean_family),
+            ("tuffy-mono".into(), &mut mono_text, mono_family),
+            ("proportional".into(), &mut prop_text, prop_family),
+        ];
+        #[cfg(target_os = "macos")]
+        let mut menlo_text = TextSystem::default();
+        #[cfg(target_os = "macos")]
+        if let Ok(bytes) = std::fs::read("/System/Library/Fonts/Menlo.ttc") {
+            menlo_text.add_font(bytes);
+            menlo_text.add_font(include_bytes!("../assets/NotoSansCJKtc-Regular.otf").to_vec());
+            cases.push((
+                "menlo".into(),
+                &mut menlo_text,
+                FontFamily::Named("Menlo".into()),
+            ));
+        }
+
+        let lines: Vec<(&str, Vec<Cell>)> = vec![
+            ("all-ascii-styled", styled_ascii_row()),
+            (
+                "ascii-ligatures",
+                wide_row("fi fl ffi === -> != <= >= foo bar"),
+            ),
+            ("chinese-mixed", wide_row("cargo 中文 build 漢字 let")),
+            ("hebrew-mixed", wide_row("שלום ab שלום אבג")),
+            ("combining", {
+                let mut row = wide_row("e a x");
+                row[0] = row[0].clone().with_extra("\u{301}");
+                row[2] = row[2].clone().with_extra("\u{300}");
+                row
+            }),
+            ("emoji-mixed", wide_row("abc 👍 👨‍💻 🇹🇼 xyz")),
+            ("bold-italic", {
+                let mut row = wide_row("plain bold italic both");
+                for cell in &mut row[6..10] {
+                    cell.flags |= CellFlags::BOLD;
+                }
+                for cell in &mut row[11..17] {
+                    cell.flags |= CellFlags::ITALIC;
+                }
+                for cell in &mut row[18..22] {
+                    cell.flags |= CellFlags::BOLD | CellFlags::ITALIC;
+                }
+                row
+            }),
+        ];
+
+        for (face_name, text, family) in cases {
+            for ligatures in [false, true] {
+                for (line_name, cells) in &lines {
+                    let grid = one_row(cells.clone(), family.clone()).ligatures(ligatures);
+                    let (style, cell) = metrics(text, &grid);
+                    let inks = inks(&grid, 0);
+                    let mut got = Vec::new();
+                    let before_got = text.cell_runs;
+                    shape(
+                        text,
+                        &mut Pieces::default(),
+                        &style,
+                        cell.width,
+                        ligatures,
+                        &inks,
+                        0,
+                        &mut got,
+                    );
+                    let got_runs = text.cell_runs - before_got;
+                    let mut exp = Vec::new();
+                    let before_exp = text.cell_runs;
+                    shaped_shape(
+                        text,
+                        &mut Pieces::default(),
+                        &style,
+                        cell.width,
+                        ligatures,
+                        &inks,
+                        0,
+                        &mut exp,
+                    );
+                    let exp_runs = text.cell_runs - before_exp;
+                    if face_name == "clean-mono" && *line_name == "chinese-mixed" {
+                        assert!(
+                            got_runs < exp_runs,
+                            "expected ASCII stretches in mixed Chinese row to skip cell_run: got {got_runs}, exp {exp_runs}"
+                        );
+                    }
+                    assert_eq!(
+                        picture(&got),
+                        picture(&exp),
+                        "{face_name} {line_name} lig={ligatures}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[cfg(feature = "bundled-fonts")]
+    #[test]
+    fn fractional_font_size_matches_glyph_positions() {
+        let (mut text, family) = clean_mono_text();
+        let grid = CellGrid::new(8, 1, wide_row("abcd efg"))
+            .unwrap()
+            .font_family(family)
+            .font_size(13.3);
+        let (style, cell) = metrics(&mut text, &grid);
+        let inks = inks(&grid, 0);
+        let (got, got_aligned) = run(&mut text, &style, cell.width, false, &inks, true);
+        let (exp, exp_aligned) = shaped_run(&mut text, &style, cell.width, false, &inks, true);
+        assert_eq!(got_aligned, exp_aligned);
+        assert_eq!(
+            picture(&[Segment::own(0, got)]),
+            picture(&[Segment::own(0, exp)])
+        );
     }
 }
