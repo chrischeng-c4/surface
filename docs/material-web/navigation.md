@@ -151,6 +151,91 @@ The drawer has no enter or exit motion, before or after this change.
   2. Optional `<div class="sm-scaffold__top-bar">`
   3. `<div class="sm-scaffold__body">` containing optional `<div class="sm-scaffold__nav">` and `<main id="{main_id}" class="sm-scaffold__main" tabindex="-1">`.
 
+## Rail on wide screens, bar on compact screens
+
+`app_scaffold` does not switch between a navigation rail and a bottom bar by
+itself. Passing both into `AppScaffoldOptions::navigation` keeps both visible
+side by side because `.sm-scaffold__body` and `.sm-scaffold__nav` are flex rows
+at every width. Existing single-slot consumers keep this behavior.
+
+To show a `nav_rail` on wide screens and a `nav_bar` on compact screens
+([issue 444](https://github.com/chrischeng-c4/surface/issues/444)):
+
+1. Pass both `nav_rail` and `nav_bar` into `AppScaffoldOptions::navigation`.
+2. Put a modal `nav_drawer` outside the `navigation` slot (for example as a
+   sibling after `app_scaffold`), and put its `[data-sm-drawer-toggle]` button
+   in `top_app_bar`'s `leading` slot so it stays visible at all widths.
+3. Load the host CSS recipe below from an external stylesheet (no inline
+   `style` attributes and no switching script). Because the library rules live
+   in `@layer surface-material`, plain host rules override them without
+   `!important`.
+
+```css
+/* Host recipe: navigation rail on wide screens, bottom bar on compact screens.
+ * Change 600px to match your breakpoint. */
+
+.sm-scaffold__nav > .sm-nav-bar {
+  display: none;
+}
+
+@media (max-width: 600px) {
+  .sm-scaffold__body {
+    flex-direction: column;
+  }
+
+  .sm-scaffold__nav {
+    order: 1;
+    position: sticky;
+    inset-block-end: 0;
+    z-index: 10;
+  }
+
+  .sm-scaffold__nav > .sm-nav-rail {
+    display: none;
+  }
+
+  .sm-scaffold__nav > .sm-nav-bar {
+    display: flex;
+  }
+}
+```
+
+What the host supplies:
+
+- **Breakpoint:** the example uses `600px` to match `app_scaffold`. Replace
+  `600px` with your own breakpoint.
+- **Destinations:** the same labels, link targets, icons, badges and disabled
+  state in both controls.
+- **Two sets of IDs:** unique IDs for `nav_rail` links and unique IDs for
+  `nav_bar` links (and a third set if a modal `nav_drawer` lists the same
+  destinations).
+- **Current destination in both:** set `NavDestination::active(true)` on the
+  current destination in both controls so `aria-current="page"` survives the
+  switch.
+- **The host CSS:** the external stylesheet above, plus standard page resets
+  such as `body { margin: 0; }` so `<main>` and the bar reach the viewport
+  edges.
+
+On a compact screen, `order: 1` places the bar after `<main>` and
+`position: sticky; inset-block-end: 0` keeps it visible while scrolling without
+hiding the last row when scrolled to the bottom. In right-to-left documents,
+the rail stays on the right edge. The hidden control uses `display: none`, so
+it leaves the Tab order and Chrome's accessibility tree.
+
+**Focus across a resize (measured in headless Chrome, issue 444):** when a link
+in the rail has focus at 1280 px and the viewport resizes to 390 px, Chrome
+drops focus to `<body>` rather than leaving it on the hidden link. The same
+happens when resizing from 390 px to 1280 px with focus on a link in the bar.
+An open modal drawer stays modal across the resize, closes with `Escape`, and
+returns focus to its toggle button.
+
+A Rust test in `crates/surface-material-html/tests/adaptive_nav_444.rs` checks
+that the CSS block above matches
+`crates/surface-material-html/examples/style_check/adaptive-navigation.css`.
+`scripts/lib/adaptive-navigation.mjs` (run by `scripts/elements-js-probe.mjs`)
+checks layout, scrolling, accessibility tree, keyboard focus, modal drawer
+resizing, RTL, no-JS navigation and `style-src-attr 'none'`.
+
 ## Behavior
 
 | Mode | Behavior |
