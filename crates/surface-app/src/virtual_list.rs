@@ -82,10 +82,11 @@ pub struct VirtualWindow {
     pub total_height: f32,
 }
 
-/// Events emitted by [`VirtualList`] from wheel scroll and keyboard roving.
+/// Events emitted by [`VirtualList`] from wheel, scrollbar, and keyboard roving.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum VirtualListEvent {
-    /// Vertical scroll offset updated by wheel or trackpad input.
+    /// Vertical scroll offset updated by wheel, trackpad, scrollbar drag, or
+    /// track click input.
     Scrolled(f32),
     /// Keyboard navigation moved roving focus (possibly past the built range).
     FocusMoved { index: usize, scroll_offset: f32 },
@@ -320,12 +321,20 @@ impl<M: 'static, F: Fn(VirtualListEvent) -> M + 'static> VirtualList<M, F> {
             list_style = list_style.foreground(color);
         }
 
+        let bar_on_event = Rc::clone(&on_key_event);
+        let bar_options = self.options;
         View::new(
             Node::new(Role::List, &self.label)
                 .id(self.id)
                 .tab_index(0)
+                .virtual_scrollbar(state.scroll_offset, self.options.total_height())
                 .styled(list_style),
         )
+        .on_virtual_scrollbar(move |wanted| {
+            bar_on_event(VirtualListEvent::Scrolled(
+                wanted.clamp(0., bar_options.max_scroll()),
+            ))
+        })
         .on_vertical_scroll(move |scroll| {
             let next = (current_offset + scroll.delta).clamp(0., scroll_options.max_scroll());
             let consumed = next - current_offset;

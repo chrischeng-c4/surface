@@ -126,7 +126,22 @@ impl<A: Application> Runtime<A> {
 
     pub(crate) fn reconcile_scrollbars(&mut self) {
         if let Some(drag) = &self.scrollbars.drag {
-            if self.dom.by_id(&drag.id).is_none() {
+            let keep = self.dom.by_id(&drag.id).is_some_and(|id| {
+                let is_virtual = self
+                    .bindings
+                    .get(&id)
+                    .is_some_and(|b| b.virtual_scrollbar.is_some());
+                if !is_virtual {
+                    return true;
+                }
+                self.in_scope(id)
+                    && self.dom.get(id).is_ok_and(|node| !node.is_disabled())
+                    && self
+                        .bindings
+                        .get(&id)
+                        .is_some_and(|b| b.accepts_interaction())
+            });
+            if !keep {
                 self.scrollbars.drag = None;
             }
         }
@@ -203,6 +218,16 @@ impl<A: Application> Runtime<A> {
         let Some(hit) = self.scrollbar_hit(x, y) else {
             return Ok(false);
         };
+        if hit.axis == Axis::Vertical
+            && self
+                .bindings
+                .get(&hit.id)
+                .is_some_and(|b| b.virtual_scrollbar.is_some())
+            && self.dom.get(hit.id).is_ok_and(|node| node.is_disabled())
+        {
+            // A disabled virtual list takes the press and sends nothing.
+            return Ok(true);
+        }
         if hit.on_thumb {
             let (start_pointer, track_len, thumb_len) = match hit.axis {
                 Axis::Vertical => (y, hit.bar.track.height, hit.bar.thumb.height),
@@ -232,6 +257,12 @@ impl<A: Application> Runtime<A> {
             Axis::Horizontal => x > hit.bar.thumb.x,
         };
         let next = page_offset(hit.bar, toward_end, self.scrollbars.metrics);
+        if hit.axis == Axis::Vertical && self.dispatch_virtual_scrollbar(hit.id, next)? {
+            self.note_scrollbar_activity(&hit.stable_id);
+            self.computed = None;
+            self.ime_area = None;
+            return Ok(true);
+        }
         let style = self.dom.get(hit.id)?.style();
         let next_pair = match hit.axis {
             Axis::Vertical => (style.scroll_x, next),
@@ -287,6 +318,12 @@ impl<A: Application> Runtime<A> {
             drag.thumb_len,
             drag.max_offset,
         );
+        if drag.axis == Axis::Vertical && self.dispatch_virtual_scrollbar(id, next)? {
+            self.note_scrollbar_activity(&drag.id);
+            self.computed = None;
+            self.ime_area = None;
+            return Ok(Some(true));
+        }
         let current = self.scroll.get(&drag.id).copied().unwrap_or_else(|| {
             let s = self.dom.get(id).expect("valid drag scroller").style();
             (s.scroll_x, s.scroll_y)
@@ -300,6 +337,55 @@ impl<A: Application> Runtime<A> {
         self.computed = None;
         self.ime_area = None;
         Ok(Some(true))
+    }
+
+    fn dispatch_virtual_scrollbar(&mut self, id: NodeId, wanted: f32) -> Result<bool, AppError> {
+        let Some(handler) = self
+            .bindings
+            .get(&id)
+            .and_then(|binding| binding.virtual_scrollbar.as_ref())
+            .cloned()
+        else {
+            return Ok(false);
+        };
+        let node = self.dom.get(id)?;
+        let Some((declared_offset, content_height)) = node.virtual_scrollbar_range() else {
+            return Ok(true);
+        };
+        let style = node.style();
+        let current_x = style.scroll_x;
+        let current_shift = style.scroll_y;
+        let shown_now = declared_offset + current_shift;
+        let viewport_height = self
+            .computed
+            .as_ref()
+            .and_then(|layout| layout.nodes.get(id.index()))
+            .map(|n| n.bounds.height)
+            .or_else(|| {
+                let key = node.stable_id()?;
+                self.scroll_state.metrics.get(key).map(|m| m.viewport.1)
+            });
+        let current_max = viewport_height.map(|vh| (content_height - vh).max(0.));
+        if current_max.is_some_and(|max| max <= 0.5) {
+            return Ok(true);
+        }
+        let target = match current_max {
+            Some(max) => wanted.clamp(0., max),
+            None => wanted.max(0.),
+        };
+        if !target.is_finite() || target == shown_now {
+            return Ok(true);
+        }
+        let at_end = current_max.is_some_and(|max| target >= max - 0.5);
+        if self.bindings.get(&id).is_some_and(|b| b.stick) {
+            if let Some(key) = self.stable(id) {
+                self.queue_bar_stick(&key, at_end);
+            }
+        }
+        self.save_scroll_offsets(id, (current_x, 0.))?;
+        let message = handler(target);
+        self.message(Some(message))?;
+        Ok(true)
     }
 
     pub(crate) fn end_scrollbar_drag(&mut self) -> bool {

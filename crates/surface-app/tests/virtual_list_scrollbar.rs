@@ -186,9 +186,14 @@ impl Application for RealListApp {
         if self.disabled {
             container = container.disabled(true);
         }
+        if self.stick {
+            container = container.tab_index(0);
+        }
         let mut owner = View::new(container).children([list]);
         if self.stick {
-            owner = owner.keyboard_scroll_session(self.keyboard_session.clone());
+            owner = owner
+                .keyboard_scroll_target("media-list")
+                .keyboard_scroll_session(self.keyboard_session.clone());
         }
         if self.without_interaction {
             owner = owner.without_interaction(None);
@@ -967,7 +972,9 @@ fn virtual_list_other_scroll_ways_match_main() {
     let ty = bar.thumb.y + bar.thumb.height * 0.5;
     rt.dispatch_touch(Event::PointerDown { x: tx, y: ty })
         .unwrap();
-    rt.dispatch_touch(Event::PointerUp { x: tx, y: ty })
+    rt.dispatch_touch(Event::PointerMove { x: tx, y: ty - 30. })
+        .unwrap();
+    rt.dispatch_touch(Event::PointerUp { x: tx, y: ty - 30. })
         .unwrap();
     rt.dispatch(Event::PointerMove { x: tx, y: 380. }).unwrap();
     let _ = rt.render(600., 700., &mut Metrics).unwrap();
@@ -1061,7 +1068,7 @@ impl Application for DisabledPlainApp {
             Node::new(Role::Text, "content").styled(
                 Style::row()
                     .width(Length::Px(100.))
-                    .height(Length::Px(400.)),
+                    .height(Length::Px(300.)),
             ),
         );
         let area = View::new(

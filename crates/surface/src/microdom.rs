@@ -285,7 +285,7 @@ pub struct Node {
     persistent_scrollbar: bool,
     #[serde(skip)]
     // Boxed to keep `Node` within its size budget.
-    vertical_scroll_range: Option<Box<(f32, f32)>>,
+    virtual_scrollbar: Option<Box<(f32, f32)>>,
     #[serde(skip)]
     absolute_overlay_fit: Option<Box<AbsoluteOverlayFit>>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -452,7 +452,7 @@ impl Node {
             measured_group: None,
             fixed_placement: None,
             persistent_scrollbar: false,
-            vertical_scroll_range: None,
+            virtual_scrollbar: None,
             absolute_overlay_fit: None,
             shrink_to_fit_width: false,
             shrink_to_fit_height: false,
@@ -1340,20 +1340,24 @@ impl Node {
     pub fn has_persistent_scrollbar(&self) -> bool {
         self.persistent_scrollbar
     }
-    /// Declare this node's own vertical scroll `(offset, content_height)` range
-    /// for scrollbar geometry and runtime routing (for virtualized containers
-    /// that do not mount all descendants). Runtime-only; not serialized.
-    pub fn vertical_scroll_range(mut self, offset: f32, content_height: f32) -> Self {
+    /// Declare a virtualized list's `(offset, content_height)` for its
+    /// scrollbar geometry only. Runtime-only and not serialized.
+    ///
+    /// Hidden because `VirtualList` in `surface-app` is its only caller; it
+    /// stays `pub` only across the crate boundary.
+    #[doc(hidden)]
+    pub fn virtual_scrollbar(mut self, offset: f32, content_height: f32) -> Self {
         if offset.is_finite() && content_height.is_finite() {
-            self.vertical_scroll_range = Some(Box::new((offset.max(0.), content_height.max(0.))));
+            self.virtual_scrollbar = Some(Box::new((offset.max(0.), content_height.max(0.))));
         } else {
-            self.vertical_scroll_range = None;
+            self.virtual_scrollbar = None;
         }
         self
     }
-    /// Return the declared vertical scroll `(offset, content_height)` range, if set.
-    pub fn vertical_scroll_range_value(&self) -> Option<(f32, f32)> {
-        self.vertical_scroll_range.as_deref().copied()
+    /// Return the declared virtual scrollbar `(offset, content_height)`, if set.
+    #[doc(hidden)]
+    pub fn virtual_scrollbar_range(&self) -> Option<(f32, f32)> {
+        self.virtual_scrollbar.as_deref().copied()
     }
     /// Move an absolute decoration clear of the top and a physical edge.
     ///
