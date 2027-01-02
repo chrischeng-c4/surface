@@ -1382,6 +1382,38 @@ of the page, also a snackbar, and the page takes no input, whatever the
 `z-index` of a layer. Put a message that the user must see or act on inside the
 modal, or show it after the modal closes.
 
+## Text input stalls on macOS
+
+On macOS, a window with text input can stand still for about 0.3 to 0.5 s while
+the user types, most often after a change between input sources such as Chinese
+and English ([issue 661](https://github.com/chrischeng-c4/surface/issues/661),
+[rusterm#405](https://github.com/chrischeng-c4/rusterm/issues/405)).
+
+The cause is in macOS, not in Surface or the application. macOS shows a small
+sign beside the text cursor for the input source and Caps Lock. Before it hands
+a key to the application, it closes this sign and waits for its window server
+(`TUINSCursorUIController hideCursorAccessory`, `NSWindow close`,
+`SLSWindowIsOrderedIn`). Two samples in Rusterm showed waits of 0.33 s and
+0.42 s, with late turns of 302 ms and 408 ms, at a load of 8.
+
+An application can turn this sign off for itself by registering
+`TSMLanguageIndicatorEnabled` as `false` with `NSUserDefaults registerDefaults:`
+before it starts its window. Apple does not document this key. When it is set,
+the sign does not show in that application.
+
+Surface does not set this key itself: the sign belongs to macOS, and some people
+want it.
+
+Measurements in daily use of Rusterm on one Mac:
+
+- With the sign on: 34 late turns in 70 minutes (0.1 to 0.5 s, median 0.41 s).
+- With the sign off: 3 late turns in the first 5 s after the start, and none in
+  the 100 minutes after that.
+
+These numbers are from one Mac only. The three late turns at the start are not
+explained here
+([rusterm#435](https://github.com/chrischeng-c4/rusterm/issues/435)).
+
 ## API stability
 
 Surface is pre-1.0. No semver stability guarantee applies until step
