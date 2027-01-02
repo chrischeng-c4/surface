@@ -370,13 +370,13 @@ impl<M: Clone + 'static> TimeInput<'_, '_, M> {
         let text_ink = self.theme.colors.on_surface;
         let short = self.short_modal();
         let digits = if short {
-            typography::TITLE_LARGE
+            self.theme.type_style(typography::TypeRole::TitleLarge)
         } else if (modal && width >= 100.) || width >= 155. {
-            typography::DISPLAY_MEDIUM
+            self.theme.type_style(typography::TypeRole::DisplayMedium)
         } else if width >= 122. {
-            typography::HEADLINE_MEDIUM
+            self.theme.type_style(typography::TypeRole::HeadlineMedium)
         } else {
-            typography::TITLE_LARGE
+            self.theme.type_style(typography::TypeRole::TitleLarge)
         };
         let height = if short {
             FIELD_HEIGHT
@@ -400,9 +400,11 @@ impl<M: Clone + 'static> TimeInput<'_, '_, M> {
             height,
         );
         let separator_type = if short || self.options.viewport.width < 360. {
-            typography::TITLE_LARGE_EMPHASIZED
+            self.theme
+                .emphasized_type_style(typography::TypeRole::TitleLarge)
         } else {
-            typography::DISPLAY_LARGE_EMPHASIZED
+            self.theme
+                .emphasized_type_style(typography::TypeRole::DisplayLarge)
         };
         let separator = View::new(
             Node::new(Role::Group, "").styled(
@@ -625,9 +627,14 @@ impl<M: Clone + 'static> TimeInput<'_, '_, M> {
             input = input.restore_focus_on_removal(self.id(target));
         }
         let helper = if error.is_some() && self.colors.is_some() {
-            date_error_text(&help_id, &help, ink, self.options.direction)
+            date_error_text(self.theme, &help_id, &help, ink, self.options.direction)
         } else {
-            text(help_id, &help, typography::BODY_SMALL, ink)
+            text(
+                help_id,
+                &help,
+                self.theme.type_style(typography::TypeRole::BodySmall),
+                ink,
+            )
         };
         (input, helper)
     }
@@ -750,9 +757,10 @@ impl<M: Clone + 'static> TimeInput<'_, '_, M> {
                 "",
                 label,
                 if active {
-                    typography::TITLE_MEDIUM_EMPHASIZED
+                    self.theme
+                        .emphasized_type_style(typography::TypeRole::TitleMedium)
                 } else {
-                    typography::TITLE_MEDIUM
+                    self.theme.type_style(typography::TypeRole::TitleMedium)
                 },
                 ink,
             )
@@ -824,13 +832,19 @@ impl<M: Clone + 'static> TimeInput<'_, '_, M> {
                     style.height = Length::Px(height);
                     bounded_caption(
                         label,
-                        typography::LABEL_LARGE,
+                        self.theme.type_style(typography::TypeRole::LabelLarge),
                         ink,
                         Length::Percent(1.),
                         height - 8.,
                     )
                 }
-                None => text("", label, typography::LABEL_LARGE, ink).without_interaction(None),
+                None => text(
+                    "",
+                    label,
+                    self.theme.type_style(typography::TypeRole::LabelLarge),
+                    ink,
+                )
+                .without_interaction(None),
             };
             button(
                 Node::new(Role::Button, label)

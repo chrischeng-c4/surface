@@ -121,7 +121,8 @@ impl Theme {
             on_toggle,
             menu,
         } = content;
-        let tokens = Tokens::new(options.size, self.density);
+        let mut tokens = Tokens::new(options.size, self.density);
+        tokens.font = self.with_font_for_role(tokens.font);
         let target_height = self.hit_target_size(tokens.height, self.density);
         let primary_id = format!("{}-leading", options.id);
         let trailer_id = format!("{}-trailing", options.id);
@@ -984,7 +985,7 @@ fn menu_item<M>(
             .text(item.label)
             .styled(
                 Style::column()
-                    .with_text_style(typography::BODY_LARGE)
+                    .with_text_style(theme.type_style(typography::TypeRole::BodyLarge))
                     .foreground(ink),
             )
             .shrink_to_fit_width(),

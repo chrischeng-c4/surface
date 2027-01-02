@@ -599,7 +599,8 @@ impl Theme {
                     (colors.canvas.background, colors.canvas.foreground),
                     (colors.button.background, colors.button.foreground),
                     self.is_dark,
-                );
+                )
+                .with_type_families_from(self);
                 theme.build_chip(options, content, presentation, Some(colors), None)
             }
             _ => self.build_chip(options, content, presentation, None, None),
@@ -664,11 +665,13 @@ impl Theme {
             return None;
         }
         let scale = options.text_scale;
-        let font = typography::LABEL_LARGE.scaled(if scale > 0. && (20. * scale).is_finite() {
-            scale
-        } else {
-            1.
-        });
+        let font = self.type_style(typography::TypeRole::LabelLarge).scaled(
+            if scale > 0. && (20. * scale).is_finite() {
+                scale
+            } else {
+                1.
+            },
+        );
         let face_height = self.density.scale_height(
             surface_material_tokens::components::chip::HEIGHT,
             surface_material_tokens::components::chip::MIN_VISUAL_HEIGHT,

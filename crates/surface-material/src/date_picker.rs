@@ -195,7 +195,8 @@ pub(crate) fn date_system_theme(base: &Theme, c: SystemContrastColors) -> Theme 
         (c.canvas.background, c.canvas.foreground),
         (c.button.background, c.button.foreground),
         base.is_dark,
-    );
+    )
+    .with_type_families_from(base);
     theme.colors.primary = c.highlight.background;
     theme.colors.on_primary = c.highlight.foreground;
     theme.colors.secondary = c.canvas.foreground;
@@ -361,7 +362,7 @@ impl<M: Clone + 'static> Picker<'_, '_, M> {
                 Style::column()
                     .width(Length::Px(0.))
                     .grow(1.)
-                    .with_text_style(typography::HEADLINE_LARGE)
+                    .with_text_style(self.theme.type_style(typography::TypeRole::HeadlineLarge))
                     .foreground(colors.on_surface),
             );
         let mut row = vec![View::new(heading)];
@@ -386,7 +387,7 @@ impl<M: Clone + 'static> Picker<'_, '_, M> {
             text(
                 self.id("title"),
                 label.title,
-                typography::LABEL_LARGE,
+                self.theme.type_style(typography::TypeRole::LabelLarge),
                 colors.on_surface_variant,
             ),
             headline,
@@ -496,7 +497,13 @@ impl<M: Clone + 'static> Picker<'_, '_, M> {
         control.min_width = TARGET;
         control.min_height = TARGET;
         control.max_width = Length::Px((self.width - 16.).max(0.));
-        let label_view = text("", label, typography::LABEL_LARGE, ink).without_interaction(None);
+        let label_view = text(
+            "",
+            label,
+            self.theme.type_style(typography::TypeRole::LabelLarge),
+            ink,
+        )
+        .without_interaction(None);
         button(
             Node::new(Role::Button, label)
                 .id(id)
@@ -615,7 +622,7 @@ pub(crate) fn date_editor<M: Clone + 'static>(
                 theme.colors.outline
             },
         )
-        .with_text_style(typography::BODY_LARGE)
+        .with_text_style(theme.type_style(typography::TypeRole::BodyLarge))
         .foreground(theme.colors.on_surface);
     if let Some(c) = colors {
         let field = c.field.unwrap_or(c.canvas);
@@ -639,12 +646,22 @@ pub(crate) fn date_editor<M: Clone + 'static>(
     .cursor(CursorStyle::Text)
     .accessibility_scroll_into_view();
     let helper = if error.is_some() && colors.is_some() {
-        date_error_text(&hint_id, &hint, ink, locale.direction)
+        date_error_text(theme, &hint_id, &hint, ink, locale.direction)
     } else {
-        text(hint_id, &hint, typography::BODY_SMALL, ink)
+        text(
+            hint_id,
+            &hint,
+            theme.type_style(typography::TypeRole::BodySmall),
+            ink,
+        )
     };
     DateEditor {
-        label: text("", label, typography::LABEL_LARGE, theme.colors.on_surface),
+        label: text(
+            "",
+            label,
+            theme.type_style(typography::TypeRole::LabelLarge),
+            theme.colors.on_surface,
+        ),
         input,
         helper,
     }
@@ -652,6 +669,7 @@ pub(crate) fn date_editor<M: Clone + 'static>(
 
 /// Passive error mark followed by the existing described text.
 pub(crate) fn date_error_text<M>(
+    theme: &Theme,
     id: &str,
     label: &str,
     ink: Color,
@@ -697,7 +715,15 @@ pub(crate) fn date_error_text<M>(
     }
     View::new(row).children([
         icon,
-        View::new(text_node(id, label, typography::BODY_SMALL, ink).shrink_to_fit_width()),
+        View::new(
+            text_node(
+                id,
+                label,
+                theme.type_style(typography::TypeRole::BodySmall),
+                ink,
+            )
+            .shrink_to_fit_width(),
+        ),
     ])
 }
 

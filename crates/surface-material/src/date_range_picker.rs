@@ -484,7 +484,7 @@ impl<M: Clone + 'static> RangePicker<'_, '_, M> {
                 .styled(
                     Style::column()
                         .width(Length::Percent(1.))
-                        .with_text_style(typography::TITLE_LARGE)
+                        .with_text_style(self.theme.type_style(typography::TypeRole::TitleLarge))
                         .foreground(self.theme.colors.on_surface),
                 ),
         );
@@ -502,6 +502,7 @@ impl<M: Clone + 'static> RangePicker<'_, '_, M> {
                 let message = (labels.pair_error)(error);
                 if let Some(c) = self.colors {
                     date_error_text(
+                        self.theme,
                         &id,
                         &message,
                         c.canvas.foreground,
@@ -511,7 +512,7 @@ impl<M: Clone + 'static> RangePicker<'_, '_, M> {
                     text(
                         id,
                         &message,
-                        typography::BODY_SMALL,
+                        self.theme.type_style(typography::TypeRole::BodySmall),
                         self.theme.colors.error,
                     )
                 }
@@ -553,7 +554,13 @@ impl<M: Clone + 'static> RangePicker<'_, '_, M> {
                 .styled(style),
             event.map(|event| self.emit(event)),
         )
-        .children([text("", label, typography::LABEL_LARGE, ink).without_interaction(None)])
+        .children([text(
+            "",
+            label,
+            self.theme.type_style(typography::TypeRole::LabelLarge),
+            ink,
+        )
+        .without_interaction(None)])
     }
 
     fn month_controls(&self) -> View<M> {
@@ -643,7 +650,7 @@ impl<M: Clone + 'static> RangePicker<'_, '_, M> {
             let caption = text(
                 "",
                 &heading,
-                typography::TITLE_SMALL,
+                self.theme.type_style(typography::TypeRole::TitleSmall),
                 self.theme.colors.on_surface_variant,
             )
             .without_interaction(None);

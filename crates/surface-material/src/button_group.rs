@@ -326,7 +326,7 @@ impl Theme {
                 .styled(Style::column().width(Length::Px(layout.viewport_width))),
         )
         .children(
-            [viewport, measure_labels(options, &items)]
+            [viewport, measure_labels(self, options, &items)]
                 .into_iter()
                 .chain(menu),
         )
@@ -476,7 +476,8 @@ fn group_button<M>(
     message: Option<M>,
     system: Option<SystemContrastColors>,
 ) -> View<M> {
-    let tokens = options.size.tokens();
+    let mut tokens = options.size.tokens();
+    tokens.font = theme.with_font_for_role(tokens.font);
     let size = slot.face();
     let appearance = if options.kind == ButtonGroupKind::Connected {
         options.appearance
@@ -719,7 +720,11 @@ fn more_icon() -> VectorIcon {
     .expect("valid overflow icon")
 }
 
-fn measure_labels<M>(options: ButtonGroupOptions<'_>, items: &[ButtonGroupItem<'_, M>]) -> View<M> {
+fn measure_labels<M>(
+    theme: &Theme,
+    options: ButtonGroupOptions<'_>,
+    items: &[ButtonGroupItem<'_, M>],
+) -> View<M> {
     // Fixed out of the viewport so these text measurements have no paint,
     // scroll extent, focus or accessible nodes.
     let style = Style::column()
@@ -744,7 +749,11 @@ fn measure_labels<M>(options: ButtonGroupOptions<'_>, items: &[ButtonGroupItem<'
                     Node::new(Role::Text, item.label)
                         .id(format!("{}-measure", item.id))
                         .text(item.label)
-                        .styled(Style::column().with_text_style(options.size.tokens().font)),
+                        .styled(
+                            Style::column().with_text_style(
+                                theme.with_font_for_role(options.size.tokens().font),
+                            ),
+                        ),
                 )
             }),
     )
@@ -850,11 +859,9 @@ fn overflow_menu<M: Clone>(
                 let label = Node::new(Role::Text, "")
                     .id(format!("{}-label", item.id))
                     .text(item.label)
-                    .styled(
-                        Style::column()
-                            .foreground(ink)
-                            .with_text_style(typography::LABEL_LARGE),
-                    );
+                    .styled(Style::column().foreground(ink).with_text_style(
+                        theme.type_style(crate::typography::TypeRole::LabelLarge),
+                    ));
                 View::new(row)
                     .children([View::new(label).without_interaction(None)])
                     .on_press(item.on_press.clone())

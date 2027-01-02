@@ -361,6 +361,12 @@ pub struct Theme {
     /// scales as fine-pointer desktop layouts. Set it with
     /// [`Self::with_coarse_pointer`].
     pub coarse_pointer: Option<bool>,
+    /// Optional Brand and Plain font families applied to every text built by
+    /// Material components. `None` (the default) keeps
+    /// [`surface::FontFamily::Default`]. Stored as a `'static` reference (for
+    /// example via `std::sync::LazyLock`) so `Theme` remains `Copy`. Set it
+    /// with [`Self::with_type_families`].
+    pub type_families: Option<&'static typography::TypeFamilies>,
 }
 impl Theme {
     pub fn light() -> Self {
@@ -421,6 +427,7 @@ impl Theme {
             target_mode: TargetMode::Auto,
             motion_scheme: motion::MotionScheme::Expressive,
             coarse_pointer: None,
+            type_families: None,
         }
     }
 
@@ -472,6 +479,97 @@ impl Theme {
         self
     }
 
+    /// Return a copy of this theme whose components request the Brand and
+    /// Plain font families in `families`.
+    pub fn with_type_families(mut self, families: &'static typography::TypeFamilies) -> Self {
+        self.type_families = Some(families);
+        self
+    }
+
+    /// Resolve a Material type role with this theme's Brand or Plain family.
+    pub(crate) fn type_style(&self, role: typography::TypeRole) -> surface::TextStyle {
+        match self.type_families {
+            Some(families) => families.base(role),
+            None => role.base(),
+        }
+    }
+
+    /// Resolve an emphasized Material type role with this theme's Brand or Plain family.
+    pub(crate) fn emphasized_type_style(&self, role: typography::TypeRole) -> surface::TextStyle {
+        match self.type_families {
+            Some(families) => families.emphasized(role),
+            None => role.emphasized(),
+        }
+    }
+
+    /// Return this theme's Plain font family, or [`surface::FontFamily::Default`].
+    pub(crate) fn plain_font_family(&self) -> surface::FontFamily {
+        match self.type_families {
+            Some(families) => families.plain.clone(),
+            None => surface::FontFamily::Default,
+        }
+    }
+
+    /// Return this theme's Brand font family, or [`surface::FontFamily::Default`].
+    #[allow(dead_code)]
+    pub(crate) fn brand_font_family(&self) -> surface::FontFamily {
+        match self.type_families {
+            Some(families) => families.brand.clone(),
+            None => surface::FontFamily::Default,
+        }
+    }
+
+    /// Apply this theme's Plain font family to a style when one is set.
+    pub(crate) fn with_plain_font(&self, mut style: surface::TextStyle) -> surface::TextStyle {
+        if let Some(families) = self.type_families {
+            style.family = families.plain.clone();
+        }
+        style
+    }
+
+    /// Apply this theme's Brand font family to a style when one is set.
+    pub(crate) fn with_brand_font(&self, mut style: surface::TextStyle) -> surface::TextStyle {
+        if let Some(families) = self.type_families {
+            style.family = families.brand.clone();
+        }
+        style
+    }
+
+    /// Apply this theme's Brand or Plain family matching a Material role style.
+    pub(crate) fn with_font_for_role(&self, mut style: surface::TextStyle) -> surface::TextStyle {
+        if let Some(families) = self.type_families {
+            let is_brand = [
+                typography::DISPLAY_LARGE,
+                typography::DISPLAY_MEDIUM,
+                typography::DISPLAY_SMALL,
+                typography::HEADLINE_LARGE,
+                typography::HEADLINE_MEDIUM,
+                typography::HEADLINE_SMALL,
+                typography::TITLE_LARGE,
+                typography::DISPLAY_LARGE_EMPHASIZED,
+                typography::DISPLAY_MEDIUM_EMPHASIZED,
+                typography::DISPLAY_SMALL_EMPHASIZED,
+                typography::HEADLINE_LARGE_EMPHASIZED,
+                typography::HEADLINE_MEDIUM_EMPHASIZED,
+                typography::HEADLINE_SMALL_EMPHASIZED,
+                typography::TITLE_LARGE_EMPHASIZED,
+            ]
+            .iter()
+            .any(|role| {
+                role.font_size == style.font_size
+                    && role.line_height == style.line_height
+                    && role.weight == style.weight
+                    && role.letter_spacing == style.letter_spacing
+            });
+            style.family = if is_brand {
+                families.brand.clone()
+            } else {
+                families.plain.clone()
+            };
+        }
+        style
+    }
+
     /// Resolve an optional per-component density override against this theme's density.
     pub const fn effective_density(&self, override_density: Option<Density>) -> Density {
         match override_density {
@@ -511,12 +609,20 @@ impl Theme {
             .spring(motion::MotionTrack::Spatial, speed)
     }
 
-    /// Preserve density, target mode, and motion scheme when deriving a forced-colors theme.
+    /// Preserve density, target mode, motion scheme, pointer kind, and type families when deriving a theme.
     pub(crate) fn with_settings_from(mut self, source: &Theme) -> Self {
         self.density = source.density;
         self.target_mode = source.target_mode;
         self.motion_scheme = source.motion_scheme;
         self.coarse_pointer = source.coarse_pointer;
+        self.type_families = source.type_families;
+        self
+    }
+
+    /// Preserve only the type families when deriving a forced-color theme
+    /// whose geometry stays on its existing defaults.
+    pub(crate) fn with_type_families_from(mut self, source: &Theme) -> Self {
+        self.type_families = source.type_families;
         self
     }
     /// The color of the scrollbar of a node that clips and can scroll. The
@@ -550,7 +656,7 @@ impl Theme {
                 .text(text)
                 .styled(
                     Style::default()
-                        .with_text_style(typography::HEADLINE_LARGE)
+                        .with_text_style(self.type_style(typography::TypeRole::HeadlineLarge))
                         .foreground(self.on_background),
                 ),
         )
@@ -575,7 +681,7 @@ impl Theme {
         View::new(
             Node::new(role, text.clone()).id(id).text(text).styled(
                 Style::default()
-                    .with_text_style(typography::BODY_LARGE)
+                    .with_text_style(self.type_style(typography::TypeRole::BodyLarge))
                     .foreground(self.on_background),
             ),
         )
@@ -638,7 +744,7 @@ impl Theme {
         View::new(
             Node::new(Role::TextInput, label).id(id).text(value).styled(
                 Style::default()
-                    .with_text_style(typography::BODY_LARGE)
+                    .with_text_style(self.type_style(typography::TypeRole::BodyLarge))
                     .padding(padding)
                     .height(Length::Px(height))
                     .corners(shape::EXTRA_SMALL_TOP)

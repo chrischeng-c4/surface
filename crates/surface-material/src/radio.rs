@@ -323,7 +323,7 @@ impl Theme {
         } else {
             1.
         };
-        let mut text = typography::BODY_LARGE;
+        let mut text = self.type_style(typography::TypeRole::BodyLarge);
         text.font_size *= scale;
         text.line_height = text.line_height.map(|height| height * scale);
         let color = if options.state.disabled {

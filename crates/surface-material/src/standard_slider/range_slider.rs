@@ -242,7 +242,7 @@ impl Theme {
             label_style.z_index = 1;
             parts.push(passive(label_id.clone(), label_style));
             let mut text_style = Style::default()
-                .with_text_style(value_indicator_text_style())
+                .with_text_style(self.with_plain_font(value_indicator_text_style()))
                 .foreground(palette.label_foreground);
             text_style.z_index = 1;
             parts.push(

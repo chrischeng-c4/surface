@@ -428,7 +428,7 @@ impl Theme {
                     .text_alignment(text_align)
                     .styled(
                         Style::column()
-                            .with_text_style(typography::BODY_SMALL)
+                            .with_text_style(self.type_style(typography::TypeRole::BodySmall))
                             .foreground(label_ink),
                     ),
             )
@@ -443,7 +443,7 @@ impl Theme {
                         .text_alignment(text_align)
                         .styled(
                             Style::column()
-                                .with_text_style(typography::BODY_LARGE)
+                                .with_text_style(self.type_style(typography::TypeRole::BodyLarge))
                                 .foreground(value_ink),
                         ),
                 )
@@ -550,7 +550,7 @@ impl Theme {
                         Style::column()
                             .width(Length::Px(width))
                             .padding(4.)
-                            .with_text_style(typography::BODY_SMALL)
+                            .with_text_style(self.type_style(typography::TypeRole::BodySmall))
                             .foreground(ink),
                     ),
             )
@@ -663,7 +663,7 @@ impl Theme {
                     .styled(
                         Style::column()
                             .grow(1.)
-                            .with_text_style(typography::BODY_LARGE)
+                            .with_text_style(self.type_style(typography::TypeRole::BodyLarge))
                             .foreground(ink),
                     ),
             )

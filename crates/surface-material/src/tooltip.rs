@@ -325,7 +325,7 @@ impl Theme {
                     format!("{}-title", options.id),
                     Role::Heading,
                     text,
-                    typography::TITLE_SMALL,
+                    self.type_style(typography::TypeRole::TitleSmall),
                 ),
                 space(4.),
             ]
@@ -335,9 +335,9 @@ impl Theme {
             Role::Text,
             options.text,
             if rich {
-                typography::BODY_MEDIUM
+                self.type_style(typography::TypeRole::BodyMedium)
             } else {
-                typography::BODY_SMALL
+                self.type_style(typography::TypeRole::BodySmall)
             },
         );
         let interactive = action.is_some();

@@ -193,7 +193,7 @@ impl<M: Clone + 'static> TimeInput<'_, '_, M> {
                 .styled(
                     Style::column()
                         .width(Length::Px(width))
-                        .with_text_style(typography::LABEL_MEDIUM)
+                        .with_text_style(self.theme.type_style(typography::TypeRole::LabelMedium))
                         .foreground(self.theme.colors.on_surface_variant),
                 ),
         )
@@ -268,8 +268,15 @@ impl<M: Clone + 'static> TimeInput<'_, '_, M> {
 
     fn baseline_fields(&self, width: f32, height: f32, stacked: bool) -> View<M> {
         let labels = self.options.labels;
-        let editor =
-            |field, label, hint| self.field(field, label, hint, typography::DISPLAY_MEDIUM, height);
+        let editor = |field, label, hint| {
+            self.field(
+                field,
+                label,
+                hint,
+                self.theme.type_style(typography::TypeRole::DisplayMedium),
+                height,
+            )
+        };
         let (hour, hour_help) = editor(TimeField::Hour, labels.hour, labels.hour_hint);
         let (minute, minute_help) = editor(TimeField::Minute, labels.minute, labels.minute_hint);
         let children = if stacked {
@@ -297,7 +304,9 @@ impl<M: Clone + 'static> TimeInput<'_, '_, M> {
                     .text_scaling(TextScaling::Fixed)
                     .styled(
                         Style::column()
-                            .with_text_style(typography::DISPLAY_LARGE)
+                            .with_text_style(
+                                self.theme.type_style(typography::TypeRole::DisplayLarge),
+                            )
                             .foreground(self.theme.colors.on_surface),
                     ),
             )])
@@ -489,7 +498,7 @@ impl<M: Clone + 'static> TimeInput<'_, '_, M> {
         )
         .children([bounded_caption(
             label,
-            typography::TITLE_MEDIUM,
+            self.theme.type_style(typography::TypeRole::TitleMedium),
             ink,
             Length::Px((paint_width - 8.).max(0.)),
             (paint_height - 8.).max(0.),

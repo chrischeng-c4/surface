@@ -513,7 +513,7 @@ impl Theme {
         } else {
             1.
         };
-        let mut typography = typography::BODY_LARGE;
+        let mut typography = self.type_style(typography::TypeRole::BodyLarge);
         typography.font_size *= scale;
         typography.line_height = typography.line_height.map(|height| height * scale);
         let label_color = if let Some(colors) = forced {

@@ -144,9 +144,9 @@ impl Theme {
             node
         };
         let label_style = if item.state.selected {
-            typography::LABEL_LARGE_EMPHASIZED
+            self.emphasized_type_style(typography::TypeRole::LabelLarge)
         } else {
-            typography::LABEL_LARGE
+            self.type_style(typography::TypeRole::LabelLarge)
         };
         let interaction_ink = |node: Node| {
             if colors.is_none() && !item.state.disabled && !item.state.selected {
@@ -349,7 +349,7 @@ impl Theme {
                 .shrink_to_fit_width()
                 .styled(
                     Style::default()
-                        .with_text_style(typography::TITLE_SMALL)
+                        .with_text_style(self.type_style(typography::TypeRole::TitleSmall))
                         .foreground(
                             colors.map_or(self.colors.on_surface_variant, |c| c.canvas.foreground),
                         ),

@@ -649,7 +649,7 @@ impl Theme {
                 .shrink_to_fit_width()
                 .styled(
                     Style::default()
-                        .with_text_style(typography::TITLE_SMALL)
+                        .with_text_style(self.type_style(typography::TypeRole::TitleSmall))
                         .foreground(
                             colors.map_or(self.colors.on_surface_variant, |c| c.canvas.foreground),
                         ),
@@ -677,6 +677,7 @@ impl Theme {
                         .styled(
                             Style::default()
                                 .font_size(24.)
+                                .font_family(self.plain_font_family())
                                 .foreground(c.canvas.foreground),
                         ),
                 )
@@ -865,7 +866,7 @@ impl Theme {
                 .without_interaction(None);
                 let label = label(
                     item.label,
-                    typography::LABEL_MEDIUM,
+                    self.type_style(typography::TypeRole::LabelMedium),
                     label_ink,
                     Length::Auto,
                 );
@@ -899,7 +900,7 @@ impl Theme {
                             icon,
                             label(
                                 item.label,
-                                typography::LABEL_LARGE,
+                                self.type_style(typography::TypeRole::LabelLarge),
                                 label_ink,
                                 Length::Px(label_width),
                             ),

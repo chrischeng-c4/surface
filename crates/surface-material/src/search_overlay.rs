@@ -217,7 +217,7 @@ impl Theme {
                 .text(shown_text.lines().next().unwrap_or(""))
                 .styled(
                     Style::column()
-                        .with_text_style(typography::BODY_LARGE)
+                        .with_text_style(self.type_style(typography::TypeRole::BodyLarge))
                         .foreground(label_ink),
                 ),
         );
@@ -227,7 +227,7 @@ impl Theme {
                 .measured_group(SearchEntryTextLayout::leading(options.direction))
                 .styled(
                     placed(Style::column(), label_bounds, Rect::default())
-                        .with_text_style(typography::BODY_LARGE)
+                        .with_text_style(self.type_style(typography::TypeRole::BodyLarge))
                         .clip(true),
                 ),
         )
@@ -623,7 +623,7 @@ fn search_input<M: Clone + 'static>(
                     SearchStyle::Contained => shape::FULL,
                     SearchStyle::Divided => shape::EXTRA_SMALL,
                 })
-                .with_text_style(typography::BODY_LARGE)
+                .with_text_style(theme.type_style(typography::TypeRole::BodyLarge))
                 .foreground(ink),
         );
     let input = if let Some(c) = forced {
@@ -741,6 +741,7 @@ fn search_button<M>(
                 .styled(
                     Style::default()
                         .font_size(24.)
+                        .font_family(theme.plain_font_family())
                         .foreground(c.button.foreground),
                 ),
         )]);

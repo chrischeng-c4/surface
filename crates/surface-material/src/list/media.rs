@@ -193,8 +193,10 @@ impl MediaRow<'_> {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn content<M>(
         self,
+        theme: &Theme,
         options: ListPresentation<'_>,
         item: &ListItem<'_, M>,
         mark: Option<View<M>>,
@@ -222,7 +224,7 @@ impl MediaRow<'_> {
             (EDGE_INSET, EDGE_INSET, slot_gap(options.style))
         };
         let available = self.width - start - end;
-        let copy = row_copy(item, ink, supporting_ink, passive, options.direction);
+        let copy = row_copy(theme, item, ink, supporting_ink, passive, options.direction);
 
         // Cap optional trailing text before allocating the leading slot. The
         // middle keeps more room than either side, even with a trailing mark.
@@ -265,6 +267,7 @@ impl MediaRow<'_> {
                 active_icon_ink,
             );
             let trailing = row_trailing(
+                theme,
                 item,
                 supporting_ink,
                 passive,
@@ -297,6 +300,7 @@ impl MediaRow<'_> {
                 )
                 .map(|view| line(Style::row()).children([view]));
             let trailing = row_trailing(
+                theme,
                 item,
                 supporting_ink,
                 passive,

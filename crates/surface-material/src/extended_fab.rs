@@ -97,7 +97,8 @@ impl Theme {
         motion: &ExtendedFabMotion,
         contrast: DisplayContrast,
     ) -> View<M> {
-        let tokens = Tokens::new(options.size);
+        let mut tokens = Tokens::new(options.size);
+        tokens.font = self.with_font_for_role(tokens.font);
         let has_icon = content.icon.is_some();
         let layout = FabLayout::new(options, &tokens, has_icon, motion.label_size());
         let frame = layout.present(&tokens, options, has_icon, motion);

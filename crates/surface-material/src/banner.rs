@@ -229,7 +229,7 @@ impl Theme {
                     .text_alignment(alignment)
                     .styled(
                         Style::column()
-                            .with_text_style(typography::TITLE_SMALL)
+                            .with_text_style(self.type_style(typography::TypeRole::TitleSmall))
                             .foreground(palette.title),
                     ),
             ));
@@ -241,7 +241,7 @@ impl Theme {
                 .text_alignment(alignment)
                 .styled(
                     Style::column()
-                        .with_text_style(typography::BODY_MEDIUM)
+                        .with_text_style(self.type_style(typography::TypeRole::BodyMedium))
                         .foreground(palette.body),
                 ),
         ));
@@ -309,7 +309,7 @@ impl Theme {
                     .text(action.label)
                     .styled(
                         Style::column()
-                            .with_text_style(typography::LABEL_LARGE)
+                            .with_text_style(self.type_style(typography::TypeRole::LabelLarge))
                             .foreground(ink),
                     ),
             )

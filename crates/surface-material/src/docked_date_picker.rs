@@ -493,7 +493,7 @@ impl<M: Clone + 'static> Docked<'_, '_, M> {
         let label = text(
             self.id("list-title"),
             label,
-            typography::LABEL_LARGE,
+            self.theme.type_style(typography::TypeRole::LabelLarge),
             self.theme.colors.on_surface_variant,
         );
         self.header([back, label])
@@ -508,7 +508,12 @@ impl<M: Clone + 'static> Docked<'_, '_, M> {
     ) -> View<M> {
         let name = format!("{label} {value}");
         let ink = self.theme.colors.on_surface_variant;
-        let caption = text("", value, typography::LABEL_LARGE, ink);
+        let caption = text(
+            "",
+            value,
+            self.theme.type_style(typography::TypeRole::LabelLarge),
+            ink,
+        );
         let arrow = self.glyph(Glyph::Down.vector(), 18., ink);
         let mut visual = Style::row()
             .padding(2.)
@@ -633,7 +638,7 @@ impl<M: Clone + 'static> Docked<'_, '_, M> {
         let caption = text(
             self.id("year-range"),
             &format!("{first:04}–{last:04}"),
-            typography::BODY_MEDIUM,
+            self.theme.type_style(typography::TypeRole::BodyMedium),
             self.theme.colors.on_surface_variant,
         );
         let range = View::new(
@@ -691,7 +696,13 @@ impl<M: Clone + 'static> Docked<'_, '_, M> {
             .corners(shape::FULL)
             .state_layer(color);
         style.min_height = TARGET;
-        let caption = text("", label, typography::BODY_LARGE, color).without_interaction(None);
+        let caption = text(
+            "",
+            label,
+            self.theme.type_style(typography::TypeRole::BodyLarge),
+            color,
+        )
+        .without_interaction(None);
         let marker = if selected {
             let check = VectorIcon::new([
                 [4., 12.],

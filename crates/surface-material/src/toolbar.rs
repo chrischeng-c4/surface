@@ -366,7 +366,12 @@ impl Theme {
             Node::new(Role::Text, "")
                 .text(options.icon)
                 .text_scaling(TextScaling::Fixed)
-                .styled(Style::default().font_size(24.).foreground(ink)),
+                .styled(
+                    Style::default()
+                        .font_size(24.)
+                        .font_family(self.plain_font_family())
+                        .foreground(ink),
+                ),
         );
         let visual = View::new(
             Node::new(Role::Group, "")

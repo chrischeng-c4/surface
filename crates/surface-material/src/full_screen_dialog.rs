@@ -325,7 +325,7 @@ impl Theme {
                 .styled(
                     Style::column()
                         .clip(true)
-                        .with_text_style(typography::TITLE_LARGE)
+                        .with_text_style(self.type_style(typography::TypeRole::TitleLarge))
                         .foreground(on_surface),
                 ),
         );
@@ -345,7 +345,7 @@ impl Theme {
                 .styled(
                     Style::column()
                         .clip(true)
-                        .with_text_style(typography::LABEL_LARGE)
+                        .with_text_style(self.type_style(typography::TypeRole::LabelLarge))
                         .foreground(if options.action_disabled {
                             forced.map_or_else(
                                 || disabled_ink(self),
