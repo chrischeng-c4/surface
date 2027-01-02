@@ -42,16 +42,24 @@ const PAGE = `<!doctype html><html><head></head><body>
 <div id="cover"><button id="covered">c</button><div></div></div></body></html>`;
 
 /** Run the runner on hand-written cases; these are runner tests, not components. */
-const run = (cases, families = [{ name: "fixture", cases }], args = []) => {
+const run = (cases, families = [{ name: "fixture", cases }], args = [], { extraPages = {}, env = {}, timeout = 0 } = {}) => {
   const dir = mkdtempSync(join(tmpdir(), "surface-style-test-"));
   dirs.push(dir);
   writeFileSync(join(dir, "page.html"), PAGE);
+  const pages = { page: { script: true } };
+  for (const [name, { html, script = true }] of Object.entries(extraPages)) {
+    writeFileSync(join(dir, `${name}.html`), html);
+    pages[name] = { script };
+  }
   writeFileSync(join(dir, "test.css"), CSS);
   writeFileSync(join(dir, "test.js"), "function defineSurfaceElements() {}");
-  writeFileSync(join(dir, "cases.json"), JSON.stringify({ pages: { page: { script: true } }, families }));
+  writeFileSync(join(dir, "cases.json"), JSON.stringify({ pages, families }));
   return new Promise((resolve) => {
-    execFile(process.execPath, [runner, dir, join(dir, "test.css"), join(dir, "test.js"), ...args], (error, stdout, stderr) =>
-      resolve({ code: error ? error.code : 0, out: stdout + stderr })
+    execFile(
+      process.execPath,
+      [runner, dir, join(dir, "test.css"), join(dir, "test.js"), ...args],
+      { env: { ...process.env, ...env }, ...(timeout ? { timeout, killSignal: "SIGTERM" } : {}) },
+      (error, stdout, stderr) => resolve({ code: error ? error.code : 0, out: stdout + stderr })
     );
   });
 };
@@ -247,4 +255,32 @@ test("style, selector state and actions before the check", async () => {
   await fails({ kind: "matches", selector: ":modal" }, {}, /FAIL/);
   await passes({ kind: "matches", selector: ":focus" }, { selector: "#next", before: [{ click: "#next" }] });
   await passes({ kind: "length", prop: "rect.width", px: 616 }, { selector: "body", before: [{ resize: 616 }] });
+});
+
+test("a page that hangs fails with its page name and does not stop other pages", async () => {
+  const r = await run(
+    [
+      { ...one(width(100)), id: "stuck-1", page: "hung-page" },
+      { ...one(width(100)), id: "stuck-2", page: "hung-page" },
+      { ...one(width(100)), id: "ok" },
+    ],
+    undefined,
+    [],
+    {
+      extraPages: {
+        "hung-page": { html: "<!doctype html><html><head></head><body><script>while (true) {}</script></body></html>" },
+      },
+      env: { STYLE_PROBE_CASE_LIMIT_MS: "5000" },
+      timeout: 25_000,
+    }
+  );
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /FAIL fixture\/stuck-1 .*not measured: page hung-page did not finish in 5 s/, r.out);
+  assert.match(r.out, /FAIL fixture\/stuck-2 .*not measured: page hung-page/, r.out);
+  assert.match(r.out, /PASS fixture\/ok/, r.out);
+  assert.deepEqual(r.out.match(/(PASS|FAIL) fixture\/[\w-]+/g), [
+    "FAIL fixture/stuck-1",
+    "FAIL fixture/stuck-2",
+    "PASS fixture/ok",
+  ]);
 });
