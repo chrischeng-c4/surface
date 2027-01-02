@@ -29,6 +29,10 @@ repository = "https://github.com/grovesNL/glyphon"
 name = "glyphon"
 path = "src/lib.rs"
 
+[features]
+# Opt-in per-glyph timing and hit/miss counters for frame profiling (issue 663).
+frame-profile = []
+
 [dependencies.cosmic-text]
 version = "0.12"
 path = "../cosmic-text"
