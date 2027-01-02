@@ -385,11 +385,11 @@ test("overall timeout lists pages that already timed out as well as running page
         if (expr === 'document.readyState === "complete"') {
           return { result: { result: { value: Date.now() >= slowUntil } } };
         }
-        if (expr.includes("getBoundingClientRect")) {
-          return { result: { result: { value: [10, 10] } } };
-        }
         if (expr.includes("getComputedStyle")) {
           return { result: { result: { value: { ok: true, got: "100px", want: "100px" } } } };
+        }
+        if (expr.includes("getBoundingClientRect")) {
+          return { result: { result: { value: [10, 10] } } };
         }
         return { result: { result: { value: true } } };
       },

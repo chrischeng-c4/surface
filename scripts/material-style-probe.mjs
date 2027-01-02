@@ -13,26 +13,33 @@
 //
 // Work units run across up to 4 headless Chrome workers at once (matching
 // scripts/lib/page-lock.mjs). Each case has a 30 s limit (override with
-// STYLE_PROBE_CASE_LIMIT_MS for tests); a hung page closes its browser, fails
-// with the page name, and lets other pages run. Exits 1 when a check fails,
-// when a case is not measured, when a selector finds nothing, when no case
-// runs, or when the run takes more than 3 minutes.
+// STYLE_PROBE_CASE_LIMIT_MS for tests), and page loads wait at most
+// min(10 s, CASE_LIMIT_MS). A page that hangs or times out while loading
+// closes its browser, fails with the page name, skips the rest of its shared
+// group, and lets other pages run. The 3-minute overall limit (override with
+// STYLE_PROBE_LIMIT_MS for tests) lists both timed-out and active pages.
+// Before a normal exit, stdout is flushed so a slow reader does not lose
+// trailing failures or the summary. Exits 1 when a check fails, when a case is
+// not measured, when a selector finds nothing, when no case runs, or when the
+// run exceeds the overall limit.
 import { readFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { launch, until } from "./lib/cdp.mjs";
 
-const LIMIT_MS = 180_000;
-const CASE_LIMIT_MS = (() => {
-  const raw = process.env.STYLE_PROBE_CASE_LIMIT_MS;
-  if (raw === undefined || raw === "") return 30_000;
+const parseLimitMs = (name, fallback) => {
+  const raw = process.env[name];
+  if (raw === undefined || raw === "") return fallback;
   const ms = Number(raw);
   if (!Number.isFinite(ms) || ms <= 0) {
-    console.error(`invalid STYLE_PROBE_CASE_LIMIT_MS: ${raw}`);
+    console.error(`invalid ${name}: ${raw}`);
     process.exit(2);
   }
   return ms;
-})();
+};
+const LIMIT_MS = parseLimitMs("STYLE_PROBE_LIMIT_MS", 180_000);
+const CASE_LIMIT_MS = parseLimitMs("STYLE_PROBE_CASE_LIMIT_MS", 30_000);
+const PAGE_LOAD_LIMIT_MS = Math.min(10_000, CASE_LIMIT_MS);
 const started = Date.now();
 
 const positional = [];
@@ -84,9 +91,27 @@ const pageHtml = (name) => {
 
 /** A case that could not be measured. It is a failure, never a pass. */
 class Miss extends Error {}
+/** A page that timed out while loading. Remaining cases in its shared group skip it. */
+class PageTimeout extends Error {}
 const miss = (reason) => {
   throw new Miss(reason);
 };
+
+const writeAll = (text) =>
+  new Promise((resolve) => {
+    if (!text || process.stdout.writableEnded || process.stdout.destroyed) return resolve();
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      process.stdout.off("error", done);
+      process.stdout.off("close", done);
+      resolve();
+    };
+    process.stdout.once("error", done);
+    process.stdout.once("close", done);
+    process.stdout.write(text, done);
+  });
 
 // Runs inside the page. Returns {ok, got, want} or {miss}.
 const measure = (c) => {
@@ -447,14 +472,18 @@ const openSession = async () => {
     const page = pages[c.page];
     if (!page) miss(`no page ${c.page}`);
     const attrs = { dir: c.mode.rtl ? "rtl" : null, "data-sm-target": c.mode.touch ? "touch" : null, "data-sm-density": c.mode.density ?? null };
+    const waitForPage = (what, probe) =>
+      until(what, probe, PAGE_LOAD_LIMIT_MS).catch((error) => {
+        throw new PageTimeout(`page ${c.page}: ${error.message}`);
+      });
     // The pointer of the case before must not hover the new page.
     await mouse("mouseMoved", 1, 1);
     await send("Page.navigate", { url: "about:blank" });
-    await until("an empty page", () => evaluate(`document.readyState === "complete" && !document.body?.firstChild`));
+    await waitForPage("an empty page", () => evaluate(`document.readyState === "complete" && !document.body?.firstChild`));
     const html = pageHtml(c.page);
     await evaluate(`document.open(); document.write(${q(html)}); document.close();
       for (const [k, v] of Object.entries(${q(attrs)})) if (v !== null) document.documentElement.setAttribute(k, v); true`);
-    await until("the page to load", () => evaluate(`document.readyState === "complete"`));
+    await waitForPage("the page to load", () => evaluate(`document.readyState === "complete"`));
     if (page.script) await evaluate(`${js}\n;defineSurfaceElements(); true`);
     await settle();
   };
@@ -598,13 +627,27 @@ units.sort((a, b) => b.cases.length - a.cases.length);
 
 const sessions = new Set();
 const activePages = new Map();
+const timedOutPages = new Set();
+const failRest = (unit, startIndex, reason) => {
+  for (let j = startIndex; j < unit.cases.length; j += 1) {
+    results.set(unit.cases[j], {
+      ok: false,
+      got: `not measured: page ${unit.cases[j].page} ${reason}`,
+    });
+  }
+};
 const limit = setTimeout(() => {
+  const parts = [];
+  if (timedOutPages.size) parts.push(`timed out: ${[...timedOutPages].join(", ")}`);
   const running = [...new Set(activePages.values())];
-  const detail = running.length ? ` (running: ${running.join(", ")})` : "";
-  console.log(`FAIL the run took more than ${LIMIT_MS / 1000} s${detail}`);
-  Promise.race([
-    Promise.allSettled([...sessions].map((s) => s.close())),
-    new Promise((r) => setTimeout(r, 7000)),
+  if (running.length) parts.push(`running: ${running.join(", ")}`);
+  const detail = parts.length ? ` (${parts.join("; ")})` : "";
+  Promise.all([
+    Promise.race([
+      writeAll(`FAIL the run took more than ${LIMIT_MS / 1000} s${detail}\n`),
+      new Promise((r) => setTimeout(r, 2000)),
+    ]),
+    Promise.race([Promise.allSettled([...sessions].map((s) => s.close())), new Promise((r) => setTimeout(r, 7000))]),
   ]).finally(() => process.exit(1));
 }, LIMIT_MS);
 
@@ -643,17 +686,13 @@ try {
             }
             activePages.set(workerId, c.page);
             const outcome = await runCase(session, c, unit.key);
-            if (outcome.hung) {
-              results.set(c, {
-                ok: false,
-                got: `not measured: page ${c.page} did not finish in ${CASE_LIMIT_MS / 1000} s`,
-              });
-              for (let j = i + 1; j < unit.cases.length; j += 1) {
-                results.set(unit.cases[j], {
-                  ok: false,
-                  got: `not measured: page ${unit.cases[j].page} hung in an earlier case`,
-                });
-              }
+            if (outcome.hung || outcome.error instanceof PageTimeout) {
+              timedOutPages.add(c.page);
+              const reason = outcome.hung
+                ? `page ${c.page} did not finish in ${CASE_LIMIT_MS / 1000} s`
+                : outcome.error.message;
+              results.set(c, { ok: false, got: `not measured: ${reason}` });
+              failRest(unit, i + 1, outcome.hung ? "hung in an earlier case" : "timed out in an earlier case");
               const dead = session;
               session = null;
               sessions.delete(dead);
@@ -682,13 +721,17 @@ try {
   );
   const failed = outcomes.find((o) => o.status === "rejected");
   if (failed) throw failed.reason;
-} finally {
+} catch (error) {
   clearTimeout(limit);
+  await Promise.allSettled([...sessions].map((s) => s.close()));
+  throw error;
+} finally {
   await Promise.allSettled([...sessions].map((s) => s.close()));
 }
 
 let failures = 0;
 let ran = 0;
+const reportLines = [];
 const summary = [];
 for (const family of families) {
   if (family.cases.length === 0) {
@@ -705,7 +748,7 @@ for (const family of families) {
     } else if (c.planned) count.passPlanned += 1;
     const tag = c.planned ? "planned" : "met";
     const detail = !result.ok || flags.has("--values");
-    console.log(
+    reportLines.push(
       `${result.ok ? "PASS" : "FAIL"} ${family.name}/${c.id} [${label(c)}] ${tag}: ${c.rule}` +
         (detail ? ` (got ${result.got}${result.want ? `; want ${result.want}` : ""})` : "")
     );
@@ -717,6 +760,10 @@ for (const family of families) {
       (count.passPlanned ? `; ${count.passPlanned} cases of planned rules pass` : "")
   );
 }
-console.log(`\n${summary.join("\n")}`);
-console.log(`${ran} cases, ${failures} failed, ${((Date.now() - started) / 1000).toFixed(1)} s`);
+const output =
+  [...reportLines, "", ...summary, `${ran} cases, ${failures} failed, ${((Date.now() - started) / 1000).toFixed(1)} s`].join(
+    "\n"
+  ) + "\n";
+await writeAll(output);
+clearTimeout(limit);
 process.exit(failures || ran === 0 ? 1 : 0);
