@@ -487,3 +487,148 @@ connect(() => ({
     if (child.exitCode === null) child.kill("SIGKILL");
   }
 });
+
+test("overall timeout during slow stdout flush still exits 1", async () => {
+  const rule = "Rule text long enough to exceed the pipe buffer across 1546 cases ".repeat(2).trim();
+  const cases = Array.from({ length: 1546 }, (_, i) => ({
+    ...one(width(100)),
+    id: `c${i}`,
+    rule,
+  }));
+  const dir = standInDir({}, cases);
+  const tmp = join(dir, "tmp");
+  mkdirSync(tmp);
+  const preload = join(dir, "preload.mjs");
+  const standInUrl = new URL("lib/stand-in.mjs", import.meta.url).href;
+  writeFileSync(
+    preload,
+    `import { connect } from ${JSON.stringify(standInUrl)};
+connect(() => ({
+  answer(method, params) {
+    if (method !== "Runtime.evaluate") return { result: {} };
+    if (params.expression.includes("getComputedStyle")) {
+      return { result: { result: { value: { ok: true, got: "100px", want: "100px" } } } };
+    }
+    return { result: { result: { value: true } } };
+  },
+}));
+`
+  );
+  const child = spawn(
+    process.execPath,
+    ["--import", pathToFileURL(preload).href, runner, dir, join(dir, "test.css"), join(dir, "test.js")],
+    {
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, TMPDIR: tmp, CHROME: standInChrome(dir), STYLE_PROBE_LIMIT_MS: "400" },
+    }
+  );
+  const timer = setTimeout(() => child.kill("SIGTERM"), 15_000);
+  let err = "";
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (chunk) => (err += chunk));
+  const outPromise = new Promise((resolve) => {
+    const chunks = [];
+    child.stdout.once("readable", () => {
+      setTimeout(() => {
+        child.stdout.on("data", (chunk) => chunks.push(chunk));
+        child.stdout.resume();
+      }, 800);
+    });
+    child.stdout.once("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+  });
+  try {
+    const [out, code] = await Promise.all([
+      outPromise,
+      new Promise((resolve) => child.once("close", resolve)),
+    ]);
+    assert.match(out, /FAIL the run took more than 0\.4 s/, err + out.slice(-500));
+    assert.equal(code, 1, err + out.slice(-500));
+  } finally {
+    clearTimeout(timer);
+    if (child.exitCode === null) child.kill("SIGKILL");
+  }
+});
+
+test("relaunch failure after load timeout still reports timed-out pages and launch error", async () => {
+  const extraPages = {};
+  const cases = [];
+  for (let k = 1; k <= 4; k += 1) {
+    const name = `waiting-page-${k}`;
+    extraPages[name] = { html: `<!doctype html><html><head></head><body><div id='${name}'></div></body></html>` };
+    cases.push({ ...one(width(100)), id: `w${k}-1`, page: name });
+    cases.push({ ...one(width(100)), id: `w${k}-2`, page: name });
+  }
+  cases.push({ ...one(width(100)), id: "ok" });
+  const dir = standInDir(extraPages, cases);
+  const tmp = join(dir, "tmp");
+  mkdirSync(tmp);
+  const preload = join(dir, "preload.mjs");
+  const standInUrl = new URL("lib/stand-in.mjs", import.meta.url).href;
+  writeFileSync(
+    preload,
+    `import { connect } from ${JSON.stringify(standInUrl)};
+let firstWaitingAt = 0;
+connect(() => {
+  let current = "";
+  return {
+    answer(method, params) {
+      if (method === "Page.navigate") { current = ""; return { result: {} }; }
+      if (method !== "Runtime.evaluate") return { result: {} };
+      const expr = params.expression;
+      if (expr.includes("document.write(")) {
+        const match = expr.match(/waiting-page-\\d+/);
+        current = match ? match[0] : "ok";
+        if (match && !firstWaitingAt) firstWaitingAt = Date.now();
+        return { result: { result: { value: true } } };
+      }
+      if (expr === 'document.readyState === "complete"') {
+        return { result: { result: { value: !current.startsWith("waiting-page-") } } };
+      }
+      if (expr.includes("getComputedStyle")) {
+        return { result: { result: { value: { ok: true, got: "100px", want: "100px" } } } };
+      }
+      return { result: { result: { value: true } } };
+    },
+  };
+});
+const BaseWS = globalThis.WebSocket;
+globalThis.WebSocket = class {
+  constructor(...args) {
+    if (firstWaitingAt && Date.now() - firstWaitingAt >= 9500) {
+      const fake = new EventTarget();
+      fake.close = () => {};
+      queueMicrotask(() => fake.dispatchEvent(new Event("error")));
+      return fake;
+    }
+    return new BaseWS(...args);
+  }
+};
+`
+  );
+  const child = spawn(
+    process.execPath,
+    ["--import", pathToFileURL(preload).href, runner, dir, join(dir, "test.css"), join(dir, "test.js")],
+    {
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, TMPDIR: tmp, CHROME: standInChrome(dir) },
+    }
+  );
+  const timer = setTimeout(() => child.kill("SIGTERM"), 20_000);
+  let out = "";
+  let err = "";
+  child.stdout.setEncoding("utf8");
+  child.stderr.setEncoding("utf8");
+  child.stdout.on("data", (chunk) => (out += chunk));
+  child.stderr.on("data", (chunk) => (err += chunk));
+  try {
+    const code = await new Promise((resolve) => child.once("close", resolve));
+    assert.equal(code, 1, err + out);
+    assert.match(out, /FAIL fixture\/w\d+-1 .*waiting-page-\d+: timed out waiting for the page to load/, err + out);
+    assert.match(out, /FAIL fixture\/w\d+-2 .*waiting-page-\d+/, err + out);
+    assert.match(out, /FAIL timed out pages:[^\n]*waiting-page-\d+/, err + out);
+    assert.match(out, /FAIL page (page|waiting-page-\d+):/, err + out);
+  } finally {
+    clearTimeout(timer);
+    if (child.exitCode === null) child.kill("SIGKILL");
+  }
+});
