@@ -13,15 +13,18 @@
 //
 // Work units run across up to 4 headless Chrome workers at once (matching
 // scripts/lib/page-lock.mjs). Each case has a 30 s limit (override with
-// STYLE_PROBE_CASE_LIMIT_MS for tests), and page loads wait at most
-// min(10 s, CASE_LIMIT_MS). A page that hangs or times out while loading
-// closes its browser, fails with the page name, skips the rest of its shared
-// group, and lets other pages run. The 3-minute overall limit (override with
-// STYLE_PROBE_LIMIT_MS for tests) lists both timed-out and active pages.
-// Before a normal exit, stdout is flushed so a slow reader does not lose
-// trailing failures or the summary. Exits 1 when a check fails, when a case is
-// not measured, when a selector finds nothing, when no case runs, or when the
-// run exceeds the overall limit.
+// STYLE_PROBE_CASE_LIMIT_MS for tests), and each `until` poll loop during page
+// load checks a min(10 s, CASE_LIMIT_MS) deadline between non-truthy answers
+// (a single hung poll is still stopped by CASE_LIMIT_MS). A page that hangs or
+// times out while loading closes its browser, fails with the page name, skips
+// the rest of its shared group, and lets other pages run. If a worker later
+// fails fatally, failed cases, timed-out pages, and the failing page are still
+// printed before exiting 1. Once the 3-minute overall limit (override with
+// STYLE_PROBE_LIMIT_MS for tests) fires, exit code 1 is guaranteed and both
+// timed-out and active pages are listed. Before a normal exit, stdout is
+// flushed so a slow reader does not lose trailing failures or the summary.
+// Exits 1 when a check fails, when a case is not measured, when a selector
+// finds nothing, when no case runs, or when the run exceeds the overall limit.
 import { readFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
@@ -93,6 +96,13 @@ const pageHtml = (name) => {
 class Miss extends Error {}
 /** A page that timed out while loading. Remaining cases in its shared group skip it. */
 class PageTimeout extends Error {}
+/** A fatal worker failure annotated with the page the worker was on. */
+class WorkerError extends Error {
+  constructor(page, cause) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    this.page = page;
+  }
+}
 const miss = (reason) => {
   throw new Miss(reason);
 };
@@ -628,6 +638,7 @@ units.sort((a, b) => b.cases.length - a.cases.length);
 const sessions = new Set();
 const activePages = new Map();
 const timedOutPages = new Set();
+let overallTimedOut = false;
 const failRest = (unit, startIndex, reason) => {
   for (let j = startIndex; j < unit.cases.length; j += 1) {
     results.set(unit.cases[j], {
@@ -636,7 +647,17 @@ const failRest = (unit, startIndex, reason) => {
     });
   }
 };
+const formatCaseLine = (family, c, result) => {
+  const tag = c.planned ? "planned" : "met";
+  const detail = !result.ok || flags.has("--values");
+  return (
+    `${result.ok ? "PASS" : "FAIL"} ${family.name}/${c.id} [${label(c)}] ${tag}: ${c.rule}` +
+    (detail ? ` (got ${result.got}${result.want ? `; want ${result.want}` : ""})` : "")
+  );
+};
 const limit = setTimeout(() => {
+  overallTimedOut = true;
+  process.exitCode = 1;
   const parts = [];
   if (timedOutPages.size) parts.push(`timed out: ${[...timedOutPages].join(", ")}`);
   const running = [...new Set(activePages.values())];
@@ -674,11 +695,13 @@ try {
   const outcomes = await Promise.allSettled(
     Array.from({ length: workers }, async (_, workerId) => {
       let session = null;
+      let currentPage = null;
       try {
         while (next < units.length) {
           const unit = units[(next += 1) - 1];
           for (let i = 0; i < unit.cases.length; i += 1) {
             const c = unit.cases[i];
+            currentPage = c.page;
             if (!session) {
               activePages.set(workerId, c.page);
               session = await openSession();
@@ -696,7 +719,7 @@ try {
               const dead = session;
               session = null;
               sessions.delete(dead);
-              await dead.close();
+              await dead.close().catch(() => {});
               break;
             }
             if (outcome.error) {
@@ -710,11 +733,13 @@ try {
             }
           }
         }
+      } catch (error) {
+        throw error instanceof WorkerError ? error : new WorkerError(currentPage, error);
       } finally {
         activePages.delete(workerId);
         if (session) {
           sessions.delete(session);
-          await session.close();
+          await session.close().catch(() => {});
         }
       }
     })
@@ -722,12 +747,28 @@ try {
   const failed = outcomes.find((o) => o.status === "rejected");
   if (failed) throw failed.reason;
 } catch (error) {
-  clearTimeout(limit);
   await Promise.allSettled([...sessions].map((s) => s.close()));
-  throw error;
+  if (overallTimedOut) await new Promise(() => {});
+  const lines = [];
+  for (const family of families) {
+    for (const c of family.cases) {
+      const result = results.get(c);
+      if (result && !result.ok) lines.push(formatCaseLine(family, c, result));
+    }
+  }
+  if (timedOutPages.size) lines.push(`FAIL timed out pages: ${[...timedOutPages].join(", ")}`);
+  const page = error instanceof WorkerError ? error.page : null;
+  const message = error instanceof Error ? error.message : String(error);
+  lines.push(`FAIL ${page ? `page ${page}: ` : ""}${message}`);
+  await writeAll(lines.join("\n") + "\n");
+  clearTimeout(limit);
+  if (overallTimedOut) await new Promise(() => {});
+  process.exit(1);
 } finally {
   await Promise.allSettled([...sessions].map((s) => s.close()));
 }
+
+if (overallTimedOut) await new Promise(() => {});
 
 let failures = 0;
 let ran = 0;
@@ -746,12 +787,7 @@ for (const family of families) {
       failures += 1;
       count[c.planned ? "failPlanned" : "failMet"] += 1;
     } else if (c.planned) count.passPlanned += 1;
-    const tag = c.planned ? "planned" : "met";
-    const detail = !result.ok || flags.has("--values");
-    reportLines.push(
-      `${result.ok ? "PASS" : "FAIL"} ${family.name}/${c.id} [${label(c)}] ${tag}: ${c.rule}` +
-        (detail ? ` (got ${result.got}${result.want ? `; want ${result.want}` : ""})` : "")
-    );
+    reportLines.push(formatCaseLine(family, c, result));
   }
   const failed = count.failPlanned + count.failMet;
   summary.push(
@@ -766,4 +802,5 @@ const output =
   ) + "\n";
 await writeAll(output);
 clearTimeout(limit);
+if (overallTimedOut) await new Promise(() => {});
 process.exit(failures || ran === 0 ? 1 : 0);
