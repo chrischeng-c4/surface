@@ -223,6 +223,16 @@ impl<'a> TabBarOptions<'a> {
         Ok(self)
     }
 
+    /// Fit tab labels using the Brand/Plain font families configured on `theme`.
+    pub fn fit_labels_for_theme<'item, M>(
+        self,
+        _theme: &Theme,
+        items: &[BadgedTabItem<'item, M>],
+        fonts: &mut dyn TextMeasurer,
+    ) -> Result<Self, TabLabelFitError<'item>> {
+        self.fit_labels(items, fonts)
+    }
+
     fn cell_padding(self, has_icon: bool, has_badge_slot: bool) -> f32 {
         if has_icon
             && has_badge_slot

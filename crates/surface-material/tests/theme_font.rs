@@ -1,7 +1,10 @@
 //! Every text painted by `surface-material` follows `Theme::with_type_families` (issue #674).
 
 use std::sync::LazyLock;
-use surface::{Color, ExtendedPaintOp, FontFamily, Node, PaintOp, Rect, Role, Style, TextMeasurer};
+use surface::{
+    Color, ExtendedPaintOp, FontFamily, Node, PaintOp, Rect, Role, Style, TextCluster, TextLayout,
+    TextMeasurer, TextStyle,
+};
 use surface_app::{
     Application, DisplayContrast, Event, Runtime, SystemColorPair, SystemContrastColors, View,
 };
@@ -9,7 +12,9 @@ use surface_material::{
     shape::LayoutDirection, typography::TypeFamilies, AppBarContent, AppBarKind, AppBarOptions,
     AppBarSearchEntryOptions, AppBarTitleAlignment, BannerAction, BannerOptions,
     BaselineSegmentedButtonOptions, BaselineSegmentedItem, BaselineSegmentedSelection,
-    BasicDialogConfirmOptions, BasicDialogContent, BasicDialogOptions, ButtonGroupAppearance,
+    BasicDialogConfirmOptions, BasicDialogContent, BasicDialogOptions, BottomSheetContent,
+    BottomSheetHeights, BottomSheetOptions, BottomSheetPresentation, BottomSheetState,
+    ButtonGroupAppearance,
     ButtonGroupItem, ButtonGroupKind, ButtonGroupMotion, ButtonGroupOptions, ButtonGroupSelection,
     ButtonGroupShape, ButtonGroupSize, ButtonGroupWidth, CardAction, CardContent, CardInteraction,
     CardKind, CarouselItem, CarouselKind, CarouselLayout, CarouselOptions, CarouselOrientation,
@@ -24,19 +29,21 @@ use surface_material::{
     ExpressiveFabSize, ExtendedFabAppearance, ExtendedFabContent, ExtendedFabMotion,
     ExtendedFabOptions, ExtendedFabSize, FabColor, FabMenuAppearance, FabMenuContent, FabMenuItem,
     FabMenuMotion, FabMenuOptions, FabMenuPresentation, FabSize, FlexibleNavigationBarOptions,
-    FullScreenDialogOptions, ListItem, ListLines, ListMode, ListOptions, ListStyle,
+    FullScreenDialogOptions, ListItem, ListLines, ListMode, ListOptions, ListStyle, ListTrailing,
     MaterialCardOptions, MenuAnchor, MenuAtOptions, NavigationRailItem, OutlinedTextFieldOptions,
-    ScrollFieldOptions, ScrollFieldRange, ScrollFieldSize, ScrollFieldState, SearchOpenerOptions,
-    SearchOverlayContent, SearchOverlayOptions, SearchStyle, SegmentPosition, SelectMeasurement,
-    SelectOption, SelectOptions, SideSheetContent, SideSheetEdge, SideSheetOptions,
-    SideSheetPresentation, SideSheetStyle, SplitButtonAppearance, SplitButtonContent,
-    SplitButtonLeading, SplitButtonMotion, SplitButtonOptions, SplitButtonSize,
-    StandardNavigationDrawerOptions, StandardSliderMode, StandardSliderOptions, StandardSliderSize,
-    TabActivation, TabBarKind, TabBarLayout, TabBarMotion, TabBarOptions, TabItem, TargetMode,
-    Theme, TimeDialLabels, TimeDialOptions, TimeInputLabels, TimeInputLocale, TimeInputOptions,
-    TimeInputPresentation, TimeInputSession, TimeScrollLabels, TimeScrollMode, TimeScrollOptions,
-    TimeScrollState, ToolbarContent, ToolbarKind, ToolbarOptions, ToolbarPalette,
-    ToolbarVisibility, TooltipOptions, VectorIcon, Weekday, WideNavigationRailMode,
+    RangeSliderOptions, RangeSliderThumb, RichListItem, ScrollFieldOptions, ScrollFieldRange,
+    ScrollFieldSize, ScrollFieldState, SearchOpenerOptions, SearchOverlayContent,
+    SearchOverlayOptions, SearchStyle, SegmentPosition, SelectMeasurement, SelectOption,
+    SelectOptions, SideSheetContent, SideSheetEdge, SideSheetOptions, SideSheetPresentation,
+    SideSheetStyle, SplitButtonAppearance, SplitButtonContent, SplitButtonLeading,
+    SplitButtonMotion, SplitButtonOptions, SplitButtonSize, StandardNavigationDrawerOptions,
+    StandardSliderMode, StandardSliderOptions, StandardSliderSize, TabActivation, TabBarKind,
+    TabBarLayout, TabBarMotion, TabBarOptions, TabItem, TargetMode, Theme, TimeDialLabels,
+    TimeDialOptions, TimeInputLabels, TimeInputLocale, TimeInputOptions, TimeInputPresentation,
+    TimeInputSession, TimeScrollLabels, TimeScrollMode, TimeScrollOptions, TimeScrollState,
+    ToolbarButtonOptions, ToolbarContent, ToolbarKind, ToolbarOptions, ToolbarPalette,
+    ToolbarVisibility, TooltipOptions, VerticalStandardSliderPlacement, VectorIcon, Weekday,
+    WideNavigationRailMode,
 };
 
 static TEST_FONTS: LazyLock<TypeFamilies> = LazyLock::new(|| {
@@ -417,23 +424,24 @@ fn themed_components() -> Vec<ComponentCase> {
         ("radio", |t| t.radio("c", "Radio", PLAIN, ())),
         ("switch", |t| t.switch("c", "Switch", PLAIN, ())),
         ("standard_slider", |t| {
-            t.standard_slider(
-                StandardSliderOptions {
-                    id: "c",
-                    name: "Volume",
-                    min: 0.,
-                    max: 100.,
-                    value: 50.,
-                    mode: StandardSliderMode::Continuous { keyboard_step: 1. },
-                    size: StandardSliderSize::Small,
-                    direction: LayoutDirection::LeftToRight,
-                    disabled: false,
-                    engaged: true,
-                    value_label: Some("50"),
-                },
-                |_| (),
-            )
-            .unwrap()
+            View::new(Node::new(Role::Group, "").styled(Style::column().padding(80.))).children([t
+                .standard_slider(
+                    StandardSliderOptions {
+                        id: "c",
+                        name: "Volume",
+                        min: 0.,
+                        max: 100.,
+                        value: 50.,
+                        mode: StandardSliderMode::Continuous { keyboard_step: 1. },
+                        size: StandardSliderSize::Small,
+                        direction: LayoutDirection::LeftToRight,
+                        disabled: false,
+                        engaged: true,
+                        value_label: Some("50"),
+                    },
+                    |_| (),
+                )
+                .unwrap()])
         }),
         ("segment", |t| {
             t.segment("c", "Day", SegmentPosition::Only, PLAIN, ())
@@ -1543,4 +1551,605 @@ fn app_provided_text_keeps_its_own_style() {
             .any(|(text, f)| text == "CustomApp" && *f == *APP_FONT),
         "app-provided text should keep its own family: {ops:?}"
     );
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FontRole {
+    Brand,
+    Plain,
+}
+
+impl FontRole {
+    fn family(self) -> FontFamily {
+        match self {
+            Self::Brand => brand(),
+            Self::Plain => plain(),
+        }
+    }
+}
+
+/// Review round 1 (issue #674, item 1): every text emitted by sliders,
+/// removable input chip, text field validation live status, and interactive
+/// list trailing badge description must follow Plain (never Default).
+#[test]
+fn round1_remaining_components_follow_plain_font() {
+    let themed = Theme::light().with_type_families(&TEST_FONTS);
+    let plain_theme = Theme::light();
+    let cases: &[(&str, &[(&str, FontRole)], fn(&Theme) -> View<()>)] = &[
+        ("vertical_slider", &[("50", FontRole::Plain)], |t| {
+            t.vertical_standard_slider(
+                StandardSliderOptions {
+                    id: "c",
+                    name: "Volume",
+                    min: 0.,
+                    max: 100.,
+                    value: 50.,
+                    mode: StandardSliderMode::Continuous { keyboard_step: 1. },
+                    size: StandardSliderSize::Small,
+                    direction: LayoutDirection::LeftToRight,
+                    disabled: false,
+                    engaged: true,
+                    value_label: Some("50"),
+                },
+                VerticalStandardSliderPlacement {
+                    height: 200.,
+                    label_room: 80.,
+                },
+                |_| (),
+            )
+            .unwrap()
+        }),
+        ("range_slider", &[("20", FontRole::Plain)], |t| {
+            View::new(Node::new(Role::Group, "").styled(Style::column().padding(80.))).children([t
+                .range_slider(
+                    RangeSliderOptions {
+                        id: "c",
+                        name: "Range",
+                        lower_name: "Min",
+                        upper_name: "Max",
+                        min: 0.,
+                        max: 100.,
+                        lower: 20.,
+                        upper: 80.,
+                        mode: StandardSliderMode::Continuous { keyboard_step: 1. },
+                        size: StandardSliderSize::Small,
+                        direction: LayoutDirection::LeftToRight,
+                        disabled: false,
+                        engaged: Some(RangeSliderThumb::Lower),
+                        lower_label: Some("20"),
+                        upper_label: Some("80"),
+                    },
+                    |_| (),
+                )
+                .unwrap()])
+        }),
+        (
+            "chip_input_with_remove",
+            &[("Tag", FontRole::Plain), ("×", FontRole::Plain)],
+            |t| t.chip("c", "Tag", ChipKind::Input, PLAIN, (), Some(())),
+        ),
+        (
+            "outlined_text_field_error",
+            &[("Label", FontRole::Plain), ("Required", FontRole::Plain)],
+            |t| {
+                let mut opts = OutlinedTextFieldOptions::new("c", "Label", "");
+                opts.error = Some("Required");
+                t.outlined_text_field(opts, |_| ()).unwrap()
+            },
+        ),
+        (
+            "list_interactive_with_badge",
+            &[
+                ("Row", FontRole::Plain),
+                ("3", FontRole::Plain),
+                ("3 unread", FontRole::Plain),
+            ],
+            |t| {
+                t.rich_list(
+                    ListOptions {
+                        id: "c",
+                        name: "List",
+                        style: ListStyle::Standard,
+                        mode: ListMode::Action,
+                        direction: LayoutDirection::LeftToRight,
+                    },
+                    [RichListItem::new(ListItem {
+                        id: "r1",
+                        headline: "Row",
+                        supporting: None,
+                        overline: None,
+                        leading: None,
+                        trailing: None,
+                        lines: ListLines::One,
+                        disabled: false,
+                        on_activate: Some(()),
+                    })
+                    .with_trailing(ListTrailing::Badge {
+                        accessible_name: "3 unread",
+                        label: Some("3"),
+                    })],
+                )
+            },
+        ),
+        ("toolbar_with_button", &[("+", FontRole::Plain)], |t| {
+            t.toolbar(
+                ToolbarOptions {
+                    id: "c",
+                    name: "Tools",
+                    kind: ToolbarKind::Docked,
+                    palette: ToolbarPalette::Standard,
+                    direction: LayoutDirection::LeftToRight,
+                    visibility: ToolbarVisibility::Expanded,
+                    restore_focus_to: "c",
+                },
+                ToolbarContent {
+                    leading: vec![],
+                    core: vec![t.toolbar_button(
+                        ToolbarButtonOptions {
+                            id: "b1",
+                            label: "Add",
+                            icon: "+",
+                            palette: ToolbarPalette::Standard,
+                            selected: None,
+                            disabled: false,
+                        },
+                        (),
+                    )],
+                    trailing: vec![],
+                    fab: None,
+                },
+            )
+        }),
+        (
+            "bottom_sheet",
+            &[("Sheet", FontRole::Brand), ("×", FontRole::Plain)],
+            |t| {
+                t.bottom_sheet_layout(
+                    BottomSheetOptions {
+                        id: "c",
+                        title: "Sheet",
+                        handle_label: "Expand",
+                        close_label: "Close",
+                        restore_focus_to: "a",
+                        presentation: BottomSheetPresentation::Standard,
+                        heights: BottomSheetHeights::new(200., 400.),
+                    },
+                    BottomSheetState::Peek,
+                    BottomSheetContent {
+                        body: View::new(Node::new(Role::Group, "")),
+                        panel: View::new(Node::new(Role::Group, "")),
+                        on_toggle: (),
+                        on_dismiss: (),
+                    },
+                )
+            },
+        ),
+        (
+            "filled_text_field",
+            &[
+                ("Label", FontRole::Plain),
+                ("Typed", FontRole::Plain),
+                ("Helper", FontRole::Plain),
+            ],
+            |t| {
+                let mut opts = OutlinedTextFieldOptions::new("c", "Label", "Typed");
+                opts.supporting_text = Some("Helper");
+                t.filled_text_field(opts, |_| ()).unwrap()
+            },
+        ),
+    ];
+
+    let mut failures = Vec::new();
+    for (name, expected, build) in cases {
+        let with_font = painted_text(themed, *build);
+        for (text, role) in *expected {
+            let matches: Vec<_> = with_font.iter().filter(|(t, _)| t == text).collect();
+            if matches.is_empty() {
+                failures.push(format!(
+                    "{name}: expected text {text:?} was not painted: {with_font:?}"
+                ));
+            } else if matches.iter().any(|(_, f)| *f != role.family()) {
+                failures.push(format!(
+                    "{name}: text {text:?} expected {:?}, got {matches:?}",
+                    role.family()
+                ));
+            }
+        }
+        let defaults: Vec<_> = with_font
+            .iter()
+            .filter(|(text, family)| !text.is_empty() && *family == FontFamily::Default)
+            .collect();
+        if !defaults.is_empty() {
+            failures.push(format!("{name}: default font used by {defaults:?}"));
+        }
+        let without_font = painted_text(plain_theme, *build);
+        let non_defaults: Vec<_> = without_font
+            .iter()
+            .filter(|(_, family)| *family != FontFamily::Default)
+            .collect();
+        if !non_defaults.is_empty() {
+            failures.push(format!("{name}: without call used {non_defaults:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// Review round 1 (issue #674, item 2): when a text field sets both
+/// `value_font` and `Theme::with_type_families`, right-aligned placeholder
+/// measurement must use Plain (the painted family), not `value_font`.
+#[test]
+fn round1_right_aligned_placeholder_measures_with_plain_family() {
+    struct WidthMetrics;
+    impl WidthMetrics {
+        fn advance(style: &TextStyle) -> f32 {
+            if style.family == *OVERRIDE_FONT {
+                20.
+            } else if style.family == plain() {
+                8.
+            } else {
+                12.
+            }
+        }
+    }
+    impl TextMeasurer for WidthMetrics {
+        fn measure(&mut self, text: &str, size: f32, _: Option<f32>) -> (f32, f32) {
+            (text.chars().count() as f32 * size * 0.5, size * 1.5)
+        }
+        fn measure_text(&mut self, text: &str, style: &TextStyle, _: Option<f32>) -> (f32, f32) {
+            (
+                text.chars().count() as f32 * Self::advance(style),
+                style.line_height_px(),
+            )
+        }
+        fn text_layout_styled(
+            &mut self,
+            text: &str,
+            style: &TextStyle,
+            _: Option<f32>,
+        ) -> TextLayout {
+            let adv = Self::advance(style);
+            let h = style.line_height_px();
+            let mut x = 0.;
+            let clusters = text
+                .char_indices()
+                .map(|(i, ch)| {
+                    let c = TextCluster {
+                        bytes: i..i + ch.len_utf8(),
+                        bounds: Rect::new(x, 0., adv, h),
+                        rtl: false,
+                    };
+                    x += adv;
+                    c
+                })
+                .collect();
+            TextLayout {
+                clusters,
+                line_height: h,
+                text_len: text.len(),
+                height: h,
+            }
+        }
+    }
+
+    let hint_scroll = |theme: Theme, use_override: bool| {
+        let mut rt = Runtime::new(App {
+            theme,
+            build: if use_override {
+                |t| {
+                    let mut opts = OutlinedTextFieldOptions::new("c", "Label", "");
+                    opts.placeholder = Some("Hint");
+                    opts.direction = LayoutDirection::RightToLeft;
+                    t.outlined_text_field_with_submit_and_font(opts, &OVERRIDE_FONT, |_| (), || None)
+                        .unwrap()
+                }
+            } else {
+                |t| {
+                    let mut opts = OutlinedTextFieldOptions::new("c", "Label", "");
+                    opts.placeholder = Some("Hint");
+                    opts.direction = LayoutDirection::RightToLeft;
+                    t.outlined_text_field_with_submit_and_font(
+                        opts,
+                        &TEST_FONTS.plain,
+                        |_| (),
+                        || None,
+                    )
+                    .unwrap()
+                }
+            },
+        })
+        .unwrap();
+        let _ = rt.render_extended(400., 300., &mut WidthMetrics).unwrap();
+        let node_id = rt.dom().by_id("c").unwrap();
+        let rect = rt.computed().unwrap().nodes[node_id.index()].bounds;
+        rt.dispatch(Event::PointerDown {
+            x: rect.x + rect.width / 2.,
+            y: rect.y + rect.height / 2.,
+        })
+        .unwrap();
+        let frame = rt.render_extended(400., 300., &mut WidthMetrics).unwrap();
+        frame
+            .ops()
+            .iter()
+            .find_map(|op| match op {
+                ExtendedPaintOp::Legacy(PaintOp::StyledText {
+                    text,
+                    style,
+                    scroll,
+                    ..
+                }) if text == "Hint" => Some((style.family.clone(), *scroll)),
+                _ => None,
+            })
+            .expect("placeholder Hint painted")
+    };
+
+    let themed = Theme::light().with_type_families(&TEST_FONTS);
+    let (actual_family, actual_scroll) = hint_scroll(themed, true);
+    let (expected_family, expected_scroll) = hint_scroll(themed, false);
+    assert_eq!(actual_family, plain());
+    assert_eq!(expected_family, plain());
+    assert_eq!(
+        actual_scroll, expected_scroll,
+        "placeholder scroll mismatch: override={actual_scroll:?}, plain={expected_scroll:?}"
+    );
+}
+
+/// Review round 1 (issue #674, item 3): forced-colors chip must keep its
+/// existing Standard-density height when `with_type_families` is not called.
+#[test]
+fn round1_forced_colors_compact_chip_keeps_existing_geometry() {
+    let build = |t: &Theme| {
+        t.chip_with_options_and_display_contrast(
+            ChipOptions {
+                id: "c",
+                label: "Filter",
+                accessible_name: None,
+                direction: LayoutDirection::LeftToRight,
+                text_scale: 1.,
+                max_width: 300.,
+                disabled: false,
+            },
+            ChipContent::Filter {
+                style: ChipStyle::Flat,
+                leading: None,
+                selected: false,
+                show_checkmark: false,
+                message: (),
+                trailing: None,
+            },
+            forced_contrast(),
+        )
+        .unwrap()
+    };
+    let height_of = |theme: Theme| {
+        let mut rt = Runtime::new(App { theme, build }).unwrap();
+        let _ = rt.render_extended(400., 200., &mut Metrics).unwrap();
+        let id = rt.dom().by_id("c").unwrap();
+        rt.computed().unwrap().nodes[id.index()].bounds.height
+    };
+    let standard = height_of(Theme::light());
+    let compact = height_of(Theme::light().with_density(Density::Compact));
+    assert_eq!(
+        compact, standard,
+        "forced-colors compact chip changed height without with_type_families: compact={compact}, standard={standard}"
+    );
+}
+
+/// Review round 1 (issue #674, item 4): `TabBarOptions::fit_labels_for_theme`
+/// must measure both tab labels and inline badges with the theme's Plain family.
+#[test]
+fn round1_tab_bar_fit_labels_for_theme_uses_plain_family() {
+    struct FamilyWidthMetrics;
+    impl FamilyWidthMetrics {
+        fn char_width(style: &TextStyle) -> f32 {
+            if style.family == plain() {
+                12.
+            } else {
+                6.
+            }
+        }
+    }
+    impl TextMeasurer for FamilyWidthMetrics {
+        fn measure(&mut self, text: &str, size: f32, _: Option<f32>) -> (f32, f32) {
+            (text.chars().count() as f32 * size * 0.5, size * 1.5)
+        }
+        fn measure_text(&mut self, text: &str, style: &TextStyle, _: Option<f32>) -> (f32, f32) {
+            (
+                text.chars().count() as f32 * Self::char_width(style),
+                style.line_height_px(),
+            )
+        }
+    }
+
+    let themed = Theme::light().with_type_families(&TEST_FONTS);
+    let label_items = [
+        surface_material::BadgedTabItem {
+            item: TabItem {
+                id: "t1",
+                label: "AlphaBeta",
+                name: None,
+                icon: None,
+                disabled: false,
+                panel_id: "p1",
+                on_select: (),
+            },
+            badge: surface_material::BadgeContent::Hidden,
+        },
+        surface_material::BadgedTabItem {
+            item: TabItem {
+                id: "t2",
+                label: "One",
+                name: None,
+                icon: None,
+                disabled: false,
+                panel_id: "p2",
+                on_select: (),
+            },
+            badge: surface_material::BadgeContent::Hidden,
+        },
+    ];
+    let opts = TabBarOptions {
+        id: "c",
+        name: "Tabs",
+        kind: TabBarKind::Primary,
+        layout: TabBarLayout::Fixed,
+        direction: LayoutDirection::LeftToRight,
+        available_width: 220.,
+        text_scale: 1.,
+        selected: Some("t1"),
+        activation: TabActivation::Automatic,
+    };
+    let default_fit = opts
+        .fit_labels(&label_items, &mut FamilyWidthMetrics)
+        .unwrap();
+    let themed_fit = opts
+        .fit_labels_for_theme(&themed, &label_items, &mut FamilyWidthMetrics)
+        .unwrap();
+    assert_eq!(default_fit.layout, TabBarLayout::Fixed);
+    assert_eq!(themed_fit.layout, TabBarLayout::Scrollable);
+
+    // Inline badge width must also follow Plain.
+    let badge_items = [
+        surface_material::BadgedTabItem {
+            item: TabItem {
+                id: "t1",
+                label: "Tab",
+                name: None,
+                icon: None,
+                disabled: false,
+                panel_id: "p1",
+                on_select: (),
+            },
+            badge: surface_material::BadgeContent::Label("99999"),
+        },
+        surface_material::BadgedTabItem {
+            item: TabItem {
+                id: "t2",
+                label: "Tab",
+                name: None,
+                icon: None,
+                disabled: false,
+                panel_id: "p2",
+                on_select: (),
+            },
+            badge: surface_material::BadgeContent::Hidden,
+        },
+    ];
+    let badge_default = opts
+        .fit_labels(&badge_items, &mut FamilyWidthMetrics)
+        .unwrap();
+    let badge_themed = opts
+        .fit_labels_for_theme(&themed, &badge_items, &mut FamilyWidthMetrics)
+        .unwrap();
+    assert_eq!(badge_default.layout, TabBarLayout::Fixed);
+    assert_eq!(badge_themed.layout, TabBarLayout::Scrollable);
+}
+
+/// Review round 1 (issue #674, item 5): representative texts on every major
+/// component must actually paint and carry the exact Brand or Plain role.
+#[test]
+fn round1_representative_texts_match_brand_and_plain_roles() {
+    let themed = Theme::light().with_type_families(&TEST_FONTS);
+    let checks: &[(&str, &[(&str, FontRole)])] = &[
+        ("heading", &[("Heading", FontRole::Brand)]),
+        ("text", &[("Body text", FontRole::Plain)]),
+        ("status", &[("Status text", FontRole::Plain)]),
+        ("button", &[("Go", FontRole::Plain)]),
+        ("fab", &[("+", FontRole::Plain)]),
+        ("extended_fab", &[("Add", FontRole::Plain)]),
+        ("split_button", &[("Export", FontRole::Plain)]),
+        ("checkbox", &[("Check", FontRole::Plain)]),
+        ("radio", &[("Radio", FontRole::Plain)]),
+        ("switch", &[("Switch", FontRole::Plain)]),
+        ("standard_slider", &[("50", FontRole::Plain)]),
+        ("segment", &[("Day", FontRole::Plain)]),
+        ("tab", &[("Tab", FontRole::Plain)]),
+        ("tab_bar", &[("One", FontRole::Plain), ("Two", FontRole::Plain)]),
+        ("chip", &[("Chip", FontRole::Plain)]),
+        ("snackbar", &[("Saved", FontRole::Plain), ("Undo", FontRole::Plain)]),
+        ("badge", &[("3", FontRole::Plain)]),
+        (
+            "banner",
+            &[("Notice", FontRole::Plain), ("Update ready", FontRole::Plain)],
+        ),
+        ("plain_tooltip", &[("More info", FontRole::Plain)]),
+        (
+            "rich_tooltip",
+            &[("Title", FontRole::Plain), ("Detailed help", FontRole::Plain)],
+        ),
+        (
+            "data_table",
+            &[("Name", FontRole::Plain), ("Alpha", FontRole::Plain)],
+        ),
+        (
+            "material_card",
+            &[
+                ("Card title", FontRole::Brand),
+                ("Supporting", FontRole::Plain),
+            ],
+        ),
+        (
+            "app_bar_medium_flexible",
+            &[("Inbox", FontRole::Brand), ("3 unread", FontRole::Plain)],
+        ),
+        ("app_bar_search_entry", &[("Search", FontRole::Plain)]),
+        ("navigation_bar_item", &[("Home", FontRole::Plain)]),
+        ("flexible_navigation_bar", &[("Home", FontRole::Plain)]),
+        ("navigation_rail_item", &[("Home", FontRole::Plain)]),
+        ("wide_navigation_rail_expanded", &[("Inbox", FontRole::Plain)]),
+        (
+            "standard_navigation_drawer",
+            &[("Mail", FontRole::Plain), ("Inbox", FontRole::Plain)],
+        ),
+        ("command_menu", &[("Rename", FontRole::Plain)]),
+        (
+            "select_open",
+            &[("Fruit", FontRole::Plain), ("Apple", FontRole::Plain)],
+        ),
+        ("search_overlay_opener", &[("Search", FontRole::Plain)]),
+        ("search_overlay_open", &[("abc", FontRole::Plain)]),
+        (
+            "list_standard",
+            &[("Row", FontRole::Plain), ("Support", FontRole::Plain)],
+        ),
+        (
+            "basic_dialog",
+            &[
+                ("Delete?", FontRole::Brand),
+                ("This cannot be undone.", FontRole::Plain),
+                ("Delete", FontRole::Plain),
+            ],
+        ),
+        (
+            "full_screen_dialog",
+            &[("New event", FontRole::Brand), ("Save", FontRole::Plain)],
+        ),
+        ("side_sheet", &[("Filters", FontRole::Brand)]),
+        (
+            "outlined_text_field_value",
+            &[("Label", FontRole::Plain), ("Typed", FontRole::Plain)],
+        ),
+    ];
+    let components = themed_components();
+    let mut failures = Vec::new();
+    for (name, expected) in checks {
+        let (_, build) = components
+            .iter()
+            .find(|(n, _)| n == name)
+            .unwrap_or_else(|| panic!("missing component {name}"));
+        let ops = painted_text(themed, *build);
+        for (text, role) in *expected {
+            let matches: Vec<_> = ops.iter().filter(|(t, _)| t == text).collect();
+            if matches.is_empty() {
+                failures.push(format!(
+                    "{name}: expected text {text:?} missing from {ops:?}"
+                ));
+            } else if matches.iter().any(|(_, f)| *f != role.family()) {
+                failures.push(format!(
+                    "{name}: text {text:?} expected {:?}, got {matches:?}",
+                    role.family()
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
 }
