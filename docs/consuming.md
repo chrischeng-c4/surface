@@ -68,6 +68,22 @@ let theme = Theme::light().with_type_families(&FONTS);
   `font_family_for_placeholder()` are added alongside the existing
   `placeholder_uses_default_font()` and `uses_default_font_for_placeholder()`.
 
+### VirtualList scrollbar color and full-list range (issue 673)
+
+- Added `VirtualList::foreground(Color)` to set the scrollbar color on the
+  list's clipping node. Without calling it, the bar keeps its existing default
+  color. No existing API changes.
+- `VirtualList` now declares its full vertical scroll range
+  `(scroll_offset, total_height)` on the clipping node using the new
+  `Node::vertical_scroll_range(offset, content_height)` method (and
+  `Node::vertical_scroll_range_value()` reader). The thumb size and position
+  reflect the entire collection, not just the mounted rows.
+- Thumb drag and track clicks send the delta through the existing
+  `on_vertical_scroll` hook so the application receives
+  `VirtualListEvent::Scrolled` without any new event variant.
+- Offsets remain `f32` (exact for 10,000 rows of 40 px; steps exceed 1 px above
+  roughly 16.7 million px).
+
 ## Upgrading to v0.28.0
 
 No application needs a change of its code. The public Rust API is the same.
