@@ -39,9 +39,14 @@ painting.
 
 - No application code changes, no public API changes, and no visual or layout
   changes.
-- Text caches are bounded in memory (a normal window stays at a few MiB; worst
-  case is about 107 MiB, with one active huge text allowed and dropped once
-  unused). See [Shaped text cache](architecture.md#shaped-text-cache).
+- Text caches are bounded by a combined budget of about 107 MiB of heap bytes
+  (a normal window stays at a few MiB), with two exceptions: each cache's large
+  pool may keep one over-budget entry while it is used (dropped once idle for
+  4,096 lookups), and the wrapped painted lines cache counts only text bytes
+  (256 KiB) while always keeping at least two entries (for the measure and paint
+  of one long text), not the heap bytes of its buffers. Actual memory for long
+  wrapped texts can therefore exceed 107 MiB. See
+  [Shaped text cache](architecture.md#shaped-text-cache).
 - Adding a font with `add_font`, `add_shared_font`, or `add_font_file` clears
   all text caches.
 
@@ -70,7 +75,9 @@ map lacks the missing CJK characters are now skipped without shaping them.
   fullwidth forms and non-combining CJK punctuation; characters with canonical
   or Hangul-shaper decompositions, combining marks, variation selectors,
   ideographic space, and fullwidth forms and CJK punctuation in right-to-left
-  runs still take full fallback.
+  runs still take full fallback. If any character in the missing clusters is
+  outside that safe set, or if there are more than 32 distinct missing
+  characters, the full fallback path runs for that run.
 
 ## Upgrading to v0.27.0
 
