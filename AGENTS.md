@@ -16,11 +16,16 @@ the step before it is done.
    scope and the acceptance criteria that a test can check.
 2. **Docs.** Update `docs/` for the planned change: architecture, specs,
    usage, and the reason for an important decision.
-3. **Design.** When the change is visible, update the Claude Design canvas
-   "Surface Design" (https://claude.ai/artifact/9KWLe6EAppxzNHexgVgeTZ). The
-   owner confirms it. When nothing is visible, skip this step and say so in
-   the pull request. The old Stitch project stays as reference and gets no
-   new screens.
+3. **Design.** When the change is visible, put the design in Folio, and the
+   owner confirms it. In the issue and the pull request, name the Folio
+   board and the asset with its version number, because a version in Folio
+   does not change. This repository is public and Folio is not, so add a
+   picture of the confirmed version to the issue or the pull request. Do not
+   put a Folio address, token or local path in this repository. When nothing
+   is visible, skip this step and say so in the pull request. The
+   Claude Design canvas "Surface Design"
+   (https://claude.ai/artifact/9KWLe6EAppxzNHexgVgeTZ) and the old Stitch
+   project stay as reference only and get no new boards or screens.
 4. **TDD.** Write the tests and run them. They must fail because the behavior
    is missing. Commit them, then write the code that makes them pass. Do not
    weaken or remove a test to make it pass.
