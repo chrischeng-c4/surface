@@ -9,6 +9,8 @@ repository.workspace = true
 default = ["bundled-fonts"]
 # Embed Tuffy and Noto Sans CJK TC. Off: `TextSystem` starts with no font.
 bundled-fonts = []
+# Opt-in per-frame CPU timing, upload counters, and GPU timestamp queries (issue 663).
+frame-profile = []
 
 [dependencies]
 surface.workspace = true
