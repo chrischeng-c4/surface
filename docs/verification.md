@@ -947,13 +947,44 @@ medium and large extended FAB.
 - Two steps: all families but `forced-colors` (`--skip-family`), then
   `forced-colors` (`--family`). Each writes its pages to its own folder under
   `artifacts/`. Together they run every case of `cases.json`.
-- Time limit: the runner fails if one run takes more than 3 minutes. On
-  2026-12-20 on a busy macOS arm64 machine, the first step ran 698 cases in
-  102 s and the second 608 cases in 56 s. Before the split, 663 cases took 70 s
-  on the Linux CI runner. When 663 cases were compared, a busy machine (load
-  average 80 to 210) took 89 s with shared loads and 115 s with `--no-reuse`,
-  with the same result and the same measured value for each case. The runner
-  tests took about 60 s.
+- Time limit and parallel workers (issue 667): each step keeps its 180 s
+  overall limit (`LIMIT_MS`), which names any active page(s) when it fires.
+  In addition, each case has a 30 s limit (`CASE_LIMIT_MS`, overrideable with
+  `STYLE_PROBE_CASE_LIMIT_MS` for tests): if a page hangs, the probe closes
+  that worker's browser, fails the case and any remaining cases in the same
+  shared group with the page name, and keeps running other pages.
+  Work units run across up to `min(4, availableParallelism())` Chrome workers
+  (matching `scripts/lib/page-lock.mjs`), largest shared groups first, while
+  reporting stays in the original `cases.json` order. Page HTML is cached in
+  memory, and the redundant `settle()` after load or `before` actions is
+  skipped for `rest` cases. We chose parallel workers and fewer waits over
+  raising `LIMIT_MS` so the check has real headroom instead of hiding growth.
+- Baseline before issue 667 (five `main` CI runs: `e51cb2cd`, `3b271a62`,
+  `7764b76d`, `f1e7fadc`, `9152cd00`):
+  - Non-forced step (1,546 cases, 21 families, 137 pages, 17 modes:
+    light/dark, forced colors, 800 px and 390 px plus `resize` to 560/320 px,
+    RTL, touch, density, motion; 346 distinct `(page, mode)` pairs):
+    161.0 s, 171.2 s, 173.2 s, 175.2 s, 161.6 s. A single browser ran
+    885 `load()` calls and 2,542 `settle()` calls (5,084 animation frames),
+    including 1,131 redundant `settle()` calls on rest cases (938 shared, 118
+    non-shared without `before`, and 75 non-shared whose `before` action
+    already settled).
+  - Forced-colors step (622 cases, 1 family, 49 pages, 4 modes, all 800 px;
+    108 distinct `(page, mode)` pairs): 43.8 s, 44.2 s, 46.3 s, 47.4 s,
+    44.0 s. It ran 233 `load()` calls and 879 `settle()` calls (569 redundant
+    on rest cases: 487 shared, 70 non-shared without `before`, and 12
+    non-shared whose `before` action already settled).
+  - Earlier baseline (2026-12-20, busy macOS arm64): 698 cases in 102 s and
+    608 cases in 56 s. Before the split, 663 cases took 70 s on Linux CI
+    (89 s shared vs 115 s `--no-reuse` locally under load 80 to 210).
+- `elements-js-probe.mjs` timing check (issue 667): across the same five
+  `main` CI runs, the full-files step took 222 s, 227 s, 226 s, 230 s, 224 s
+  and the small-files step (which includes `small-assets-probe.mjs`) took
+  220 s, 222 s, 224 s, 227 s, 220 s against its 300 s limit (1.30x to 1.32x,
+  below 1.5x). Its `page-lock` tasks already run across up to 4 workers with a
+  60 s per-task limit, while the top-level checks share only the 300 s limit.
+  It is left unchanged here because it is not failing, and should be watched
+  if more checks are added.
 - Cases that only read, on the same page in the same mode at rest, share one
   load. A new kind of check that changes the page must stay out of that list
   (`shared` in the runner).
