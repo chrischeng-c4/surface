@@ -1177,7 +1177,16 @@ impl<A: Application> Runtime<A> {
             |id, _| {
                 let size = computed.nodes[id.index()].bounds;
                 let (width, height) = scroll_extent(&self.dom, computed, id)?;
-                Some(((width - size.width).max(0.), (height - size.height).max(0.)))
+                let max_y = if self
+                    .dom
+                    .get(id)
+                    .is_ok_and(|node| node.vertical_scroll_range_value().is_some())
+                {
+                    0.
+                } else {
+                    (height - size.height).max(0.)
+                };
+                Some(((width - size.width).max(0.), max_y))
             },
         )
         .then_some(target.id)

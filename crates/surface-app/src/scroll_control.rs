@@ -59,6 +59,17 @@ pub enum ScrollTarget {
     },
 }
 
+/// Effective vertical scroll position and limit from the last layout for a
+/// node that declares `Node::vertical_scroll_range`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct VerticalRange {
+    pub(crate) offset: f32,
+    pub(crate) content_height: f32,
+    #[allow(dead_code)]
+    pub(crate) viewport_height: f32,
+    pub(crate) max_offset: f32,
+}
+
 /// Scroll state of one container, as of the last `render`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ScrollMetrics {
@@ -659,6 +670,34 @@ impl<A: Application> Runtime<A> {
                 .is_ok_and(|node| node.style().clip && !node.is_disabled())
     }
 
+    /// Single source of truth for the effective vertical position and limit of
+    /// a node that declares `Node::vertical_scroll_range`, measured against
+    /// the last layout (`computed` when available, otherwise the viewport
+    /// height recorded in `scroll_state.metrics` by `apply_scroll_control`).
+    pub(crate) fn vertical_range_in_force(
+        &self,
+        id: NodeId,
+        computed: Option<&ComputedDom>,
+    ) -> Option<VerticalRange> {
+        let node = self.dom.get(id).ok()?;
+        let (declared_offset, declared_height) = node.vertical_scroll_range_value()?;
+        let viewport_height = computed
+            .and_then(|layout| layout.nodes.get(id.index()))
+            .map(|node| node.bounds.height)
+            .or_else(|| {
+                let key = node.stable_id()?;
+                self.scroll_state.metrics.get(key).map(|m| m.viewport.1)
+            })?;
+        let max_offset = (declared_height - viewport_height).max(0.);
+        let offset = declared_offset.clamp(0., max_offset);
+        Some(VerticalRange {
+            offset,
+            content_height: declared_height,
+            viewport_height,
+            max_offset,
+        })
+    }
+
     fn wheel_limits(&self, computed: &ComputedDom, id: NodeId) -> (f32, f32) {
         let bounds = computed.nodes[id.index()].bounds;
         let node = self.dom.get(id).expect("valid wheel node");
@@ -673,8 +712,8 @@ impl<A: Application> Runtime<A> {
                         height.max(r.y + r.height - bounds.y + style.scroll_y + style.padding),
                     )
                 });
-        let max_y = match node.vertical_scroll_range_value() {
-            Some((_, content_height)) => (content_height - bounds.height).max(0.),
+        let max_y = match self.vertical_range_in_force(id, Some(computed)) {
+            Some(range) => range.max_offset,
             None => (height - bounds.height).max(0.),
         };
         ((width - bounds.width).max(0.), max_y)
@@ -713,10 +752,10 @@ impl<A: Application> Runtime<A> {
 
     fn vertical_wheel(&self, id: NodeId, delta: f32, max_offset: f32) -> (f32, Option<A::Message>) {
         let node = self.dom.get(id).expect("valid wheel node");
-        let declared = node.vertical_scroll_range_value();
-        let offset = match declared {
-            Some((current, _)) => current.clamp(0., max_offset),
-            None => node.style().scroll_y,
+        let declared = self.vertical_range_in_force(id, self.computed.as_ref());
+        let (offset, max_offset) = match declared {
+            Some(range) => (range.offset, range.max_offset),
+            None => (node.style().scroll_y, max_offset),
         };
         let response = if delta != 0. && !node.is_disabled() {
             self.bindings[&id]
@@ -822,6 +861,13 @@ impl<A: Application> Runtime<A> {
         owner: NodeId,
         target: NodeId,
     ) -> bool {
+        if self
+            .dom
+            .get(target)
+            .is_ok_and(|n| n.vertical_scroll_range_value().is_some())
+        {
+            return false;
+        }
         Self::visible_scroll_region(computed, owner, target)
             && scroll_extent(&self.dom, computed, target)
                 .is_some_and(|extent| extent.1 > computed.nodes[target.index()].bounds.height)
@@ -1189,111 +1235,92 @@ impl<A: Application> Runtime<A> {
             let key = self.stable(node).expect("scroller has an ID");
             let stick = self.bindings.get(&node).is_some_and(|b| b.stick);
             let style = self.dom.get(node)?.style().clone();
-            let declared_v = self.dom.get(node)?.vertical_scroll_range_value();
+            let declared_v = self.vertical_range_in_force(node, Some(computed));
             let bounds = computed.nodes[node.index()].bounds;
             let raw_content =
                 scroll_extent(&self.dom, computed, node).unwrap_or((bounds.width, bounds.height));
             let content = match declared_v {
-                Some((_, declared_height)) => (raw_content.0, declared_height.max(bounds.height)),
+                Some(range) => (raw_content.0, range.content_height.max(bounds.height)),
                 None => raw_content,
             };
             let max = (
                 (content.0 - bounds.width).max(0.),
-                (content.1 - bounds.height).max(0.),
+                match declared_v {
+                    Some(range) => range.max_offset,
+                    None => (content.1 - bounds.height).max(0.),
+                },
             );
-            if let Some((declared_offset, _)) = declared_v {
-                // The application owns this vertical offset. Report its range
-                // and position without running runtime requests, keyboard
-                // steps, stick-to-bottom, or writing `style.scroll_y`.
-                let offset = (style.scroll_x, declared_offset.clamp(0., max.1));
-                if self.bindings[&node].observe_scroll_geometry
-                    && self
-                        .scroll_state
-                        .metrics
-                        .get(&key)
-                        .map_or((0., 0.), |previous| previous.offset)
-                        != offset
-                {
-                    self.animation_request_next = true;
-                }
-                metrics.insert(
-                    key,
-                    ScrollMetrics {
-                        offset,
-                        content,
-                        viewport: (bounds.width, bounds.height),
-                        at_bottom: offset.1 >= max.1 - BOTTOM_TOLERANCE,
-                        stuck: false,
-                    },
-                );
-                continue;
-            }
             let mut offset = (style.scroll_x, style.scroll_y);
             let mut requested = false;
-            for (_, request) in requests.iter().filter(|(id, _)| *id == key) {
-                offset = match request {
-                    Request::Position(ScrollTarget::Top) => (offset.0, 0.),
-                    Request::Position(ScrollTarget::Bottom) => (offset.0, max.1),
-                    Request::Position(ScrollTarget::Offset { x, y }) => (*x, *y),
-                    Request::ChildTop { child, top } => {
-                        let Some(child) = self.dom.by_id(child) else {
-                            continue;
-                        };
-                        if !self.scroll_ancestors(child).contains(&node) {
-                            continue;
+            if declared_v.is_none() {
+                for (_, request) in requests.iter().filter(|(id, _)| *id == key) {
+                    offset = match request {
+                        Request::Position(ScrollTarget::Top) => (offset.0, 0.),
+                        Request::Position(ScrollTarget::Bottom) => (offset.0, max.1),
+                        Request::Position(ScrollTarget::Offset { x, y }) => (*x, *y),
+                        Request::ChildTop { child, top } => {
+                            let Some(child) = self.dom.by_id(child) else {
+                                continue;
+                            };
+                            if !self.scroll_ancestors(child).contains(&node) {
+                                continue;
+                            }
+                            let child = computed.nodes[child.index()].bounds;
+                            let y = style.scroll_y + (child.y - bounds.y) - top;
+                            if !y.is_finite() {
+                                continue;
+                            }
+                            (offset.0, y)
                         }
-                        let child = computed.nodes[child.index()].bounds;
-                        let y = style.scroll_y + (child.y - bounds.y) - top;
-                        if !y.is_finite() {
-                            continue;
+                    };
+                    requested = true;
+                }
+                let keys: Vec<EditKey> = steps
+                    .iter()
+                    .filter(|step| self.accepts_scroll_step(step, &key, node, computed))
+                    .map(|step| step.key)
+                    .collect();
+                let page = (!keys.is_empty())
+                    .then(|| ScrollPageGeometry::measure(&self.dom, computed, node))
+                    .flatten();
+                if let Some(mut page) = page {
+                    use AccessibilityScrollDirection::{Down, Up};
+                    // A container that follows the bottom first follows this
+                    // layout. Then the keys start from the new bottom.
+                    let following = stick
+                        && !requested
+                        && self
+                            .scroll_state
+                            .last_max
+                            .get(&key)
+                            .is_none_or(|last| offset.1 >= last - BOTTOM_TOLERANCE);
+                    if following {
+                        offset.1 = max.1;
+                    }
+                    for step in keys {
+                        let y = offset.1.clamp(0., max.1);
+                        page.offset = (offset.0, y);
+                        offset.1 = match step {
+                            EditKey::PageUp => page.next_offset(Up).map_or(y, |next| next.1),
+                            EditKey::PageDown => page.next_offset(Down).map_or(y, |next| next.1),
+                            EditKey::Up => y - KEYBOARD_LINE,
+                            EditKey::Down => y + KEYBOARD_LINE,
+                            EditKey::Home => 0.,
+                            EditKey::End => max.1,
+                            _ => y,
                         }
-                        (offset.0, y)
+                        .clamp(0., max.1);
                     }
-                };
-                requested = true;
-            }
-            let keys: Vec<EditKey> = steps
-                .iter()
-                .filter(|step| self.accepts_scroll_step(step, &key, node, computed))
-                .map(|step| step.key)
-                .collect();
-            let page = (!keys.is_empty())
-                .then(|| ScrollPageGeometry::measure(&self.dom, computed, node))
-                .flatten();
-            if let Some(mut page) = page {
-                use AccessibilityScrollDirection::{Down, Up};
-                // A container that follows the bottom first follows this
-                // layout. Then the keys start from the new bottom.
-                let following = stick
-                    && !requested
-                    && self
-                        .scroll_state
-                        .last_max
-                        .get(&key)
-                        .is_none_or(|last| offset.1 >= last - BOTTOM_TOLERANCE);
-                if following {
-                    offset.1 = max.1;
+                    requested = true;
                 }
-                for step in keys {
-                    let y = offset.1.clamp(0., max.1);
-                    page.offset = (offset.0, y);
-                    offset.1 = match step {
-                        EditKey::PageUp => page.next_offset(Up).map_or(y, |next| next.1),
-                        EditKey::PageDown => page.next_offset(Down).map_or(y, |next| next.1),
-                        EditKey::Up => y - KEYBOARD_LINE,
-                        EditKey::Down => y + KEYBOARD_LINE,
-                        EditKey::Home => 0.,
-                        EditKey::End => max.1,
-                        _ => y,
-                    }
-                    .clamp(0., max.1);
-                }
-                requested = true;
             }
-            let tracked = stick || self.scroll.contains_key(&key) || requested;
+            let tracked = (stick && declared_v.is_none())
+                || self.scroll.contains_key(&key)
+                || requested
+                || (declared_v.is_some() && style.scroll_y != 0.);
             let mut stuck = false;
             if tracked {
-                if stick {
+                if stick && declared_v.is_none() {
                     stuck = if requested {
                         offset.1 >= max.1 - BOTTOM_TOLERANCE
                     } else {
@@ -1307,9 +1334,16 @@ impl<A: Application> Runtime<A> {
                     }
                     last_max.insert(key.clone(), max.1);
                 }
-                offset = (offset.0.clamp(0., max.0), offset.1.clamp(0., max.1));
-                if !stick && !requested {
-                    self.nested_layout_clamp(&key, style.scroll_y, offset.1, max.1);
+                offset.0 = offset.0.clamp(0., max.0);
+                if declared_v.is_none() {
+                    offset.1 = offset.1.clamp(0., max.1);
+                    if !stick && !requested {
+                        self.nested_layout_clamp(&key, style.scroll_y, offset.1, max.1);
+                    }
+                } else {
+                    // The application owns the vertical offset; never store a
+                    // non-zero runtime `scroll_y` while still clamping `scroll_x`.
+                    offset.1 = 0.;
                 }
                 if offset != (style.scroll_x, style.scroll_y) {
                     let mut style = style;
@@ -1320,23 +1354,27 @@ impl<A: Application> Runtime<A> {
                     changed = true;
                 }
             }
+            let reported_offset = match declared_v {
+                Some(range) => (offset.0, range.offset),
+                None => offset,
+            };
             if self.bindings[&node].observe_scroll_geometry
                 && self
                     .scroll_state
                     .metrics
                     .get(&key)
                     .map_or((0., 0.), |previous| previous.offset)
-                    != offset
+                    != reported_offset
             {
                 self.animation_request_next = true;
             }
             metrics.insert(
                 key,
                 ScrollMetrics {
-                    offset,
+                    offset: reported_offset,
                     content,
                     viewport: (bounds.width, bounds.height),
-                    at_bottom: offset.1 >= max.1 - BOTTOM_TOLERANCE,
+                    at_bottom: reported_offset.1 >= max.1 - BOTTOM_TOLERANCE,
                     stuck,
                 },
             );

@@ -1017,12 +1017,18 @@ fn drag_after_viewport_resize_uses_latest_limit_with_and_without_render() {
         );
         let c1 = rt.app().calls[0];
         let c2 = rt.app().calls[1];
-        assert_eq!(c1.max_offset, 200., "render_between={render_between}: {c1:?}");
+        assert_eq!(
+            c1.max_offset, 200.,
+            "render_between={render_between}: {c1:?}"
+        );
         assert!(
             (c1.offset + c1.delta - 20.).abs() < 0.01,
             "render_between={render_between}: {c1:?}"
         );
-        assert_eq!(c2.max_offset, 200., "render_between={render_between}: {c2:?}");
+        assert_eq!(
+            c2.max_offset, 200.,
+            "render_between={render_between}: {c2:?}"
+        );
         assert!(
             (c2.offset + c2.delta - 200.).abs() < 0.01,
             "render_between={render_between}: {c2:?}"
@@ -1101,7 +1107,10 @@ fn horizontal_scroll_clamps_when_child_narrows_with_vertical_range() {
     assert_eq!(m_narrow.offset.1, 0.);
     let child_id = rt.dom().by_id("wide-child").unwrap();
     let child_bounds = rt.computed().unwrap().nodes[child_id.index()].bounds;
-    assert_eq!(child_bounds.x, 0., "narrow child must not stay shifted left");
+    assert_eq!(
+        child_bounds.x, 0.,
+        "narrow child must not stay shifted left"
+    );
     let node_id = rt.dom().by_id("media-list").unwrap();
     assert_eq!(rt.dom().get(node_id).unwrap().style().scroll_y, 0.);
     assert!(
@@ -1200,7 +1209,7 @@ impl Application for AuditApp {
                     .styled(
                         Style::row()
                             .width(Length::Percent(1.))
-                            .height(Length::Px(40.)),
+                            .height(Length::Px(45.)),
                     ),
             )
         });
@@ -1239,17 +1248,27 @@ fn focus_reveal_accessibility_and_layout_report_share_vertical_range() {
 
     // Accessibility page scroll does not offer a target on an app-owned vertical range.
     let node_id = rt.dom().by_id("media-list").unwrap();
-    let target = rt.accessibility_frame().and_then(|frame| {
-        frame.scroll_page_target(node_id, AccessibilityScrollDirection::Down)
-    });
+    let target = rt
+        .accessibility_frame()
+        .and_then(|frame| frame.scroll_page_target(node_id, AccessibilityScrollDirection::Down));
     assert!(target.is_none());
 
-    // Focusing a row below the 400 px viewport does not write runtime style.scroll_y.
-    let row_id = rt.dom().by_id("row-14").unwrap();
+    // Clipped row-14 cannot be revealed by runtime vertical scrolling, so
+    // accessibility focus_target refuses to target it.
+    let row_14 = rt.dom().by_id("row-14").unwrap();
+    assert!(rt
+        .accessibility_frame()
+        .and_then(|frame| frame.focus_target(row_14))
+        .is_none());
+
+    // Partially visible row-8 (y=360..405 in 400 px viewport) IS focusable;
+    // focusing it runs focus_scroll::reveal_offsets, which must not write
+    // runtime style.scroll_y.
+    let row_8 = rt.dom().by_id("row-8").unwrap();
     let focus_target = rt
         .accessibility_frame()
-        .and_then(|frame| frame.focus_target(row_id))
-        .expect("row-14 focus target");
+        .and_then(|frame| frame.focus_target(row_8))
+        .expect("partially visible row-8 focus target");
     rt.accessibility_focus(&focus_target).unwrap();
     let _ = rt.render(600., 600., &mut Metrics).unwrap();
     let node_id = rt.dom().by_id("media-list").unwrap();

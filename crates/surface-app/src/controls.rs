@@ -296,7 +296,16 @@ impl<A: Application> Runtime<A> {
                 |ancestor, _| {
                     let view = layout.nodes[ancestor.index()].bounds;
                     let (width, height) = scroll_extent(&self.dom, layout, ancestor)?;
-                    Some(((width - view.width).max(0.), (height - view.height).max(0.)))
+                    let max_y = if self
+                        .dom
+                        .get(ancestor)
+                        .is_ok_and(|node| node.vertical_scroll_range_value().is_some())
+                    {
+                        0.
+                    } else {
+                        (height - view.height).max(0.)
+                    };
+                    Some(((width - view.width).max(0.), max_y))
                 },
             )
     }
