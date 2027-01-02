@@ -63,7 +63,9 @@ destinations, any invalid `NavDestination`, or invalid `data-*` attributes.
 | `sm-nav-bar__badge`, `--dot`, `--label` | Optional dot or count badge on icon |
 
 Navigation Bar relies purely on native `<nav>` and `<a>` semantics with
-`aria-current="page"` and requires no JavaScript.
+`aria-current="page"` and requires no JavaScript. To pair a `nav_bar` on compact
+screens with a `nav_rail` on wide screens inside `app_scaffold`, see
+[Rail on wide screens, bar on compact screens](navigation.md#rail-on-wide-screens-bar-on-compact-screens).
 
 ### Material rules
 

@@ -842,6 +842,10 @@ keys and motion are in `scripts/lib/fab-close.mjs`, which
 `scripts/elements-js-probe.mjs` runs.
 Links in a dialog, sheet or drawer (issue 553) are checked by behavior in
 `scripts/lib/links.mjs`, which `scripts/elements-js-probe.mjs` runs.
+The adaptive rail and bottom navigation recipe for `app_scaffold` (issue 444)
+has the `adaptive-nav` family in `examples/style_check/`, the parity test
+`tests/adaptive_nav_444.rs`, and the browser probe
+`scripts/lib/adaptive-navigation.mjs` (run by `scripts/elements-js-probe.mjs`).
 `rtl.rs` has the right-to-left rows of issue 508 and the mirrored symbols. All
 pass. It guards the "Material rules" tables in
 [`material-web/`](material-web.md). It extends the two checks that exist:
