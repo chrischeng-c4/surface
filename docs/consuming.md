@@ -21,6 +21,53 @@ revision (`rev`) or tag from `https://github.com/chrischeng-c4/surface`.
   Host web frameworks (such as `faberline/weave`) that embed a Surface canvas
   must pin the same exact `wasm-bindgen` version.
 
+## Next release (unreleased)
+
+### Theme font families (issue 674)
+
+Applications can now set a Brand and Plain font family once on `Theme`, and
+every text drawn by `surface-material` components uses them.
+
+```rust
+use std::sync::LazyLock;
+use surface::FontFamily;
+use surface_material::{typography::TypeFamilies, Theme};
+
+static FONTS: LazyLock<TypeFamilies> = LazyLock::new(|| {
+    TypeFamilies::new(
+        FontFamily::Named("MyBrand".into()),
+        FontFamily::Named("MyPlain".into()),
+    )
+});
+
+let theme = Theme::light().with_type_families(&FONTS);
+```
+
+- **Default unchanged:** without calling `with_type_families`,
+  `theme.type_families` is `None` and every component paints exactly as
+  before using `FontFamily::Default`.
+- **Why `&'static TypeFamilies`:** `Theme` derives `Copy` and its `with_*`
+  methods take `self` by value. Storing `Option<&'static TypeFamilies>` keeps
+  `Theme: Copy` and avoids breaking existing callers.
+- **Preserved across derivations:** `with_color_scheme`, `sync_derived_colors`,
+  and forced-colors themes preserve `type_families`.
+- **Per-component overrides win:** the special family options from #396
+  (`with_value_font`, `headline_font`, `supporting_font`) still override the
+  theme family where supplied. With a theme font set, a text field placeholder
+  uses the theme's Plain family instead of `FontFamily::Default`.
+- **Unknown families:** a named family that no loaded face carries falls back
+  to the default family, as before.
+- **App-supplied text:** text nodes built by the application and passed to a
+  component keep their own style.
+- **Impact on struct literals:** `Theme::type_families` is a public field so
+  `Theme { ..., ..Theme::light() }` keeps compiling. Applications that start
+  from `Theme::light()` or `Theme::from_seed()` need no change. Applications
+  that construct `Theme` by naming every field explicitly must add
+  `type_families: None`.
+- **`surface::Node` addition:** `placeholder_font_family(FontFamily)` and
+  `font_family_for_placeholder()` are added alongside the existing
+  `placeholder_uses_default_font()` and `uses_default_font_for_placeholder()`.
+
 ## Upgrading to v0.28.0
 
 No application needs a change of its code. The public Rust API is the same.

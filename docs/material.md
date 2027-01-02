@@ -256,7 +256,21 @@ Known limits:
   `HostConfig::with_font`; see `docs/architecture.md`.
 - The role constants use the default family for both Brand and Plain.
   `TypeFamilies` sets a separate Brand and Plain family for styles built
-  with `base(role)` and `emphasized(role)`. There is no per-locale scale.
+  with `base(role)` and `emphasized(role)`. To apply them to every Material
+  component, call `theme.with_type_families(&FAMILIES)` where `FAMILIES` is
+  a `'static` `TypeFamilies` (for example in a `std::sync::LazyLock`).
+  `Theme` stays `Copy` because the field is
+  `pub type_families: Option<&'static TypeFamilies>` instead of owning
+  `FontFamily::Named(String)`. `None` (the default) leaves every component
+  on `FontFamily::Default`. `type_families` is kept across
+  `with_color_scheme`, `sync_derived_colors`, and forced-colors derivation.
+  The field is public so `Theme { ..., ..Theme::light() }` keeps compiling;
+  applications that construct `Theme` by naming every field must add
+  `type_families: None`. Per-component font overrides from #396 (`value_font`,
+  `headline_font`, `supporting_font`) still win where given, while text
+  field placeholders follow the theme's Plain family. Text that the
+  application builds itself and passes into a component keeps its own style.
+  There is no per-locale scale.
 - The Rust tests check layout, paint and `TextSystem` behavior. They verify
   weight selection and the effect of a named family on measured widths.
 
