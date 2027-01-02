@@ -119,12 +119,12 @@ math, and `Instant::now()` calls.)*
   - At 287×158 `half-cjk`, `glyphs_lookup_and_vertices` takes **2.095 ms** med / **2.686 ms** p95 (49.8% of `4.211 ms` total render CPU; 32,548 glyphs seen, 29,388 drawn).
   - At 287×158 `ascii`, it takes **1.563 ms** med / **1.649 ms** p95 (41.3% of `3.780 ms`; 45,188 seen, 38,868 drawn).
   - At 200×60 `half-cjk`, it takes **0.560 ms** med / **0.829 ms** p95 (41.5% of `1.348 ms`).
-  - Every frame re-iterates `layout_runs`, looks up every glyph in the atlas map, inserts into `glyphs_in_use`, and rebuilds/uploads 1.62–1.88 MiB of vertex data even when only 1–2 rows changed.
+  - Every frame re-iterates `layout_runs`, looks up every glyph in the atlas map, inserts into `glyphs_in_use`, and rebuilds/uploads 1.54–1.80 MiB of total vertex data at 287×158 (0.76 MiB for the 2,213 quads, plus 0.78 MiB for half-cjk or 1.04 MiB for ascii glyph vertices) even when only 1–2 rows changed.
   - The separate `detail_glyph_split` pass shows `atlas_lookup` is ~1.5–1.9× `build_vertices` (`1.043` vs `0.552 ms` half-cjk, `1.089` vs `0.718 ms` ascii at 287×158).
 - **Situation 2 (`tab_new`) — largest cost: `rows_prepare` (shaping all visible rows).**
-  - At 287×158 `ascii`, `rows_prepare` takes **23.140 ms** med / **23.835 ms** p95 (**90.4%** of `25.596 ms` render CPU; 158 rows shaped, 158 evicted, **50,180 allocs / 18.4 MiB**).
-  - At 287×158 `half-cjk`, it takes **14.884 ms** med / **18.310 ms** p95 (**79.5%** of `18.711 ms`; **31,376 allocs / 13.2 MiB**).
-  - `ascii` is slower than `half-cjk` here because `half-cjk` reuses single-character Han pieces from the shared `Pieces` cache, while every ASCII row in the synthetic screen contains 41 distinct color spans shaped as one unshared run.
+  - At 287×158 `ascii`, `rows_prepare` takes **23.140 ms** med / **23.835 ms** p95 (**90.4%** of `25.596 ms` render CPU; 158 rows shaped, 158 evicted, **50,180 allocs / 17.5 MiB**).
+  - At 287×158 `half-cjk`, it takes **14.884 ms** med / **18.310 ms** p95 (**79.5%** of `18.711 ms`; **31,376 allocs / 12.6 MiB**).
+  - `ascii` is slower than `half-cjk` here because `half-cjk` reuses single-character Han pieces from the shared `Pieces` cache, whereas every random six-digit ASCII word is unshared. Color does not split shaping (`Attrs::compatible` in `third-party/cosmic-text/src/attrs.rs` does not compare color); isolating what dominates ASCII `rows_prepare` is left to the follow-up profile.
   - Even on 100% cache-hit frames (`tab_seen`, `one_cell`, 287×158), `rows_prepare` still takes **1.190–1.226 ms** building `Vec<Ink>` and hashing every cell of every row every frame.
 - **Situations 3 (`cursor_only`) and 4 (`one_cell`).**
   - Both spend ~3.5–3.8 ms render CPU at 287×158 (~1.0–1.1 ms at 200×60), dominated by the same two fixed per-frame costs: `glyphs_lookup_and_vertices` (1.56–1.71 ms) and `rows_prepare` (1.19–1.42 ms), plus `quads` (~0.40 ms).
@@ -728,8 +728,9 @@ uptime_after: 21:03  up 2 days,  3:39, 2 users, load averages: 11.36 16.53 22.18
 - Offscreen `Rgba8Unorm` target only; does not include swapchain acquire or
   present time.
 - Synthetic screens use random hex words (and random Han codepoints from a
-  3,000-character range) with frequent color changes, which exercises more
-  spans per row than plain monochrome prose.
+  3,000-character range) with frequent color changes. Color does not split
+  shaping (`Attrs::compatible` ignores color), though random words hit a word
+  cache far less than real terminal output.
 - Tested on one adapter (Apple M1 Max / Metal) while macOS background daemons
   were active (load average 16.19 → 11.36 on 10 cores); other adapters,
   Linux, and Windows were not measured.
