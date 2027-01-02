@@ -302,6 +302,8 @@ pub struct Node {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     placeholder_uses_default_font: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    placeholder_font_family: Option<crate::FontFamily>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     focus_color: Option<Color>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     focus_outline_width: Option<f32>,
@@ -453,6 +455,7 @@ impl Node {
             text_alignment: None,
             text_wrap: None,
             placeholder_uses_default_font: false,
+            placeholder_font_family: None,
             focus_color: None,
             focus_outline_width: None,
             focus_outline_radius: None,
@@ -1658,6 +1661,19 @@ impl Node {
     /// Whether a text input placeholder overrides the node's font family with the default family.
     pub fn uses_default_font_for_placeholder(&self) -> bool {
         self.placeholder_uses_default_font
+    }
+
+    /// Override the font family used for a text input placeholder hint even
+    /// when the text input itself uses another [`FontFamily`].
+    pub fn placeholder_font_family(mut self, family: crate::FontFamily) -> Self {
+        self.placeholder_font_family = Some(family);
+        self
+    }
+
+    /// Return the font family override used for a text input placeholder hint,
+    /// if one was set with [`Self::placeholder_font_family`].
+    pub fn font_family_for_placeholder(&self) -> Option<&crate::FontFamily> {
+        self.placeholder_font_family.as_ref()
     }
 
     /// Describe this node with a visible, nonfocusable text node in its scope.

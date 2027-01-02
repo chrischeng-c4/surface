@@ -1626,8 +1626,12 @@ fn compile_into<Op: CompileOp>(
                 }
             }
             let mut text_style = s.text_style();
-            if placeholder.is_some() && n.uses_default_font_for_placeholder() {
-                text_style.family = crate::FontFamily::Default;
+            if placeholder.is_some() {
+                if let Some(family) = n.font_family_for_placeholder() {
+                    text_style.family = family.clone();
+                } else if n.uses_default_font_for_placeholder() {
+                    text_style.family = crate::FontFamily::Default;
+                }
             }
             let (scroll_x, scroll_y) = decoration.map(|d| d.scroll).unwrap_or_default();
             let scroll = if let Some((_, _, use_horizontal_offset)) = placeholder {

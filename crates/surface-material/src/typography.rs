@@ -75,6 +75,14 @@ pub enum TypeRole {
 }
 
 impl TypeRole {
+    pub(crate) fn base(self) -> TextStyle {
+        self.styles().0
+    }
+
+    pub(crate) fn emphasized(self) -> TextStyle {
+        self.styles().1
+    }
+
     fn styles(self) -> (TextStyle, TextStyle) {
         match self {
             Self::DisplayLarge => (DISPLAY_LARGE, DISPLAY_LARGE_EMPHASIZED),
