@@ -491,10 +491,48 @@ fn clicking_virtual_list_track_pages_toward_pointer() {
     let id = rt.dom().by_id("media-list").unwrap();
     assert_eq!(rt.dom().get(id).unwrap().style().scroll_y, 0.);
 
+    // On a 10,000-row list (400,000 px), a single 360 px page moves the 24 px thumb by ~0.34 px,
+    // so clicking at `track.y + 1.` hits the thumb itself. Move far enough down that the area
+    // above the thumb is open track, then verify paging up subtracts one page (360 px).
+    rt.apply(Msg::List(VirtualListEvent::Scrolled(10_000.)))
+        .unwrap();
+    let _ = rt.render(600., 600., &mut Metrics).unwrap();
+    let bar = bar_of(&rt, "media-list").expect("scrollbar");
     let above_y = bar.track.y + 1.;
+    assert!(above_y < bar.thumb.y, "above_y must lie above the thumb");
     rt.dispatch(Event::PointerDown { x, y: above_y }).unwrap();
     let _ = rt.render(600., 600., &mut Metrics).unwrap();
-    assert!(rt.app().state.scroll_offset().abs() < 0.5);
+    assert!(
+        (rt.app().state.scroll_offset() - 9_640.).abs() < 0.5,
+        "page up should retreat VirtualListState by 0.9 * 400 = 360, got {}",
+        rt.app().state.scroll_offset()
+    );
+
+    // And on a shorter list where one page clearly separates the thumb from the top of the track,
+    // paging down from 0 and paging back up returns to 0.
+    let mut short = Runtime::new(StyledListApp::new(100, 40., 400., None)).unwrap();
+    short.set_scrollbar_visibility(ScrollbarVisibility::Always);
+    let _ = short.render(600., 600., &mut Metrics).unwrap();
+    let bar = bar_of(&short, "media-list").expect("scrollbar");
+    let x = bar.track.x + bar.track.width * 0.5;
+    short
+        .dispatch(Event::PointerDown {
+            x,
+            y: bar.track.y + bar.track.height - 2.,
+        })
+        .unwrap();
+    let _ = short.render(600., 600., &mut Metrics).unwrap();
+    assert!((short.app().state.scroll_offset() - 360.).abs() < 0.5);
+    let bar = bar_of(&short, "media-list").expect("scrollbar");
+    assert!(bar.track.y + 1. < bar.thumb.y);
+    short
+        .dispatch(Event::PointerDown {
+            x,
+            y: bar.track.y + 1.,
+        })
+        .unwrap();
+    let _ = short.render(600., 600., &mut Metrics).unwrap();
+    assert!(short.app().state.scroll_offset().abs() < 0.5);
 }
 
 #[test]

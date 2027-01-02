@@ -661,7 +661,8 @@ impl<A: Application> Runtime<A> {
 
     fn wheel_limits(&self, computed: &ComputedDom, id: NodeId) -> (f32, f32) {
         let bounds = computed.nodes[id.index()].bounds;
-        let style = self.dom.get(id).expect("valid wheel node").style();
+        let node = self.dom.get(id).expect("valid wheel node");
+        let style = node.style();
         let (width, height) =
             self.dom
                 .children(id)
@@ -672,10 +673,11 @@ impl<A: Application> Runtime<A> {
                         height.max(r.y + r.height - bounds.y + style.scroll_y + style.padding),
                     )
                 });
-        (
-            (width - bounds.width).max(0.),
-            (height - bounds.height).max(0.),
-        )
+        let max_y = match node.vertical_scroll_range_value() {
+            Some((_, content_height)) => (content_height - bounds.height).max(0.),
+            None => (height - bounds.height).max(0.),
+        };
+        ((width - bounds.width).max(0.), max_y)
     }
 
     fn horizontal_wheel(
@@ -711,7 +713,11 @@ impl<A: Application> Runtime<A> {
 
     fn vertical_wheel(&self, id: NodeId, delta: f32, max_offset: f32) -> (f32, Option<A::Message>) {
         let node = self.dom.get(id).expect("valid wheel node");
-        let offset = node.style().scroll_y;
+        let declared = node.vertical_scroll_range_value();
+        let offset = match declared {
+            Some((current, _)) => current.clamp(0., max_offset),
+            None => node.style().scroll_y,
+        };
         let response = if delta != 0. && !node.is_disabled() {
             self.bindings[&id]
                 .vertical_scroll
@@ -729,6 +735,11 @@ impl<A: Application> Runtime<A> {
         } else {
             None
         };
+        if declared.is_some() {
+            // Nodes that declare their own vertical scroll range own their
+            // offset; never persist wheel remainders as runtime `scroll_y`.
+            return (0., response.map(|response| response.message));
+        }
         let consumed = response
             .as_ref()
             .map(|response| response.consumed)
@@ -744,8 +755,11 @@ impl<A: Application> Runtime<A> {
     pub(crate) fn save_scroll_offsets(
         &mut self,
         id: NodeId,
-        offset: (f32, f32),
+        mut offset: (f32, f32),
     ) -> Result<(), AppError> {
+        if self.dom.get(id)?.vertical_scroll_range_value().is_some() {
+            offset.1 = 0.;
+        }
         let key = self.stable(id).expect("scroll node has ID");
         self.scroll.insert(key, offset);
         let mut style = self.dom.get(id)?.style().clone();

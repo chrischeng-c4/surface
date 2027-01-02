@@ -90,7 +90,16 @@ pub fn scrollbar_layout(
     if viewport.width <= 0. || viewport.height <= 0. {
         return None;
     }
-    let (extent_w, extent_h) = scroll_extent(dom, computed, id)?;
+    let declared_v = node.vertical_scroll_range_value();
+    let (extent_w, raw_extent_h) = match scroll_extent(dom, computed, id) {
+        Some(extent) => extent,
+        None if declared_v.is_some() => (0., 0.),
+        None => return None,
+    };
+    let (extent_h, offset_y) = match declared_v {
+        Some((offset, content_height)) => (content_height, offset),
+        None => (raw_extent_h, style.scroll_y),
+    };
     let max_x = (extent_w - own.width).max(0.);
     let max_y = (extent_h - own.height).max(0.);
     let has_v = max_y > OVERFLOW_EPSILON;
@@ -109,7 +118,7 @@ pub fn scrollbar_layout(
         if thickness > 0. && track_len > 0. {
             let min_thumb = metrics.min_thumb.min(track_len);
             let thumb_len = (track_len * own.height / extent_h).clamp(min_thumb, track_len);
-            let offset = style.scroll_y.clamp(0., max_y);
+            let offset = offset_y.clamp(0., max_y);
             let thumb_pos = if max_y > 0. && track_len > thumb_len {
                 (offset / max_y) * (track_len - thumb_len)
             } else {

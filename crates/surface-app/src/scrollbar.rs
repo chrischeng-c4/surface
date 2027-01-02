@@ -232,6 +232,14 @@ impl<A: Application> Runtime<A> {
             Axis::Horizontal => x > hit.bar.thumb.x,
         };
         let next = page_offset(hit.bar, toward_end, self.scrollbars.metrics);
+        if hit.axis == Axis::Vertical
+            && self.dispatch_vertical_scroll_to(hit.id, next, hit.bar.max_offset)?
+        {
+            self.note_scrollbar_activity(&hit.stable_id);
+            self.computed = None;
+            self.ime_area = None;
+            return Ok(true);
+        }
         let style = self.dom.get(hit.id)?.style();
         let next_pair = match hit.axis {
             Axis::Vertical => (style.scroll_x, next),
@@ -287,6 +295,14 @@ impl<A: Application> Runtime<A> {
             drag.thumb_len,
             drag.max_offset,
         );
+        if drag.axis == Axis::Vertical
+            && self.dispatch_vertical_scroll_to(id, next, drag.max_offset)?
+        {
+            self.note_scrollbar_activity(&drag.id);
+            self.computed = None;
+            self.ime_area = None;
+            return Ok(Some(true));
+        }
         let current = self.scroll.get(&drag.id).copied().unwrap_or_else(|| {
             let s = self.dom.get(id).expect("valid drag scroller").style();
             (s.scroll_x, s.scroll_y)
@@ -300,6 +316,35 @@ impl<A: Application> Runtime<A> {
         self.computed = None;
         self.ime_area = None;
         Ok(Some(true))
+    }
+
+    fn dispatch_vertical_scroll_to(
+        &mut self,
+        id: NodeId,
+        target_offset: f32,
+        max_offset: f32,
+    ) -> Result<bool, AppError> {
+        let Some((current_offset, _)) = self.dom.get(id)?.vertical_scroll_range_value() else {
+            return Ok(false);
+        };
+        let delta = target_offset - current_offset;
+        let message = self
+            .bindings
+            .get(&id)
+            .and_then(|binding| binding.vertical_scroll.as_ref())
+            .and_then(|scroll| {
+                scroll(
+                    crate::VerticalScroll {
+                        delta,
+                        offset: current_offset,
+                        max_offset,
+                    },
+                    self.focused(),
+                )
+            })
+            .map(|response| response.message);
+        self.message(message)?;
+        Ok(true)
     }
 
     pub(crate) fn end_scrollbar_drag(&mut self) -> bool {

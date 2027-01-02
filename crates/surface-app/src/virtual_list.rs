@@ -7,7 +7,7 @@
 use crate::{Key, KeyPress, VerticalScrollResponse, View};
 use std::ops::Range;
 use std::rc::Rc;
-use surface::{Insets, Length, Node, Role, Style};
+use surface::{Color, Insets, Length, Node, Role, Style};
 
 /// Layout and windowing parameters for a fixed-height virtual list.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -246,6 +246,7 @@ impl VirtualListState {
 pub struct VirtualList<M, F> {
     id: String,
     label: String,
+    foreground: Option<Color>,
     state: VirtualListState,
     options: VirtualListOptions,
     on_event: Rc<F>,
@@ -262,6 +263,7 @@ impl<M: 'static, F: Fn(VirtualListEvent) -> M + 'static> VirtualList<M, F> {
         Self {
             id: id.into(),
             label: "List".to_owned(),
+            foreground: None,
             state: *state,
             options,
             on_event: Rc::new(on_event),
@@ -276,7 +278,8 @@ impl<M: 'static, F: Fn(VirtualListEvent) -> M + 'static> VirtualList<M, F> {
 
     /// Set the scrollbar color for the list's clipping container.
     /// Without this call, the container keeps its default foreground color.
-    pub fn foreground(self, _color: surface::Color) -> Self {
+    pub fn foreground(mut self, color: Color) -> Self {
+        self.foreground = Some(color);
         self
     }
 
@@ -309,16 +312,20 @@ impl<M: 'static, F: Fn(VirtualListEvent) -> M + 'static> VirtualList<M, F> {
         let key_options = self.options;
         let key_state = state;
 
+        let mut list_style = Style::column()
+            .width(Length::Percent(1.))
+            .height(Length::Px(self.options.safe_viewport_height()))
+            .clip(true);
+        if let Some(color) = self.foreground {
+            list_style = list_style.foreground(color);
+        }
+
         View::new(
             Node::new(Role::List, &self.label)
                 .id(self.id)
                 .tab_index(0)
-                .styled(
-                    Style::column()
-                        .width(Length::Percent(1.))
-                        .height(Length::Px(self.options.safe_viewport_height()))
-                        .clip(true),
-                ),
+                .vertical_scroll_range(state.scroll_offset, self.options.total_height())
+                .styled(list_style),
         )
         .on_vertical_scroll(move |scroll| {
             let next = (current_offset + scroll.delta).clamp(0., scroll_options.max_scroll());
