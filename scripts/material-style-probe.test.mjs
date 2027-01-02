@@ -4,12 +4,13 @@
 //
 // Usage: node --test scripts/material-style-probe.test.mjs
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFile, spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { standInChrome, startProbe } from "./lib/stand-in.mjs";
 
 const runner = fileURLToPath(new URL("material-style-probe.mjs", import.meta.url));
 const dirs = [];
@@ -283,4 +284,206 @@ test("a page that hangs fails with its page name and does not stop other pages",
     "FAIL fixture/stuck-2",
     "PASS fixture/ok",
   ]);
+});
+
+const standInDir = (extraPages, cases) => {
+  const dir = mkdtempSync(join(tmpdir(), "surface-style-standin-"));
+  dirs.push(dir);
+  writeFileSync(join(dir, "page.html"), PAGE);
+  const pages = { page: { script: true } };
+  for (const [name, { html, script = true }] of Object.entries(extraPages)) {
+    writeFileSync(join(dir, `${name}.html`), html);
+    pages[name] = { script };
+  }
+  writeFileSync(join(dir, "test.css"), CSS);
+  writeFileSync(join(dir, "test.js"), "function defineSurfaceElements() {}");
+  writeFileSync(join(dir, "cases.json"), JSON.stringify({ pages, families: [{ name: "fixture", cases }] }));
+  return dir;
+};
+
+test("a responding page that stays loading names the page and skips its shared group", async () => {
+  const dir = standInDir(
+    {
+      "waiting-page": { html: "<!doctype html><html><head></head><body><div id='waiting-page'></div></body></html>" },
+    },
+    [
+      { ...one(width(100)), id: "wait-1", page: "waiting-page" },
+      { ...one(width(100)), id: "wait-2", page: "waiting-page" },
+      { ...one(width(100)), id: "ok" },
+    ]
+  );
+  const page = `(() => {
+    let current = "";
+    return {
+      answer(method, params) {
+        if (method === "Page.navigate") { current = ""; return { result: {} }; }
+        if (method !== "Runtime.evaluate") return { result: {} };
+        const expr = params.expression;
+        if (expr.includes("document.write(")) {
+          current = expr.includes("waiting-page") ? "waiting-page" : "ok";
+          if (current === "waiting-page") log("write waiting-page");
+          return { result: { result: { value: true } } };
+        }
+        if (expr === 'document.readyState === "complete"') {
+          return { result: { result: { value: current !== "waiting-page" } } };
+        }
+        if (expr.includes("getComputedStyle")) {
+          return { result: { result: { value: { ok: true, got: "100px", want: "100px" } } } };
+        }
+        return { result: { result: { value: true } } };
+      },
+    };
+  })()`;
+  const probe = startProbe(dir, "material-style-probe.mjs", [dir, join(dir, "test.css"), join(dir, "test.js")], page, {
+    env: { STYLE_PROBE_CASE_LIMIT_MS: "20000" },
+  });
+  try {
+    const { code, out } = await probe.ended("waiting-page probe", 25_000);
+    assert.equal(code, 1, out);
+    assert.match(out, /FAIL fixture\/wait-1 .*not measured: page waiting-page: timed out waiting for the page to load/, out);
+    assert.match(out, /FAIL fixture\/wait-2 .*not measured: page waiting-page/, out);
+    assert.match(out, /PASS fixture\/ok/, out);
+    assert.equal(probe.lines("write waiting-page").length, 1, out);
+  } finally {
+    probe.clean();
+  }
+});
+
+test("overall timeout lists pages that already timed out as well as running pages", async () => {
+  const slowCases = Array.from({ length: 28 }, (_, i) => ({
+    ...one(width(100)),
+    id: `slow-${i}`,
+    page: "slow-page",
+    state: "hover",
+  }));
+  const dir = standInDir(
+    {
+      "hung-page": { html: "<!doctype html><html><head></head><body><div id='hung-page'></div></body></html>" },
+      "slow-page": { html: "<!doctype html><html><head></head><body><div id='slow-page'></div></body></html>" },
+    },
+    [
+      { ...one(width(100)), id: "stuck-1", page: "hung-page" },
+      { ...one(width(100)), id: "stuck-2", page: "hung-page" },
+      ...slowCases,
+    ]
+  );
+  const page = `(() => {
+    let current = "";
+    let slowUntil = 0;
+    return {
+      answer(method, params) {
+        if (method === "Page.navigate") { current = ""; return { result: {} }; }
+        if (method !== "Runtime.evaluate") return { result: {} };
+        const expr = params.expression;
+        if (expr.includes("document.write(")) {
+          if (expr.includes("hung-page")) { current = "hung-page"; return; }
+          current = "slow-page";
+          slowUntil = Date.now() + 250;
+          return { result: { result: { value: true } } };
+        }
+        if (current === "hung-page") return;
+        if (expr === 'document.readyState === "complete"') {
+          return { result: { result: { value: Date.now() >= slowUntil } } };
+        }
+        if (expr.includes("getBoundingClientRect")) {
+          return { result: { result: { value: [10, 10] } } };
+        }
+        if (expr.includes("getComputedStyle")) {
+          return { result: { result: { value: { ok: true, got: "100px", want: "100px" } } } };
+        }
+        return { result: { result: { value: true } } };
+      },
+    };
+  })()`;
+  const probe = startProbe(dir, "material-style-probe.mjs", [dir, join(dir, "test.css"), join(dir, "test.js")], page, {
+    env: { STYLE_PROBE_CASE_LIMIT_MS: "600", STYLE_PROBE_LIMIT_MS: "1400" },
+  });
+  try {
+    const { code, out } = await probe.ended("overall timeout probe", 15_000);
+    assert.equal(code, 1, out);
+    assert.match(out, /FAIL the run took more than /, out);
+    assert.match(out, /timed out:[^\n]*hung-page/, out);
+    assert.match(out, /running:[^\n]*slow-page/, out);
+  } finally {
+    probe.clean();
+  }
+});
+
+test("slow stdout reader still receives all failures and summary", async () => {
+  const rule = "Rule text long enough to exceed the pipe buffer across 1546 cases ".repeat(2).trim();
+  const cases = Array.from({ length: 1546 }, (_, i) => ({
+    ...one(width(100)),
+    id: i === 1545 ? "last-fail" : `c${i}`,
+    rule,
+  }));
+  const dir = standInDir({}, cases);
+  const tmp = join(dir, "tmp");
+  mkdirSync(tmp);
+  const preload = join(dir, "preload.mjs");
+  const standInUrl = new URL("lib/stand-in.mjs", import.meta.url).href;
+  writeFileSync(
+    preload,
+    `import { connect } from ${JSON.stringify(standInUrl)};
+connect(() => ({
+  answer(method, params) {
+    if (method !== "Runtime.evaluate") return { result: {} };
+    const expr = params.expression;
+    if (expr.includes("getComputedStyle")) {
+      const last = expr.includes('"last-fail"');
+      return { result: { result: { value: last ? { ok: false, got: "wrong", want: "right" } : { ok: true, got: "100px", want: "100px" } } } };
+    }
+    return { result: { result: { value: true } } };
+  },
+}));
+`
+  );
+  const child = spawn(
+    process.execPath,
+    ["--import", pathToFileURL(preload).href, runner, dir, join(dir, "test.css"), join(dir, "test.js")],
+    {
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, TMPDIR: tmp, CHROME: standInChrome(dir) },
+    }
+  );
+  const readSlowly = (stream) =>
+    new Promise((resolve) => {
+      const chunks = [];
+      let ended = false;
+      let waiting = false;
+      const pull = () => {
+        waiting = false;
+        const chunk = stream.read(16 * 1024) ?? (ended ? stream.read() : null);
+        if (chunk !== null) {
+          chunks.push(chunk);
+          waiting = true;
+          setTimeout(pull, 6);
+        } else if (ended) {
+          resolve(Buffer.concat(chunks).toString("utf8"));
+        }
+      };
+      stream.on("readable", () => {
+        if (!waiting) pull();
+      });
+      stream.once("end", () => {
+        ended = true;
+        if (!waiting) pull();
+      });
+    });
+  const timer = setTimeout(() => child.kill("SIGTERM"), 15_000);
+  let err = "";
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (chunk) => (err += chunk));
+  try {
+    const [out, code] = await Promise.all([
+      readSlowly(child.stdout),
+      new Promise((resolve) => child.once("close", resolve)),
+    ]);
+    assert.equal(code, 1, err + out.slice(-500));
+    assert.equal((out.match(/^(PASS|FAIL) fixture\//gm) || []).length, 1546, err + out.slice(-500));
+    assert.match(out, /FAIL fixture\/last-fail /, err + out.slice(-500));
+    assert.match(out, /1546 cases, 1 failed,/, err + out.slice(-500));
+  } finally {
+    clearTimeout(timer);
+    if (child.exitCode === null) child.kill("SIGKILL");
+  }
 });
