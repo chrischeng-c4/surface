@@ -11,13 +11,38 @@
 // case measured, to compare the two.
 // Set CHROME to the Chrome or Chromium binary (see scripts/lib/cdp.mjs).
 //
+// Work units run across up to 4 headless Chrome workers at once (matching
+// scripts/lib/page-lock.mjs). Each case has a 30 s limit (override with
+// STYLE_PROBE_CASE_LIMIT_MS for tests), and each `until` poll loop during page
+// load checks a min(10 s, CASE_LIMIT_MS) deadline between non-truthy answers
+// (a single hung poll is still stopped by CASE_LIMIT_MS). A page that hangs or
+// times out while loading closes its browser, fails with the page name, skips
+// the rest of its shared group, and lets other pages run. If a worker later
+// fails fatally, failed cases, timed-out pages, and the failing page are still
+// printed before exiting 1. Once the 3-minute overall limit (override with
+// STYLE_PROBE_LIMIT_MS for tests) fires, exit code 1 is guaranteed and both
+// timed-out and active pages are listed. Before a normal exit, stdout is
+// flushed so a slow reader does not lose trailing failures or the summary.
 // Exits 1 when a check fails, when a case is not measured, when a selector
-// finds nothing, when no case runs, or when the run takes more than 3 minutes.
+// finds nothing, when no case runs, or when the run exceeds the overall limit.
 import { readFileSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { launch, until } from "./lib/cdp.mjs";
 
-const LIMIT_MS = 180_000;
+const parseLimitMs = (name, fallback) => {
+  const raw = process.env[name];
+  if (raw === undefined || raw === "") return fallback;
+  const ms = Number(raw);
+  if (!Number.isFinite(ms) || ms <= 0) {
+    console.error(`invalid ${name}: ${raw}`);
+    process.exit(2);
+  }
+  return ms;
+};
+const LIMIT_MS = parseLimitMs("STYLE_PROBE_LIMIT_MS", 180_000);
+const CASE_LIMIT_MS = parseLimitMs("STYLE_PROBE_CASE_LIMIT_MS", 30_000);
+const PAGE_LOAD_LIMIT_MS = Math.min(10_000, CASE_LIMIT_MS);
 const started = Date.now();
 
 const positional = [];
@@ -56,29 +81,47 @@ if (families.every((f) => f.cases.length === 0)) {
 
 const css = readFileSync(cssPath, "utf8");
 const js = readFileSync(jsPath, "utf8").replace(/^export /gm, "");
-
-const browser = await launch({ name: "surface-style-probe" });
-const { send, evaluate, frame, press, mouse, center, clickAt, clickOn, close } = browser;
 const q = JSON.stringify;
 
-// The date of the browser is set, so no case depends on the day of the run.
-await send("Page.enable");
-await send("Emulation.setTimezoneOverride", { timezoneId: "UTC" });
-await send("Page.addScriptToEvaluateOnNewDocument", {
-  source: `(() => { const Real = Date; const now = Real.parse("2026-12-10T12:00:00Z");
-    window.Date = class extends Real { constructor(...a) { super(...(a.length ? a : [now])); } }; })();`,
-});
-
-const limit = setTimeout(() => {
-  console.log(`FAIL the run took more than ${LIMIT_MS / 1000} s`);
-  process.exit(1);
-}, LIMIT_MS);
+const htmlCache = new Map();
+const pageHtml = (name) => {
+  if (!htmlCache.has(name)) {
+    const raw = readFileSync(join(dir, `${name}.html`), "utf8");
+    htmlCache.set(name, raw.replace("<head>", () => `<head><style>${css}</style>`));
+  }
+  return htmlCache.get(name);
+};
 
 /** A case that could not be measured. It is a failure, never a pass. */
 class Miss extends Error {}
+/** A page that timed out while loading. Remaining cases in its shared group skip it. */
+class PageTimeout extends Error {}
+/** A fatal worker failure annotated with the page the worker was on. */
+class WorkerError extends Error {
+  constructor(page, cause) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    this.page = page;
+  }
+}
 const miss = (reason) => {
   throw new Miss(reason);
 };
+
+const writeAll = (text) =>
+  new Promise((resolve) => {
+    if (!text || process.stdout.writableEnded || process.stdout.destroyed) return resolve();
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      process.stdout.off("error", done);
+      process.stdout.off("close", done);
+      resolve();
+    };
+    process.stdout.once("error", done);
+    process.stdout.once("close", done);
+    process.stdout.write(text, done);
+  });
 
 // Runs inside the page. Returns {ok, got, want} or {miss}.
 const measure = (c) => {
@@ -331,159 +374,228 @@ const measure = (c) => {
   return miss(`no check kind "${e.kind}"`);
 };
 
-const samplePixels = async (e, clip, want) => {
-  const shot = await send("Page.captureScreenshot", { format: "png", clip: { ...clip, scale: 1 } });
-  const got = await evaluate(`(async () => {
-    const image = new Image();
-    image.src = "data:image/png;base64,${shot.result.data}";
-    await image.decode();
-    const canvas = document.createElement("canvas");
-    canvas.width = image.width; canvas.height = image.height;
-    const ctx = canvas.getContext("2d");
-    ctx.drawImage(image, 0, 0);
-    if (${q(e.kind)} === "facing") {
-      const [w, h] = [image.width, image.height];
-      const shot = ctx.getImageData(0, 0, w, h).data;
-      // The corner of a symbol box is empty, so it gives the background.
-      const ink = (i) => Math.abs(shot[i] - shot[0]) + Math.abs(shot[i + 1] - shot[1]) + Math.abs(shot[i + 2] - shot[2]) > 96;
-      const draw = (flip) => {
-        const c = document.createElement("canvas");
-        c.width = w; c.height = h;
-        const d = c.getContext("2d", { willReadFrequently: true });
-        if (flip) { d.translate(w, 0); d.scale(-1, 1); }
-        d.scale(w / 960, h / 960);
-        d.translate(0, 960);
-        d.fill(new Path2D(${q(want)}));
-        return d.getImageData(0, 0, w, h).data;
+const openSession = async () => {
+  const browser = await launch({ name: "surface-style-probe" });
+  const { send, evaluate, frame, press, mouse, center, clickAt, clickOn, close } = browser;
+
+  // The date of the browser is set, so no case depends on the day of the run.
+  await send("Page.enable");
+  await send("Emulation.setTimezoneOverride", { timezoneId: "UTC" });
+  await send("Page.addScriptToEvaluateOnNewDocument", {
+    source: `(() => { const Real = Date; const now = Real.parse("2026-12-10T12:00:00Z");
+      window.Date = class extends Real { constructor(...a) { super(...(a.length ? a : [now])); } }; })();`,
+  });
+
+  const samplePixels = async (e, clip, want) => {
+    const shot = await send("Page.captureScreenshot", { format: "png", clip: { ...clip, scale: 1 } });
+    const got = await evaluate(`(async () => {
+      const image = new Image();
+      image.src = "data:image/png;base64,${shot.result.data}";
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = image.width; canvas.height = image.height;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(image, 0, 0);
+      if (${q(e.kind)} === "facing") {
+        const [w, h] = [image.width, image.height];
+        const shot = ctx.getImageData(0, 0, w, h).data;
+        // The corner of a symbol box is empty, so it gives the background.
+        const ink = (i) => Math.abs(shot[i] - shot[0]) + Math.abs(shot[i + 1] - shot[1]) + Math.abs(shot[i + 2] - shot[2]) > 96;
+        const draw = (flip) => {
+          const c = document.createElement("canvas");
+          c.width = w; c.height = h;
+          const d = c.getContext("2d", { willReadFrequently: true });
+          if (flip) { d.translate(w, 0); d.scale(-1, 1); }
+          d.scale(w / 960, h / 960);
+          d.translate(0, 960);
+          d.fill(new Path2D(${q(want)}));
+          return d.getImageData(0, 0, w, h).data;
+        };
+        return [draw(false), draw(true)].map((ref) => {
+          let differ = 0;
+          for (let i = 0; i < shot.length; i += 4) if (ink(i) !== ref[i + 3] > 127) differ += 1;
+          return differ;
+        });
+      }
+      if (${q(e.kind)} === "glyphs") {
+        const data = ctx.getImageData(0, 0, image.width, image.height).data;
+        const share = (want, tolerance) => {
+          let n = 0;
+          for (let i = 0; i < data.length; i += 4) {
+            if (want.every((v, k) => Math.abs(data[i + k] - v) <= tolerance)) n += 1;
+          }
+          return n / (data.length / 4);
+        };
+        const want = ${q(want)};
+        return { fill: share(want[0], 2), ink: share(want[1], 60) };
+      }
+      return ${q(e.points)}.map(([fx, fy]) => [...ctx.getImageData(
+        Math.min(image.width - 1, Math.floor(fx * image.width)),
+        Math.min(image.height - 1, Math.floor(fy * image.height)), 1, 1).data].slice(0, 3));
+    })()`);
+    if (e.kind === "facing") {
+      const [plain, flipped] = got;
+      const [near, far] = e.mirrored ? [flipped, plain] : [plain, flipped];
+      return {
+        ok: near < (far * 2) / 3,
+        got: `${plain} pixels off as drawn, ${flipped} off flipped`,
+        want: e.mirrored ? "mirrored" : "not mirrored",
       };
-      return [draw(false), draw(true)].map((ref) => {
-        let differ = 0;
-        for (let i = 0; i < shot.length; i += 4) if (ink(i) !== ref[i + 3] > 127) differ += 1;
-        return differ;
+    }
+    if (e.kind === "glyphs") {
+      const percent = (v) => `${Math.round(v * 100)}%`;
+      return {
+        ok: got.fill >= 0.4 && got.ink >= 0.04,
+        got: `fill ${percent(got.fill)}, ink ${percent(got.ink)}`,
+        want: `fill rgb(${want[0]}) at least 40%, ink rgb(${want[1]}) at least 4%`,
+      };
+    }
+    const near = (rgb) => rgb.every((v, i) => Math.abs(v - want[i]) <= 2);
+    const ok = got.length > 0 && got.every((rgb) => near(rgb) !== Boolean(e.differs));
+    return { ok, got: got.map((c) => `rgb(${c})`).join(" "), want: `${e.differs ? "not " : ""}rgb(${want})` };
+  };
+
+  /** Wait for the transitions that end. An endless animation is not waited for. */
+  const settle = async () => {
+    await frame();
+    await evaluate(
+      `Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))).then(() => true)`
+    );
+  };
+
+  let media = "";
+  const emulate = async (mode) => {
+    const features = [
+      { name: "prefers-color-scheme", value: mode.scheme || "light" },
+      { name: "forced-colors", value: mode.forced ? "active" : "none" },
+      { name: "prefers-reduced-motion", value: mode.motion ? "no-preference" : "reduce" },
+    ];
+    const width = mode.narrow ? 390 : 800;
+    const next = q([features, width]);
+    if (next === media) return;
+    await send("Emulation.setEmulatedMedia", { features });
+    await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
+    media = next;
+  };
+
+  const load = async (c) => {
+    const page = pages[c.page];
+    if (!page) miss(`no page ${c.page}`);
+    const attrs = { dir: c.mode.rtl ? "rtl" : null, "data-sm-target": c.mode.touch ? "touch" : null, "data-sm-density": c.mode.density ?? null };
+    const waitForPage = (what, probe) =>
+      until(what, probe, PAGE_LOAD_LIMIT_MS).catch((error) => {
+        throw new PageTimeout(`page ${c.page}: ${error.message}`);
       });
+    // The pointer of the case before must not hover the new page.
+    await mouse("mouseMoved", 1, 1);
+    await send("Page.navigate", { url: "about:blank" });
+    await waitForPage("an empty page", () => evaluate(`document.readyState === "complete" && !document.body?.firstChild`));
+    const html = pageHtml(c.page);
+    await evaluate(`document.open(); document.write(${q(html)}); document.close();
+      for (const [k, v] of Object.entries(${q(attrs)})) if (v !== null) document.documentElement.setAttribute(k, v); true`);
+    await waitForPage("the page to load", () => evaluate(`document.readyState === "complete"`));
+    if (page.script) await evaluate(`${js}\n;defineSurfaceElements(); true`);
+    await settle();
+  };
+
+  /** Bring the target into the state of the case, and prove that it is there. */
+  const enter = async (c) => {
+    const state = c.state || "rest";
+    if (state === "rest") return async () => {};
+    const target = c.target || c.selector;
+    const matches = (s) => evaluate(`document.querySelector(${q(target)}).matches(${q(s)})`);
+    await evaluate(`document.querySelector(${q(target)})?.scrollIntoView({ block: "nearest" }); true`);
+    const at = await center(target);
+    if (!at) miss(`nothing matches ${target}`);
+    if (state === "focus" || state === "focus-hover") {
+      const focused = () => evaluate(`document.activeElement === document.querySelector(${q(target)})`);
+      for (let i = 0; i < 40 && !(await focused()); i += 1) await press("Tab");
+      if (!(await focused()) || !(await matches(":focus-visible"))) miss(`focus not reached on ${target} (Tab)`);
     }
-    if (${q(e.kind)} === "glyphs") {
-      const data = ctx.getImageData(0, 0, image.width, image.height).data;
-      const share = (want, tolerance) => {
-        let n = 0;
-        for (let i = 0; i < data.length; i += 4) {
-          if (want.every((v, k) => Math.abs(data[i + k] - v) <= tolerance)) n += 1;
-        }
-        return n / (data.length / 4);
+    if (state === "hover" || state === "focus-hover") {
+      await mouse("mouseMoved", ...at);
+      await frame();
+      if (!(await matches(":hover"))) miss(`hover not reached on ${target}`);
+    }
+    if (state === "pressed") {
+      await mouse("mouseMoved", ...at);
+      await mouse("mousePressed", ...at, { button: "left", buttons: 1, clickCount: 1 });
+      await frame();
+      if (!(await matches(":active"))) miss(`pressed not reached on ${target}`);
+      return async () => {
+        await mouse("mouseMoved", 1, 1, { button: "left", buttons: 1 });
+        await mouse("mouseReleased", 1, 1, { button: "left", clickCount: 1 });
       };
-      const want = ${q(want)};
-      return { fill: share(want[0], 2), ink: share(want[1], 60) };
     }
-    return ${q(e.points)}.map(([fx, fy]) => [...ctx.getImageData(
-      Math.min(image.width - 1, Math.floor(fx * image.width)),
-      Math.min(image.height - 1, Math.floor(fy * image.height)), 1, 1).data].slice(0, 3));
-  })()`);
-  if (e.kind === "facing") {
-    const [plain, flipped] = got;
-    const [near, far] = e.mirrored ? [flipped, plain] : [plain, flipped];
-    return {
-      ok: near < (far * 2) / 3,
-      got: `${plain} pixels off as drawn, ${flipped} off flipped`,
-      want: e.mirrored ? "mirrored" : "not mirrored",
-    };
-  }
-  if (e.kind === "glyphs") {
-    const percent = (v) => `${Math.round(v * 100)}%`;
-    return {
-      ok: got.fill >= 0.4 && got.ink >= 0.04,
-      got: `fill ${percent(got.fill)}, ink ${percent(got.ink)}`,
-      want: `fill rgb(${want[0]}) at least 40%, ink rgb(${want[1]}) at least 4%`,
-    };
-  }
-  const near = (rgb) => rgb.every((v, i) => Math.abs(v - want[i]) <= 2);
-  const ok = got.length > 0 && got.every((rgb) => near(rgb) !== Boolean(e.differs));
-  return { ok, got: got.map((c) => `rgb(${c})`).join(" "), want: `${e.differs ? "not " : ""}rgb(${want})` };
-};
+    if (state === "autofill") {
+      // Headless Chrome fills no form by itself; DevTools forces the state.
+      await send("DOM.enable");
+      await send("CSS.enable");
+      const doc = await send("DOM.getDocument");
+      const found = await send("DOM.querySelector", { nodeId: doc.result.root.nodeId, selector: target });
+      const force = (forcedPseudoClasses) => send("CSS.forcePseudoState", { nodeId: found.result.nodeId, forcedPseudoClasses });
+      await force(["autofill"]);
+      await frame();
+      if (!(await matches(":autofill"))) miss(`autofill not reached on ${target}`);
+      return async () => {
+        await force([]);
+      };
+    }
+    if (!["focus", "focus-hover", "hover"].includes(state)) miss(`no state ${state}`);
+    return async () => {};
+  };
 
-/** Wait for the transitions that end. An endless animation is not waited for. */
-const settle = async () => {
-  await frame();
-  await evaluate(
-    `Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))).then(() => true)`
-  );
-};
+  /** The load that is on screen and still as it was. */
+  let loaded = null;
 
-let media = "";
-const emulate = async (mode) => {
-  const features = [
-    { name: "prefers-color-scheme", value: mode.scheme || "light" },
-    { name: "forced-colors", value: mode.forced ? "active" : "none" },
-    { name: "prefers-reduced-motion", value: mode.motion ? "no-preference" : "reduce" },
-  ];
-  const width = mode.narrow ? 390 : 800;
-  const next = q([features, width]);
-  if (next === media) return;
-  await send("Emulation.setEmulatedMedia", { features });
-  await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
-  media = next;
-};
+  const run = async (c, key) => {
+    if (key === null || key !== loaded) {
+      loaded = null;
+      await emulate(c.mode);
+      await load(c);
+      loaded = key;
+    }
+    for (const action of c.before || []) {
+      if (action.click) await clickOn(action.click).catch((e) => miss(e.message));
+      else if (action.press) await press(action.press);
+      else if (action.resize) {
+        await send("Emulation.setDeviceMetricsOverride", { width: action.resize, height: 900, deviceScaleFactor: 1, mobile: false });
+        media = "";
+        await frame();
+        await frame();
+      } else if (action.seek !== undefined)
+        await evaluate(`document.getAnimations().forEach((a) => { a.pause(); a.currentTime = ${action.seek}; }); true`);
+      else miss(`no action ${q(action)}`);
+      if (!c.mode.motion) await settle();
+    }
+    const leave = await enter(c);
+    try {
+      // load() and each `before` action already settled the page; only a
+      // state change in enter() needs another settle.
+      if (!c.mode.motion && (c.state || "rest") !== "rest") await settle();
+      let result = await evaluate(`(${measure})(${q(c)})`);
+      if (!result) miss("the check returned nothing");
+      if (result.miss) miss(result.miss);
+      if (result.click) {
+        await clickAt(...result.click);
+        const runs = await evaluate("window.__runs");
+        result = { ...result, ok: result.ok && runs === 1, got: `${result.got}, one click ran it ${runs} times` };
+      }
+      if (result.clip) result = await samplePixels(c.expect, result.clip, result.want);
+      if (typeof result.ok !== "boolean") miss("the check gave no verdict");
+      return result;
+    } finally {
+      await leave();
+    }
+  };
 
-const load = async (c) => {
-  const page = pages[c.page];
-  if (!page) miss(`no page ${c.page}`);
-  const attrs = { dir: c.mode.rtl ? "rtl" : null, "data-sm-target": c.mode.touch ? "touch" : null, "data-sm-density": c.mode.density ?? null };
-  // The pointer of the case before must not hover the new page.
-  await mouse("mouseMoved", 1, 1);
-  await send("Page.navigate", { url: "about:blank" });
-  await until("an empty page", () => evaluate(`document.readyState === "complete" && !document.body?.firstChild`));
-  const html = readFileSync(join(dir, `${c.page}.html`), "utf8").replace("<head>", () => `<head><style>${css}</style>`);
-  await evaluate(`document.open(); document.write(${q(html)}); document.close();
-    for (const [k, v] of Object.entries(${q(attrs)})) if (v !== null) document.documentElement.setAttribute(k, v); true`);
-  await until("the page to load", () => evaluate(`document.readyState === "complete"`));
-  if (page.script) await evaluate(`${js}\n;defineSurfaceElements(); true`);
-  await settle();
-};
-
-/** Bring the target into the state of the case, and prove that it is there. */
-const enter = async (c) => {
-  const state = c.state || "rest";
-  if (state === "rest") return async () => {};
-  const target = c.target || c.selector;
-  const matches = (s) => evaluate(`document.querySelector(${q(target)}).matches(${q(s)})`);
-  await evaluate(`document.querySelector(${q(target)})?.scrollIntoView({ block: "nearest" }); true`);
-  const at = await center(target);
-  if (!at) miss(`nothing matches ${target}`);
-  if (state === "focus" || state === "focus-hover") {
-    const focused = () => evaluate(`document.activeElement === document.querySelector(${q(target)})`);
-    for (let i = 0; i < 40 && !(await focused()); i += 1) await press("Tab");
-    if (!(await focused()) || !(await matches(":focus-visible"))) miss(`focus not reached on ${target} (Tab)`);
-  }
-  if (state === "hover" || state === "focus-hover") {
-    await mouse("mouseMoved", ...at);
-    await frame();
-    if (!(await matches(":hover"))) miss(`hover not reached on ${target}`);
-  }
-  if (state === "pressed") {
-    await mouse("mouseMoved", ...at);
-    await mouse("mousePressed", ...at, { button: "left", buttons: 1, clickCount: 1 });
-    await frame();
-    if (!(await matches(":active"))) miss(`pressed not reached on ${target}`);
-    return async () => {
-      await mouse("mouseMoved", 1, 1, { button: "left", buttons: 1 });
-      await mouse("mouseReleased", 1, 1, { button: "left", clickCount: 1 });
-    };
-  }
-  if (state === "autofill") {
-    // Headless Chrome fills no form by itself; DevTools forces the state.
-    await send("DOM.enable");
-    await send("CSS.enable");
-    const doc = await send("DOM.getDocument");
-    const found = await send("DOM.querySelector", { nodeId: doc.result.root.nodeId, selector: target });
-    const force = (forcedPseudoClasses) => send("CSS.forcePseudoState", { nodeId: found.result.nodeId, forcedPseudoClasses });
-    await force(["autofill"]);
-    await frame();
-    if (!(await matches(":autofill"))) miss(`autofill not reached on ${target}`);
-    return async () => {
-      await force([]);
-    };
-  }
-  if (!["focus", "focus-hover", "hover"].includes(state)) miss(`no state ${state}`);
-  return async () => {};
+  return {
+    run,
+    invalidate: () => {
+      loaded = null;
+    },
+    close,
+  };
 };
 
 /** The load that a case can share with others, or null. A click (hit) or an
@@ -492,48 +604,6 @@ const shared = (c) => {
   const reads = ["length", "style", "matches", "type", "color", "contrast", "position"];
   if (flags.has("--no-reuse") || (c.state || "rest") !== "rest" || c.before || c.mode.motion) return null;
   return reads.includes(c.expect.kind) ? q([c.page, c.mode]) : null;
-};
-/** The load that is on screen and still as it was. */
-let loaded = null;
-
-const run = async (c) => {
-  const key = shared(c);
-  if (key === null || key !== loaded) {
-    loaded = null;
-    await emulate(c.mode);
-    await load(c);
-    loaded = key;
-  }
-  for (const action of c.before || []) {
-    if (action.click) await clickOn(action.click).catch((e) => miss(e.message));
-    else if (action.press) await press(action.press);
-    else if (action.resize) {
-      await send("Emulation.setDeviceMetricsOverride", { width: action.resize, height: 900, deviceScaleFactor: 1, mobile: false });
-      media = "";
-      await frame();
-      await frame();
-    } else if (action.seek !== undefined)
-      await evaluate(`document.getAnimations().forEach((a) => { a.pause(); a.currentTime = ${action.seek}; }); true`);
-    else miss(`no action ${q(action)}`);
-    if (!c.mode.motion) await settle();
-  }
-  const leave = await enter(c);
-  try {
-    if (!c.mode.motion) await settle();
-    let result = await evaluate(`(${measure})(${q(c)})`);
-    if (!result) miss("the check returned nothing");
-    if (result.miss) miss(result.miss);
-    if (result.click) {
-      await clickAt(...result.click);
-      const runs = await evaluate("window.__runs");
-      result = { ...result, ok: result.ok && runs === 1, got: `${result.got}, one click ran it ${runs} times` };
-    }
-    if (result.clip) result = await samplePixels(c.expect, result.clip, result.want);
-    if (typeof result.ok !== "boolean") miss("the check gave no verdict");
-    return result;
-  } finally {
-    await leave();
-  }
 };
 
 const label = (c) => {
@@ -544,20 +614,165 @@ const label = (c) => {
   return [mode, state].filter(Boolean).join(" ");
 };
 
-// Run the cases that share a load one after the other; report in their order.
 const results = new Map();
 const cases = families.flatMap((f) => f.cases);
-for (const c of [...cases].sort((a, b) => (shared(a) ?? "").localeCompare(shared(b) ?? ""))) {
-  try {
-    results.set(c, await run(c));
-  } catch (error) {
-    loaded = null;
-    results.set(c, { ok: false, got: `not measured: ${error instanceof Miss ? error.message : error}` });
+// Group cases that share a load so each group runs in one browser; non-shared
+// cases are single-case units. Run the largest groups first.
+const grouped = new Map();
+const units = [];
+for (const c of cases) {
+  const key = shared(c);
+  if (key === null) {
+    units.push({ key: null, cases: [c] });
+  } else {
+    if (!grouped.has(key)) {
+      const unit = { key, cases: [] };
+      grouped.set(key, unit);
+      units.push(unit);
+    }
+    grouped.get(key).cases.push(c);
   }
 }
+units.sort((a, b) => b.cases.length - a.cases.length);
+
+const sessions = new Set();
+const activePages = new Map();
+const timedOutPages = new Set();
+let overallTimedOut = false;
+const failRest = (unit, startIndex, reason) => {
+  for (let j = startIndex; j < unit.cases.length; j += 1) {
+    results.set(unit.cases[j], {
+      ok: false,
+      got: `not measured: page ${unit.cases[j].page} ${reason}`,
+    });
+  }
+};
+const formatCaseLine = (family, c, result) => {
+  const tag = c.planned ? "planned" : "met";
+  const detail = !result.ok || flags.has("--values");
+  return (
+    `${result.ok ? "PASS" : "FAIL"} ${family.name}/${c.id} [${label(c)}] ${tag}: ${c.rule}` +
+    (detail ? ` (got ${result.got}${result.want ? `; want ${result.want}` : ""})` : "")
+  );
+};
+const limit = setTimeout(() => {
+  overallTimedOut = true;
+  process.exitCode = 1;
+  const parts = [];
+  if (timedOutPages.size) parts.push(`timed out: ${[...timedOutPages].join(", ")}`);
+  const running = [...new Set(activePages.values())];
+  if (running.length) parts.push(`running: ${running.join(", ")}`);
+  const detail = parts.length ? ` (${parts.join("; ")})` : "";
+  Promise.all([
+    Promise.race([
+      writeAll(`FAIL the run took more than ${LIMIT_MS / 1000} s${detail}\n`),
+      new Promise((r) => setTimeout(r, 2000)),
+    ]),
+    Promise.race([Promise.allSettled([...sessions].map((s) => s.close())), new Promise((r) => setTimeout(r, 7000))]),
+  ]).finally(() => process.exit(1));
+}, LIMIT_MS);
+
+const runCase = async (session, c, key) => {
+  let timer;
+  const timeout = new Promise((resolve) => (timer = setTimeout(resolve, CASE_LIMIT_MS, "hung")));
+  const work = session.run(c, key).then(
+    (value) => ({ ok: true, value }),
+    (error) => ({ ok: false, error })
+  );
+  try {
+    const outcome = await Promise.race([work, timeout]);
+    if (outcome === "hung") return { hung: true };
+    if (outcome.ok) return { result: outcome.value };
+    return { error: outcome.error };
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+const workers = Math.max(1, Math.min(4, availableParallelism(), units.length));
+let next = 0;
+try {
+  const outcomes = await Promise.allSettled(
+    Array.from({ length: workers }, async (_, workerId) => {
+      let session = null;
+      let currentPage = null;
+      try {
+        while (next < units.length) {
+          const unit = units[(next += 1) - 1];
+          for (let i = 0; i < unit.cases.length; i += 1) {
+            const c = unit.cases[i];
+            currentPage = c.page;
+            if (!session) {
+              activePages.set(workerId, c.page);
+              session = await openSession();
+              sessions.add(session);
+            }
+            activePages.set(workerId, c.page);
+            const outcome = await runCase(session, c, unit.key);
+            if (outcome.hung || outcome.error instanceof PageTimeout) {
+              timedOutPages.add(c.page);
+              const reason = outcome.hung
+                ? `page ${c.page} did not finish in ${CASE_LIMIT_MS / 1000} s`
+                : outcome.error.message;
+              results.set(c, { ok: false, got: `not measured: ${reason}` });
+              failRest(unit, i + 1, outcome.hung ? "hung in an earlier case" : "timed out in an earlier case");
+              const dead = session;
+              session = null;
+              sessions.delete(dead);
+              await dead.close().catch(() => {});
+              break;
+            }
+            if (outcome.error) {
+              session.invalidate();
+              results.set(c, {
+                ok: false,
+                got: `not measured: ${outcome.error instanceof Miss ? outcome.error.message : outcome.error}`,
+              });
+            } else {
+              results.set(c, outcome.result);
+            }
+          }
+        }
+      } catch (error) {
+        throw error instanceof WorkerError ? error : new WorkerError(currentPage, error);
+      } finally {
+        activePages.delete(workerId);
+        if (session) {
+          sessions.delete(session);
+          await session.close().catch(() => {});
+        }
+      }
+    })
+  );
+  const failed = outcomes.find((o) => o.status === "rejected");
+  if (failed) throw failed.reason;
+} catch (error) {
+  await Promise.allSettled([...sessions].map((s) => s.close()));
+  if (overallTimedOut) await new Promise(() => {});
+  const lines = [];
+  for (const family of families) {
+    for (const c of family.cases) {
+      const result = results.get(c);
+      if (result && !result.ok) lines.push(formatCaseLine(family, c, result));
+    }
+  }
+  if (timedOutPages.size) lines.push(`FAIL timed out pages: ${[...timedOutPages].join(", ")}`);
+  const page = error instanceof WorkerError ? error.page : null;
+  const message = error instanceof Error ? error.message : String(error);
+  lines.push(`FAIL ${page ? `page ${page}: ` : ""}${message}`);
+  await writeAll(lines.join("\n") + "\n");
+  clearTimeout(limit);
+  if (overallTimedOut) await new Promise(() => {});
+  process.exit(1);
+} finally {
+  await Promise.allSettled([...sessions].map((s) => s.close()));
+}
+
+if (overallTimedOut) await new Promise(() => {});
 
 let failures = 0;
 let ran = 0;
+const reportLines = [];
 const summary = [];
 for (const family of families) {
   if (family.cases.length === 0) {
@@ -572,12 +787,7 @@ for (const family of families) {
       failures += 1;
       count[c.planned ? "failPlanned" : "failMet"] += 1;
     } else if (c.planned) count.passPlanned += 1;
-    const tag = c.planned ? "planned" : "met";
-    const detail = !result.ok || flags.has("--values");
-    console.log(
-      `${result.ok ? "PASS" : "FAIL"} ${family.name}/${c.id} [${label(c)}] ${tag}: ${c.rule}` +
-        (detail ? ` (got ${result.got}${result.want ? `; want ${result.want}` : ""})` : "")
-    );
+    reportLines.push(formatCaseLine(family, c, result));
   }
   const failed = count.failPlanned + count.failMet;
   summary.push(
@@ -586,8 +796,11 @@ for (const family of families) {
       (count.passPlanned ? `; ${count.passPlanned} cases of planned rules pass` : "")
   );
 }
+const output =
+  [...reportLines, "", ...summary, `${ran} cases, ${failures} failed, ${((Date.now() - started) / 1000).toFixed(1)} s`].join(
+    "\n"
+  ) + "\n";
+await writeAll(output);
 clearTimeout(limit);
-await close();
-console.log(`\n${summary.join("\n")}`);
-console.log(`${ran} cases, ${failures} failed, ${((Date.now() - started) / 1000).toFixed(1)} s`);
+if (overallTimedOut) await new Promise(() => {});
 process.exit(failures || ran === 0 ? 1 : 0);
