@@ -74,14 +74,18 @@ let theme = Theme::light().with_type_families(&FONTS);
   list's clipping node. Without calling it, the bar keeps its existing default
   color. No existing API changes. On a dark theme or with forced colors, the
   caller must pass `foreground(...)`, or the scrollbar cannot be seen.
-- `VirtualList` now declares its full vertical scroll range
-  `(scroll_offset, total_height)` on the clipping node using the new
-  `Node::vertical_scroll_range(offset, content_height)` method (and
-  `Node::vertical_scroll_range_value()` reader). The thumb size and position
-  reflect the entire collection, not just the mounted rows.
-- Thumb drag and track clicks send the delta through the existing
-  `on_vertical_scroll` hook so the application receives
-  `VirtualListEvent::Scrolled` without any new event variant.
+- The scrollbar of `VirtualList` measures the whole list (`VirtualListOptions::total_height()`)
+  and follows `state.scroll_offset + style.scroll_y`. Thumb drag and track
+  clicks send the existing `VirtualListEvent::Scrolled` event without any new
+  event variant or new public method on `surface::Node`.
+- `Runtime::scroll_metrics`, `Runtime::scroll_to`, and `LayoutReport::node`
+  continue to measure the mounted rows. `VirtualListState::scroll_offset()`
+  is the application offset; it can be `0` while the displayed position is
+  shifted within the mounted rows.
+- `stick_to_bottom` on a `VirtualList` follows the bottom of the mounted rows,
+  except that dragging or clicking the scrollbar away from the end of the whole
+  list pauses following until the position changes again, reaches the end, or
+  receives `Latest` / a position request.
 - Offsets remain `f32` (exact for 10,000 rows of 40 px; steps exceed 1 px above
   roughly 16.7 million px).
 
