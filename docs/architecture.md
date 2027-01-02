@@ -763,6 +763,25 @@ unchanged row is not shaped again.
   each ASCII stretch, and each character or emoji cluster that is not ASCII.
   In a row that is all ASCII, as with a proportional face, each character is
   a part of its own.
+- **Direct printable ASCII.** Profiling a 287x158 screen of Menlo 13 px
+  (issue 696) showed that shaping printable ASCII through `cosmic-text` took
+  90 % of `rows_prepare` for ASCII (21.7 of 24.0 ms with many colors and
+  19.4 of 21.6 ms with one color) and 73 % for half-Chinese rows with warm
+  shared Han pieces (11.4 of 15.6 ms). When a run contains only printable
+  ASCII (`0x20`–`0x7E`) without combining text or wide cells, and each face
+  it uses maps all 95 bytes to non-zero glyphs of one advance with no
+  shaping table that can change printable ASCII (no `GSUB`, `GPOS`, `kern`,
+  `kerx` or `mort`, and any active `morx` subtable is a ligature state table
+  with no reachable action on printable ASCII classes), the renderer lays the
+  glyphs out directly into `Buffer::from_laid_out_lines` and
+  `BufferLine::new_laid_out` without calling `cell_run` or `rustybuzz`.
+  Every glyph, position, line metric and color matches the shaper. Any other
+  run or face (non-ASCII, combining marks, `GSUB`/`GPOS`/`kern` tables,
+  reachable `morx` actions, missing glyphs, or glyphs off their column)
+  takes the `cell_run` path unchanged.
+  The check for each face is cached in `TextSystem` by font id and cleared
+  when fonts change. A direct buffer holds no shaping state, so it needs no
+  `Buffer::discard_shaping`.
 - **Splitting at once.** With Chinese from a fallback face the whole run is
   nearly always thrown away, and shaping it cost about 43 % of a new screen
   with half of the words Chinese. So the renderer first shapes one Han
