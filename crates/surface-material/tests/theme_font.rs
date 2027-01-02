@@ -14,14 +14,13 @@ use surface_material::{
     BaselineSegmentedButtonOptions, BaselineSegmentedItem, BaselineSegmentedSelection,
     BasicDialogConfirmOptions, BasicDialogContent, BasicDialogOptions, BottomSheetContent,
     BottomSheetHeights, BottomSheetOptions, BottomSheetPresentation, BottomSheetState,
-    ButtonGroupAppearance,
-    ButtonGroupItem, ButtonGroupKind, ButtonGroupMotion, ButtonGroupOptions, ButtonGroupSelection,
-    ButtonGroupShape, ButtonGroupSize, ButtonGroupWidth, CardAction, CardContent, CardInteraction,
-    CardKind, CarouselItem, CarouselKind, CarouselLayout, CarouselOptions, CarouselOrientation,
-    CarouselState, CheckValue, ChipContent, ChipKind, ChipOptions, ChipStyle, ChoiceState,
-    CivilDate, ClockFormat, ColorScheme, CommandMenuEntry, CommandMenuItem, DataTableColumn,
-    DataTableOptions, DataTableRow, DateBounds, DateInputFormat, DateInputOrder,
-    DateInputSeparator, DatePickerConstraints, DatePickerLabels, DatePickerLayout,
+    ButtonGroupAppearance, ButtonGroupItem, ButtonGroupKind, ButtonGroupMotion, ButtonGroupOptions,
+    ButtonGroupSelection, ButtonGroupShape, ButtonGroupSize, ButtonGroupWidth, CardAction,
+    CardContent, CardInteraction, CardKind, CarouselItem, CarouselKind, CarouselLayout,
+    CarouselOptions, CarouselOrientation, CarouselState, CheckValue, ChipContent, ChipKind,
+    ChipOptions, ChipStyle, ChoiceState, CivilDate, ClockFormat, ColorScheme, CommandMenuEntry,
+    CommandMenuItem, DataTableColumn, DataTableOptions, DataTableRow, DateBounds, DateInputFormat,
+    DateInputOrder, DateInputSeparator, DatePickerConstraints, DatePickerLabels, DatePickerLayout,
     DatePickerLocale, DatePickerMode, DatePickerOptions, DatePickerSession, DateRangeConstraints,
     DateRangeMode, DateRangePickerLabels, DateRangePickerOptions, DateRangePickerSession, Density,
     DialMode, DialState, DockedDatePickerLabels, DockedDatePickerOptions, DockedDatePickerState,
@@ -42,7 +41,7 @@ use surface_material::{
     TimeDialOptions, TimeInputLabels, TimeInputLocale, TimeInputOptions, TimeInputPresentation,
     TimeInputSession, TimeScrollLabels, TimeScrollMode, TimeScrollOptions, TimeScrollState,
     ToolbarButtonOptions, ToolbarContent, ToolbarKind, ToolbarOptions, ToolbarPalette,
-    ToolbarVisibility, TooltipOptions, VerticalStandardSliderPlacement, VectorIcon, Weekday,
+    ToolbarVisibility, TooltipOptions, VectorIcon, VerticalStandardSliderPlacement, Weekday,
     WideNavigationRailMode,
 };
 
@@ -1839,8 +1838,13 @@ fn round1_right_aligned_placeholder_measures_with_plain_family() {
                     let mut opts = OutlinedTextFieldOptions::new("c", "Label", "");
                     opts.placeholder = Some("Hint");
                     opts.direction = LayoutDirection::RightToLeft;
-                    t.outlined_text_field_with_submit_and_font(opts, &OVERRIDE_FONT, |_| (), || None)
-                        .unwrap()
+                    t.outlined_text_field_with_submit_and_font(
+                        opts,
+                        &OVERRIDE_FONT,
+                        |_| (),
+                        || None,
+                    )
+                    .unwrap()
                 }
             } else {
                 |t| {
@@ -2063,18 +2067,30 @@ fn round1_representative_texts_match_brand_and_plain_roles() {
         ("standard_slider", &[("50", FontRole::Plain)]),
         ("segment", &[("Day", FontRole::Plain)]),
         ("tab", &[("Tab", FontRole::Plain)]),
-        ("tab_bar", &[("One", FontRole::Plain), ("Two", FontRole::Plain)]),
+        (
+            "tab_bar",
+            &[("One", FontRole::Plain), ("Two", FontRole::Plain)],
+        ),
         ("chip", &[("Chip", FontRole::Plain)]),
-        ("snackbar", &[("Saved", FontRole::Plain), ("Undo", FontRole::Plain)]),
+        (
+            "snackbar",
+            &[("Saved", FontRole::Plain), ("Undo", FontRole::Plain)],
+        ),
         ("badge", &[("3", FontRole::Plain)]),
         (
             "banner",
-            &[("Notice", FontRole::Plain), ("Update ready", FontRole::Plain)],
+            &[
+                ("Notice", FontRole::Plain),
+                ("Update ready", FontRole::Plain),
+            ],
         ),
         ("plain_tooltip", &[("More info", FontRole::Plain)]),
         (
             "rich_tooltip",
-            &[("Title", FontRole::Plain), ("Detailed help", FontRole::Plain)],
+            &[
+                ("Title", FontRole::Plain),
+                ("Detailed help", FontRole::Plain),
+            ],
         ),
         (
             "data_table",
@@ -2095,7 +2111,10 @@ fn round1_representative_texts_match_brand_and_plain_roles() {
         ("navigation_bar_item", &[("Home", FontRole::Plain)]),
         ("flexible_navigation_bar", &[("Home", FontRole::Plain)]),
         ("navigation_rail_item", &[("Home", FontRole::Plain)]),
-        ("wide_navigation_rail_expanded", &[("Inbox", FontRole::Plain)]),
+        (
+            "wide_navigation_rail_expanded",
+            &[("Inbox", FontRole::Plain)],
+        ),
         (
             "standard_navigation_drawer",
             &[("Mail", FontRole::Plain), ("Inbox", FontRole::Plain)],

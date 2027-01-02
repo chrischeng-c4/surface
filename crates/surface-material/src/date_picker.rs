@@ -196,7 +196,7 @@ pub(crate) fn date_system_theme(base: &Theme, c: SystemContrastColors) -> Theme 
         (c.button.background, c.button.foreground),
         base.is_dark,
     )
-    .with_settings_from(base);
+    .with_type_families_from(base);
     theme.colors.primary = c.highlight.background;
     theme.colors.on_primary = c.highlight.foreground;
     theme.colors.secondary = c.canvas.foreground;

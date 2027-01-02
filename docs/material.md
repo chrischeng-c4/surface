@@ -268,7 +268,10 @@ Known limits:
   applications that construct `Theme` by naming every field must add
   `type_families: None`. Per-component font overrides from #396 (`value_font`,
   `headline_font`, `supporting_font`) still win where given, while text
-  field placeholders follow the theme's Plain family. Text that the
+  field placeholders follow the theme's Plain family. When using
+  `with_type_families` with a tab bar, call
+  `TabBarOptions::fit_labels_for_theme(&theme, items, fonts)` so labels and
+  inline badges are measured with the same Plain family. Text that the
   application builds itself and passes into a component keeps its own style.
   There is no per-locale scale.
 - The Rust tests check layout, paint and `TextSystem` behavior. They verify

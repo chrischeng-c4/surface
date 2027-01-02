@@ -115,11 +115,22 @@ impl<'a> BadgeContent<'a> {
         }
     }
 
+    #[allow(dead_code)]
     pub(crate) fn inline_width(self, text_scale: f32, fonts: &mut dyn TextMeasurer) -> f32 {
+        self.inline_width_with_family(text_scale, surface::FontFamily::Default, fonts)
+    }
+
+    pub(crate) fn inline_width_with_family(
+        self,
+        text_scale: f32,
+        family: surface::FontFamily,
+        fonts: &mut dyn TextMeasurer,
+    ) -> f32 {
         match self {
             Self::Hidden => 0.,
             content => content.label().map_or(DOT_SIZE, |label| {
-                let style = typography::LABEL_SMALL.scaled(text_scale);
+                let mut style = typography::LABEL_SMALL.scaled(text_scale);
+                style.family = family;
                 let width = fonts.measure_text(&label, &style, None).0;
                 (width + 2. * LABEL_SIDE_PADDING).max(LABEL_SIZE)
             }),

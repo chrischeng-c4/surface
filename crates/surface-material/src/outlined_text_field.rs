@@ -850,7 +850,11 @@ impl<'a> TextFieldTheme<'a> {
                 .id(format!("{id}-validation-status"))
                 .text(error.filter(|_| !disabled).unwrap_or_default())
                 .assertive_live_status()
-                .styled(Style::default().foreground(Color::TRANSPARENT)),
+                .styled(
+                    Style::default()
+                        .font_family(self.theme.plain_font_family())
+                        .foreground(Color::TRANSPARENT),
+                ),
         );
         let mut slots = Vec::new();
         if has_value_box {

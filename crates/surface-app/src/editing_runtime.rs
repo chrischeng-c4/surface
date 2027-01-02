@@ -855,14 +855,7 @@ impl<A: Application> Runtime<A> {
                         || focused)
             });
             let animated = binding.placeholder_presentation == PlaceholderPresentation::Animated;
-            let hint_style = if node.uses_default_font_for_placeholder() {
-                surface::TextStyle {
-                    family: surface::FontFamily::Default,
-                    ..text_style.clone()
-                }
-            } else {
-                text_style.clone()
-            };
+            let hint_style = node.placeholder_text_style(&text_style);
             let hint_layout = placeholder.filter(|_| aligned || animated).map(|hint| {
                 if let Some(alignment) = alignment {
                     measurer.text_layout_aligned_styled(

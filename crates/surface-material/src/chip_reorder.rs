@@ -422,7 +422,7 @@ impl Theme {
                     (colors.button.background, colors.button.foreground),
                     self.is_dark,
                 )
-                .with_settings_from(self);
+                .with_type_families_from(self);
                 theme.build_chip(options, content, presentation, Some(colors), Some(drag))
             }
             _ => self.build_chip(options, content, presentation, None, Some(drag)),

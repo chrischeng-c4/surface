@@ -226,7 +226,7 @@ impl Theme {
                         .text(label)
                         .styled(
                             Style::default()
-                                .with_text_style(value_indicator_text_style())
+                                .with_text_style(self.with_plain_font(value_indicator_text_style()))
                                 .foreground(palette.label_foreground),
                         ),
                 ),

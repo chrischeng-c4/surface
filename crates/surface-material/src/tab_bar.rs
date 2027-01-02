@@ -156,9 +156,28 @@ impl<'a> TabBarOptions<'a> {
     /// accessible name. This method leaves existing builders unchanged.
     /// See the [Material Tabs guidelines](https://m3.material.io/components/tabs/guidelines).
     pub fn fit_labels<'item, M>(
+        self,
+        items: &[BadgedTabItem<'item, M>],
+        fonts: &mut dyn TextMeasurer,
+    ) -> Result<Self, TabLabelFitError<'item>> {
+        self.fit_labels_with_family(items, fonts, surface::FontFamily::Default)
+    }
+
+    /// Fit tab labels using the Brand/Plain font families configured on `theme`.
+    pub fn fit_labels_for_theme<'item, M>(
+        self,
+        theme: &Theme,
+        items: &[BadgedTabItem<'item, M>],
+        fonts: &mut dyn TextMeasurer,
+    ) -> Result<Self, TabLabelFitError<'item>> {
+        self.fit_labels_with_family(items, fonts, theme.plain_font_family())
+    }
+
+    fn fit_labels_with_family<'item, M>(
         mut self,
         items: &[BadgedTabItem<'item, M>],
         fonts: &mut dyn TextMeasurer,
+        family: surface::FontFamily,
     ) -> Result<Self, TabLabelFitError<'item>> {
         let validation: Vec<_> = items.iter().map(|entry| (&entry.item, true)).collect();
         if !valid_items(self, &validation) {
@@ -166,7 +185,10 @@ impl<'a> TabBarOptions<'a> {
         }
 
         let scale = usable_label_scale(self.text_scale);
-        let typography = label_typography(scale);
+        let typography = surface::TextStyle {
+            family: family.clone(),
+            ..label_typography(scale)
+        };
         let widths: Vec<_> = items
             .iter()
             .map(|entry| {
@@ -179,7 +201,11 @@ impl<'a> TabBarOptions<'a> {
                 let badge = if entry.badge != BadgeContent::Hidden
                     && (!has_icon || self.kind == TabBarKind::Secondary)
                 {
-                    entry.badge.inline_width(scale, fonts).ceil() + INLINE_BADGE_GAP
+                    entry
+                        .badge
+                        .inline_width_with_family(scale, family.clone(), fonts)
+                        .ceil()
+                        + INLINE_BADGE_GAP
                 } else {
                     0.
                 };
@@ -221,16 +247,6 @@ impl<'a> TabBarOptions<'a> {
         }
         self.layout = TabBarLayout::Scrollable;
         Ok(self)
-    }
-
-    /// Fit tab labels using the Brand/Plain font families configured on `theme`.
-    pub fn fit_labels_for_theme<'item, M>(
-        self,
-        _theme: &Theme,
-        items: &[BadgedTabItem<'item, M>],
-        fonts: &mut dyn TextMeasurer,
-    ) -> Result<Self, TabLabelFitError<'item>> {
-        self.fit_labels(items, fonts)
     }
 
     fn cell_padding(self, has_icon: bool, has_badge_slot: bool) -> f32 {

@@ -1151,7 +1151,7 @@ impl Theme {
                         (system.button.background, system.button.foreground),
                         self.is_dark,
                     )
-                    .with_settings_from(self)
+                    .with_type_families_from(self)
                     .badge(&id, accessible_name, label)
                 } else {
                     self.badge(&id, accessible_name, label)

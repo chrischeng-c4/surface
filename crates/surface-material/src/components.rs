@@ -1834,6 +1834,7 @@ impl Theme {
                                 Style::default()
                                     .width(Length::Px(24.))
                                     .height(Length::Px(24.))
+                                    .font_family(self.plain_font_family())
                                     .foreground(self.on_container),
                             ),
                     )

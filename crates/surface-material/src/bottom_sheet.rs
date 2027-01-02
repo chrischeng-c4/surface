@@ -332,7 +332,7 @@ impl Theme {
                 (colors.button.background, colors.button.foreground),
                 self.is_dark,
             )
-            .with_settings_from(self)
+            .with_type_families_from(self)
         });
         let close = forced
             .as_ref()

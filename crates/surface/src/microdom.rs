@@ -1678,6 +1678,23 @@ impl Node {
         self.placeholder_font_family.as_deref()
     }
 
+    /// Resolve the placeholder text style for this node, matching paint order.
+    pub fn placeholder_text_style(&self, base: &crate::TextStyle) -> crate::TextStyle {
+        if let Some(family) = self.font_family_for_placeholder() {
+            crate::TextStyle {
+                family: family.clone(),
+                ..base.clone()
+            }
+        } else if self.uses_default_font_for_placeholder() {
+            crate::TextStyle {
+                family: crate::FontFamily::Default,
+                ..base.clone()
+            }
+        } else {
+            base.clone()
+        }
+    }
+
     /// Describe this node with a visible, nonfocusable text node in its scope.
     /// Supply the stable ID of that node.
     pub fn described_by_text(mut self, target: impl Into<String>) -> Self {

@@ -618,6 +618,13 @@ impl Theme {
         self.type_families = source.type_families;
         self
     }
+
+    /// Preserve only the type families when deriving a forced-color theme
+    /// whose geometry stays on its existing defaults.
+    pub(crate) fn with_type_families_from(mut self, source: &Theme) -> Self {
+        self.type_families = source.type_families;
+        self
+    }
     /// The color of the scrollbar of a node that clips and can scroll. The
     /// runtime paints the bar in the `foreground` of that node, so each such
     /// node sets it to this: `on_surface`, or `CanvasText` under forced

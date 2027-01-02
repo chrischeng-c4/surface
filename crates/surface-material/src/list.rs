@@ -1012,7 +1012,7 @@ impl Theme {
                         (system.button.background, system.button.foreground),
                         self.is_dark,
                     )
-                    .with_settings_from(self)
+                    .with_type_families_from(self)
                     .badge(&badge_id, name, clean_label)
                 } else {
                     self.badge(&badge_id, name, clean_label)
@@ -1030,6 +1030,7 @@ impl Theme {
                                     .width(Length::Px(1.))
                                     .height(Length::Px(1.))
                                     .clip(true)
+                                    .font_family(self.plain_font_family())
                                     .foreground(Color::TRANSPARENT),
                             ),
                     );
