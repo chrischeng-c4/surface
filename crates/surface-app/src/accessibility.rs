@@ -345,6 +345,10 @@ impl ScrollPageGeometry {
         if page.width <= 0. || page.height <= 0. {
             return None;
         }
+        let node = dom.get(id).ok()?;
+        if node.vertical_scroll_range_value().is_some() {
+            return None;
+        }
         let (width, height) = scroll_extent(dom, computed, id)?;
         let max = (
             width - geometry.bounds.width,

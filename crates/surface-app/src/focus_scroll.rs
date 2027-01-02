@@ -251,7 +251,16 @@ impl<A: Application> Runtime<A> {
             (extent.1 - geometry.bounds.height).max(0.),
         );
         let from = (style.scroll_x, style.scroll_y);
-        Ok((from, reveal_offset(target, viewport, from, max)))
+        let mut next = reveal_offset(target, viewport, from, max);
+        if self
+            .dom
+            .get(ancestor)?
+            .vertical_scroll_range_value()
+            .is_some()
+        {
+            next.1 = from.1;
+        }
+        Ok((from, next))
     }
 
     fn apply_reveal_rect(

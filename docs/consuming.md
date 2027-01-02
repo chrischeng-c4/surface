@@ -72,7 +72,8 @@ let theme = Theme::light().with_type_families(&FONTS);
 
 - Added `VirtualList::foreground(Color)` to set the scrollbar color on the
   list's clipping node. Without calling it, the bar keeps its existing default
-  color. No existing API changes.
+  color. No existing API changes. On a dark theme or with forced colors, the
+  caller must pass `foreground(...)`, or the scrollbar cannot be seen.
 - `VirtualList` now declares its full vertical scroll range
   `(scroll_offset, total_height)` on the clipping node using the new
   `Node::vertical_scroll_range(offset, content_height)` method (and

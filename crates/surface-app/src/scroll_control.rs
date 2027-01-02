@@ -1125,6 +1125,13 @@ impl<A: Application> Runtime<A> {
                     }
                 });
         }
+        if self
+            .dom
+            .get(node)
+            .is_ok_and(|n| n.vertical_scroll_range_value().is_some())
+        {
+            return false;
+        }
         if step.owner == step.target {
             return true;
         }
@@ -1143,7 +1150,7 @@ impl<A: Application> Runtime<A> {
             .dom
             .by_id(id)
             .and_then(|node| self.dom.get(node).ok())
-            .is_some_and(|node| node.style().clip);
+            .is_some_and(|node| node.style().clip && node.vertical_scroll_range_value().is_none());
         if !is_scroller || !finite(target) {
             return false;
         }
@@ -1182,13 +1189,45 @@ impl<A: Application> Runtime<A> {
             let key = self.stable(node).expect("scroller has an ID");
             let stick = self.bindings.get(&node).is_some_and(|b| b.stick);
             let style = self.dom.get(node)?.style().clone();
+            let declared_v = self.dom.get(node)?.vertical_scroll_range_value();
             let bounds = computed.nodes[node.index()].bounds;
-            let content =
+            let raw_content =
                 scroll_extent(&self.dom, computed, node).unwrap_or((bounds.width, bounds.height));
+            let content = match declared_v {
+                Some((_, declared_height)) => (raw_content.0, declared_height.max(bounds.height)),
+                None => raw_content,
+            };
             let max = (
                 (content.0 - bounds.width).max(0.),
                 (content.1 - bounds.height).max(0.),
             );
+            if let Some((declared_offset, _)) = declared_v {
+                // The application owns this vertical offset. Report its range
+                // and position without running runtime requests, keyboard
+                // steps, stick-to-bottom, or writing `style.scroll_y`.
+                let offset = (style.scroll_x, declared_offset.clamp(0., max.1));
+                if self.bindings[&node].observe_scroll_geometry
+                    && self
+                        .scroll_state
+                        .metrics
+                        .get(&key)
+                        .map_or((0., 0.), |previous| previous.offset)
+                        != offset
+                {
+                    self.animation_request_next = true;
+                }
+                metrics.insert(
+                    key,
+                    ScrollMetrics {
+                        offset,
+                        content,
+                        viewport: (bounds.width, bounds.height),
+                        at_bottom: offset.1 >= max.1 - BOTTOM_TOLERANCE,
+                        stuck: false,
+                    },
+                );
+                continue;
+            }
             let mut offset = (style.scroll_x, style.scroll_y);
             let mut requested = false;
             for (_, request) in requests.iter().filter(|(id, _)| *id == key) {

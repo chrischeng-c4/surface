@@ -45,6 +45,7 @@ struct Drag {
     track_len: f32,
     thumb_len: f32,
     max_offset: f32,
+    viewport_len: f32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -126,7 +127,10 @@ impl<A: Application> Runtime<A> {
 
     pub(crate) fn reconcile_scrollbars(&mut self) {
         if let Some(drag) = &self.scrollbars.drag {
-            if self.dom.by_id(&drag.id).is_none() {
+            let active = self.dom.by_id(&drag.id).is_some_and(|id| {
+                self.in_scope(id) && self.dom.get(id).is_ok_and(|node| !node.is_disabled())
+            });
+            if !active {
                 self.scrollbars.drag = None;
             }
         }
@@ -165,7 +169,7 @@ impl<A: Application> Runtime<A> {
             let Ok(node) = self.dom.get(id) else {
                 break;
             };
-            if self.in_scope(id) && node.style().clip {
+            if self.in_scope(id) && !node.is_disabled() && node.style().clip {
                 if let Some(stable_id) = node.stable_id() {
                     if let Some(layout) =
                         scrollbar_layout(&self.dom, computed, id, self.scrollbars.metrics)
@@ -204,9 +208,23 @@ impl<A: Application> Runtime<A> {
             return Ok(false);
         };
         if hit.on_thumb {
-            let (start_pointer, track_len, thumb_len) = match hit.axis {
-                Axis::Vertical => (y, hit.bar.track.height, hit.bar.thumb.height),
-                Axis::Horizontal => (x, hit.bar.track.width, hit.bar.thumb.width),
+            let (start_pointer, track_len, thumb_len, viewport_len) = match hit.axis {
+                Axis::Vertical => (
+                    y,
+                    hit.bar.track.height,
+                    hit.bar.thumb.height,
+                    self.computed
+                        .as_ref()
+                        .map_or(0., |c| c.nodes[hit.id.index()].bounds.height),
+                ),
+                Axis::Horizontal => (
+                    x,
+                    hit.bar.track.width,
+                    hit.bar.thumb.width,
+                    self.computed
+                        .as_ref()
+                        .map_or(0., |c| c.nodes[hit.id.index()].bounds.width),
+                ),
             };
             self.note_scrollbar_activity(&hit.stable_id);
             self.scrollbars.hovered = Some(HoveredBar {
@@ -222,6 +240,7 @@ impl<A: Application> Runtime<A> {
                 track_len,
                 thumb_len,
                 max_offset: hit.bar.max_offset,
+                viewport_len,
             });
             return Ok(true);
         }
@@ -283,6 +302,10 @@ impl<A: Application> Runtime<A> {
             self.scrollbars.drag = None;
             return Ok(Some(false));
         };
+        if !self.in_scope(id) || self.dom.get(id).is_ok_and(|node| node.is_disabled()) {
+            self.scrollbars.drag = None;
+            return Ok(Some(false));
+        }
         let pointer = match drag.axis {
             Axis::Vertical => y,
             Axis::Horizontal => x,
@@ -295,13 +318,31 @@ impl<A: Application> Runtime<A> {
             drag.thumb_len,
             drag.max_offset,
         );
-        if drag.axis == Axis::Vertical
-            && self.dispatch_vertical_scroll_to(id, next, drag.max_offset)?
-        {
-            self.note_scrollbar_activity(&drag.id);
-            self.computed = None;
-            self.ime_area = None;
-            return Ok(Some(true));
+        if drag.axis == Axis::Vertical {
+            if let Some((_, content_height)) = self.dom.get(id)?.vertical_scroll_range_value() {
+                let current_max = match self.computed.as_ref() {
+                    Some(computed) => {
+                        scrollbar_layout(&self.dom, computed, id, self.scrollbars.metrics)
+                            .and_then(|layout| layout.vertical)
+                            .map(|bar| bar.max_offset)
+                    }
+                    None => {
+                        let max = (content_height - drag.viewport_len).max(0.);
+                        (max > 0.5).then_some(max)
+                    }
+                };
+                let Some(current_max) = current_max else {
+                    // The list shrank to fit; end the drag without dispatching.
+                    self.scrollbars.drag = None;
+                    return Ok(Some(false));
+                };
+                let target = next.clamp(0., current_max);
+                self.dispatch_vertical_scroll_to(id, target, current_max)?;
+                self.note_scrollbar_activity(&drag.id);
+                self.computed = None;
+                self.ime_area = None;
+                return Ok(Some(true));
+            }
         }
         let current = self.scroll.get(&drag.id).copied().unwrap_or_else(|| {
             let s = self.dom.get(id).expect("valid drag scroller").style();
@@ -324,10 +365,17 @@ impl<A: Application> Runtime<A> {
         target_offset: f32,
         max_offset: f32,
     ) -> Result<bool, AppError> {
-        let Some((current_offset, _)) = self.dom.get(id)?.vertical_scroll_range_value() else {
+        let node = self.dom.get(id)?;
+        let Some((current_offset, _)) = node.vertical_scroll_range_value() else {
             return Ok(false);
         };
+        if !self.in_scope(id) || node.is_disabled() {
+            return Ok(true);
+        }
         let delta = target_offset - current_offset;
+        if !delta.is_finite() || delta == 0. || !max_offset.is_finite() {
+            return Ok(true);
+        }
         let message = self
             .bindings
             .get(&id)
