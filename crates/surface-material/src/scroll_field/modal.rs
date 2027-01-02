@@ -178,7 +178,7 @@ impl Theme {
                         max_width: Length::Px(layout.body_width),
                         ..Style::column()
                     }
-                    .with_text_style(typography::HEADLINE_SMALL)
+                    .with_text_style(self.type_style(typography::TypeRole::HeadlineSmall))
                     .foreground(self.colors.on_surface),
                 ),
         );
@@ -298,7 +298,12 @@ fn modal_action<M>(
                 .clip(true),
         ),
     )
-    .children([text("", label, ACTION_TEXT_STYLE, ink)])
+    .children([text(
+        "",
+        label,
+        theme.type_style(typography::TypeRole::LabelLarge),
+        ink,
+    )])
     .without_interaction(None);
     button(
         Node::new(Role::Button, label)

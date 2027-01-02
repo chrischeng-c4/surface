@@ -927,7 +927,7 @@ impl Theme {
                 .styled(
                     Style::column()
                         .grow(1.)
-                        .with_text_style(typography::BODY_LARGE)
+                        .with_text_style(self.type_style(typography::TypeRole::BodyLarge))
                         .foreground(label_ink),
                 ),
         )

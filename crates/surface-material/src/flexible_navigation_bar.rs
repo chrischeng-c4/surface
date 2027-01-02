@@ -726,9 +726,9 @@ impl Theme {
             (icon, label)
         };
         let caption = if state.selected {
-            typography::LABEL_MEDIUM_EMPHASIZED
+            self.emphasized_type_style(typography::TypeRole::LabelMedium)
         } else {
-            typography::LABEL_MEDIUM
+            self.type_style(typography::TypeRole::LabelMedium)
         };
         (icon, label, caption)
     }

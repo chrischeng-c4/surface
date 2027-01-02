@@ -315,7 +315,7 @@ impl Theme {
         if item.supporting.is_some() {
             node = node.described_by_text(format!("{}-supporting", item.id));
         }
-        let content = list_action_copy(options, &item, placement, ink, secondary_ink);
+        let content = list_action_copy(self, options, &item, placement, ink, secondary_ink);
         self.list_action_button(node, style, ink, item.on_activate.filter(|_| !disabled))
             .children([content])
     }
@@ -391,13 +391,14 @@ pub(super) fn list_action_target() -> Style {
 }
 
 pub(super) fn list_action_copy<M>(
+    theme: &Theme,
     options: MultiActionListOptions<'_>,
     item: &ListItem<'_, M>,
     placement: ListActionRow,
     ink: Color,
     secondary_ink: Color,
 ) -> View<M> {
-    let copy = row_copy(item, ink, secondary_ink, false, options.direction);
+    let copy = row_copy(theme, item, ink, secondary_ink, false, options.direction);
     let leading = item.leading.map(|icon| {
         let size = list_icon_size(options.style);
         list_icon(
@@ -408,7 +409,7 @@ pub(super) fn list_action_copy<M>(
     });
     let trailing = item.trailing.map(|label| {
         let mut style = Style::column()
-            .with_text_style(crate::typography::LABEL_SMALL)
+            .with_text_style(theme.type_style(crate::typography::TypeRole::LabelSmall))
             .foreground(secondary_ink);
         if !placement.compact {
             style.max_width = Length::Percent(TRAILING_LABEL_WIDTH);

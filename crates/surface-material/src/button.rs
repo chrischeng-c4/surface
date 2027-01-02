@@ -259,6 +259,7 @@ impl Theme {
         target_density: Option<ButtonTargetDensity>,
     ) -> Option<View<M>> {
         let mut tokens = options.size.tokens_for_density(self.density);
+        tokens.font = self.with_font_for_role(tokens.font);
         let min_target = match target_density {
             Some(density) => density.min_target(),
             None => self.hit_target_size(tokens.height.min(MIN_TARGET), self.density),

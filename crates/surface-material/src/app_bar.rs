@@ -421,7 +421,7 @@ impl Theme {
                 .shrink_to_fit_width()
                 .styled(
                     Style::default()
-                        .with_text_style(typography::BODY_LARGE)
+                        .with_text_style(self.type_style(typography::TypeRole::BodyLarge))
                         .foreground(self.colors.on_surface_variant),
                 ),
         );
@@ -517,7 +517,7 @@ impl Theme {
                 .text(line)
                 .styled(
                     Style::column()
-                        .with_text_style(typography::BODY_LARGE)
+                        .with_text_style(self.type_style(typography::TypeRole::BodyLarge))
                         .foreground(label_ink),
                 ),
         )
@@ -533,7 +533,7 @@ impl Theme {
                 })
                 .styled(
                     Style::column()
-                        .with_text_style(typography::BODY_LARGE)
+                        .with_text_style(self.type_style(typography::TypeRole::BodyLarge))
                         .clip(true),
                 ),
         )
@@ -597,13 +597,18 @@ impl Theme {
         expressive: bool,
     ) -> View<M> {
         let (title_font, subtitle_font) = match options.kind {
-            AppBarKind::MediumFlexible if lower => {
-                (typography::HEADLINE_MEDIUM, typography::LABEL_LARGE)
-            }
-            AppBarKind::LargeFlexible if lower => {
-                (typography::DISPLAY_SMALL, typography::TITLE_MEDIUM)
-            }
-            _ => (typography::TITLE_LARGE, typography::LABEL_MEDIUM),
+            AppBarKind::MediumFlexible if lower => (
+                self.type_style(typography::TypeRole::HeadlineMedium),
+                self.type_style(typography::TypeRole::LabelLarge),
+            ),
+            AppBarKind::LargeFlexible if lower => (
+                self.type_style(typography::TypeRole::DisplaySmall),
+                self.type_style(typography::TypeRole::TitleMedium),
+            ),
+            _ => (
+                self.type_style(typography::TypeRole::TitleLarge),
+                self.type_style(typography::TypeRole::LabelMedium),
+            ),
         };
         let label_style = |font, target, color| {
             let mut style = Style::default()
@@ -635,7 +640,7 @@ impl Theme {
                 .text(options.title)
                 .styled(label_style(
                     title_font,
-                    typography::TITLE_LARGE,
+                    self.type_style(typography::TypeRole::TitleLarge),
                     self.colors.on_surface,
                 )),
         ));
@@ -646,7 +651,7 @@ impl Theme {
                     .text(subtitle)
                     .styled(label_style(
                         subtitle_font,
-                        typography::LABEL_MEDIUM,
+                        self.type_style(typography::TypeRole::LabelMedium),
                         self.colors.on_surface_variant,
                     )),
             ))

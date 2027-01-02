@@ -332,6 +332,7 @@ impl Theme {
                 (colors.button.background, colors.button.foreground),
                 self.is_dark,
             )
+            .with_settings_from(self)
         });
         let close = forced
             .as_ref()
@@ -378,7 +379,7 @@ impl Theme {
             .text(options.title)
             .styled(
                 Style::default()
-                    .with_text_style(typography::TITLE_LARGE)
+                    .with_text_style(self.type_style(typography::TypeRole::TitleLarge))
                     .foreground(colors.map_or(self.colors.on_surface, |c| c.canvas.foreground)),
             );
         let heading = match direction {

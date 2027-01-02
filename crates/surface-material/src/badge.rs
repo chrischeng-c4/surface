@@ -532,7 +532,7 @@ impl Theme {
             let text = View::new(
                 Node::new(Role::Group, "").text(label).styled(
                     Style::default()
-                        .with_text_style(typography::LABEL_SMALL)
+                        .with_text_style(self.type_style(typography::TypeRole::LabelSmall))
                         .foreground(self.colors.on_error),
                 ),
             )

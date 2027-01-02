@@ -259,7 +259,7 @@ impl Theme {
             copy.lines,
             self.density,
         )))
-        .children([list_action_copy(options, &copy, placement, ink, icon_ink)]);
+        .children([list_action_copy(self, options, &copy, placement, ink, icon_ink)]);
         let size = list_icon_size(options.style);
         let extras = [
             ("up", chevron_contour(size, 180., icon_ink)),

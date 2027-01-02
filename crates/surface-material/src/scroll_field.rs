@@ -399,7 +399,7 @@ impl<M: Clone + 'static> ScrollField<'_, '_, M> {
             text(
                 self.id("label"),
                 self.options.label,
-                typography::LABEL_LARGE,
+                self.theme.type_style(typography::TypeRole::LabelLarge),
                 if self.options.disabled {
                     self.disabled_ink()
                 } else {
@@ -413,9 +413,16 @@ impl<M: Clone + 'static> ScrollField<'_, '_, M> {
                 .id(self.options.id)
                 .styled(Style::column().width(Length::Px(width)).gap(COPY_GAP)),
         )
-        .children(label.into_iter().chain([body]).chain(
-            status.map(|(id, message, ink)| text(id, &message, typography::BODY_SMALL, ink)),
-        ))
+        .children(label.into_iter().chain([body]).chain(status.map(
+            |(id, message, ink)| {
+                text(
+                    id,
+                    &message,
+                    self.theme.type_style(typography::TypeRole::BodySmall),
+                    ink,
+                )
+            },
+        )))
     }
 
     fn status(&self, editing: bool) -> Option<(String, String, Color)> {
@@ -623,6 +630,7 @@ impl<M: Clone + 'static> ScrollField<'_, '_, M> {
             };
             let row_distance = offset - index as f64;
             let (role, ink) = value_style(row_distance, colors.outline, colors.on_surface);
+            let role = self.theme.with_brand_font(role);
             let ink = if self.options.disabled {
                 self.system_disabled_ink.unwrap_or_else(|| alpha(ink, 97))
             } else {
@@ -660,9 +668,9 @@ impl<M: Clone + 'static> ScrollField<'_, '_, M> {
     fn editor(&self, fit: Option<ScrollFieldLayout>, description: Option<&str>) -> View<M> {
         let id = self.id("editor");
         let font = if fit.is_some() {
-            CENTER
+            self.theme.with_brand_font(CENTER)
         } else {
-            typography::TITLE_LARGE
+            self.theme.type_style(typography::TypeRole::TitleLarge)
         };
         let (width, outset) = fit.map_or_else(
             || self.compact_width(),

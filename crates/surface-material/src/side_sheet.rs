@@ -257,7 +257,7 @@ impl Theme {
             .shrink_to_fit_width()
             .styled(
                 Style::default()
-                    .with_text_style(typography::TITLE_LARGE)
+                    .with_text_style(self.type_style(typography::TypeRole::TitleLarge))
                     .grow(1.)
                     .foreground(ink),
             );

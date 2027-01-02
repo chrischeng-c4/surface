@@ -930,7 +930,7 @@ impl Theme {
                     .styled(
                         Style::column()
                             .padding(GROUP_INLINE_INSET)
-                            .with_text_style(typography::BODY_MEDIUM)
+                            .with_text_style(self.type_style(typography::TypeRole::BodyMedium))
                             .foreground(
                                 colors
                                     .forced
@@ -1046,7 +1046,7 @@ impl Theme {
                 .styled(
                     Style::column()
                         .grow(1.)
-                        .with_text_style(typography::LABEL_LARGE)
+                        .with_text_style(self.type_style(typography::TypeRole::LabelLarge))
                         .foreground(label_ink),
                 ),
         )
@@ -1103,7 +1103,7 @@ impl Theme {
                     .shrink_to_fit_width()
                     .styled(
                         Style::column()
-                            .with_text_style(typography::BODY_SMALL)
+                            .with_text_style(self.type_style(typography::TypeRole::BodySmall))
                             .foreground(icon_ink),
                     ),
             )
@@ -1124,7 +1124,7 @@ impl Theme {
                     .text_alignment(text_alignment(direction))
                     .styled(
                         Style::column()
-                            .with_text_style(typography::LABEL_LARGE)
+                            .with_text_style(self.type_style(typography::TypeRole::LabelLarge))
                             .foreground(icon_ink),
                     ),
             ),
@@ -1151,6 +1151,7 @@ impl Theme {
                         (system.button.background, system.button.foreground),
                         self.is_dark,
                     )
+                    .with_settings_from(self)
                     .badge(&id, accessible_name, label)
                 } else {
                     self.badge(&id, accessible_name, label)

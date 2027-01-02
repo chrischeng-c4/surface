@@ -220,7 +220,9 @@ impl Theme {
         let block_padding = self.density.scale_padding(BLOCK_PADDING, 4.);
         let inset = self.density.scale_padding(INSET, tok::MIN_PADDING_INLINE);
         let items: Vec<_> = items.into_iter().collect();
-        let font = typography::LABEL_LARGE.scaled(options.text_scale);
+        let font = self
+            .type_style(typography::TypeRole::LabelLarge)
+            .scaled(options.text_scale);
         if text(options.id).is_none()
             || text(options.name).is_none()
             || !(2..=5).contains(&items.len())

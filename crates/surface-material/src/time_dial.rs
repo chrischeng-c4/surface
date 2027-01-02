@@ -384,7 +384,7 @@ impl<M: Clone + 'static> Dial<'_, '_, M> {
                 text(
                     self.input.id("unfit"),
                     self.labels.unfit,
-                    typography::LABEL_MEDIUM,
+                    self.input.theme.type_style(typography::TypeRole::LabelMedium),
                     self.input.theme.colors.on_surface_variant,
                 )
             });
@@ -604,9 +604,12 @@ impl<M: Clone + 'static> Dial<'_, '_, M> {
     }
 
     fn fields(&self, field_width: f32, baseline: Option<&baseline::DialMetrics>) -> View<M> {
-        let mut separator_type = typography::DISPLAY_LARGE_EMPHASIZED;
+        let mut separator_type = self
+            .input
+            .theme
+            .emphasized_type_style(typography::TypeRole::DisplayLarge);
         if baseline.is_some() {
-            separator_type = typography::DISPLAY_LARGE;
+            separator_type = self.input.theme.type_style(typography::TypeRole::DisplayLarge);
             separator_type.font_size *= self.scale;
             separator_type.line_height =
                 separator_type.line_height.map(|height| height * self.scale);
@@ -776,7 +779,10 @@ impl<M: Clone + 'static> Dial<'_, '_, M> {
         }
         let id = self.input.id(&format!("{}-dial-value", field_part(field)));
         let number = if baseline.is_some() {
-            let number_style = baseline::number_style(&digits, self.scale, width);
+            let number_style = self
+                .input
+                .theme
+                .with_brand_font(baseline::number_style(&digits, self.scale, width));
             View::new(
                 Node::new(Role::Text, "")
                     .id(id)
@@ -790,9 +796,9 @@ impl<M: Clone + 'static> Dial<'_, '_, M> {
             )
         } else {
             let number_style = if self.scale > 1.5 {
-                typography::HEADLINE_LARGE
+                self.input.theme.type_style(typography::TypeRole::HeadlineLarge)
             } else {
-                typography::DISPLAY_MEDIUM
+                self.input.theme.type_style(typography::TypeRole::DisplayMedium)
             };
             text(id, &digits, number_style, ink)
         };
@@ -843,6 +849,7 @@ impl<M: Clone + 'static> Dial<'_, '_, M> {
         let id = self.input.id(&format!("{}-error", field_part(field)));
         Some(if let Some(c) = self.input.colors {
             date_error_text(
+                self.input.theme,
                 &id,
                 &message,
                 c.canvas.foreground,
@@ -852,7 +859,7 @@ impl<M: Clone + 'static> Dial<'_, '_, M> {
             text(
                 id,
                 &message,
-                typography::BODY_SMALL,
+                self.input.theme.type_style(typography::TypeRole::BodySmall),
                 self.input.theme.colors.error,
             )
         })
@@ -1101,7 +1108,7 @@ impl<M: Clone + 'static> Dial<'_, '_, M> {
         } else {
             1.5
         };
-        let mut size = typography::BODY_LARGE;
+        let mut size = self.input.theme.type_style(typography::TypeRole::BodyLarge);
         let scale = self.scale.min(max_scale);
         size.font_size *= scale;
         size.line_height = size.line_height.map(|height| height * scale);

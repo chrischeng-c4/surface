@@ -136,13 +136,15 @@ pub enum LoadingKind {
 
 /// Labels at the two sizes Material names map to their type roles. Any other
 /// size stays a plain size-only style, like the checkbox mark glyph.
-fn label<M>(text: &str, color: Color, size: f32) -> View<M> {
+fn label<M>(theme: &Theme, text: &str, color: Color, size: f32) -> View<M> {
     let style = if size == 14. {
-        Style::default().with_text_style(typography::LABEL_LARGE)
+        Style::default().with_text_style(theme.type_style(typography::TypeRole::LabelLarge))
     } else if size == 16. {
-        Style::default().with_text_style(typography::BODY_LARGE)
+        Style::default().with_text_style(theme.type_style(typography::TypeRole::BodyLarge))
     } else {
-        Style::default().font_size(size)
+        Style::default()
+            .font_size(size)
+            .font_family(theme.plain_font_family())
     };
     View::new(
         Node::new(Role::Text, text)
@@ -152,11 +154,11 @@ fn label<M>(text: &str, color: Color, size: f32) -> View<M> {
 }
 /// The navigation-bar destination label, at the Material LABEL_MEDIUM role.
 /// Kept apart from `label`: the checkbox mark also uses a 12 dp size-only style.
-fn nav_label<M>(text: &str, color: Color) -> View<M> {
+fn nav_label<M>(theme: &Theme, text: &str, color: Color) -> View<M> {
     View::new(
         Node::new(Role::Text, text).text(text).styled(
             Style::default()
-                .with_text_style(typography::LABEL_MEDIUM)
+                .with_text_style(theme.type_style(typography::TypeRole::LabelMedium))
                 .foreground(color),
         ),
     )
@@ -283,6 +285,7 @@ impl Theme {
                 .styled(touch),
         )
         .children([box_view(visual).children([label(
+            self,
             text,
             if disabled { self.outline } else { foreground },
             14.,
@@ -456,7 +459,12 @@ impl Theme {
             Node::new(Role::Text, icon)
                 .text(icon)
                 .text_scaling(TextScaling::Fixed)
-                .styled(Style::default().font_size(icon_size).foreground(glyph_ink)),
+                .styled(
+                    Style::default()
+                        .font_size(icon_size)
+                        .font_family(self.plain_font_family())
+                        .foreground(glyph_ink),
+                ),
         )
         .visual_overlay();
         let mut view = View::new(
@@ -665,7 +673,12 @@ impl Theme {
         let mut symbol = Node::new(Role::Text, icon)
             .text(icon)
             .text_scaling(scaling)
-            .styled(Style::default().font_size(24.).foreground(ink));
+            .styled(
+                Style::default()
+                    .font_size(24.)
+                    .font_family(self.plain_font_family())
+                    .foreground(ink),
+            );
         if bordered && !disabled {
             symbol = symbol.foreground_from_parent_press_layer();
         }
@@ -715,8 +728,8 @@ impl Theme {
                 .styled(self.selection_style()),
         )
         .children([
-            box_view(visual).children([label(mark, self.on_primary, 12.)]),
-            label(text, self.on_container, 16.),
+            box_view(visual).children([label(self, mark, self.on_primary, 12.)]),
+            label(self, text, self.on_container, 16.),
         ])
         .on_press(message)
         .suppress_repeated_activation()
@@ -768,7 +781,7 @@ impl Theme {
                     })
                     .transition(STATE_CHANGE),
             )]),
-            label(text, label_color, 16.),
+            label(self, text, label_color, 16.),
         ])
         .on_press(message)
         .suppress_repeated_activation()
@@ -834,7 +847,7 @@ impl Theme {
                     .background(colors.handle)
                     .transition(STATE_CHANGE),
             )]),
-            label(text, self.on_container, 16.),
+            label(self, text, self.on_container, 16.),
         ])
         .on_press(message)
         .suppress_repeated_activation()
@@ -890,9 +903,10 @@ impl Theme {
         };
         let mut children = Vec::new();
         if state.selected {
-            children.push(label("✓", foreground, 18.));
+            children.push(label(self, "✓", foreground, 18.));
         }
         children.push(label(
+            self,
             text,
             if state.disabled {
                 self.outline
@@ -966,7 +980,7 @@ impl Theme {
                         .transition(STATE_CHANGE),
                 ),
         )
-        .children([label(text, foreground, 14.)])
+        .children([label(self, text, foreground, 14.)])
         .on_press(message)
         .suppress_repeated_activation()
     }
@@ -978,7 +992,7 @@ impl Theme {
         } else {
             self.colors.on_surface_variant
         };
-        let mut children = vec![label(text, foreground, 14.)];
+        let mut children = vec![label(self, text, foreground, 14.)];
         if state.selected {
             children.push(box_view(
                 Style::default()
@@ -1169,9 +1183,9 @@ impl Theme {
             node.press_ripple_to(indicator_id)
         };
         let text_style = if state.selected {
-            typography::LABEL_MEDIUM_EMPHASIZED
+            self.emphasized_type_style(typography::TypeRole::LabelMedium)
         } else {
-            typography::LABEL_MEDIUM
+            self.type_style(typography::TypeRole::LabelMedium)
         };
         let label = Node::new(Role::Text, "")
             .text(item.label)
@@ -1242,7 +1256,7 @@ impl Theme {
     ) -> View<M> {
         let (icon_color, label_color) = navigation_inks(self, state);
         let indicator = box_view(navigation_indicator(self, 64., state.selected))
-            .children([label(icon, icon_color, 24.)]);
+            .children([label(self, icon, icon_color, 24.)]);
         View::new(
             Node::new(Role::Button, name)
                 .id(id)
@@ -1250,7 +1264,7 @@ impl Theme {
                 .disabled(state.disabled)
                 .styled(navigation_item_style(self, label_color, 80.).grow(1.)),
         )
-        .children([indicator, nav_label(name, label_color)])
+        .children([indicator, nav_label(self, name, label_color)])
         .on_press(message)
         .suppress_repeated_activation()
     }
@@ -1325,6 +1339,7 @@ impl Theme {
                             .styled(
                                 Style::default()
                                     .font_size(size)
+                                    .font_family(self.plain_font_family())
                                     .line_height(size)
                                     .foreground(ink),
                             ),
@@ -1377,7 +1392,7 @@ impl Theme {
         )
         .children([
             indicator,
-            nav_label(label, label_color).without_interaction(None),
+            nav_label(self, label, label_color).without_interaction(None),
         ])
         .on_press(message)
         .suppress_repeated_activation()
@@ -1549,9 +1564,9 @@ impl Theme {
         };
         let label = has_label.then(|| {
             let text_style = if state.selected {
-                typography::LABEL_MEDIUM_EMPHASIZED
+                self.emphasized_type_style(typography::TypeRole::LabelMedium)
             } else {
-                typography::LABEL_MEDIUM
+                self.type_style(typography::TypeRole::LabelMedium)
             };
             let label = Node::new(Role::Text, "")
                 .text(item.label)
@@ -1648,7 +1663,7 @@ impl Theme {
                         .state_layer(self.colors.on_secondary_container),
                 ),
         )
-        .children([label(icon, icon_color, 24.)]);
+        .children([label(self, icon, icon_color, 24.)]);
         View::new(
             Node::new(Role::Button, name)
                 .id(id)
@@ -1662,7 +1677,7 @@ impl Theme {
                 )
                 .press_ripple_to(format!("{id}-indicator")),
         )
-        .children([indicator, nav_label(name, label_color)])
+        .children([indicator, nav_label(self, name, label_color)])
         .on_press(message)
         .suppress_repeated_activation()
     }
@@ -1729,7 +1744,7 @@ impl Theme {
                         .transition(STATE_CHANGE),
                 ),
         )
-        .children([label(icon, color, 24.), label(name, color, 14.)])
+        .children([label(self, icon, color, 24.), label(self, name, color, 14.)])
         .on_press(message)
         .suppress_repeated_activation()
     }
@@ -1799,6 +1814,7 @@ impl Theme {
         remove: Option<M>,
     ) -> View<M> {
         let mut children = vec![label(
+            self,
             text,
             if state.selected {
                 self.on_tonal
@@ -2005,7 +2021,7 @@ impl Theme {
         let mut content = vec![View::new(
             Node::new(Role::Heading, title).text(title).styled(
                 Style::default()
-                    .with_text_style(typography::HEADLINE_SMALL)
+                    .with_text_style(self.type_style(typography::TypeRole::HeadlineSmall))
                     .foreground(self.on_container),
             ),
         )];
@@ -2071,7 +2087,7 @@ impl Theme {
                         .id(format!("{id}-icon"))
                         .styled(Style::default().align(Align::Center)),
                 )
-                .children([label(glyph, self.colors.secondary, 24.)]),
+                .children([label(self, glyph, self.colors.secondary, 24.)]),
             );
         }
         content.push(View::new(
@@ -2080,7 +2096,7 @@ impl Theme {
                 .text(headline)
                 .styled(
                     Style::default()
-                        .with_text_style(typography::HEADLINE_SMALL)
+                        .with_text_style(self.type_style(typography::TypeRole::HeadlineSmall))
                         .foreground(self.colors.on_surface),
                 ),
         ));
@@ -2091,7 +2107,7 @@ impl Theme {
                     .text(supporting)
                     .styled(
                         Style::default()
-                            .with_text_style(typography::BODY_MEDIUM)
+                            .with_text_style(self.type_style(typography::TypeRole::BodyMedium))
                             .foreground(self.colors.on_surface_variant),
                     ),
             ));
@@ -2258,7 +2274,7 @@ impl Theme {
                     .state_layer(ink),
             );
         View::new(self.menu_row_states(node, disabled))
-            .children([label(text, ink, 14.)])
+            .children([label(self, text, ink, 14.)])
             .on_press(message)
             .suppress_repeated_activation()
     }
@@ -2308,19 +2324,22 @@ impl Theme {
         if let Some(glyph) = leading {
             // The place is 24 dp wide, so a narrow glyph keeps the labels of
             // the rows in one column.
-            let mut icon = Style::default().font_size(24.).foreground(muted);
+            let mut icon = Style::default()
+                .font_size(24.)
+                .font_family(self.plain_font_family())
+                .foreground(muted);
             icon.min_width = 24.;
             children.push(View::new(
                 Node::new(Role::Text, glyph).text(glyph).styled(icon),
             ));
         }
-        children.push(label(text, text_color, 14.));
+        children.push(label(self, text, text_color, 14.));
         if let Some(shortcut) = trailing {
             children.push(box_view(Style::default().grow(1.)));
             children.push(View::new(
                 Node::new(Role::Text, shortcut).text(shortcut).styled(
                     Style::default()
-                        .with_text_style(typography::LABEL_MEDIUM)
+                        .with_text_style(self.type_style(typography::TypeRole::LabelMedium))
                         .foreground(muted),
                 ),
             ));
@@ -2575,14 +2594,14 @@ impl Theme {
                 .text(query)
                 .styled(
                     Style::default()
-                        .with_text_style(typography::BODY_LARGE)
+                        .with_text_style(self.type_style(typography::TypeRole::BodyLarge))
                         .grow(1.)
                         .foreground(self.colors.on_surface),
                 ),
         )
         .on_input(on_input)
         .cursor(CursorStyle::Text);
-        let mut children = vec![label(leading, self.colors.on_surface_variant, 24.), input];
+        let mut children = vec![label(self, leading, self.colors.on_surface_variant, 24.), input];
         if !query.is_empty() {
             children.push(
                 View::new(
@@ -2601,7 +2620,7 @@ impl Theme {
                                 .transition(STATE_CHANGE),
                         ),
                 )
-                .children([label("×", self.colors.on_surface_variant, 24.)])
+                .children([label(self, "×", self.colors.on_surface_variant, 24.)])
                 .on_press(clear)
                 .suppress_repeated_activation(),
             );

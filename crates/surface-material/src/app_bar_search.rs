@@ -204,7 +204,7 @@ impl Theme {
                         .width(Length::Px(0.))
                         .height(Length::Px(48.))
                         .grow(1.)
-                        .with_text_style(typography::BODY_LARGE)
+                        .with_text_style(self.type_style(typography::TypeRole::BodyLarge))
                         .foreground(self.colors.on_surface),
                 ),
         )

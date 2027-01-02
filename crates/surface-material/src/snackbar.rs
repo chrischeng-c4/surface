@@ -133,10 +133,10 @@ impl Theme {
                 })
                 .styled(
                     Style::default()
-                        .with_text_style(TextStyle {
+                        .with_text_style(self.with_plain_font(TextStyle {
                             letter_spacing: 0.25,
                             ..typography::BODY_MEDIUM
-                        })
+                        }))
                         .foreground(self.colors.inverse_on_surface),
                 ),
         )];
@@ -158,7 +158,7 @@ impl Theme {
                         .text_alignment(TextAlignment::Center)
                         .styled(
                             Style::default()
-                                .with_text_style(typography::LABEL_LARGE)
+                                .with_text_style(self.type_style(typography::TypeRole::LabelLarge))
                                 .foreground(ink),
                         ),
                 )

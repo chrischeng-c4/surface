@@ -358,6 +358,7 @@ impl Theme {
                 .width(Length::Px(24.))
                 .height(Length::Px(24.))
                 .font_size(24.)
+                .font_family(self.plain_font_family())
                 .line_height(24.)
                 .foreground(forced.map_or(self.colors.secondary, |c| c.canvas.foreground));
             icon.align = Align::Center;
@@ -378,7 +379,7 @@ impl Theme {
         if let Some(heading) = options.heading {
             let style = Style::column()
                 .width(content_width)
-                .with_text_style(typography::HEADLINE_SMALL)
+                .with_text_style(self.type_style(typography::TypeRole::HeadlineSmall))
                 .foreground(forced.map_or(self.colors.on_surface, |c| c.canvas.foreground));
             children.push(View::new(
                 Node::new(Role::Heading, heading)
@@ -403,7 +404,7 @@ impl Theme {
                     family: family.clone(),
                     ..typography::BODY_MEDIUM
                 },
-                _ => typography::BODY_MEDIUM,
+                _ => self.type_style(typography::TypeRole::BodyMedium),
             };
             let supporting = status_text.map(|text| {
                 View::new(
@@ -594,7 +595,7 @@ impl Theme {
             View::new(
                 Node::new(Role::Group, "").text(label).styled(
                     Style::column()
-                        .with_text_style(typography::LABEL_LARGE)
+                        .with_text_style(self.type_style(typography::TypeRole::LabelLarge))
                         .foreground(ink),
                 ),
             )

@@ -309,7 +309,7 @@ impl<M: Clone + 'static> ScrollPicker<'_, '_, M> {
             text(
                 self.input.id("unfit"),
                 self.labels.unfit,
-                typography::LABEL_MEDIUM,
+                self.input.theme.type_style(typography::TypeRole::LabelMedium),
                 self.input.theme.colors.on_surface_variant,
             )
         });
@@ -399,7 +399,10 @@ impl<M: Clone + 'static> ScrollPicker<'_, '_, M> {
 
     fn scroll_body(&self, layout: TimeScrollLayout, mut toggle: Option<View<M>>) -> View<M> {
         let colors = self.input.theme.colors;
-        let colon_size = typography::HEADLINE_MEDIUM_EMPHASIZED;
+        let colon_size = self
+            .input
+            .theme
+            .emphasized_type_style(typography::TypeRole::HeadlineMedium);
         let colon = View::new(
             Node::new(Role::Text, "")
                 .text(":")
@@ -623,7 +626,7 @@ impl<M: Clone + 'static> ScrollPicker<'_, '_, M> {
         let h = layout.row_height;
         let w = layout.field_width;
         let active = column.preview.or(column.selected);
-        let digits = number_type(self.scale);
+        let digits = self.input.theme.with_brand_font(number_type(self.scale));
         let rows: Vec<_> = layout
             .visible_rows(column)
             .map(|row| {
@@ -635,9 +638,13 @@ impl<M: Clone + 'static> ScrollPicker<'_, '_, M> {
                 let size = if row.selected {
                     digits.clone()
                 } else if self.scale <= 1. {
-                    typography::DISPLAY_SMALL
+                    self.input
+                        .theme
+                        .type_style(typography::TypeRole::DisplaySmall)
                 } else {
-                    typography::TITLE_LARGE
+                    self.input
+                        .theme
+                        .type_style(typography::TypeRole::TitleLarge)
                 };
                 let color =
                     if row.selected || self.input.options.disabled || self.input.colors.is_some() {

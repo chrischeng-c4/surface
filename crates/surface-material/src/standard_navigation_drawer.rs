@@ -172,7 +172,7 @@ impl Theme {
             .text_scaling(TextScaling::Expand)
             .styled(
                 Style::default()
-                    .with_text_style(typography::TITLE_SMALL)
+                    .with_text_style(self.type_style(typography::TypeRole::TitleSmall))
                     .foreground(
                         colors.map_or(self.colors.on_surface_variant, |c| c.canvas.foreground),
                     ),

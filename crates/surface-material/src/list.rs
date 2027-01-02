@@ -870,6 +870,7 @@ impl Theme {
                 system,
             ),
             None => row_trailing(
+                self,
                 &item,
                 supporting_ink,
                 passive,
@@ -879,9 +880,10 @@ impl Theme {
         };
         let content = match media {
             Some(layout) => {
-                layout.content(options, &item, mark, ink, supporting_ink, active_icon_ink)
+                layout.content(self, options, &item, mark, ink, supporting_ink, active_icon_ink)
             }
             None => row_content(
+                self,
                 options,
                 &item,
                 trailing_view,
@@ -922,6 +924,7 @@ impl Theme {
     ) -> Option<View<M>> {
         match trailing {
             ListTrailing::Text(label) => Some(plain_trailing_view(
+                self,
                 row_id,
                 label,
                 supporting_ink,
@@ -966,7 +969,7 @@ impl Theme {
                         .text_alignment(logical_text_alignment(direction))
                         .styled(
                             Style::default()
-                                .with_text_style(typography::LABEL_SMALL)
+                                .with_text_style(self.type_style(typography::TypeRole::LabelSmall))
                                 .foreground(foreground),
                         ),
                 );
@@ -1003,6 +1006,7 @@ impl Theme {
                         (system.button.background, system.button.foreground),
                         self.is_dark,
                     )
+                    .with_settings_from(self)
                     .badge(&badge_id, name, clean_label)
                 } else {
                     self.badge(&badge_id, name, clean_label)
@@ -1136,6 +1140,7 @@ fn row_padding(style: ListStyle, lines: ListLines) -> f32 {
 
 #[allow(clippy::too_many_arguments)]
 fn row_content<M>(
+    theme: &Theme,
     options: ListPresentation<'_>,
     item: &ListItem<'_, M>,
     trailing: Option<View<M>>,
@@ -1151,6 +1156,7 @@ fn row_content<M>(
     let icon_size = list_icon_size(options.style);
     let align = row_alignment(item.lines);
     let copy = row_copy_with_font(
+        theme,
         item,
         ink,
         supporting_ink,
@@ -1199,6 +1205,7 @@ fn row_content<M>(
 }
 
 fn row_trailing<M>(
+    theme: &Theme,
     item: &ListItem<'_, M>,
     ink: Color,
     passive: bool,
@@ -1207,11 +1214,12 @@ fn row_trailing<M>(
 ) -> Option<View<M>> {
     let label = item.trailing?;
     Some(plain_trailing_view(
-        item.id, label, ink, passive, max_width, direction,
+        theme, item.id, label, ink, passive, max_width, direction,
     ))
 }
 
 fn plain_trailing_view<M>(
+    theme: &Theme,
     row_id: &str,
     label: &str,
     ink: Color,
@@ -1220,7 +1228,7 @@ fn plain_trailing_view<M>(
     direction: LayoutDirection,
 ) -> View<M> {
     let mut style = Style::column()
-        .with_text_style(typography::LABEL_SMALL)
+        .with_text_style(theme.type_style(typography::TypeRole::LabelSmall))
         .foreground(ink);
     style.max_width = max_width;
     let trailing = View::new(
@@ -1292,16 +1300,18 @@ fn list_icon_size(style: ListStyle) -> f32 {
 }
 
 fn row_copy<M>(
+    theme: &Theme,
     item: &ListItem<'_, M>,
     ink: Color,
     supporting_ink: Color,
     passive: bool,
     direction: LayoutDirection,
 ) -> View<M> {
-    row_copy_with_font(item, ink, supporting_ink, passive, direction, None)
+    row_copy_with_font(theme, item, ink, supporting_ink, passive, direction, None)
 }
 
 fn row_copy_with_font<M>(
+    theme: &Theme,
     item: &ListItem<'_, M>,
     ink: Color,
     supporting_ink: Color,
@@ -1322,20 +1332,30 @@ fn row_copy_with_font<M>(
             label.without_interaction(None)
         }
     };
-    let overline = item
-        .overline
-        .map(|copy| caption("overline", copy, typography::LABEL_SMALL, supporting_ink));
+    let overline = item.overline.map(|copy| {
+        caption(
+            "overline",
+            copy,
+            theme.type_style(typography::TypeRole::LabelSmall),
+            supporting_ink,
+        )
+    });
     let headline_style = match headline_font {
         Some(family) => surface::TextStyle {
             family: family.clone(),
             ..typography::BODY_LARGE
         },
-        None => typography::BODY_LARGE,
+        None => theme.type_style(typography::TypeRole::BodyLarge),
     };
     let headline = caption("headline", item.headline, headline_style, ink);
-    let supporting = item
-        .supporting
-        .map(|copy| copy_view("supporting", copy, typography::BODY_MEDIUM, supporting_ink));
+    let supporting = item.supporting.map(|copy| {
+        copy_view(
+            "supporting",
+            copy,
+            theme.type_style(typography::TypeRole::BodyMedium),
+            supporting_ink,
+        )
+    });
     View::new(Node::new(Role::Group, "").styled(Style::column().width(Length::Px(0.)).grow(1.)))
         .children(overline.into_iter().chain([headline]).chain(supporting))
 }

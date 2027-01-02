@@ -495,7 +495,7 @@ impl MonthGrid<'_, '_> {
                 let caption = text(
                     "",
                     &date.day().to_string(),
-                    typography::BODY_LARGE,
+                    self.theme.type_style(typography::TypeRole::BodyLarge),
                     self.colors.map_or_else(
                         || disabled_ink(self.theme),
                         |c| c.disabled_text.unwrap_or(c.canvas.foreground),
@@ -516,7 +516,7 @@ impl MonthGrid<'_, '_> {
             let caption = text(
                 "",
                 locale.weekday_short[index],
-                typography::BODY_LARGE,
+                self.theme.type_style(typography::TypeRole::BodyLarge),
                 self.theme.colors.on_surface_variant,
             )
             .without_interaction(None);
@@ -741,7 +741,15 @@ fn date_face<M>(
             .state_layer_alphas(20, 26, 26)
             .styled(style),
     )
-    .children(std::iter::once(text("", label, typography::BODY_LARGE, ink)).chain(disabled_cue))
+    .children(
+        std::iter::once(text(
+            "",
+            label,
+            theme.type_style(typography::TypeRole::BodyLarge),
+            ink,
+        ))
+        .chain(disabled_cue),
+    )
     .without_interaction(None)
 }
 
@@ -754,7 +762,7 @@ impl<M: Clone + 'static> Picker<'_, '_, M> {
         let caption = text(
             "",
             title,
-            typography::LABEL_LARGE,
+            self.theme.type_style(typography::TypeRole::LabelLarge),
             self.theme.colors.on_surface_variant,
         );
         let glyph = if show_year { Glyph::Up } else { Glyph::Down };
@@ -920,7 +928,7 @@ impl<M: Clone + 'static> Picker<'_, '_, M> {
         let caption = text(
             self.id("year-range"),
             &label,
-            typography::BODY_MEDIUM,
+            self.theme.type_style(typography::TypeRole::BodyMedium),
             self.theme.colors.on_surface_variant,
         );
         let range = View::new(

@@ -421,7 +421,8 @@ impl Theme {
                     (colors.canvas.background, colors.canvas.foreground),
                     (colors.button.background, colors.button.foreground),
                     self.is_dark,
-                );
+                )
+                .with_settings_from(self);
                 theme.build_chip(options, content, presentation, Some(colors), Some(drag))
             }
             _ => self.build_chip(options, content, presentation, None, Some(drag)),

@@ -298,7 +298,7 @@ impl Theme {
                     .text_alignment(text_align)
                     .styled(
                         Style::column()
-                            .with_text_style(typography::TITLE_SMALL)
+                            .with_text_style(self.type_style(typography::TypeRole::TitleSmall))
                             .foreground(self.colors.on_surface),
                     ),
             )
@@ -482,7 +482,7 @@ impl Theme {
                         .text_alignment(align.text_alignment(rtl))
                         .styled(
                             Style::column()
-                                .with_text_style(typography::BODY_MEDIUM)
+                                .with_text_style(self.type_style(typography::TypeRole::BodyMedium))
                                 .foreground(text_ink),
                         ),
                 );
@@ -614,6 +614,7 @@ impl Theme {
             Node::new(Role::Text, "").text(mark).styled(
                 Style::default()
                     .font_size(12.)
+                    .font_family(self.plain_font_family())
                     .foreground(self.colors.on_primary),
             ),
         )])

@@ -459,7 +459,10 @@ impl<'a> TextFieldTheme<'a> {
         {
             return None;
         }
-        let body = typography::BODY_LARGE.scaled(options.text_scale);
+        let body = self
+            .theme
+            .type_style(typography::TypeRole::BodyLarge)
+            .scaled(options.text_scale);
         let value_font = self
             .value_font
             .filter(|family| !matches!(family, FontFamily::Default));
@@ -470,7 +473,10 @@ impl<'a> TextFieldTheme<'a> {
             },
             None => body.clone(),
         };
-        let caption = typography::BODY_SMALL.scaled(options.text_scale);
+        let caption = self
+            .theme
+            .type_style(typography::TypeRole::BodySmall)
+            .scaled(options.text_scale);
         let line_height = body.line_height.filter(|height| height.is_finite())?;
         let caption_height = caption.line_height.filter(|height| height.is_finite())?;
         let FieldEditing {
@@ -604,7 +610,10 @@ impl<'a> TextFieldTheme<'a> {
             input = input.text_input_hints(hints.clone());
         }
         if value_font.is_some() {
-            input = input.placeholder_uses_default_font();
+            input = match self.theme.type_families {
+                Some(families) => input.placeholder_font_family(families.plain.clone()),
+                None => input.placeholder_uses_default_font(),
+            };
         }
         if description.is_some() {
             input = input.described_by_text(&description_id);

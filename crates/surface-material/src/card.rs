@@ -219,7 +219,7 @@ impl Theme {
                 View::new(Node::new(Role::Group, "").id(format!("{id}-media"))).children([clip]),
             )
         });
-        let heading = card_heading(options, palette, title, subtitle, selected).map(|view| {
+        let heading = card_heading(self, options, palette, title, subtitle, selected).map(|view| {
             if actionable {
                 view.without_interaction(None)
             } else {
@@ -232,7 +232,7 @@ impl Theme {
                 "supporting",
                 Role::Text,
                 text,
-                typography::BODY_MEDIUM,
+                self.type_style(typography::TypeRole::BodyMedium),
                 palette.secondary,
             );
             let view = View::new(
@@ -421,6 +421,7 @@ fn card_text<M>(
 }
 
 fn card_heading<M>(
+    theme: &Theme,
     options: MaterialCardOptions<'_>,
     palette: CardPalette,
     title: Option<&str>,
@@ -437,7 +438,7 @@ fn card_heading<M>(
             "title",
             Role::Heading,
             text,
-            typography::TITLE_LARGE,
+            theme.type_style(typography::TypeRole::TitleLarge),
             palette.primary,
         )
     });
@@ -447,7 +448,7 @@ fn card_heading<M>(
             "subtitle",
             Role::Text,
             text,
-            typography::BODY_MEDIUM,
+            theme.type_style(typography::TypeRole::BodyMedium),
             palette.secondary,
         )
     });

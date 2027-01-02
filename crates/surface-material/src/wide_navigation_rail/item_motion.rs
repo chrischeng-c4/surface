@@ -133,8 +133,16 @@ impl Theme {
             });
         let decoration = [
             icon,
-            text(true, typography::LABEL_MEDIUM, compact_ink),
-            text(false, typography::LABEL_LARGE, ink),
+            text(
+                true,
+                self.type_style(typography::TypeRole::LabelMedium),
+                compact_ink,
+            ),
+            text(
+                false,
+                self.type_style(typography::TypeRole::LabelLarge),
+                ink,
+            ),
         ];
         let cue = colors.filter(|_| item.state.disabled).map(|c| {
             Node::new(Role::Group, "")

@@ -487,7 +487,6 @@ impl Theme {
     }
 
     /// Resolve a Material type role with this theme's Brand or Plain family.
-    #[allow(dead_code)]
     pub(crate) fn type_style(&self, role: typography::TypeRole) -> surface::TextStyle {
         match self.type_families {
             Some(families) => families.base(role),
@@ -496,7 +495,6 @@ impl Theme {
     }
 
     /// Resolve an emphasized Material type role with this theme's Brand or Plain family.
-    #[allow(dead_code)]
     pub(crate) fn emphasized_type_style(&self, role: typography::TypeRole) -> surface::TextStyle {
         match self.type_families {
             Some(families) => families.emphasized(role),
@@ -505,7 +503,6 @@ impl Theme {
     }
 
     /// Return this theme's Plain font family, or [`surface::FontFamily::Default`].
-    #[allow(dead_code)]
     pub(crate) fn plain_font_family(&self) -> surface::FontFamily {
         match self.type_families {
             Some(families) => families.plain.clone(),
@@ -523,7 +520,6 @@ impl Theme {
     }
 
     /// Apply this theme's Plain font family to a style when one is set.
-    #[allow(dead_code)]
     pub(crate) fn with_plain_font(&self, mut style: surface::TextStyle) -> surface::TextStyle {
         if let Some(families) = self.type_families {
             style.family = families.plain.clone();
@@ -532,10 +528,44 @@ impl Theme {
     }
 
     /// Apply this theme's Brand font family to a style when one is set.
-    #[allow(dead_code)]
     pub(crate) fn with_brand_font(&self, mut style: surface::TextStyle) -> surface::TextStyle {
         if let Some(families) = self.type_families {
             style.family = families.brand.clone();
+        }
+        style
+    }
+
+    /// Apply this theme's Brand or Plain family matching a Material role style.
+    pub(crate) fn with_font_for_role(&self, mut style: surface::TextStyle) -> surface::TextStyle {
+        if let Some(families) = self.type_families {
+            let is_brand = [
+                typography::DISPLAY_LARGE,
+                typography::DISPLAY_MEDIUM,
+                typography::DISPLAY_SMALL,
+                typography::HEADLINE_LARGE,
+                typography::HEADLINE_MEDIUM,
+                typography::HEADLINE_SMALL,
+                typography::TITLE_LARGE,
+                typography::DISPLAY_LARGE_EMPHASIZED,
+                typography::DISPLAY_MEDIUM_EMPHASIZED,
+                typography::DISPLAY_SMALL_EMPHASIZED,
+                typography::HEADLINE_LARGE_EMPHASIZED,
+                typography::HEADLINE_MEDIUM_EMPHASIZED,
+                typography::HEADLINE_SMALL_EMPHASIZED,
+                typography::TITLE_LARGE_EMPHASIZED,
+            ]
+            .iter()
+            .any(|role| {
+                role.font_size == style.font_size
+                    && role.line_height == style.line_height
+                    && role.weight == style.weight
+                    && role.letter_spacing == style.letter_spacing
+            });
+            style.family = if is_brand {
+                families.brand.clone()
+            } else {
+                families.plain.clone()
+            };
         }
         style
     }
@@ -619,7 +649,7 @@ impl Theme {
                 .text(text)
                 .styled(
                     Style::default()
-                        .with_text_style(typography::HEADLINE_LARGE)
+                        .with_text_style(self.type_style(typography::TypeRole::HeadlineLarge))
                         .foreground(self.on_background),
                 ),
         )
@@ -644,7 +674,7 @@ impl Theme {
         View::new(
             Node::new(role, text.clone()).id(id).text(text).styled(
                 Style::default()
-                    .with_text_style(typography::BODY_LARGE)
+                    .with_text_style(self.type_style(typography::TypeRole::BodyLarge))
                     .foreground(self.on_background),
             ),
         )
@@ -707,7 +737,7 @@ impl Theme {
         View::new(
             Node::new(Role::TextInput, label).id(id).text(value).styled(
                 Style::default()
-                    .with_text_style(typography::BODY_LARGE)
+                    .with_text_style(self.type_style(typography::TypeRole::BodyLarge))
                     .padding(padding)
                     .height(Length::Px(height))
                     .corners(shape::EXTRA_SMALL_TOP)

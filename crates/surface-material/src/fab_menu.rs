@@ -396,7 +396,7 @@ impl MenuContext<'_> {
         };
         let trigger =
             fab_action(fab, geometry.side, face, content.on_toggle, true).disclosure_expanded(open);
-        let probes = measure_labels(&content.items, &rows);
+        let probes = measure_labels(&content.items, &rows, self.theme);
         let list = list
             .filter(|_| !options.disabled && (open || self.motion.items_present()))
             .map(|bounds| {
@@ -594,6 +594,7 @@ impl MenuContext<'_> {
             width,
             tint(ink, opacity),
             self.options.direction,
+            self.theme,
         ))
         .without_interaction(None);
         let outline = (active && input.focused).then(|| {
@@ -816,6 +817,7 @@ fn pill_paint<M>(
     width: f32,
     color: Color,
     direction: LayoutDirection,
+    theme: &Theme,
 ) -> Vec<View<M>> {
     let pos = |start: f32, y: f32, child_width: f32, height: f32| {
         let x = match direction {
@@ -887,7 +889,7 @@ fn pill_paint<M>(
                 .text(item.label)
                 .styled(
                     placed(local)
-                        .with_text_style(typography::TITLE_MEDIUM)
+                        .with_text_style(theme.type_style(typography::TypeRole::TitleMedium))
                         .foreground(color),
                 ),
         )
@@ -895,7 +897,11 @@ fn pill_paint<M>(
     icon.into_iter().chain(label).collect()
 }
 
-fn measure_labels<M>(items: &[FabMenuItem<'_, M>], rows: &[NativePillLayout]) -> View<M> {
+fn measure_labels<M>(
+    items: &[FabMenuItem<'_, M>],
+    rows: &[NativePillLayout],
+    theme: &Theme,
+) -> View<M> {
     let style = sized(16384., 1.).align(Align::Start).fixed(Insets {
         left: Length::Px(-32768.),
         top: Length::Px(0.),
@@ -915,7 +921,7 @@ fn measure_labels<M>(items: &[FabMenuItem<'_, M>], rows: &[NativePillLayout]) ->
                         .styled(
                             Style::column()
                                 .width(width)
-                                .with_text_style(typography::TITLE_MEDIUM),
+                                .with_text_style(theme.type_style(typography::TypeRole::TitleMedium)),
                         ),
                 )
             })
