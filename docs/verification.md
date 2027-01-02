@@ -949,15 +949,20 @@ medium and large extended FAB.
   `artifacts/`. Together they run every case of `cases.json`.
 - Time limit and parallel workers (issue 667): each step keeps its 180 s
   overall limit (`LIMIT_MS`, overrideable with `STYLE_PROBE_LIMIT_MS` for
-  tests). When it fires, it lists both any pages that already timed out and
-  any active page(s). Each case also has a 30 s limit (`CASE_LIMIT_MS`,
-  overrideable with `STYLE_PROBE_CASE_LIMIT_MS` for tests), and page loads
-  wait at most `min(10 s, CASE_LIMIT_MS)`. If a page hangs or times out while
-  loading, the probe closes that worker's browser, fails the case and any
-  remaining cases in the same shared group with the page name, and keeps
-  running other pages. Before a normal exit, the probe waits for the full
-  stdout report to flush so a slow reader does not lose trailing failures or
-  the summary.
+  tests). Once it fires, the exit code is always 1 even if a normal report
+  finish races with it, and it lists both any pages that already timed out
+  and any active page(s). Each case also has a 30 s limit (`CASE_LIMIT_MS`,
+  overrideable with `STYLE_PROBE_CASE_LIMIT_MS` for tests), and each `until`
+  poll loop during page load checks a `min(10 s, CASE_LIMIT_MS)` deadline
+  between non-truthy answers (a single hung poll is still stopped by the 30 s
+  case limit). If a page hangs or times out while loading, the probe closes
+  that worker's browser, fails the case and any remaining cases in the same
+  shared group with the page name, and keeps running other pages. If a
+  worker later fails fatally (for example, a relaunched browser fails to
+  start), the probe still prints any failed cases, previously timed-out
+  pages, and the failing page with its error before exiting 1. Before a
+  normal exit, the probe waits for the full stdout report to flush so a slow
+  reader does not lose trailing failures or the summary.
   Work units run across up to `min(4, availableParallelism())` Chrome workers
   (matching `scripts/lib/page-lock.mjs`), largest shared groups first, while
   reporting stays in the original `cases.json` order. Page HTML is cached in
