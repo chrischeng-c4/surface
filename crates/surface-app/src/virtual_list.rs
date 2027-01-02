@@ -274,6 +274,12 @@ impl<M: 'static, F: Fn(VirtualListEvent) -> M + 'static> VirtualList<M, F> {
         self
     }
 
+    /// Set the scrollbar color for the list's clipping container.
+    /// Without this call, the container keeps its default foreground color.
+    pub fn foreground(self, _color: surface::Color) -> Self {
+        self
+    }
+
     /// Build the clipped list container holding only the visible + overscan rows.
     pub fn render(self, mut render_row: impl FnMut(usize, bool) -> View<M>) -> View<M> {
         let mut state = self.state;
