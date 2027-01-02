@@ -1,9 +1,10 @@
 //! Frames in flight. The window thread skips a frame instead of waiting for a
 //! late GPU (issue 585). See "When the GPU is late" in
 //! `docs/architecture.md`.
+use crate::late_frames::{system_clock, Clock, Stopwatch};
 use std::{
     sync::{Arc, Mutex, MutexGuard},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 /// What the gate needs from the GPU. Neither call may wait for it.
@@ -24,11 +25,14 @@ const POLL: Duration = Duration::from_millis(4);
 struct State {
     in_flight: u8,
     skipped: bool,
+    /// How long frames were held.
+    held: Stopwatch,
 }
 
 pub(crate) struct FrameGate {
     state: Arc<Mutex<State>>,
     wake: Arc<dyn Fn() + Send + Sync>,
+    clock: Clock,
 }
 
 /// The state stays correct when a callback panicked.
@@ -40,10 +44,21 @@ impl FrameGate {
     /// `wake` asks for a redraw. It runs when a frame finishes after one was
     /// skipped.
     pub(crate) fn new(wake: impl Fn() + Send + Sync + 'static) -> Self {
+        Self::with_clock(wake, system_clock())
+    }
+
+    pub(crate) fn with_clock(wake: impl Fn() + Send + Sync + 'static, clock: Clock) -> Self {
         Self {
             state: Arc::default(),
             wake: Arc::new(wake),
+            clock,
         }
+    }
+
+    /// How long frames were held until `now`, since the start. It ends when a
+    /// poll finds a frame done.
+    pub(crate) fn held(&self, now: Instant) -> Duration {
+        lock(&self.state).held.total(now)
     }
 
     /// True when a frame may be drawn now. `configure` says that the surface
@@ -56,6 +71,12 @@ impl FrameGate {
         let mut state = lock(&self.state);
         let limit = if configure { 1 } else { LIMIT };
         state.skipped = state.in_flight >= limit;
+        // A frame that is not held reads no clock.
+        if state.skipped && !state.held.runs() {
+            state.held.start((self.clock)());
+        } else if !state.skipped && state.held.runs() {
+            state.held.stop((self.clock)());
+        }
         !state.skipped
     }
 
@@ -64,10 +85,14 @@ impl FrameGate {
         lock(&self.state).in_flight += 1;
         let state = self.state.clone();
         let wake = self.wake.clone();
+        let clock = self.clock.clone();
         gpu.on_work_done(Box::new(move || {
             let skipped = {
                 let mut state = lock(&state);
                 state.in_flight = state.in_flight.saturating_sub(1);
+                if state.skipped {
+                    state.held.stop(clock());
+                }
                 std::mem::take(&mut state.skipped)
             };
             if skipped {
@@ -90,9 +115,12 @@ impl FrameGate {
 #[cfg(test)]
 mod tests {
     use super::{FrameGate, FrameGpu};
-    use std::sync::{
-        atomic::{AtomicUsize, Ordering},
-        Arc,
+    use std::{
+        sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc, Mutex,
+        },
+        time::{Duration, Instant},
     };
     use surface::{Node, Role, TextMeasurer};
     use surface_app::{Application, Event, Runtime, View};
@@ -201,6 +229,44 @@ mod tests {
         assert!(gate.poll_skipped(&mut gpu).is_none());
         assert_eq!(wakes.load(Ordering::SeqCst), 1);
         assert!(gate.admit(&mut gpu, true));
+    }
+
+    /// The time of a held frame ends when the GPU is seen to be done, and not
+    /// at the next redraw.
+    #[test]
+    fn a_frame_is_held_until_a_look_finds_an_earlier_one_done() {
+        let ms = Duration::from_millis;
+        for configure in [false, true] {
+            // The look of the event loop, or the redraw itself.
+            for by_poll in [true, false] {
+                let time = Arc::new(Mutex::new(Instant::now()));
+                let clock = time.clone();
+                let now = || *time.lock().unwrap();
+                let go = |time_ms| *time.lock().unwrap() += ms(time_ms);
+                let gate = FrameGate::with_clock(|| {}, Arc::new(move || *clock.lock().unwrap()));
+                let mut gpu = Stand::default();
+                // One frame in flight is enough to hold a configure.
+                for _ in 0..if configure { 1 } else { 2 } {
+                    assert!(draw(&gate, &mut gpu));
+                }
+                go(50);
+                assert_eq!(gate.held(now()), Duration::ZERO);
+                assert!(!gate.admit(&mut gpu, configure));
+                go(70);
+                assert!(!gate.admit(&mut gpu, configure));
+                assert_eq!(gate.held(now()), ms(70));
+                gpu.finish(1);
+                if by_poll {
+                    assert!(gate.poll_skipped(&mut gpu).is_none());
+                } else {
+                    assert!(gate.admit(&mut gpu, configure));
+                }
+                go(500);
+                assert_eq!(gate.held(now()), ms(70), "{configure} {by_poll}");
+                assert!(gate.admit(&mut gpu, configure));
+                assert_eq!(gate.held(now()), ms(70));
+            }
+        }
     }
 
     /// Each press adds the next letter.

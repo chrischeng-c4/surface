@@ -62,6 +62,8 @@ pub struct HostConfig<M> {
     pub(crate) started: Option<StartHandler>,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) min_inner_size: Option<(u32, u32)>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) late_frames: Option<crate::late_frames::LateFrames>,
     #[cfg(target_os = "macos")]
     pub(crate) titlebar: TitlebarStyle,
     #[cfg(target_os = "macos")]
@@ -90,6 +92,8 @@ impl<M> HostConfig<M> {
             started: None,
             #[cfg(not(target_arch = "wasm32"))]
             min_inner_size: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            late_frames: None,
             #[cfg(target_os = "macos")]
             titlebar: TitlebarStyle::Standard,
             #[cfg(target_os = "macos")]
@@ -189,6 +193,35 @@ impl<M> HostConfig<M> {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn with_min_inner_size(mut self, width: u32, height: u32) -> Self {
         self.min_inner_size = Some((width, height));
+        self
+    }
+
+    /// Call `report` when a frame is shown later than `limit` after it was
+    /// first wanted, and once while it is still not shown after 1 s. The report
+    /// after 1 s needs no event, but a free window's thread. When that frame
+    /// comes, one more report follows. A frame that needed 1 s or more is always
+    /// reported when it is shown, also when `limit` is longer.
+    ///
+    /// A frame is not reported when the window was hidden, minimized or covered
+    /// at any time since it was wanted. No report reaches back over a sleep of
+    /// a Mac. See "When a frame is late" in `docs/architecture.md` for what the
+    /// times say, and for what Windows and Wayland do not tell about a window
+    /// that nobody sees.
+    ///
+    /// `report` runs on the window's thread and holds up the window, so it must
+    /// return quickly: send the values to another thread. A panic in it ends
+    /// the event loop. It must be `Send`, so that `HostConfig` stays `Send` and
+    /// `Sync` on Linux and Windows.
+    ///
+    /// Native hosts only. It does not exist on wasm32, where the browser paces
+    /// the frames.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn with_late_frames(
+        mut self,
+        limit: std::time::Duration,
+        report: impl Fn(crate::LateFrame) + Send + 'static,
+    ) -> Self {
+        self.late_frames = Some(crate::late_frames::LateFrames::new(limit, report));
         self
     }
 
@@ -367,6 +400,21 @@ mod tests {
         assert!(dispatch_file_open(&mut runtime, &handler, system.clone()).unwrap());
         assert!(dispatch_file_open(&mut runtime, &handler, drop.clone()).unwrap());
         assert_eq!(runtime.app().0, vec![system, drop]);
+    }
+}
+
+/// On macOS and in a browser the config holds handlers that cannot.
+#[cfg(all(test, not(any(target_os = "macos", target_arch = "wasm32"))))]
+mod thread_tests {
+    use super::HostConfig;
+
+    /// It does not compile when the config loses `Send` or `Sync`. The message
+    /// type of the application needs neither.
+    #[test]
+    fn the_config_can_go_to_another_thread() {
+        fn check<T: Send + Sync>() {}
+        check::<HostConfig<()>>();
+        check::<HostConfig<std::rc::Rc<()>>>();
     }
 }
 

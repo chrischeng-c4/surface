@@ -24,6 +24,8 @@ mod ime_session;
 mod key_order;
 mod key_route;
 mod keyboard;
+#[cfg(not(target_arch = "wasm32"))]
+mod late_frames;
 #[cfg(all(target_os = "macos", feature = "macos-accessibility"))]
 mod macos_accessibility;
 #[cfg(target_os = "macos")]
@@ -65,6 +67,8 @@ pub use headless::{run_headless_runtime, run_headless_runtime_with_fonts};
 #[cfg(target_os = "macos")]
 pub use host_config::{FileOpenRequest, NativeMenu, NativeMenuItem, TitlebarStyle};
 pub use host_config::{HostConfig, RasterCacheLimits};
+#[cfg(not(target_arch = "wasm32"))]
+pub use late_frames::LateFrame;
 #[cfg(target_os = "macos")]
 pub use macos_layer::NativeLayerSlot;
 use std::{cell::RefCell, rc::Rc, sync::Arc};
@@ -106,6 +110,30 @@ fn drawable_size(window: &Window) -> (winit::dpi::PhysicalSize<u32>, f32) {
         // Only `Surface::configure` sets the size of the canvas: that can clear it.
         (size, scale)
     }
+}
+
+/// False when the system says that no part of the window is on screen. winit
+/// tells only the changes, and a window can be covered from the start.
+#[cfg(target_os = "macos")]
+fn on_screen(window: &Window) -> bool {
+    use objc2::rc::Retained;
+    use objc2_app_kit::{NSView, NSWindowOcclusionState};
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    let Ok(handle) = window.window_handle() else {
+        return false;
+    };
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
+        return false;
+    };
+    // SAFETY: the handle of the live winit window has its NSView, and the host
+    // calls this on the main thread.
+    let view = unsafe { Retained::retain(handle.ns_view.as_ptr().cast::<NSView>()) };
+    view.and_then(|view| view.window()).is_some_and(|window| {
+        window
+            .occlusionState()
+            .contains(NSWindowOcclusionState::Visible)
+    })
 }
 
 /// Test seam for the native close smoke. Not part of the supported API.
@@ -163,6 +191,11 @@ struct Gpu {
     gate: frame_gate::FrameGate,
     #[cfg(target_os = "macos")]
     composition: Option<macos_layer::Composition>,
+    /// How long this thread waited for drawables.
+    #[cfg(not(any(target_os = "macos", target_arch = "wasm32")))]
+    waited: late_frames::Stopwatch,
+    #[cfg(not(target_arch = "wasm32"))]
+    work: late_frames::Work,
 }
 
 #[cfg(all(feature = "devtools", not(target_arch = "wasm32")))]
@@ -268,7 +301,28 @@ impl Gpu {
             gate,
             #[cfg(target_os = "macos")]
             composition,
+            #[cfg(not(any(target_os = "macos", target_arch = "wasm32")))]
+            waited: late_frames::Stopwatch::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            work: late_frames::Work::default(),
         })
+    }
+
+    /// How long frames have waited since the start.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn waits(&self, now: std::time::Instant) -> late_frames::Waits {
+        late_frames::Waits {
+            gpu: self.gate.held(now),
+            #[cfg(target_os = "macos")]
+            drawable: self.drawables.waited(now),
+            #[cfg(target_os = "macos")]
+            drawable_call: self.drawables.called(now),
+            #[cfg(not(target_os = "macos"))]
+            drawable: self.waited.total(now),
+            #[cfg(not(target_os = "macos"))]
+            drawable_call: self.waited.total(now),
+            work: self.work.done(now),
+        }
     }
 }
 impl pacing::Screen for Gpu {
@@ -296,7 +350,11 @@ impl pacing::Screen for Gpu {
         self.config.width = width;
         self.config.height = height;
         self.outdated = false;
-        self.surface.configure(&self.renderer.device, &self.config);
+        let configure = || self.surface.configure(&self.renderer.device, &self.config);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.work.configure(std::time::Instant::now, configure);
+        #[cfg(target_arch = "wasm32")]
+        configure();
     }
     #[cfg(not(target_arch = "wasm32"))]
     fn display(&mut self) -> pacing::Wait {
@@ -308,8 +366,15 @@ impl pacing::Screen for Gpu {
     fn frame(&mut self) -> Option<Self::Frame> {
         #[cfg(target_os = "macos")]
         let frame = self.drawables.take()?;
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_arch = "wasm32")]
         let frame = self.surface.get_current_texture();
+        #[cfg(not(any(target_os = "macos", target_arch = "wasm32")))]
+        let frame = {
+            self.waited.start(std::time::Instant::now());
+            let frame = self.surface.get_current_texture();
+            self.waited.stop(std::time::Instant::now());
+            frame
+        };
         self.outdated = matches!(
             frame,
             Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated)
@@ -1155,6 +1220,33 @@ impl<A: Application> Host<A> {
                     && window.is_minimized() != Some(true)
             })
     }
+    /// Follow the frames for the application, when it asked for that. The
+    /// callback of the application can run in `step`: nothing is locked or
+    /// borrowed here.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn follow_frames<T>(
+        &mut self,
+        step: impl FnOnce(&mut late_frames::LateFrames, &Self) -> T,
+    ) -> Option<T> {
+        let mut late = self.config.late_frames.take()?;
+        let result = step(&mut late, self);
+        self.config.late_frames = Some(late);
+        Some(result)
+    }
+    /// Whether the picture of the window can be seen now.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn is_seen(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        if !self.window.as_deref().is_some_and(on_screen) {
+            return false;
+        }
+        self.can_wake_on_redraw()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn waits(&self, now: std::time::Instant) -> late_frames::Waits {
+        let waits = self.gpu.as_ref().map(|gpu| gpu.waits(now));
+        waits.unwrap_or_default()
+    }
     /// One coalesced wake: run the app hook, rebuild, redraw once. An app
     /// that sets `wake_on_redraw` has the run held until the next frame, or
     /// rate limited while the window cannot draw.
@@ -1242,6 +1334,12 @@ impl<A: Application> Host<A> {
     /// Draw one frame. A held wake runs first, so no input event can fall
     /// between its rebuild and the layout of this frame.
     fn redraw_requested(&mut self, event_loop: &ActiveEventLoop) {
+        // Before the redraw can be put off.
+        #[cfg(not(target_arch = "wasm32"))]
+        self.follow_frames(|late, host| {
+            let now = late_frames::Moment::now();
+            late.wanted(now, host.is_seen(), host.waits(now.at));
+        });
         #[cfg(not(target_arch = "wasm32"))]
         if let (Some(window), Some(gpu)) = (&self.window, &mut self.gpu) {
             // More work now would not be shown sooner. The GPU, the display or
@@ -1701,7 +1799,10 @@ impl<A: Application> Host<A> {
         let frame = pacing::next_frame(gpu, (size.width, size.height));
         let Some(frame) = frame else {
             #[cfg(not(target_arch = "wasm32"))]
-            self.redraw_put_off.skipped(std::time::Instant::now());
+            {
+                self.redraw_put_off.skipped(std::time::Instant::now());
+                gpu.work.skipped();
+            }
             #[cfg(all(feature = "devtools", not(target_arch = "wasm32")))]
             {
                 self.redraw_pending = true;
@@ -1733,6 +1834,8 @@ impl<A: Application> Host<A> {
                 | wgpu::SurfaceError::Outdated
                 | wgpu::SurfaceError::Timeout,
             ) => {
+                #[cfg(not(target_arch = "wasm32"))]
+                gpu.work.skipped();
                 window.request_redraw();
                 return;
             }
@@ -1741,6 +1844,10 @@ impl<A: Application> Host<A> {
                 return;
             }
         };
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.config.late_frames.is_some() {
+            gpu.work.draw_starts(std::time::Instant::now());
+        }
         let view = frame.texture.create_view(&Default::default());
         #[cfg(all(feature = "devtools", not(target_arch = "wasm32")))]
         let present_start = self
@@ -1769,6 +1876,16 @@ impl<A: Application> Host<A> {
             );
         }
         frame.present();
+        #[cfg(not(target_arch = "wasm32"))]
+        let presented_at = self
+            .config
+            .late_frames
+            .is_some()
+            .then(late_frames::Moment::now);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(now) = presented_at {
+            gpu.work.draw_ends(now.at);
+        }
         #[cfg(not(target_arch = "wasm32"))]
         gpu.gate.submitted(&mut gpu.renderer);
         #[cfg(all(feature = "devtools", not(target_arch = "wasm32")))]
@@ -1835,6 +1952,12 @@ impl<A: Application> Host<A> {
         self.publish_accessibility(size, scale);
         #[cfg(all(feature = "devtools", not(target_arch = "wasm32")))]
         let _ = self.poll_pending_waits();
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(now) = presented_at {
+            self.follow_frames(|late, host| {
+                late.presented(now, || host.is_seen(), || host.waits(now.at));
+            });
+        }
     }
 }
 impl<A: Application> ApplicationHandler<UserEvent> for Host<A> {
@@ -2209,6 +2332,16 @@ impl<A: Application> ApplicationHandler<UserEvent> for Host<A> {
             (a, b) => a.or(b),
         };
         #[cfg(not(target_arch = "wasm32"))]
+        let still = self.follow_frames(|late, host| {
+            let now = late_frames::Moment::now();
+            late.poll(now, || host.is_seen(), || host.waits(now.at))
+        });
+        #[cfg(not(target_arch = "wasm32"))]
+        let sleep = match (sleep, still.flatten()) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        #[cfg(not(target_arch = "wasm32"))]
         event_loop.set_control_flow(wake_control_flow(sleep));
         #[cfg(target_arch = "wasm32")]
         {
@@ -2243,6 +2376,9 @@ impl<A: Application> ApplicationHandler<UserEvent> for Host<A> {
             WindowEvent::RedrawRequested => self.redraw_requested(event_loop),
             WindowEvent::Occluded(occluded) => {
                 self.occluded = occluded;
+                // Also when it is seen again: it was not until now.
+                #[cfg(not(target_arch = "wasm32"))]
+                self.follow_frames(|late, _| late.forget());
                 if let Some(window) = self.window.as_ref().filter(|_| !occluded) {
                     window.request_redraw();
                 }

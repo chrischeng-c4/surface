@@ -295,6 +295,42 @@ and reveals the caret in multiline viewports.
   flood the OS event loop while waiting for the next frame or the hidden-window
   `~60 Hz` (`HIDDEN_WAKE_INTERVAL_MS`) deadline.
 
+### Late frames (`HostConfig::with_late_frames`)
+
+A native application can be told when a frame was shown late, or is still not
+shown after 1 s, and what it waited for:
+
+```rust
+let config = HostConfig::new(Options::default()).with_late_frames(
+    Duration::from_millis(100),
+    move |late: LateFrame| {
+        // Send it to another thread. Do not write a file here.
+        let _ = records.send(late);
+    },
+);
+```
+
+- `presented` is `None` in the report after 1 s. One more report follows when the
+  frame is shown. Both have the same `wanted`. The second one does not come when
+  the window was hidden or the Mac slept in between, so do not wait for it.
+- The report after 1 s needs a free window's thread. While that thread is blocked,
+  nothing is reported. A frame that was wanted meanwhile is reported when it is
+  shown. Watch the thread itself in the application.
+- A thread that does not get the CPU makes each time longer. A long `gpu` or
+  `drawable` alone does not prove that the GPU or the display was late.
+- `gpu`, `drawable`, `drawable_call`, `configure` and `draw` are times. `skipped`
+  and `configured` are counts.
+- The callback runs on the window's thread and must return quickly. It must be
+  `Send`, so it cannot hold an `Rc`: `HostConfig` stays `Send` and `Sync` on Linux
+  and Windows.
+- `LateFrame` is `#[non_exhaustive]`: more fields can follow.
+- The method and the type do not exist on `wasm32`. The browser paces the frames
+  there. Put the call behind `#[cfg(not(target_arch = "wasm32"))]` in code for
+  both.
+
+What the times mean, when no report comes, and which clock is used:
+[When a frame is late](architecture.md#when-a-frame-is-late).
+
 ## Runtime verification
 
 `cargo xtask web e2e` builds the native and WASM gallery with

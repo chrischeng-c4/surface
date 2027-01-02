@@ -1,7 +1,10 @@
 //! Gets the next drawable on a thread of its own, so the window thread can
 //! handle input meanwhile (issue 585). See "Waiting for a drawable" in
 //! `docs/architecture.md`.
-use crate::pacing::Wait;
+use crate::{
+    late_frames::{system_clock, Clock, Stopwatch},
+    pacing::Wait,
+};
 use std::{
     panic::{catch_unwind, resume_unwind, AssertUnwindSafe},
     sync::{
@@ -34,6 +37,17 @@ enum Slot<F> {
 struct Shared<F> {
     slot: Mutex<Slot<F>>,
     ready: Condvar,
+    /// How long requests were open. It is locked for a moment only, also while
+    /// `slot` is locked, and never the other way round.
+    waited: Mutex<Waited>,
+}
+
+#[derive(Default)]
+struct Waited {
+    /// From a request to its answer.
+    asked: Stopwatch,
+    /// The part of it inside `get`.
+    call: Stopwatch,
 }
 
 impl<F> Shared<F> {
@@ -41,11 +55,16 @@ impl<F> Shared<F> {
     fn lock(&self) -> MutexGuard<'_, Slot<F>> {
         self.slot.lock().unwrap_or_else(|e| e.into_inner())
     }
+
+    fn waited(&self) -> MutexGuard<'_, Waited> {
+        self.waited.lock().unwrap_or_else(|e| e.into_inner())
+    }
 }
 
 pub(crate) struct Acquirer<F> {
     shared: Arc<Shared<F>>,
     ask: Sender<()>,
+    clock: Clock,
 }
 
 impl<F: Send + 'static> Acquirer<F> {
@@ -56,22 +75,39 @@ impl<F: Send + 'static> Acquirer<F> {
         get: impl Fn() -> F + Send + 'static,
         wake: impl Fn() + Send + 'static,
     ) -> std::io::Result<Self> {
+        Self::with_clock(get, wake, system_clock())
+    }
+
+    pub(crate) fn with_clock(
+        get: impl Fn() -> F + Send + 'static,
+        wake: impl Fn() + Send + 'static,
+        clock: Clock,
+    ) -> std::io::Result<Self> {
         let shared = Arc::new(Shared {
             slot: Mutex::new(Slot::Idle),
             ready: Condvar::new(),
+            waited: Mutex::default(),
         });
         let (ask, asked) = channel();
         let answer = shared.clone();
+        let time = clock.clone();
         thread::Builder::new()
             .name("surface-acquire".into())
             .spawn(move || {
                 while asked.recv().is_ok() {
+                    answer.waited().call.start(time());
                     let frame = catch_unwind(AssertUnwindSafe(&get));
+                    let answered = time();
                     let old = {
                         let mut slot = answer.lock();
                         if matches!(*slot, Slot::Closed) {
                             // `get` still holds the surface.
                             break;
+                        }
+                        {
+                            let mut waited = answer.waited();
+                            waited.asked.stop(answered);
+                            waited.call.stop(answered);
                         }
                         std::mem::replace(&mut *slot, Slot::Ready(frame))
                     };
@@ -82,7 +118,23 @@ impl<F: Send + 'static> Acquirer<F> {
                     }
                 }
             })?;
-        Ok(Self { shared, ask })
+        Ok(Self { shared, ask, clock })
+    }
+
+    /// How long requests had no answer until `now`, since the start.
+    pub(crate) fn waited(&self, now: Instant) -> Duration {
+        self.shared.waited().asked.total(now)
+    }
+
+    /// The part of `waited` inside `get`. The rest is the time until the
+    /// thread ran.
+    pub(crate) fn called(&self, now: Instant) -> Duration {
+        self.shared.waited().call.total(now)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn calls(&self) -> bool {
+        self.shared.waited().call.runs()
     }
 
     /// How long the next redraw may be put off, or `None` when it must run
@@ -91,7 +143,7 @@ impl<F: Send + 'static> Acquirer<F> {
     pub(crate) fn put_off(&self) -> Option<Duration> {
         match &*self.wait() {
             Slot::Asked { since, .. } => PATIENCE
-                .checked_sub(since.elapsed())
+                .checked_sub((self.clock)().saturating_duration_since(*since))
                 .filter(|left| !left.is_zero()),
             _ => None,
         }
@@ -126,9 +178,11 @@ impl<F: Send + 'static> Acquirer<F> {
     fn wait(&self) -> MutexGuard<'_, Slot<F>> {
         let mut slot = self.shared.lock();
         if matches!(*slot, Slot::Idle) {
+            let since = (self.clock)();
+            self.shared.waited().asked.start(since);
             *slot = Slot::Asked {
                 missed: false,
-                since: Instant::now(),
+                since,
             };
             // The thread catches the panics of `get`, so it is there.
             let _ = self.ask.send(());
@@ -342,6 +396,69 @@ mod tests {
         d.frames.send(4).unwrap();
         d.woken.recv_timeout(LONG).unwrap();
         assert_eq!(d.acquirer.take(), Some(4));
+    }
+
+    /// The thread is still in `wake` when the next request comes, as a thread
+    /// that does not get the CPU.
+    #[test]
+    fn the_time_until_the_thread_runs_is_not_in_the_call() {
+        let time = Arc::new(Mutex::new(Instant::now()));
+        let start = *time.lock().unwrap();
+        let go = |ms| *time.lock().unwrap() += Duration::from_millis(ms);
+        let (frames, next) = channel();
+        let (called, calls) = channel();
+        let (woken, wakes) = channel();
+        let (leave, left) = channel::<()>();
+        let (next, left) = (Mutex::new(next), Mutex::new(left));
+        let clock = time.clone();
+        let acquirer = Acquirer::with_clock(
+            move || {
+                let _ = called.send(());
+                // Both end when the test ends, and never on their own.
+                next.lock().unwrap().recv().unwrap_or(0)
+            },
+            move || {
+                let _ = woken.send(());
+                let _ = left.lock().unwrap().recv();
+            },
+            Arc::new(move || *clock.lock().unwrap()),
+        )
+        .unwrap();
+        assert_eq!(acquirer.take(), None);
+        calls.recv_timeout(LONG).unwrap();
+        go(20);
+        frames.send(1).unwrap();
+        wakes.recv_timeout(LONG).unwrap();
+        assert_eq!(acquirer.take(), Some(1));
+        let ms = |ms| Duration::from_millis(ms);
+        let now = || *time.lock().unwrap();
+        assert_eq!(
+            (acquirer.waited(now()), acquirer.called(now())),
+            (ms(20), ms(20))
+        );
+        assert_eq!(acquirer.take(), None);
+        go(40);
+        assert_eq!(
+            (acquirer.waited(now()), acquirer.called(now())),
+            (ms(60), ms(20))
+        );
+        leave.send(()).unwrap();
+        calls.recv_timeout(LONG).unwrap();
+        go(300);
+        assert_eq!(
+            (acquirer.waited(now()), acquirer.called(now())),
+            (ms(360), ms(320))
+        );
+        frames.send(2).unwrap();
+        wakes.recv_timeout(LONG).unwrap();
+        go(1000);
+        assert_eq!(acquirer.take(), Some(2));
+        assert_eq!(
+            (acquirer.waited(now()), acquirer.called(now())),
+            (ms(360), ms(320))
+        );
+        assert_eq!(now(), start + ms(1360));
+        leave.send(()).unwrap();
     }
 
     #[test]
