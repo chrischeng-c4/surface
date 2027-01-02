@@ -766,3 +766,54 @@ uptime_after: 21:56  up 2 days,  4:32, 2 users, load averages: 11.68 13.18 13.65
   30-frame pass; the main 300-frame timings do not enable `detail_glyph_timing`.
 - `glyph_bytes` counts staging-buffer bytes including 256-byte row alignment
   and 512-byte glyph start alignment, not raw bitmap sizes.
+
+## After issue 696 (direct printable ASCII)
+
+Measured on 2027-01-03 (`2af2aa14` before vs `af3006b3` after, after review
+round 1 fixes) with the same `Menlo` 13 px + bundled `Noto Sans CJK TC`
+setup, `scale=2`, off screen, release build, 300 frames per situation.
+Every situation verified `n=300/300` GPU timestamp samples.
+
+Build/idle checks (macOS background daemons such as `fileproviderd`, `cloudd`,
+and `bird` were active on the 10-core M1 Max; no `rustc` or `cargo` process
+was present):
+
+- Before (`2af2aa14`): `NO_RUSTC_CARGO`, `59.21% idle`, load `19.35 17.03 22.20` (`00:23`).
+- Mid (between runs): `NO_RUSTC_CARGO`, `69.19% idle`, load `14.90 16.15 21.58` (`00:24`).
+- After (`af3006b3`): `NO_RUSTC_CARGO`, `63.99% idle`, load `13.54 15.62 21.13` (`00:24`).
+
+Note on workload and coverage: the benchmark uses random hex words. The
+direct printable-ASCII path does not depend on repeated words, though real
+output was not measured directly. Faces with `GSUB`, `GPOS`, `GDEF`, `kern`,
+`kerx`, or active `morx` actions on printable ASCII fall back to `cell_run`
+unchanged.
+
+A reversed Turn 2 (`af3006b3` -> `2af2aa14`) hit a concurrent `cargo`/`rustc`
+build (`81.7%` CPU, `idle` dropped to `40.63%` mid-run) and is therefore
+excluded as invalid. Earlier pre-round-1 runs (`2af2aa14` vs `5cdfe5c8`) were
+also replaced because concurrent builds were active during those runs.
+
+### Clean Turn 1 (`2af2aa14` before -> `af3006b3` after, medians in ms unless noted)
+
+| situation | before `rows_prepare` | after `rows_prepare` | before CPU (med / p95) | after CPU (med / p95) | CPU change | before allocs | after allocs |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 200x60 half-cjk scroll_row | 0.494 | 0.365 | 1.397 / 1.644 | 1.237 / 1.468 | -11.5% | 534 | 270 |
+| 200x60 half-cjk tab_seen | 0.339 | 0.312 | 1.077 / 1.259 | 1.035 / 1.257 | -3.9% | 144 | 144 |
+| 200x60 half-cjk tab_new | 3.654 | 0.810 | 4.717 / 5.332 | 1.790 / 2.297 | -62.1% | 9,084 | 1,164 |
+| 200x60 half-cjk cursor_only | 0.406 | 0.337 | 1.085 / 1.209 | 1.020 / 1.155 | -6.0% | 288 | 156 |
+| 200x60 half-cjk one_cell | 0.341 | 0.312 | 1.054 / 1.207 | 0.971 / 1.110 | -7.9% | 144 | 144 |
+| 200x60 ascii scroll_row | 0.570 | 0.326 | 1.260 / 1.600 | 0.995 / 1.089 | -21.0% | 608 | 160 |
+| 200x60 ascii tab_seen | 0.342 | 0.312 | 1.026 / 1.157 | 0.976 / 1.070 | -4.9% | 144 | 144 |
+| 200x60 ascii tab_new | 6.064 | 0.442 | 6.795 / 7.064 | 1.132 / 1.234 | -83.3% | 14,006 | 624 |
+| 200x60 ascii cursor_only | 0.448 | 0.315 | 1.096 / 1.192 | 0.985 / 1.056 | -10.1% | 379 | 152 |
+| 200x60 ascii one_cell | 0.340 | 0.322 | 1.003 / 1.098 | 0.985 / 1.066 | -1.8% | 144 | 144 |
+| 287x158 half-cjk scroll_row | 1.519 | 1.232 | 4.345 / 4.844 | 3.996 / 4.638 | -8.0% | 634 | 274 |
+| 287x158 half-cjk tab_seen | 1.281 | 1.160 | 3.931 / 4.521 | 3.719 / 4.179 | -5.4% | 250 | 250 |
+| 287x158 half-cjk tab_new | 14.344 | 2.811 | 17.674 / 18.841 | 5.933 / 6.884 | -66.4% | 31,376 | 2,936 |
+| 287x158 half-cjk cursor_only | 1.360 | 1.188 | 3.699 / 4.081 | 3.646 / 4.001 | -1.4% | 442 | 262 |
+| 287x158 half-cjk one_cell | 1.281 | 1.169 | 3.697 / 4.051 | 3.619 / 4.066 | -2.1% | 250 | 250 |
+| 287x158 ascii scroll_row | 1.614 | 1.190 | 3.890 / 4.049 | 3.550 / 3.730 | -8.7% | 884 | 266 |
+| 287x158 ascii tab_seen | 1.272 | 1.183 | 3.515 / 3.691 | 3.568 / 3.710 | +1.5% | 250 | 250 |
+| 287x158 ascii tab_new | 23.036 | 1.669 | 25.461 / 26.322 | 4.171 / 4.406 | -83.6% | 50,180 | 1,514 |
+| 287x158 ascii cursor_only | 1.429 | 1.189 | 3.651 / 3.857 | 3.597 / 3.756 | -1.5% | 570 | 258 |
+| 287x158 ascii one_cell | 1.273 | 1.164 | 3.500 / 3.732 | 3.517 / 3.734 | +0.5% | 250 | 250 |

@@ -2,8 +2,9 @@ use crate::cell_grid::Strike;
 use crate::text_cache::{enforce_shared_large_budget, BoundedCache, CacheKey};
 use glyphon::{
     cosmic_text::{
-        Align, AttrsList, BufferLine, CacheKeyFlags, LayoutLine, LineEnding, LineIter, ShapeBuffer,
-        ShapeLine,
+        ttf_parser::{feat, morx, GlyphId},
+        Align, AttrsList, BufferLine, CacheKeyFlags, LayoutGlyph, LayoutLine, LineEnding, LineIter,
+        ShapeBuffer, ShapeLine,
     },
     fontdb::{Stretch, Style},
 };
@@ -235,6 +236,9 @@ pub struct TextSystem {
     /// A number that no other set of fonts has. It is part of the key of a
     /// shared piece of a character grid.
     pub(crate) font_set: u64,
+    /// Cached printable-ASCII fast-path metadata per `(font_id, ligatures)`
+    /// (cleared when `font_set` changes).
+    ascii_faces: std::collections::HashMap<(glyphon::fontdb::ID, bool), Option<AsciiFace>>,
     /// The lines of the texts that wrap at words.
     pub(crate) wrapped_cache: crate::wrapped_text::WrappedCache,
     #[cfg(all(test, feature = "bundled-fonts"))]
@@ -1043,6 +1047,7 @@ impl TextSystem {
             layout_scratch: ShapeBuffer::default(),
             layout_lines: Vec::new(),
             font_set: new_font_set(),
+            ascii_faces: std::collections::HashMap::new(),
             wrapped_cache: Default::default(),
             #[cfg(all(test, feature = "bundled-fonts"))]
             size_cache_hits: 0,
@@ -1250,6 +1255,7 @@ impl TextSystem {
         self.span_shaped_cache.clear();
         self.span_layout_cache.clear();
         self.font_set = new_font_set();
+        self.ascii_faces.clear();
         self.wrapped_cache.clear();
         self.has_huge_entry = false;
         self.added_faces |= !ids.is_empty();
@@ -2121,7 +2127,269 @@ impl TextSystem {
         )
     }
 }
+/// Cached printable-ASCII (`0x20..=0x7E`) metrics and glyph IDs for one font
+/// face whose shaping tables provably leave printable ASCII untouched.
+#[derive(Clone, Debug)]
+pub(crate) struct AsciiFace {
+    pub(crate) glyph_ids: [u16; 95],
+    pub(crate) x_advance: f32,
+    pub(crate) ascent: f32,
+    pub(crate) descent: f32,
+    /// Pre-built LTR glyph template cloned per character so every field
+    /// (including `unicode_bidi::Level`) matches `cosmic-text`.
+    pub(crate) template: LayoutGlyph,
+}
+
+fn morx_chain_flags(
+    chain: &morx::Chain<'_>,
+    feat: Option<&feat::Table<'_>>,
+    ligatures: bool,
+) -> u32 {
+    let mut flags = chain.default_flags;
+    if ligatures {
+        return flags;
+    }
+    let Some(feat) = feat else {
+        return flags;
+    };
+    // Matches `ShapePlanCache`'s `no_all_ligatures` (`liga`, `clig`, `dlig`,
+    // `hlig`, `calt` = 0) mapped through `rustybuzz`'s `feature_mappings`.
+    const DISABLED: [(u16, u16); 5] = [
+        (1, 3),  // liga -> COMMON_LIGATURES_OFF
+        (1, 19), // clig -> CONTEXTUAL_LIGATURES_OFF
+        (1, 5),  // dlig -> RARE_LIGATURES_OFF
+        (1, 21), // hlig -> HISTORICAL_LIGATURES_OFF
+        (36, 1), // calt -> CONTEXTUAL_ALTERNATES_OFF
+    ];
+    let mut active = [false; DISABLED.len()];
+    for (slot, &(kind, _)) in active.iter_mut().zip(&DISABLED) {
+        *slot = feat
+            .names
+            .find(kind)
+            .is_some_and(|feature| !feature.setting_names.is_empty());
+    }
+    for feature in chain.features {
+        if DISABLED
+            .iter()
+            .zip(&active)
+            .any(|(&(kind, setting), &enabled)| {
+                enabled && feature.kind == kind && feature.setting == setting
+            })
+        {
+            flags &= feature.disable_flags;
+            flags |= feature.enable_flags;
+        }
+    }
+    flags
+}
+
+fn morx_safe_for_ascii(
+    table: &morx::Table<'_>,
+    feat: Option<&feat::Table<'_>>,
+    glyph_ids: &[u16; 95],
+    ligatures: bool,
+) -> bool {
+    const START_OF_TEXT: u16 = 0;
+    const START_OF_LINE: u16 = 1;
+    const PERFORM_ACTION: u16 = 0x2000;
+    const MAX_VISITED: usize = 4096;
+
+    for chain in table.chains {
+        let flags = morx_chain_flags(&chain, feat, ligatures);
+        for subtable in chain.subtables {
+            if subtable.feature_flags & flags == 0 {
+                continue;
+            }
+            if !subtable.coverage.is_all_directions() && subtable.coverage.is_vertical() {
+                continue;
+            }
+            let morx::SubtableKind::Ligature(ref lig) = subtable.kind else {
+                return false;
+            };
+            let machine = &lig.state;
+            let mut classes = vec![0u16, 1u16, 2u16, 3u16];
+            for &gid in glyph_ids {
+                if let Some(cls) = machine.class(GlyphId(gid)) {
+                    if !classes.contains(&cls) {
+                        classes.push(cls);
+                    }
+                }
+            }
+            let mut visited = std::collections::HashSet::new();
+            let mut queue = vec![START_OF_TEXT, START_OF_LINE];
+            visited.insert(START_OF_TEXT);
+            visited.insert(START_OF_LINE);
+            while let Some(state) = queue.pop() {
+                for &cls in &classes {
+                    let Some(entry) = machine.entry(state, cls) else {
+                        return false;
+                    };
+                    if entry.flags & PERFORM_ACTION != 0 {
+                        return false;
+                    }
+                    if visited.insert(entry.new_state) {
+                        if visited.len() > MAX_VISITED {
+                            return false;
+                        }
+                        queue.push(entry.new_state);
+                    }
+                }
+            }
+        }
+    }
+    true
+}
+
+fn build_ascii_face(
+    fonts: &mut FontSystem,
+    id: glyphon::fontdb::ID,
+    family: Family<'_>,
+    weight: u16,
+    font_style: Style,
+    flags: CacheKeyFlags,
+    ligatures: bool,
+) -> Option<AsciiFace> {
+    let font = fonts.get_font(id)?;
+    let face = font.rustybuzz();
+    let tables = face.tables();
+    if tables.gsub.is_some()
+        || tables.gpos.is_some()
+        || tables.gdef.is_some()
+        || tables.kern.is_some()
+        || tables.kerx.is_some()
+        || tables.sbix.is_some()
+        || tables.cbdt.is_some()
+        || tables.colr.is_some()
+        || tables.svg.is_some()
+    {
+        return None;
+    }
+    let units_per_em = face.units_per_em();
+    if units_per_em == 0 {
+        return None;
+    }
+    let font_scale = units_per_em as f32;
+    let ascent = face.ascender() as f32 / font_scale;
+    let descent = -face.descender() as f32 / font_scale;
+    // Shape every printable ASCII character individually via cosmic-text so
+    // `glyph_id` (including rustybuzz cmap subtable selection), advance,
+    // offsets, and `unicode_bidi::Level` match the normal shaping path.
+    let attrs = Attrs::new()
+        .family(family)
+        .weight(Weight(weight))
+        .style(font_style)
+        .cache_key_flags(flags)
+        .with_ligatures(ligatures);
+    let mut probe = Buffer::new(fonts, Metrics::new(16.0, 20.0));
+    probe.set_size(fonts, None, None);
+    probe.set_wrap(fonts, Wrap::None);
+    let mut glyph_ids = [0u16; 95];
+    let mut uniform_w = None;
+    let mut uniform_adv = None;
+    let mut template = None;
+    let mut ch_buf = [0u8; 1];
+    for (idx, byte) in (0x20u8..=0x7Eu8).enumerate() {
+        ch_buf[0] = byte;
+        let s = std::str::from_utf8(&ch_buf).ok()?;
+        probe.set_text(fonts, s, attrs, Shaping::Advanced);
+        probe.shape_until_scroll(fonts, false);
+        let mut runs = probe.layout_runs();
+        let run = runs.next()?;
+        if runs.next().is_some() || run.glyphs.len() != 1 {
+            return None;
+        }
+        let glyph = &run.glyphs[0];
+        if glyph.font_id != id
+            || glyph.glyph_id == 0
+            || glyph.x != 0.0
+            || glyph.y != 0.0
+            || glyph.x_offset != 0.0
+            || glyph.y_offset != 0.0
+            || glyph.line_height_opt.is_some()
+            || glyph.metadata != 0
+        {
+            return None;
+        }
+        if *uniform_w.get_or_insert(glyph.w) != glyph.w {
+            return None;
+        }
+        glyph_ids[idx] = glyph.glyph_id;
+        if template.is_none() {
+            template = Some(glyph.clone());
+        }
+    }
+    let font = fonts.get_font(id)?;
+    let face = font.rustybuzz();
+    for &gid in &glyph_ids {
+        let adv = face.glyph_hor_advance(GlyphId(gid))?;
+        if *uniform_adv.get_or_insert(adv) != adv {
+            return None;
+        }
+    }
+    let x_advance = uniform_adv? as f32 / font_scale;
+    let tables = face.tables();
+    if let Some(ref morx) = tables.morx {
+        if !morx_safe_for_ascii(morx, tables.feat.as_ref(), &glyph_ids, ligatures) {
+            return None;
+        }
+    }
+    Some(AsciiFace {
+        glyph_ids,
+        x_advance,
+        ascent,
+        descent,
+        template: template?,
+    })
+}
+
 impl TextSystem {
+    /// Return cached printable-ASCII fast-path metadata for the resolved face
+    /// of `(style, bold, italic, ligatures)`, or `None` when the face must be
+    /// shaped by `cosmic-text`.
+    pub(crate) fn ascii_face(
+        &mut self,
+        style: &TextStyle,
+        bold: bool,
+        italic: bool,
+        ligatures: bool,
+    ) -> Option<(&AsciiFace, CacheKeyFlags)> {
+        self.default_family.as_ref()?;
+        let requested = if bold {
+            TextStyle::WEIGHT_BOLD
+        } else {
+            style.weight
+        };
+        let (family, weight, font_style, flags) =
+            self.resolve_styled(&style.family, requested, italic);
+        let db = self.fonts.db();
+        let default_family_name = db.family_name(&family);
+        let id = db
+            .faces()
+            .filter(|face| {
+                face.style == font_style
+                    && face.stretch == Stretch::Normal
+                    && face.weight.0 == weight
+                    && face
+                        .families
+                        .iter()
+                        .any(|(name, _)| name == default_family_name)
+            })
+            .min_by_key(|face| face.id)?
+            .id;
+        let entry = self.ascii_faces.entry((id, ligatures)).or_insert_with(|| {
+            build_ascii_face(
+                &mut self.fonts,
+                id,
+                family,
+                weight,
+                font_style,
+                flags,
+                ligatures,
+            )
+        });
+        entry.as_ref().map(|face| (face, flags))
+    }
+
     /// Shape one unwrapped run of grid cells. Each span has its own ink and
     /// may use bold and/or italic variants of the style's family.
     pub(crate) fn cell_run(
