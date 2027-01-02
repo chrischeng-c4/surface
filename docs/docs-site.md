@@ -1348,15 +1348,22 @@ Each change follows one order (owner, 2026-12-19):
 
 1. An issue, under its epic.
 2. The docs.
-3. For a visible change, the Claude Design canvas
-   [Surface Design](https://claude.ai/artifact/9KWLe6EAppxzNHexgVgeTZ), and
-   the owner confirms the design. The first boards are home, component overview
-   and Button, on the page "Docs site".
+3. For a visible change, put the design in Folio, and the owner confirms it
+   (owner, 2027-01-02). In the issue and the pull request, name the Folio
+   board and the asset with its version number, because a version in Folio
+   does not change. This repository is public and Folio is not, so add a
+   picture of the confirmed version to the issue or the pull request. Do not
+   put a Folio address, token or local path in this repository. When nothing
+   is visible, skip this step and say so in the pull request. The
+   Claude Design canvas
+   [Surface Design](https://claude.ai/artifact/9KWLe6EAppxzNHexgVgeTZ) stays
+   as reference only and gets no new boards. Its first boards are home,
+   component overview and Button, on the page "Docs site".
 4. TDD: tests, then code.
 5. An independent review.
 6. Merge. The site then shows the change, because it runs the real components.
 
-The canvas says what comes next. The site says what the code does now.
+Folio says what comes next. The site says what the code does now.
 
 ## Why not Storybook
 
