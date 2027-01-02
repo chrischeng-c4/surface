@@ -1,14 +1,14 @@
-#[cfg(not(feature = "frame-profile"))]
+#[cfg(any(not(feature = "frame-profile"), target_arch = "wasm32"))]
 #[test]
 fn default_build_compiles_without_frame_profile() {
-    // Public API keeps no frame-profile items when the feature is off.
+    // Public API keeps no frame-profile items when the feature is off or on wasm32.
 }
 
-#[cfg(feature = "frame-profile")]
+#[cfg(all(feature = "frame-profile", not(target_arch = "wasm32")))]
 mod enabled {
     use surface::{
-        Cell, CellGrid, Color, ExtendedDisplayList, LayoutEngine, Length, MicroDom, Node, Role,
-        Style,
+        Cell, CellGrid, Color, ExtendedDisplayList, ExtendedPaintOp, LayoutEngine, Length,
+        MicroDom, Node, PaintOp, Rect, Role, Style,
     };
     use surface_wgpu::{FrameProfile, Renderer};
 
@@ -125,7 +125,9 @@ mod enabled {
             assert!(first.buffer_bytes > 0);
             assert!(first.glyph_writes > 0);
             assert!(first.glyph_bytes > 0);
-            assert!(first.sum_cpu_ns() <= first.total_cpu_ns.saturating_mul(11) / 10);
+            assert!(first.sum_cpu_ns() > 0);
+            assert!(first.sum_cpu_ns().saturating_mul(10) >= first.total_cpu_ns.saturating_mul(9));
+            assert!(first.sum_cpu_ns().saturating_mul(10) <= first.total_cpu_ns.saturating_mul(11));
             if renderer.supports_gpu_timestamps() {
                 renderer.device.poll(wgpu::Maintain::Wait);
                 assert!(renderer.read_last_gpu_time_ns().is_some());
@@ -142,6 +144,71 @@ mod enabled {
             assert_eq!(second.glyphs_missed, 0);
             assert_eq!(second.glyph_writes, 0);
             assert!(second.glyphs_hit > 0);
+        });
+    }
+
+    #[test]
+    #[ignore = "requires a native GPU; run explicitly, never skip a missing adapter"]
+    fn gpu_offscreen_multipass_frame_clears_previous_gpu_timestamp() {
+        pollster::block_on(async {
+            let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+                backends: wgpu::Backends::PRIMARY,
+                ..Default::default()
+            });
+            let adapter = Renderer::request(&instance, None)
+                .await
+                .expect("native GPU adapter is required");
+            let format = wgpu::TextureFormat::Rgba8Unorm;
+            let mut renderer = Renderer::new(&adapter, format).await.expect("renderer");
+            if !renderer.supports_gpu_timestamps() {
+                return;
+            }
+            let texture = renderer.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("frame_profile multipass test"),
+                size: wgpu::Extent3d {
+                    width: 64,
+                    height: 64,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+            });
+            let view = texture.create_view(&Default::default());
+            let rect = Rect::new(0., 0., 32., 32.);
+            let viewport = Rect::new(0., 0., 64., 64.);
+            let quad = ExtendedPaintOp::Legacy(PaintOp::Quad {
+                rect,
+                clip: viewport,
+                radius: 0.,
+                color: Color::rgb(255, 0, 0),
+            });
+
+            // Single-pass frame A records a GPU timestamp; do not read it.
+            let single = ExtendedDisplayList::new(viewport, vec![quad.clone()]);
+            renderer
+                .render_extended(&single, &view, 64, 64, 1.)
+                .expect("single-pass render");
+
+            // Multi-pass frame B skips timestamp writes; reading must return None, not A's value.
+            let multi = ExtendedDisplayList::new(
+                viewport,
+                vec![
+                    ExtendedPaintOp::BeginOpacityGroup { opacity: 0.5 },
+                    quad,
+                    ExtendedPaintOp::EndOpacityGroup,
+                ],
+            );
+            renderer
+                .render_extended(&multi, &view, 64, 64, 1.)
+                .expect("multi-pass render");
+            assert!(
+                renderer.read_last_gpu_time_ns().is_none(),
+                "multi-pass frame without timestamps must not return previous frame's GPU time"
+            );
         });
     }
 }
